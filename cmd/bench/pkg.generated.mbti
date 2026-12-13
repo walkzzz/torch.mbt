@@ -6,6 +6,7 @@ package "walkzzz/torch/cmd/bench"
 // Errors
 
 // Types and methods
+type LatencySummary
 
 // Type aliases
 
