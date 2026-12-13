@@ -5,7 +5,7 @@
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
 - 版本：`0.1.0`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 34/34 通过（native / wasm / wasm-gc / js）
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 41/41 通过（native / wasm / wasm-gc / js）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -59,7 +59,8 @@ fn train() -> Unit raise {
 命令行演示：
 
 ```
-moon run cmd/main
+moon run cmd/main           # 功能演示
+moon run --release cmd/bench # 基准测试（MLP 784-128-10 / CIFAR 尺寸 CNN）
 ```
 
 输出张量元信息、`sum(tanh(x^2))` 的解析梯度、MLP 训练损失曲线与后端规划结果。
@@ -74,7 +75,7 @@ moon run cmd/main
 | `nn` | `Module` trait、`Linear`、`Conv2d`、`ReLU/Sigmoid/Tanh`、`Softmax`、`Flatten`、`BatchNorm2d`、`LayerNorm`、`Dropout`、`Embedding`、`Sequential` |
 | `optim` | `SGD`（momentum/weight_decay/nesterov）、`Adam`、`AdamW`（解耦衰减）、`clip_grad_norm`、`clip_grad_value` |
 | `ir` | `Graph/Node/OpKind`、`Backend` trait、`CpuRefBackend`、`WasmBackend`、`plan`、`execute` |
-| `examples` | `train_mlp`（回归，损失下降 >75%）、`cnn_logits`（Conv2d + pool + Linear 推理） |
+| `examples` | `train_mlp`（回归，损失下降 >75%）、`cnn_logits`（Conv2d + pool + Linear 推理） |\n| `cmd/bench` | 第一阶段基准：逐元素、matmul、Linear、MLP 训练步、conv2d、pool、IR 执行 |
 
 ### MVP 算子对照
 
@@ -127,12 +128,12 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 34/34（native）
-moon test --target all     # 34/34 × native / wasm / wasm-gc / js
+moon test                  # 41/41（native）
+moon test --target all     # 41/41 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
-覆盖面：算子前向/反向与有限差分梯度校验、序列化往返、`no_grad`、
+覆盖面：算子前向/反向与有限差分梯度校验（含 conv2d、max_pool2d、batch_norm、layer_norm、softmax、mean_dim、cross_entropy）、序列化往返、`no_grad`、
 模块形状与参数计数、Dropout train/eval 差异、Embedding gather/scatter 梯度、
 BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 eager 对拍、
 后端切段、F32/F16 精度一致性、非法图拒绝。

@@ -6,7 +6,7 @@ fn scalar_of(t : @tensor.Tensor) -> Double {
 ///|
 /// Compare analytic gradients against central finite differences.
 fn check_grad(
-  f : (@tensor.Tensor) -> @tensor.Tensor raise,
+  f : (@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError,
   x : @tensor.Tensor,
   tolerance~ : Double = 2.0e-2,
 ) -> Unit raise {
