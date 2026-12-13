@@ -1,0 +1,12 @@
+// Native only: reads resident memory through sysinfo's C stub.
+supported_targets = "native"
+
+import {
+  "walkzzz/torch/nn",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/optim",
+  "walkzzz/torch/sysinfo",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

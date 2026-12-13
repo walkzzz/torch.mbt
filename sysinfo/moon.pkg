@@ -1,0 +1,6 @@
+// sysinfo：进程级内存统计，仅 native；平台差异由 procstat.c 封装。
+supported_targets = "native"
+
+options(
+  "native-stub": [ "procstat.c" ],
+)

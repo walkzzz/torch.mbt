@@ -10,10 +10,12 @@ core   ← tensor ← ops ← nn ← optim
                  ↑
                  ir ─┘（IR 解释执行复用 ops 内核）
 examples / cmd/main 依赖以上全部
+sysinfo / cmd/memcheck 独立旁路：只读 OS 进程内存，供性能度量使用
 ```
 
 依赖方向单一，`core` 不依赖任何业务包；`ir` 只通过 `ops` 与 `tensor` 的公开 API
-执行，不直接触碰内核实现。
+执行，不直接触碰内核实现。`sysinfo` 是度量用的旁路包（native-only），
+不进入训练与推理路径。
 
 | 层 | 职责 | 不负责 |
 | --- | --- | --- |
@@ -23,6 +25,7 @@ examples / cmd/main 依赖以上全部
 | `nn` | 模块组合、参数枚举、train/eval 状态 | 优化算法 |
 | `optim` | 参数更新规则、梯度裁剪 | 建图 |
 | `ir` | 图 IR、`Backend` trait、规划、解释执行、精度模拟 | 厂商私有算子 |
+| `sysinfo` | 进程工作集 / 峰值工作集（C stub + 平台 API） | 张量内存核算 |
 
 ## 2. 张量表示
 
@@ -192,6 +195,7 @@ boundary_copies = number of backend transitions
 | `optim` | `optim_wbtest.mbt` | 7 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 |
 | `ir` | `ir_wbtest.mbt` | 5 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
+| 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
 | `examples` | `mlp.mbt`、`cnn.mbt` | 3 项：训练损失下降、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在

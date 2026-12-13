@@ -9,6 +9,7 @@
 | throughput | 1 次预热后 5 次迭代的平均值 |
 | latency distribution | 30 次单调用采样，采样区间不预热，输出 P50/P95/P99/mean/min/max |
 | graph compilation | `plan` 连续 100 次取均值 |
+| memory | 独立可执行 `cmd/memcheck`，读 OS 工作集（仅 native） |
 
 ```
 moon run --release cmd/bench
@@ -73,7 +74,27 @@ Windows x86_64，`moon run --release`，单线程；每项取 5 次独立进程�
 | P50/P95/P99 | 延迟分布表（30 样本/项） | 已采集 |
 | 首次与稳态推理耗时 | 启动段 | 已采集 |
 | 图编译时间 | `graph compile (plan, 6 nodes)` | 已采集 |
-| 内存峰值 | — | 未采集：需要平台 API（Windows `GetProcessMemoryInfo` / Linux `/proc/self/status`），V0.1 未接 FFI |
+| 内存峰值 | `cmd/memcheck`（native） | 已采集：经 `sysinfo` 的 C stub 读取 OS 工作集 |
+
+## 内存峰值
+
+```
+moon run --target native --release cmd/memcheck
+```
+
+`sysinfo` 用一个小 C stub 读进程内存（Windows `GetProcessMemoryInfo`、
+Linux `/proc/self/status`、macOS/BSD `getrusage`），因此 `sysinfo` 与
+`cmd/memcheck` 都声明 `supported_targets = "native"`，其余目标不构建。
+
+工作负载与吞吐段一致：MLP 784-128-10，bs=32，连续 30 个训练步。
+
+| 指标 | 运行 1 | 运行 2 | 说明 |
+| --- | --- | --- | --- |
+| baseline（建模前） | 7.63 MiB | 6.83 MiB | MoonBit 运行时 + GC 堆底 |
+| 一步训练后 | 10.24 MiB | 9.43 MiB | 参数、梯度、优化器状态 + 中间张量 |
+| 30 步内采样最大值 | 10.28 MiB | 9.47 MiB | 每步采样一次，是稳态工作集 |
+| OS 峰值工作集 | 14.06 MiB | 13.26 MiB | 含采样间隙的瞬时分配，作为「内存峰值」 |
+| 峰值 − baseline | 6.44 MiB | 6.43 MiB | 该工作负载的净内存成本 |
 
 ## 延迟分布与启动开销
 
@@ -113,4 +134,4 @@ Windows x86_64，`moon run --release`，单线程；每项取 5 次独立进程�
 
 - 吞吐段每项以 5 次独立进程运行的最小值为准；延迟段以 3 次运行的中位数为准。
 - 若某项吞吐超过上表 1.5 倍，或延迟 P50 超过 2 倍，视为性能回归。
-- 内存峰值仍待接入平台 API 后补齐，接入前该项不参与回归判定。
+- 内存峰值以 `cmd/memcheck` 的「OS 峰值工作集」为准，超过 16 MiB 视为回归；该项仅在 native 生效。

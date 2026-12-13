@@ -61,6 +61,7 @@ fn train() -> Unit raise {
 ```
 moon run cmd/main           # 功能演示
 moon run --release cmd/bench # 基准：吞吐、P50/P95/P99、冷启动、图编译
+moon run --target native cmd/memcheck # 内存峰值（仅 native）
 ```
 
 输出张量元信息、`sum(tanh(x^2))` 的解析梯度、MLP 训练损失曲线与后端规划结果。
@@ -75,8 +76,10 @@ moon run --release cmd/bench # 基准：吞吐、P50/P95/P99、冷启动、图�
 | `nn` | `Module` trait、`Linear`、`Conv2d`、`ReLU/Sigmoid/Tanh`、`Softmax`、`Flatten`、`BatchNorm2d`、`LayerNorm`、`Dropout`、`Embedding`、`Sequential` |
 | `optim` | `SGD`（momentum/weight_decay/nesterov）、`Adam`、`AdamW`（解耦衰减）、`clip_grad_norm`、`clip_grad_value` |
 | `ir` | `Graph/Node/OpKind`、`Backend` trait、`CpuRefBackend`、`WasmBackend`、`plan`、`execute` |
+| `sysinfo` | `current_rss_bytes`、`peak_rss_bytes`、`format_bytes`（仅 native，经 C stub 读 OS 工作集） |
 | `examples` | `train_mlp`（回归，损失下降 >75%）、`cnn_logits`（Conv2d + pool + Linear 推理） |
 | `cmd/bench` | 第一阶段基准：逐元素、matmul、Linear、MLP 训练步、conv2d、pool、IR 执行；延迟分位数、冷启动与图编译耗时 |
+| `cmd/memcheck` | 训练步内存峰值（baseline / 稳态 / OS 峰值工作集），仅 native |
 
 ### MVP 算子对照
 
@@ -147,12 +150,12 @@ BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 ea
   低精度路径，尚未生成独立 WASM kernel。
 - 尚未接入 CUDA / 昇腾 CANN；`Backend` trait 已为其预留扩展点。
 - `Softmax`、`Conv2d` 等重量级算子仍是标量循环实现，未做向量化与阻塞优化。
-- 基准尚未采集内存峰值（需求 13.3 的最后一项），需接平台 API；其余指标已覆盖，
-  见 `docs/benchmarks.md` 的覆盖矩阵。
+- 内存峰值经 `sysinfo`（C stub + OS 工作集）采集，仅 native 目标可用；
+  其余性能指标见 `docs/benchmarks.md` 的覆盖矩阵。
 
 ## 路线图
 
 1. 视图语义（strided view + `contiguous()` 物化）与算子融合。
 2. `ir` 接入 eager 运行路径，按 `plan` 自动切分后端并插入边界拷贝。
 3. 昇腾 CANN 后端（复用 `walkzzz/cann`），并补齐 ONNX 导入。
-4. 基准套件：内存峰值采集、WASM 与 native 对比、多后端真实切分的端到端耗时。
+4. 基准套件：WASM 与 native 对比、多后端真实切分的端到端耗时与内存峰值。
