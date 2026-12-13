@@ -12,17 +12,40 @@ fn binary_op(
   check_compatible(a, b)
   let out_shape = @core.broadcast_shape(a.shape, b.shape)
   let n = numel_of(out_shape)
+  let data = Array::make(n, 0.0)
+  if a.shape == b.shape {
+    // No broadcasting: index maps would only add indirection and allocations.
+    let ad = a.data
+    let bd = b.data
+    for k in 0..<n {
+      data[k] = forward(ad[k], bd[k])
+    }
+    return @tensor.tracked_output(data, out_shape, a.dtype, a.device, [a, b], fn(
+      g,
+    ) {
+      let ga = Array::make(n, 0.0)
+      let gb = Array::make(n, 0.0)
+      for k in 0..<n {
+        let (da, db) = backward(g[k], ad, k, bd, k)
+        ga[k] = da
+        gb[k] = db
+      }
+      @tensor.acc_grad(a, ga)
+      @tensor.acc_grad(b, gb)
+    })
+  }
   let ai = broadcast_index_map(out_shape, a.shape)
   let bi = broadcast_index_map(out_shape, b.shape)
-  let data = Array::make(n, 0.0)
+  let ad = a.data
+  let bd = b.data
   for k in 0..<n {
-    data[k] = forward(a.data[ai[k]], b.data[bi[k]])
+    data[k] = forward(ad[ai[k]], bd[bi[k]])
   }
   @tensor.tracked_output(data, out_shape, a.dtype, a.device, [a, b], fn(g) {
-    let ga = Array::make(a.data.length(), 0.0)
-    let gb = Array::make(b.data.length(), 0.0)
+    let ga = Array::make(ad.length(), 0.0)
+    let gb = Array::make(bd.length(), 0.0)
     for k in 0..<n {
-      let (da, db) = backward(g[k], a.data, ai[k], b.data, bi[k])
+      let (da, db) = backward(g[k], ad, ai[k], bd, bi[k])
       ga[ai[k]] = ga[ai[k]] + da
       gb[bi[k]] = gb[bi[k]] + db
     }
@@ -80,14 +103,15 @@ fn unary_op(
   backward : (Double, Double) -> Double,
 ) -> @tensor.Tensor raise @core.TorchError {
   let n = a.data.length()
+  let ad = a.data
   let data = Array::make(n, 0.0)
   for i in 0..<n {
-    data[i] = forward(a.data[i])
+    data[i] = forward(ad[i])
   }
   @tensor.tracked_output(data, a.shape, a.dtype, a.device, [a], fn(g) {
     let ga = Array::make(n, 0.0)
     for i in 0..<n {
-      ga[i] = g[i] * backward(a.data[i], data[i])
+      ga[i] = g[i] * backward(ad[i], data[i])
     }
     @tensor.acc_grad(a, ga)
   })

@@ -16,7 +16,13 @@ pub fn tracked_output(
     }
   }
   needs_grad = needs_grad && @core.is_grad_enabled()
-  let out = Tensor::from_data(
+  // Kernels hand over a freshly built buffer, so round it in place instead of
+  // paying for a second full-size copy only to restore dtype precision.
+  let n = data.length()
+  for i in 0..<n {
+    data[i] = dtype.cast_value(data[i])
+  }
+  let out = Tensor::from_buffer(
     data,
     shape,
     dtype~,
