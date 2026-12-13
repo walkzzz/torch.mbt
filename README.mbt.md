@@ -1,0 +1,154 @@
+# MTorch (`walkzzz/torch`)
+
+面向 MoonBit 的张量计算、自动微分与多后端 AI 框架。API 对齐 PyTorch 的
+`Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
+贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
+
+- 版本：`0.1.0`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 34/34 通过（native / wasm / wasm-gc / js）
+- 许可证：Apache-2.0
+
+## 架构分层
+
+```
+用户 API        tensor / nn / optim
+                 │
+图 IR 与规划     ir.Graph / OpKind / Backend / plan
+                 │
+执行            ir.execute（解释执行 + 精度模拟）
+                 │
+内核            ops（前向 + 反向，单精度 float32 存储）
+                 │
+基础            core（dtype / device / layout / shape / error / grad mode）
+```
+
+`graph → plan → execute` 与 eager 的 `ops` 路径共享同一套算子语义，因此可以
+直接把 IR 执行结果与 eager 结果逐元素对拍（见 `ir/ir_wbtest.mbt`）。
+
+## 快速开始
+
+```moonbit nocheck
+///|
+import {
+  "walkzzz/torch/tensor",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/nn",
+  "walkzzz/torch/optim",
+}
+
+///|
+fn train() -> Unit raise {
+  let model = @nn.Sequential::new([
+    @nn.Linear::new(16, 32, seed=1),
+    @nn.ReLU::new(),
+    @nn.Linear::new(32, 4, seed=2),
+  ])
+  let opt = @optim.SGD::new(model.params(), 0.05, momentum=0.9)
+  let x = @tensor.randn([8, 16], seed=3)
+  let y = @tensor.randn([8, 4], seed=4)
+  for _ in 0..<50 {
+    let pred = model.apply(x)
+    let loss = @ops.mse_loss(pred, y)
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+  }
+}
+```
+
+命令行演示：
+
+```
+moon run cmd/main
+```
+
+输出张量元信息、`sum(tanh(x^2))` 的解析梯度、MLP 训练损失曲线与后端规划结果。
+
+## 包与 API
+
+| 包 | 关键 API |
+| --- | --- |
+| `core` | `DType`（F32/F16/BF16/I32/I64/BOOL）、`Device`、`Layout`、`TorchError`、`shape_to_str`、`no_grad` |
+| `tensor` | `Tensor::from_data`、`zeros/ones/full/arange/eye/rand/randn/uniform`、`reshape/flatten/transpose/t`、`backward/zero_grad`、`serialize/deserialize` |
+| `ops` | 25 个 MVP 算子 + `exp/log/abs/sqrt`、`gelu`、`sum_dim/mean_dim/argmax`、`mse_loss/nll_loss` |
+| `nn` | `Module` trait、`Linear`、`Conv2d`、`ReLU/Sigmoid/Tanh`、`Softmax`、`Flatten`、`BatchNorm2d`、`LayerNorm`、`Dropout`、`Embedding`、`Sequential` |
+| `optim` | `SGD`（momentum/weight_decay/nesterov）、`Adam`、`AdamW`（解耦衰减）、`clip_grad_norm`、`clip_grad_value` |
+| `ir` | `Graph/Node/OpKind`、`Backend` trait、`CpuRefBackend`、`WasmBackend`、`plan`、`execute` |
+| `examples` | `train_mlp`（回归，损失下降 >75%）、`cnn_logits`（Conv2d + pool + Linear 推理） |
+
+### MVP 算子对照
+
+创建 `zeros` `ones` `full` `arange`；逐元素 `add` `sub` `mul` `div` `neg`；
+线性代数 `matmul` `linear` `transpose` `reshape`；归约 `reduce_sum` `reduce_mean`
+`reduce_max`（`sum` `mean` `max` 及 `sum_dim/mean_dim`）；激活 `softmax` `relu`
+`sigmoid` `tanh`；卷积 `conv2d` `max_pool2d`；归一化 `batch_norm` `layer_norm`；
+损失 `cross_entropy`。全部算子均带反向实现，并由有限差分校验覆盖。
+
+## 自动微分
+
+- 每个 `Tensor` 记录 `parents` 与 `grad_fn`（闭包），`backward()` 以节点 `id`
+  去重后逆拓扑遍历，把梯度累加进叶子张量的 `grad`。
+- 广播的二元算子按元素 scatter 累加梯度；`reshape/transpose` 的梯度按逆变换回灌。
+- `core.no_grad(f)` 关闭建图，用于推理与统计量更新。
+- `ops/ops_wbtest.mbt` 中的 `check_grad` 用中心差分逐元素校验解析梯度
+  （判据 `|analytic - numeric| < tol * (1 + |numeric|)`）。
+
+## 多后端：IR、规划与一致性
+
+`Backend` trait 只有四个成员，新增后端无须改动算子库：
+
+```moonbit nocheck
+///|
+pub(open) trait Backend {
+  fn name(Self) -> String
+  fn supports_op(Self, OpKind) -> Bool
+  fn estimate_cost(Self, OpKind, Array[Int32]) -> Double
+  fn lower(Self, Graph) -> String raise TorchError
+}
+```
+
+`plan(graph, backends)` 做贪心分配：每个节点选择“支持该算子且代价最低”的后端，
+连续同后端节点合并成 segment，后端切换处计入 `boundary_copies`（未来的跨设备拷贝）。
+`CpuRefBackend` 声称支持全部算子作为正确性基准；`WasmBackend` 只声明
+逐元素/矩阵乘/归约子集，因此含 `conv2d`、`batch_norm` 的图会被切开，
+用来验证 fallback 与切段逻辑。
+
+数值一致性：`ir.execute(graph, inputs, dtype=...)` 在每个节点后按目标 dtype
+舍入中间结果，以此模拟低精度设备。测试对同一张图分别以 F32 与 F16 执行，
+断言满足需求规格的容差矩阵：
+
+| dtype | rtol | atol |
+| --- | --- | --- |
+| F32 | 1e-4 | 1e-5 |
+| F16 | 1e-2 | 1e-3 |
+| BF16 | 5e-2 | 5e-3 |
+
+## 测试
+
+```
+moon check --deny-warn
+moon test                  # 34/34（native）
+moon test --target all     # 34/34 × native / wasm / wasm-gc / js
+moon test --target all --release
+```
+
+覆盖面：算子前向/反向与有限差分梯度校验、序列化往返、`no_grad`、
+模块形状与参数计数、Dropout train/eval 差异、Embedding gather/scatter 梯度、
+BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 eager 对拍、
+后端切段、F32/F16 精度一致性、非法图拒绝。
+
+## 已知限制
+
+- 视图一律物化：`reshape/transpose` 返回新 buffer，`strides` 仅作元数据
+  （V0.1 的显式取舍，见 `docs/architecture.md`）。
+- `ir.execute` 是解释器，`WasmBackend` 目前以“按 dtype 逐节点舍入”的方式模拟
+  低精度路径，尚未生成独立 WASM kernel。
+- 尚未接入 CUDA / 昇腾 CANN；`Backend` trait 已为其预留扩展点。
+- `Softmax`、`Conv2d` 等重量级算子仍是标量循环实现，未做向量化与阻塞优化。
+
+## 路线图
+
+1. 视图语义（strided view + `contiguous()` 物化）与算子融合。
+2. `ir` 接入 eager 运行路径，按 `plan` 自动切分后端并插入边界拷贝。
+3. 昇腾 CANN 后端（复用 `walkzzz/cann`），并补齐 ONNX 导入。
+4. 基准套件：算子级吞吐、端到端训练时间、WASM 与 native 对比。

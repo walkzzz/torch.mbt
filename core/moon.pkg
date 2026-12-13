@@ -1,0 +1,6 @@
+// Package `core` holds shared primitives for MTorch: dtypes, devices, layouts,
+// shape helpers, error types and the global grad-mode switch.
+// It must not depend on any other MTorch package.
+import {
+  "moonbitlang/core/math",
+}

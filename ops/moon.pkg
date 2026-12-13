@@ -1,0 +1,8 @@
+// Package `ops` implements MTorch operators with reverse-mode autograd.
+// Every operator follows the same shape: compute a forward buffer, then attach
+// a `grad_fn` closure through `@tensor.tracked_output`.
+import {
+  "moonbitlang/core/math",
+  "walkzzz/torch/core",
+  "walkzzz/torch/tensor",
+}

@@ -1,0 +1,92 @@
+///|
+/// Vendor-neutral operator set understood by every backend.
+///
+/// The IR deliberately contains no vendor-private operator: backends translate
+/// these primitives into their own kernels during lowering.
+#derive(Eq)
+pub(all) enum OpKind {
+  Add
+  Sub
+  Mul
+  Div
+  Neg
+  MatMul
+  Relu
+  Sigmoid
+  Tanh
+  Softmax
+  Sum
+  DimMean
+  Reshape
+  Transpose
+  Conv2d
+  MaxPool2d
+  LayerNorm
+  BatchNorm
+  Linear
+  CrossEntropy
+}
+
+///|
+pub fn OpKind::to_str(self : OpKind) -> String {
+  match self {
+    Add => "add"
+    Sub => "sub"
+    Mul => "mul"
+    Div => "div"
+    Neg => "neg"
+    MatMul => "matmul"
+    Relu => "relu"
+    Sigmoid => "sigmoid"
+    Tanh => "tanh"
+    Softmax => "softmax"
+    Sum => "reduce_sum"
+    DimMean => "reduce_mean"
+    Reshape => "reshape"
+    Transpose => "transpose"
+    Conv2d => "conv2d"
+    MaxPool2d => "max_pool2d"
+    LayerNorm => "layer_norm"
+    BatchNorm => "batch_norm"
+    Linear => "linear"
+    CrossEntropy => "cross_entropy"
+  }
+}
+
+///|
+/// Number of tensor operands consumed by the operator.
+pub fn OpKind::arity(self : OpKind) -> Int32 {
+  match self {
+    Add | Sub | Mul | Div | MatMul | Linear | CrossEntropy => 2
+    Neg
+    | Relu
+    | Sigmoid
+    | Tanh
+    | Softmax
+    | Sum
+    | DimMean
+    | Reshape
+    | Transpose
+    | LayerNorm
+    | MaxPool2d => 1
+    Conv2d | BatchNorm => 3
+  }
+}
+
+///|
+/// True when the operator is defined element by element and is cheap to fuse.
+pub fn OpKind::is_elementwise(self : OpKind) -> Bool {
+  match self {
+    Add | Sub | Mul | Div | Neg | Relu | Sigmoid | Tanh => true
+    _ => false
+  }
+}
+
+///|
+/// True when the operator is compute heavy and worth offloading to an accelerator.
+pub fn OpKind::is_compute_heavy(self : OpKind) -> Bool {
+  match self {
+    MatMul | Conv2d | Linear => true
+    _ => false
+  }
+}

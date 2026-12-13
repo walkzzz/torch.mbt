@@ -1,0 +1,10 @@
+// Package `tensor` defines the MTorch tensor object: metadata (shape, dtype,
+// device, strides, requires_grad), creation helpers, view operations, the
+// reverse-mode autograd engine and (de)serialization.
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/math",
+  "moonbitlang/core/random",
+  "walkzzz/torch/core",
+}

@@ -1,0 +1,71 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/torch/core"
+
+// Values
+pub fn broadcast_shape(Array[Int32], Array[Int32]) -> Array[Int32] raise TorchError
+
+pub fn contiguous_strides(Array[Int32]) -> Array[Int32]
+
+pub fn fresh_id() -> Int32
+
+pub fn is_grad_enabled() -> Bool
+
+pub fn[T] no_grad(() -> T raise) -> T raise
+
+pub fn numel(Array[Int32]) -> Int32 raise TorchError
+
+pub fn reduce_grad_to_shape(Array[Double], Array[Int32], Array[Int32]) -> Array[Double]
+
+pub fn set_grad_enabled(Bool) -> Unit
+
+pub fn shape_to_str(Array[Int32]) -> String
+
+pub fn unravel_index(Int32, Array[Int32]) -> Array[Int32]
+
+// Errors
+pub(all) suberror TorchError {
+  ShapeMismatch(String)
+  DTypeMismatch(String)
+  IndexOutOfBounds(String)
+  InvalidArgument(String)
+  BackendUnsupported(String)
+  IoError(String)
+}
+pub fn TorchError::to_str(Self) -> String
+
+// Types and methods
+#derive(Eq)
+pub(all) enum DType {
+  F32
+  F16
+  BF16
+  I32
+  I64
+  BOOL
+}
+pub fn DType::cast_value(Self, Double) -> Double
+pub fn DType::is_float(Self) -> Bool
+pub fn DType::size_bytes(Self) -> Int32
+pub fn DType::to_str(Self) -> String
+
+#derive(Eq)
+pub(all) enum Device {
+  CPU
+  WASM
+  CUDA(Int32)
+  NPU(Int32)
+}
+pub fn Device::is_host(Self) -> Bool
+pub fn Device::to_str(Self) -> String
+
+#derive(Eq)
+pub(all) enum Layout {
+  RowMajor
+  ChannelFirst
+  ChannelLast
+}
+pub fn Layout::to_str(Self) -> String
+
+// Type aliases
+
+// Traits

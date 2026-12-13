@@ -1,0 +1,72 @@
+///|
+/// Element data type of a tensor. V0.1 computes in F64 internally but every
+/// value written into an `F32` tensor is rounded to single precision so that
+/// numerical behaviour matches an f32 execution path.
+#derive(Eq)
+pub(all) enum DType {
+  F32
+  F16
+  BF16
+  I32
+  I64
+  BOOL
+}
+
+///|
+pub fn DType::size_bytes(self : DType) -> Int32 {
+  match self {
+    DType::F32 => 4
+    DType::F16 => 2
+    DType::BF16 => 2
+    DType::I32 => 4
+    DType::I64 => 8
+    DType::BOOL => 1
+  }
+}
+
+///|
+pub fn DType::is_float(self : DType) -> Bool {
+  match self {
+    DType::F32 | DType::F16 | DType::BF16 => true
+    _ => false
+  }
+}
+
+///|
+pub fn DType::to_str(self : DType) -> String {
+  match self {
+    DType::F32 => "f32"
+    DType::F16 => "f16"
+    DType::BF16 => "bf16"
+    DType::I32 => "i32"
+    DType::I64 => "i64"
+    DType::BOOL => "bool"
+  }
+}
+
+///|
+/// Round a f64 value to the precision of the given dtype. This is the single
+/// place where storage precision is enforced.
+pub fn DType::cast_value(self : DType, value : Double) -> Double {
+  match self {
+    DType::F32 => Float::from_double(value).to_double()
+    DType::F16 => round_to_bits(value, 10)
+    DType::BF16 => round_to_bits(value, 7)
+    DType::I32 => value.to_int().to_double()
+    DType::I64 => value.to_int64().to_double()
+    DType::BOOL => if value == 0.0 { 0.0 } else { 1.0 }
+  }
+}
+
+///|
+fn round_to_bits(value : Double, mantissa_bits : Int32) -> Double {
+  if value == 0.0 {
+    return value
+  }
+  let sign = if value < 0.0 { -1.0 } else { 1.0 }
+  let v = value.abs()
+  let e = @math.floor(@math.log2(v))
+  let step = @math.pow(2.0, e - mantissa_bits.to_double())
+  let q = @math.round(v / step) * step
+  sign * q
+}

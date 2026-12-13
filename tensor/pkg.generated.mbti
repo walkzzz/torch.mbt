@@ -1,0 +1,96 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/torch/tensor"
+
+import {
+  "moonbitlang/core/json",
+  "walkzzz/torch/core",
+}
+
+// Values
+pub fn acc_grad(Tensor, Array[Double]) -> Unit
+
+pub fn arange(Double, Double, step? : Double, dtype? : @core.DType, device? : @core.Device) -> Tensor raise @core.TorchError
+
+pub fn cat(Array[Tensor]) -> Tensor raise @core.TorchError
+
+pub fn deserialize(String) -> Tensor raise @core.TorchError
+
+pub fn eye(Int32, dtype? : @core.DType, device? : @core.Device) -> Tensor raise @core.TorchError
+
+pub fn full(Array[Int32], Double, dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Tensor raise @core.TorchError
+
+pub fn load_tensor(String) -> Tensor raise @core.TorchError
+
+pub fn ones(Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Tensor raise @core.TorchError
+
+pub fn rand(Array[Int32], dtype? : @core.DType, device? : @core.Device, seed? : Int32) -> Tensor raise @core.TorchError
+
+pub fn randn(Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool, seed? : Int32) -> Tensor raise @core.TorchError
+
+pub fn scalar(Double, dtype? : @core.DType, requires_grad? : Bool) -> Tensor raise @core.TorchError
+
+pub fn tracked_output(Array[Double], Array[Int32], @core.DType, @core.Device, Array[Tensor], (Array[Double]) -> Unit) -> Tensor raise @core.TorchError
+
+pub fn uniform(Array[Int32], Double, Double, dtype? : @core.DType, requires_grad? : Bool, seed? : Int32) -> Tensor raise @core.TorchError
+
+pub fn zero_grads(Array[Tensor]) -> Unit
+
+pub fn zeros(Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Tensor raise @core.TorchError
+
+// Errors
+
+// Types and methods
+pub struct Tensor {
+  id : Int32
+  shape : Array[Int32]
+  strides : Array[Int32]
+  data : Array[Double]
+  dtype : @core.DType
+  device : @core.Device
+  mut requires_grad : Bool
+  mut grad : Array[Double]?
+  mut grad_fn : ((Array[Double]) -> Unit)?
+  mut parents : Array[Tensor]
+  mut name : String
+}
+pub fn Tensor::at(Self, Array[Int32]) -> Double raise @core.TorchError
+pub fn Tensor::backward(Self) -> Unit raise @core.TorchError
+pub fn Tensor::contiguous(Self) -> Self raise @core.TorchError
+pub fn Tensor::copy(Self) -> Self raise @core.TorchError
+pub fn Tensor::describe(Self) -> String
+pub fn Tensor::detach(Self) -> Self
+pub fn Tensor::flat_index(Self, Array[Int32]) -> Int32 raise @core.TorchError
+pub fn Tensor::flatten(Self) -> Self raise @core.TorchError
+pub fn Tensor::flatten_from(Self, Int32) -> Self raise @core.TorchError
+pub fn Tensor::from_buffer(Array[Double], Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Self raise @core.TorchError
+pub fn Tensor::from_data(Array[Double], Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Self raise @core.TorchError
+pub fn Tensor::get1(Self, Int32) -> Double raise @core.TorchError
+pub fn Tensor::get2(Self, Int32, Int32) -> Double raise @core.TorchError
+pub fn Tensor::grad_tensor(Self) -> Self?
+pub fn Tensor::graph_size(Self) -> Int32
+pub fn Tensor::is_contiguous(Self) -> Bool
+pub fn Tensor::is_leaf(Self) -> Bool
+pub fn Tensor::l2_distance(Self, Self) -> Double raise @core.TorchError
+pub fn Tensor::max_value(Self) -> Double
+pub fn Tensor::min_value(Self) -> Double
+pub fn Tensor::numel(Self) -> Int32
+pub fn Tensor::rank(Self) -> Int32
+pub fn Tensor::requires_grad_(Self, Bool) -> Self
+pub fn Tensor::reshape(Self, Array[Int32]) -> Self raise @core.TorchError
+pub fn Tensor::save_tensor(Self) -> String
+pub fn Tensor::serialize(Self) -> String
+pub fn Tensor::set_at(Self, Array[Int32], Double) -> Unit raise @core.TorchError
+pub fn Tensor::set_name(Self, String) -> Self
+pub fn Tensor::squeeze(Self) -> Self raise @core.TorchError
+pub fn Tensor::sum_all(Self) -> Double
+pub fn Tensor::t(Self) -> Self raise @core.TorchError
+pub fn Tensor::to(Self, @core.Device) -> Self raise @core.TorchError
+pub fn Tensor::to_json(Self) -> @json.Json
+pub fn Tensor::to_string(Self) -> String
+pub fn Tensor::transpose(Self, Int32, Int32) -> Self raise @core.TorchError
+pub fn Tensor::unsqueeze(Self, Int32) -> Self raise @core.TorchError
+pub fn Tensor::zero_grad(Self) -> Unit
+
+// Type aliases
+
+// Traits

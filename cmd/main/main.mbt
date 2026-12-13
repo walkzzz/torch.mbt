@@ -1,0 +1,76 @@
+// Executable entry point: a self-contained MTorch demo.
+
+///|
+fn main {
+  println("MTorch demo (MoonBit tensor / autograd / backend-IR framework)")
+  run_demo("tensor basics", () => demo_tensor())
+  run_demo("reverse-mode autograd", () => demo_autograd())
+  run_demo("MLP training", () => demo_training())
+  run_demo("backend planning", () => demo_backend_plan())
+}
+
+///|
+fn run_demo(title : String, body : () -> Unit raise) -> Unit {
+  println("\n[\{title}]")
+  body() catch {
+    _ => println("  demo failed")
+  }
+}
+
+///|
+fn demo_tensor() -> Unit raise {
+  let a = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+  println("  a = \{a.describe()}")
+  println("  a^T = \{a.t().describe()}")
+  println("  arange(0, 3) = \{@tensor.arange(0.0, 3.0).to_string()}")
+  println("  a + 10.0 = \{@ops.add_scalar(a, 10.0).to_string()}")
+}
+
+///|
+fn demo_autograd() -> Unit raise {
+  let x = @tensor.Tensor::from_data([1.5, -2.0, 0.5], [3], requires_grad=true)
+  let y = @ops.sum(@ops.tanh(@ops.mul(x, x)))
+  y.backward()
+  match x.grad {
+    Some(g) => {
+      let mut text = ""
+      for i, v in g {
+        if i > 0 {
+          text = text + ", "
+        }
+        text = text + v.to_string()
+      }
+      println("  d/dx sum(tanh(x^2)) = [" + text + "]")
+    }
+    None => println("  gradient missing")
+  }
+  println("  graph size = \{y.graph_size()}")
+}
+
+///|
+fn demo_training() -> Unit raise {
+  let report = @examples.train_mlp()
+  println("  initial loss = \{report.initial_loss()}")
+  println("  final loss   = \{report.final_loss()}")
+  println("  steps        = \{report.steps()}")
+}
+
+///|
+fn demo_backend_plan() -> Unit raise {
+  let g = @ir.Graph::new(3)
+  let relu = g.add_node(@ir.Relu, [0], [1, 4])
+  let mm = g.add_node(@ir.MatMul, [relu, 1], [1, 2])
+  let out = g.add_node(@ir.Add, [mm, 2], [1, 2])
+  g.set_outputs([out])
+  let backends : Array[&@ir.Backend] = [
+    @ir.CpuRefBackend::new(),
+    @ir.WasmBackend::new(),
+  ]
+  println(@ir.plan(g, backends).describe())
+  let model = @nn.Sequential::new([
+    @nn.Linear::new(4, 8, seed=7),
+    @nn.ReLU::new(),
+    @nn.Linear::new(8, 2, seed=8),
+  ])
+  println("  model: \{model.describe()}")
+}

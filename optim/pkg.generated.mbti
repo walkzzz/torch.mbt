@@ -1,0 +1,56 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/torch/optim"
+
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/tensor",
+}
+
+// Values
+pub fn adamw(Array[@tensor.Tensor], lr? : Double, beta1? : Double, beta2? : Double, eps? : Double, weight_decay? : Double) -> Adam raise @core.TorchError
+
+pub fn clip_grad_norm(Array[@tensor.Tensor], Double) -> Double raise @core.TorchError
+
+pub fn clip_grad_value(Array[@tensor.Tensor], Double) -> Unit raise @core.TorchError
+
+pub fn quadratic_loss(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+// Errors
+
+// Types and methods
+pub struct Adam {
+  params : Array[@tensor.Tensor]
+  mut lr : Double
+  beta1 : Double
+  beta2 : Double
+  eps : Double
+  weight_decay : Double
+  decoupled_decay : Bool
+  m : Array[Array[Double]]
+  v : Array[Array[Double]]
+  mut steps : Int32
+}
+pub fn Adam::learning_rate(Self) -> Double
+pub fn Adam::new(Array[@tensor.Tensor], lr? : Double, beta1? : Double, beta2? : Double, eps? : Double, weight_decay? : Double) -> Self raise @core.TorchError
+pub fn Adam::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
+pub fn Adam::step(Self) -> Unit
+pub fn Adam::zero_grad(Self) -> Unit
+
+pub struct SGD {
+  params : Array[@tensor.Tensor]
+  mut lr : Double
+  momentum : Double
+  weight_decay : Double
+  nesterov : Bool
+  velocity : Array[Array[Double]]
+  mut steps : Int32
+}
+pub fn SGD::learning_rate(Self) -> Double
+pub fn SGD::new(Array[@tensor.Tensor], Double, momentum? : Double, weight_decay? : Double, nesterov? : Bool) -> Self raise @core.TorchError
+pub fn SGD::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
+pub fn SGD::step(Self) -> Unit
+pub fn SGD::zero_grad(Self) -> Unit
+
+// Type aliases
+
+// Traits

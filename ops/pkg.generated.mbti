@@ -1,0 +1,96 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/torch/ops"
+
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/tensor",
+}
+
+// Values
+pub fn abs(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn add(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn add_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
+
+pub fn argmax(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn batch_norm(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
+
+pub fn broadcast_index_map(Array[Int32], Array[Int32]) -> Array[Int32]
+
+pub fn conv2d(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?, stride? : Int32, padding? : Int32) -> @tensor.Tensor raise @core.TorchError
+
+pub fn coords_of(Int32, Array[Int32], Array[Int32]) -> Array[Int32]
+
+pub fn cross_entropy(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn div(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn div_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
+
+pub fn equal_mask(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn exp(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn gelu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn layer_norm(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
+
+pub fn linear(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?) -> @tensor.Tensor raise @core.TorchError
+
+pub fn log(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn log_softmax(@tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
+
+pub fn matmul(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn max(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn max_pool2d(@tensor.Tensor, Int32, stride? : Int32) -> @tensor.Tensor raise @core.TorchError
+
+pub fn mean(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn mean_dim(@tensor.Tensor, Int32, keepdim? : Bool) -> @tensor.Tensor raise @core.TorchError
+
+pub fn min(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn mse_loss(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn mul(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn mul_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
+
+pub fn neg(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn nll_loss(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn numel_of(Array[Int32]) -> Int32
+
+pub fn pow_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
+
+pub fn relu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn resolve_dim(Int32, Int32) -> Int32 raise @core.TorchError
+
+pub fn sigmoid(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn softmax(@tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
+
+pub fn sqrt(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn sub(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn sum(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn sum_dim(@tensor.Tensor, Int32, keepdim? : Bool) -> @tensor.Tensor raise @core.TorchError
+
+pub fn tanh(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

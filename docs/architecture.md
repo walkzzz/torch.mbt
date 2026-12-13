@@ -1,0 +1,197 @@
+# MTorch 架构设计
+
+本文说明 `walkzzz/torch` 的分层职责、关键数据结构、自动求导与后端规划的执行语义，
+以及首期实现中的显式取舍。需求口径以根目录 `MTorch需求规格说明书.md` 为准。
+
+## 1. 分层与依赖
+
+```
+core   ← tensor ← ops ← nn ← optim
+                 ↑
+                 ir ─┘（IR 解释执行复用 ops 内核）
+examples / cmd/main 依赖以上全部
+```
+
+依赖方向单一，`core` 不依赖任何业务包；`ir` 只通过 `ops` 与 `tensor` 的公开 API
+执行，不直接触碰内核实现。
+
+| 层 | 职责 | 不负责 |
+| --- | --- | --- |
+| `core` | dtype/device/layout 枚举、形状与步长工具、错误类型、梯度开关 | 数据存储 |
+| `tensor` | 连续 buffer、创建、视图物化、序列化、反向传播调度 | 算子数学 |
+| `ops` | 算子前向 + 反向闭包、形状/广播校验 | 参数管理 |
+| `nn` | 模块组合、参数枚举、train/eval 状态 | 优化算法 |
+| `optim` | 参数更新规则、梯度裁剪 | 建图 |
+| `ir` | 图 IR、`Backend` trait、规划、解释执行、精度模拟 | 厂商私有算子 |
+
+## 2. 张量表示
+
+```moonbit
+pub struct Tensor {
+  id : Int                      // 全局自增，用于拓扑去重
+  shape : Array[Int]
+  strides : Array[Int]          // row-major，仅作元数据
+  data : Array[Double]          // 统一以 f64 承载，写入时按 dtype 舍入
+  dtype : DType
+  device : Device
+  mut requires_grad : Bool
+  mut grad : Array[Double]?
+  mut grad_fn : ((Array[Double]) -> Unit)?
+  mut parents : Array[Tensor]
+  mut name : String
+}
+```
+
+设计要点：
+
+1. **统一 f64 承载 + dtype 舍入**。所有内核在 f64 上计算，写回时经
+   `DType::cast_value` 舍入到声明精度（F32 用 `Float::from_double`，
+   F16/BF16 按 mantissa 位数手写指数舍入）。这让同一份内核同时服务
+   F32/F16/BF16，并使“低精度”成为可测试的属性而非编译期分支。
+2. **视图一律物化**。`reshape/transpose/flatten` 复制 buffer 并记录新步长，
+   `strides` 只是元数据。V0.1 以此换取实现简单与语义确定；反向闭包直接对
+   `g` 做逆变换（转置回去 / 按原形状回灌），因此梯度仍然正确。
+3. **梯度以 `Array[Double]` 存放**，`grad` 为 `None` 表示尚未累积。
+
+## 3. 自动微分
+
+- 建图：`tracked_output` 检查“任一父节点 `requires_grad` 且梯度模式开启”，
+  成立时记录 `parents` 与 `grad_fn`。
+- 反向：`backward()` 以种子全 1 启动，按 `id` 去重做 DFS 后序得到逆拓扑序，
+  依次调用每个节点的 `grad_fn`；`acc_grad` 负责首次写入与后续累加。
+- 广播：二元逐元素算子在反向时把 `g` 按 `broadcast_index_map` 散射回各操作数
+  形状并累加，避免生成显式 expand 节点。
+- 归约：`sum_dim/mean_dim` 前向按 keepdim 与否分别映射输出索引；反向按同映射
+  把 `g` 广播回输入形状。
+- 关闭建图：`core.no_grad(f)` 在异常路径用 `errdefer` 恢复原状态。
+
+## 4. 算子契约（`ops`）
+
+每个算子必须满足：
+
+1. 校验 dtype/device 一致（`check_compatible`），形状不匹配抛 `ShapeMismatch`；
+2. 只在叶子/中间张量上写入新 buffer，不复用输入 buffer；
+3. 反向闭包只依赖前向缓存（输入值、输出值、argmax 等），不重跑前向；
+4. 所有可能失败的路径返回 `TorchError`，不使用 panic。
+
+重量级算子（`conv2d`、`max_pool2d`、`batch_norm`、`cross_entropy`）手写前向与
+反向；组合型算子（`layer_norm`、`mse_loss`、`mean_dim`）由基础算子组合，
+梯度交给自动微分传播，降低出错面。
+
+## 5. 图 IR 与后端
+
+### 5.1 算子词汇表
+
+`OpKind` 是唯一的后端间契约，共 20 个原语（含 `reduce_sum/reduce_mean`、
+`reshape/transpose`、`conv2d/max_pool2d`、`layer_norm/batch_norm`、
+`linear/cross_entropy`）。IR 中**禁止**出现厂商私有算子；后端在 `lower` 阶段
+自行翻译。
+
+### 5.2 图结构
+
+```moonbit
+pub struct Node { id : Int; op : OpKind; inputs : Array[Int]; shape : Array[Int]; attrs : Array[Double] }
+pub struct Graph { nodes : Array[Node]; input_count : Int; outputs : Array[Int] }
+```
+
+值编号规则：`0 .. input_count-1` 为外部输入，`input_count + i` 为第 `i` 个节点的
+输出。`add_node` 校验算子元数（`OpKind::arity`）、输入已定义、维度非负，
+从构造上保证图是 DAG 且无悬空引用。`attrs` 承载标量属性：softmax/reduce 的
+`dim`、reshape 的目标形状、conv 的 `stride/padding`、norm 的 `eps`。
+
+### 5.3 Backend trait
+
+```moonbit
+pub(open) trait Backend {
+  name(Self) -> String
+  supports_op(Self, OpKind) -> Bool
+  estimate_cost(Self, OpKind, Array[Int]) -> Double
+  lower(Self, Graph) -> String raise TorchError
+}
+```
+
+- `CpuRefBackend`：全算子支持，代价 = 输出元素数 × 1（计算密集算子 ×4），
+  作为跨后端正确性基准。
+- `WasmBackend`：仅声明逐元素/`matmul`/归约/`reshape`，`matmul` 代价更高，
+  用来触发真实的后端切换。
+
+### 5.4 规划算法
+
+```
+for node in graph.nodes:
+    candidates = [b for b in backends if b.supports_op(node.op)]
+    if candidates empty: raise BackendUnsupported
+    assign node to argmin(cost)
+group consecutive same-backend nodes into segments
+boundary_copies = number of backend transitions
+```
+
+复杂度 `O(N·B)`。segments 与 boundary_copies 是后续插入设备间拷贝、
+做子图融合的依据；当前 `lower` 返回文本程序，便于在无代码生成器时验证语义。
+
+### 5.5 执行与精度模拟
+
+`execute(graph, inputs, dtype=F32)` 逐节点调用 `ops` 内核，并在每个节点后把结果
+舍入到 `dtype`。因此：
+
+- 同一张图可以分别在 F32 与 F16 下执行，用于验证容差矩阵；
+- 解释器与 eager 路径共享内核，测试可直接对拍（`ir/ir_wbtest.mbt` 中 MLP 图
+  对拍误差 < 1e-6）。
+
+## 6. 数值一致性策略
+
+| dtype | rtol | atol | 用途 |
+| --- | --- | --- | --- |
+| F32 | 1e-4 | 1e-5 | 默认训练/推理精度 |
+| F16 | 1e-2 | 1e-3 | 低精度推理路径 |
+| BF16 | 5e-2 | 5e-3 | 极低精度推理路径 |
+
+一致性测试分两类：
+
+1. **IR vs eager**：同一图结构分别走解释器与手写 eager 组合，逐元素比较；
+2. **精度 vs 精度**：同一图在 F32/F16 下执行，按上表断言。
+
+## 7. 模块与优化器
+
+- `Module` trait：`forward / parameters / set_training / name`。trait 方法只能经
+  `&Module` 调用，因此每个模块另提供 inherent 方法（如 `Linear::apply`、
+  `Sequential::params`）便于直接使用。
+- `Sequential` 持有 `Array[&Module]`，`forward` 串联、`parameters` 拼接、
+  `set_training` 广播到子模块。
+- `SGD` 支持 momentum/weight decay/Nesterov，`Adam` 维护一阶二阶矩并按
+  `1-β^t` 做偏差修正，`AdamW` 复用 `Adam` 结构并以 `decoupled_decay` 开关
+  区分解耦衰减与 L2 正则。
+- `clip_grad_norm` 先求全局 L2 范数，再原地缩放；`clip_grad_value` 逐元素截断。
+
+## 8. 关键取舍
+
+| 取舍 | 选择 | 理由 |
+| --- | --- | --- |
+| 视图 | 物化 | 避免 strided kernel 的复杂度，先保证语义与梯度正确 |
+| 存储 | f64 + dtype 舍入 | 一套内核覆盖多精度，低精度可测试 |
+| 建图 | 闭包 `grad_fn` | 无需全局 tape，节点生命周期由引用计数管理 |
+| IR 接入 | 独立子系统 + 对拍 | 首期先验证 IR 语义，再替换 eager 执行路径 |
+| WASM 后端 | 精度模拟 + 子集声明 | 在无 codegen 时仍能验证规划、切段与容差 |
+
+## 9. 扩展指南
+
+新增算子：在 `core` 无需改动；在 `ir/op.mbt` 增加 `OpKind` 分支与元数；
+在 `ops` 实现前向/反向；在 `ir/exec.mbt` 增加解释分支；在 `backend.mbt` 按需
+声明支持；补有限差分测试。
+
+新增后端：实现 `Backend` 四方法，声明 `supports_op` 子集与代价模型，即可被
+`plan` 选中；边界拷贝与子图融合由规划层统一处理。
+
+## 10. 测试矩阵
+
+| 层 | 测试文件 | 覆盖点 |
+| --- | --- | --- |
+| 根包 | `torch_wbtest.mbt` | 版本与容差元数据 |
+| `ops` | `ops_wbtest.mbt` | 10 项：元数据、广播、matmul、激活/softmax、conv、pool、norm、loss、no_grad、序列化 |
+| `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
+| `optim` | `optim_wbtest.mbt` | 7 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 |
+| `ir` | `ir_wbtest.mbt` | 5 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图 |
+| `examples` | `mlp.mbt`、`cnn.mbt` | 3 项：训练损失下降、CNN 推理、卷积核梯度 |
+
+`moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
+native / wasm / wasm-gc / js 四个目标下均为 34/34 通过，`--release` 复测通过。

@@ -1,0 +1,97 @@
+///|
+/// Fully connected layer `y = x W^T + b`.
+pub struct Linear {
+  weight : @tensor.Tensor
+  bias : @tensor.Tensor?
+  in_features : Int32
+  out_features : Int32
+}
+
+///|
+pub fn Linear::new(
+  in_features : Int32,
+  out_features : Int32,
+  bias~ : Bool = true,
+  seed~ : Int32 = -1,
+) -> Linear raise @core.TorchError {
+  let bound = 1.0 / in_features.to_double().sqrt()
+  let weight = @tensor.uniform(
+    [out_features, in_features],
+    -bound,
+    bound,
+    requires_grad=true,
+    seed~,
+  )
+  let b = if bias {
+    Some(
+      @tensor.uniform(
+        [out_features],
+        -bound,
+        bound,
+        requires_grad=true,
+        seed=if seed < 0 { -1 } else { seed + 1 },
+      ),
+    )
+  } else {
+    None
+  }
+  { weight, bias: b, in_features, out_features, }
+}
+
+///|
+pub fn Linear::apply(
+  self : Linear,
+  x : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  if x.rank() < 1 || x.shape[x.rank() - 1] != self.in_features {
+    raise @core.ShapeMismatch(
+      "Linear expects last dim \{self.in_features}, got \{@core.shape_to_str(x.shape)}",
+    )
+  }
+  let flat = x.reshape([-1, self.in_features])
+  let y = @ops.matmul(flat, self.weight.t())
+  let out = match self.bias {
+    Some(b) => @ops.add(y, b)
+    None => y
+  }
+  let out_shape = Array::make(x.rank(), 0)
+  for i in 0..<(x.rank() - 1) {
+    out_shape[i] = x.shape[i]
+  }
+  out_shape[x.rank() - 1] = self.out_features
+  out.reshape(out_shape)
+}
+
+///|
+pub fn Linear::weight(self : Linear) -> @tensor.Tensor {
+  self.weight
+}
+
+///|
+pub fn Linear::bias_tensor(self : Linear) -> @tensor.Tensor? {
+  self.bias
+}
+
+///|
+pub impl Module for Linear with fn forward(self, x) {
+  self.apply(x)
+}
+
+///|
+pub impl Module for Linear with fn parameters(self) {
+  match self.bias {
+    Some(b) => [self.weight, b]
+    None => [self.weight]
+  }
+}
+
+///|
+pub impl Module for Linear with fn set_training(self, flag) {
+  ignore(self)
+  ignore(flag)
+}
+
+///|
+pub impl Module for Linear with fn name(self) {
+  "Linear(\{self.in_features}, \{self.out_features})"
+}

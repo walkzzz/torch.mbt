@@ -1,0 +1,156 @@
+///|
+/// Stochastic gradient descent with optional momentum, weight decay and Nesterov.
+pub struct SGD {
+  params : Array[@tensor.Tensor]
+  mut lr : Double
+  momentum : Double
+  weight_decay : Double
+  nesterov : Bool
+  velocity : Array[Array[Double]]
+  mut steps : Int32
+}
+
+///|
+pub fn SGD::new(
+  params : Array[@tensor.Tensor],
+  lr : Double,
+  momentum~ : Double = 0.0,
+  weight_decay~ : Double = 0.0,
+  nesterov~ : Bool = false,
+) -> SGD raise @core.TorchError {
+  if lr <= 0.0 {
+    raise @core.InvalidArgument("SGD learning rate must be positive")
+  }
+  if momentum < 0.0 || momentum >= 1.0 {
+    raise @core.InvalidArgument("SGD momentum must be in [0, 1)")
+  }
+  if nesterov && momentum == 0.0 {
+    raise @core.InvalidArgument(
+      "Nesterov momentum requires a non-zero momentum",
+    )
+  }
+  let velocity : Array[Array[Double]] = []
+  for p in params {
+    velocity.push(Array::make(p.numel(), 0.0))
+  }
+  { params, lr, momentum, weight_decay, nesterov, velocity, steps: 0, }
+}
+
+///|
+pub fn SGD::learning_rate(self : SGD) -> Double {
+  self.lr
+}
+
+///|
+pub fn SGD::set_learning_rate(
+  self : SGD,
+  lr : Double,
+) -> Unit raise @core.TorchError {
+  if lr <= 0.0 {
+    raise @core.InvalidArgument("SGD learning rate must be positive")
+  }
+  self.lr = lr
+}
+
+///|
+pub fn SGD::zero_grad(self : SGD) -> Unit {
+  for p in self.params {
+    p.zero_grad()
+  }
+}
+
+///|
+pub fn SGD::step(self : SGD) -> Unit {
+  self.steps = self.steps + 1
+  for pi in 0..<self.params.length() {
+    let p = self.params[pi]
+    match p.grad {
+      None => ()
+      Some(g) => {
+        let vel = self.velocity[pi]
+        for i in 0..<p.numel() {
+          let mut grad = g[i]
+          if self.weight_decay != 0.0 {
+            grad = grad + self.weight_decay * p.data[i]
+          }
+          if self.momentum != 0.0 {
+            vel[i] = self.momentum * vel[i] + grad
+            grad = if self.nesterov {
+              grad + self.momentum * vel[i]
+            } else {
+              vel[i]
+            }
+          }
+          p.data[i] = p.dtype.cast_value(p.data[i] - self.lr * grad)
+        }
+      }
+    }
+  }
+}
+
+///|
+/// Sum of squares of a tensor, the canonical convex test objective.
+pub fn quadratic_loss(
+  w : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  @ops.mul(w, w)
+}
+
+///|
+/// Scales gradients in place so that their global L2 norm is at most `max_norm`.
+pub fn clip_grad_norm(
+  params : Array[@tensor.Tensor],
+  max_norm : Double,
+) -> Double raise @core.TorchError {
+  if max_norm <= 0.0 {
+    raise @core.InvalidArgument("clip_grad_norm requires a positive max_norm")
+  }
+  let mut total = 0.0
+  for p in params {
+    match p.grad {
+      Some(g) =>
+        for v in g {
+          total = total + v * v
+        }
+      None => ()
+    }
+  }
+  let norm = total.sqrt()
+  if norm > max_norm {
+    let scale = max_norm / (norm + 1.0e-6)
+    for p in params {
+      match p.grad {
+        Some(g) =>
+          for i in 0..<g.length() {
+            g[i] = g[i] * scale
+          }
+        None => ()
+      }
+    }
+  }
+  norm
+}
+
+///|
+/// Clamps every gradient element into `[-max_value, max_value]`.
+pub fn clip_grad_value(
+  params : Array[@tensor.Tensor],
+  max_value : Double,
+) -> Unit raise @core.TorchError {
+  if max_value <= 0.0 {
+    raise @core.InvalidArgument("clip_grad_value requires a positive max_value")
+  }
+  for p in params {
+    match p.grad {
+      Some(g) =>
+        for i in 0..<g.length() {
+          if g[i] > max_value {
+            g[i] = max_value
+          } else if g[i] < -max_value {
+            g[i] = -max_value
+          }
+        }
+      None => ()
+    }
+  }
+}

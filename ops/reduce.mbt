@@ -1,0 +1,135 @@
+///|
+/// Sum of all elements, as a rank-0 tensor.
+pub fn sum(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  let out = @tensor.tracked_output([t.sum_all()], [], t.dtype, t.device, [t], fn(
+    g,
+  ) {
+    @tensor.acc_grad(t, Array::make(t.numel(), g[0]))
+  })
+  out
+}
+
+///|
+/// Mean of all elements, as a rank-0 tensor.
+pub fn mean(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  let n = t.numel()
+  @tensor.tracked_output(
+    [t.sum_all() / n.to_double()],
+    [],
+    t.dtype,
+    t.device,
+    [t],
+    fn(g) { @tensor.acc_grad(t, Array::make(n, g[0] / n.to_double())) },
+  )
+}
+
+///|
+fn reduced_shape(
+  shape : Array[Int32],
+  dim : Int32,
+  keepdim : Bool,
+) -> Array[Int32] {
+  let out = []
+  for i, d in shape {
+    if i == dim {
+      if keepdim {
+        out.push(1)
+      }
+    } else {
+      out.push(d)
+    }
+  }
+  out
+}
+
+///|
+/// Sum along one dimension.
+pub fn sum_dim(
+  t : @tensor.Tensor,
+  dim : Int32,
+  keepdim~ : Bool = false,
+) -> @tensor.Tensor raise @core.TorchError {
+  let d = resolve_dim(dim, t.rank())
+  let out_shape = reduced_shape(t.shape, d, keepdim)
+  let out_strides = @core.contiguous_strides(out_shape)
+  let n = t.numel()
+  let data = Array::make(numel_of(out_shape), 0.0)
+  let out_map = Array::make(n, 0)
+  let mut flat = 0
+  while flat < n {
+    let coords = coords_of(flat, t.shape, t.strides)
+    let mut o = 0
+    if keepdim {
+      let mut od = 0
+      while od < out_shape.length() {
+        let c = if od == d { 0 } else { coords[od] }
+        o = o + c * out_strides[od]
+        od = od + 1
+      }
+    } else {
+      let mut od = 0
+      let mut di = 0
+      while di < t.shape.length() {
+        if di != d {
+          o = o + coords[di] * out_strides[od]
+          od = od + 1
+        }
+        di = di + 1
+      }
+    }
+    out_map[flat] = o
+    data[o] = data[o] + t.data[flat]
+    flat = flat + 1
+  }
+  @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
+    let gt = Array::make(n, 0.0)
+    for i in 0..<n {
+      gt[i] = g[out_map[i]]
+    }
+    @tensor.acc_grad(t, gt)
+  })
+}
+
+///|
+/// Mean along one dimension.
+pub fn mean_dim(
+  t : @tensor.Tensor,
+  dim : Int32,
+  keepdim~ : Bool = false,
+) -> @tensor.Tensor raise @core.TorchError {
+  let d = resolve_dim(dim, t.rank())
+  let count = t.shape[d].to_double()
+  let summed = sum_dim(t, d, keepdim~)
+  div_scalar(summed, count)
+}
+
+///|
+/// Global maximum as a rank-0 tensor (no gradient).
+pub fn max(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  @tensor.Tensor::from_data([t.max_value()], [], dtype=t.dtype, device=t.device)
+}
+
+///|
+/// Global minimum as a rank-0 tensor (no gradient).
+pub fn min(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  @tensor.Tensor::from_data([t.min_value()], [], dtype=t.dtype, device=t.device)
+}
+
+///|
+/// Index of the global maximum, as a rank-0 tensor.
+pub fn argmax(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  let mut best = 0
+  let mut best_v = t.data[0]
+  for i in 0..<t.data.length() {
+    if t.data[i] > best_v {
+      best_v = t.data[i]
+      best = i
+    }
+  }
+  @tensor.Tensor::from_data(
+    [best.to_double()],
+    [],
+    dtype=t.dtype,
+    device=t.device,
+  )
+}

@@ -1,0 +1,129 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/torch/nn"
+
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/tensor",
+}
+
+// Values
+pub fn count_parameters(&Module) -> Int32
+
+pub fn zeros_grad(&Module) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct BatchNorm2d {
+  gamma : @tensor.Tensor
+  beta : @tensor.Tensor
+  running_mean : @tensor.Tensor
+  running_var : @tensor.Tensor
+  eps : Double
+  momentum : Double
+  mut training : Bool
+}
+pub fn BatchNorm2d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn BatchNorm2d::new(Int32, eps? : Double, momentum? : Double) -> Self raise @core.TorchError
+pub fn BatchNorm2d::train(Self, Bool) -> Unit
+pub impl Module for BatchNorm2d
+
+pub struct Conv2d {
+  weight : @tensor.Tensor
+  bias : @tensor.Tensor?
+  stride : Int32
+  padding : Int32
+}
+pub fn Conv2d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn Conv2d::new(Int32, Int32, Int32, stride? : Int32, padding? : Int32, bias? : Bool, seed? : Int32) -> Self raise @core.TorchError
+pub impl Module for Conv2d
+
+pub struct Dropout {
+  p : Double
+  mut training : Bool
+}
+pub fn Dropout::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn Dropout::new(Double) -> Self raise @core.TorchError
+pub fn Dropout::train(Self, Bool) -> Unit
+pub impl Module for Dropout
+
+pub struct Embedding {
+  weight : @tensor.Tensor
+  num_embeddings : Int32
+  dim : Int32
+}
+pub fn Embedding::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn Embedding::new(Int32, Int32, seed? : Int32) -> Self raise @core.TorchError
+pub impl Module for Embedding
+
+pub struct Flatten {
+  start_dim : Int32
+}
+pub fn Flatten::new(start_dim? : Int32) -> Self
+pub impl Module for Flatten
+
+pub struct LayerNorm {
+  gamma : @tensor.Tensor
+  beta : @tensor.Tensor
+  eps : Double
+}
+pub fn LayerNorm::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn LayerNorm::new(Int32, eps? : Double) -> Self raise @core.TorchError
+pub impl Module for LayerNorm
+
+pub struct Linear {
+  weight : @tensor.Tensor
+  bias : @tensor.Tensor?
+  in_features : Int32
+  out_features : Int32
+}
+pub fn Linear::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn Linear::bias_tensor(Self) -> @tensor.Tensor?
+pub fn Linear::new(Int32, Int32, bias? : Bool, seed? : Int32) -> Self raise @core.TorchError
+pub fn Linear::weight(Self) -> @tensor.Tensor
+pub impl Module for Linear
+
+pub struct ReLU {
+  placeholder : Unit
+}
+pub fn ReLU::new() -> Self
+pub impl Module for ReLU
+
+pub struct Sequential {
+  modules : Array[&Module]
+}
+pub fn Sequential::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn Sequential::describe(Self) -> String
+pub fn Sequential::length(Self) -> Int32
+pub fn Sequential::new(Array[&Module]) -> Self
+pub fn Sequential::params(Self) -> Array[@tensor.Tensor]
+pub fn Sequential::push(Self, &Module) -> Unit
+pub impl Module for Sequential
+
+pub struct Sigmoid {
+  placeholder : Unit
+}
+pub fn Sigmoid::new() -> Self
+pub impl Module for Sigmoid
+
+pub struct SoftmaxLayer {
+  dim : Int32
+}
+pub fn SoftmaxLayer::new(dim? : Int32) -> Self
+pub impl Module for SoftmaxLayer
+
+pub struct Tanh {
+  placeholder : Unit
+}
+pub fn Tanh::new() -> Self
+pub impl Module for Tanh
+
+// Type aliases
+
+// Traits
+pub trait Module {
+  fn forward(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+  fn parameters(Self) -> Array[@tensor.Tensor]
+  fn set_training(Self, Bool) -> Unit
+  fn name(Self) -> String
+}

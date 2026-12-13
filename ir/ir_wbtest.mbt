@@ -1,0 +1,149 @@
+///|
+/// Backend that supports nothing, used to test planner failure.
+struct NoBackend {
+  placeholder : Unit
+}
+
+///|
+fn NoBackend::new() -> NoBackend {
+  { placeholder: (), }
+}
+
+///|
+impl Backend for NoBackend with fn name(self) {
+  ignore(self.placeholder)
+  "none"
+}
+
+///|
+impl Backend for NoBackend with fn supports_op(self, op) {
+  ignore(self)
+  ignore(op)
+  false
+}
+
+///|
+impl Backend for NoBackend with fn estimate_cost(self, op, shape) {
+  ignore(self)
+  ignore(op)
+  ignore(shape)
+  0.0
+}
+
+///|
+impl Backend for NoBackend with fn lower(self, graph) {
+  ignore(self)
+  ignore(graph)
+  raise @core.BackendUnsupported("nothing supported")
+}
+
+///|
+fn allclose(
+  a : @tensor.Tensor,
+  b : @tensor.Tensor,
+  rtol : Double,
+  atol : Double,
+) -> Bool {
+  if a.shape != b.shape {
+    return false
+  }
+  for i in 0..<a.data.length() {
+    let diff = (a.data[i] - b.data[i]).abs()
+    if diff > atol + rtol * b.data[i].abs() {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Minimal MLP graph: matmul -> add -> relu -> matmul -> add.
+fn mlp_graph() -> Graph raise @core.TorchError {
+  let g = Graph::new(5)
+  let h = g.add_node(MatMul, [0, 1], [2, 4])
+  let h2 = g.add_node(Add, [h, 2], [2, 4])
+  let a = g.add_node(Relu, [h2], [2, 4])
+  let o = g.add_node(MatMul, [a, 3], [2, 2])
+  let y = g.add_node(Add, [o, 4], [2, 2])
+  g.set_outputs([y])
+  g
+}
+
+///|
+test "ir executes an mlp like eager ops" {
+  let g = mlp_graph()
+  assert_eq(g.size(), 5)
+  let x = @tensor.randn([2, 3], seed=21)
+  let w1 = @tensor.randn([3, 4], seed=22)
+  let b1 = @tensor.randn([4], seed=23)
+  let w2 = @tensor.randn([4, 2], seed=24)
+  let b2 = @tensor.randn([2], seed=25)
+  let outs = execute(g, [x, w1, b1, w2, b2])
+  assert_eq(outs.length(), 1)
+  let eager = @ops.add(
+    @ops.matmul(@ops.relu(@ops.add(@ops.matmul(x, w1), b1)), w2),
+    b2,
+  )
+  assert_true(allclose(outs[0], eager, 1.0e-6, 1.0e-7))
+}
+
+///|
+test "backend selection splits conv from elementwise" {
+  let g = Graph::new(6)
+  let conv = g.add_node(Conv2d, [0, 1, 2], [1, 3, 5, 5], attrs=[1.0, 1.0])
+  let relu = g.add_node(Relu, [conv], [1, 3, 5, 5])
+  let pooled = g.add_node(MaxPool2d, [relu], [1, 3, 2, 2], attrs=[2.0, 2.0])
+  let flat = g.add_node(Reshape, [pooled], [1, 12], attrs=[1.0, 12.0])
+  g.set_outputs([flat])
+  let backends : Array[&Backend] = [CpuRefBackend::new(), WasmBackend::new()]
+  let p = plan(g, backends)
+  // Conv2d and MaxPool2d are not in the wasm subset; relu is.
+  assert_eq(p.backend_of(0), "cpu-ref")
+  assert_eq(p.backend_of(1), "wasm")
+  assert_true(p.segments().length() >= 2)
+  assert_true(p.boundary_copies() >= 1)
+  let text = p.describe()
+  assert_true(text.contains("boundary_copies"))
+}
+
+///|
+test "planner rejects graphs no backend can run" {
+  let g = Graph::new(1)
+  let y = g.add_node(Neg, [0], [2])
+  g.set_outputs([y])
+  let backends : Array[&Backend] = [NoBackend::new()]
+  let mut failed = false
+  ignore(plan(g, backends)) catch {
+    _ => failed = true
+  }
+  assert_true(failed)
+}
+
+///|
+test "f16 and f32 executions agree within tolerance" {
+  let g = mlp_graph()
+  let x32 = @tensor.randn([2, 3], dtype=@core.DType::F32, seed=31)
+  let w1 = @tensor.randn([3, 4], dtype=@core.DType::F32, seed=32)
+  let b1 = @tensor.randn([4], dtype=@core.DType::F32, seed=33)
+  let w2 = @tensor.randn([4, 2], dtype=@core.DType::F32, seed=34)
+  let b2 = @tensor.randn([2], dtype=@core.DType::F32, seed=35)
+  let hi = execute(g, [x32, w1, b1, w2, b2], dtype=@core.DType::F32)
+  let lo = execute(g, [x32, w1, b1, w2, b2], dtype=@core.DType::F16)
+  // Requirement matrix: F16 rtol 1e-2, atol 1e-3.
+  assert_true(allclose(lo[0], hi[0], 1.0e-2, 1.0e-3))
+}
+
+///|
+test "graph rejects malformed nodes" {
+  let g = Graph::new(2)
+  let mut arity_failed = false
+  ignore(g.add_node(MatMul, [0], [2, 2])) catch {
+    _ => arity_failed = true
+  }
+  assert_true(arity_failed)
+  let mut shape_failed = false
+  ignore(g.add_node(Neg, [0], [-1])) catch {
+    _ => shape_failed = true
+  }
+  assert_true(shape_failed)
+}

@@ -1,0 +1,158 @@
+///|
+/// Batch normalization for 4-D inputs with running statistics.
+pub struct BatchNorm2d {
+  gamma : @tensor.Tensor
+  beta : @tensor.Tensor
+  running_mean : @tensor.Tensor
+  running_var : @tensor.Tensor
+  eps : Double
+  momentum : Double
+  mut training : Bool
+}
+
+///|
+pub fn BatchNorm2d::new(
+  num_features : Int32,
+  eps~ : Double = 1.0e-5,
+  momentum~ : Double = 0.1,
+) -> BatchNorm2d raise @core.TorchError {
+  {
+    gamma: @tensor.ones([num_features], requires_grad=true),
+    beta: @tensor.zeros([num_features], requires_grad=true),
+    running_mean: @tensor.zeros([num_features]),
+    running_var: @tensor.ones([num_features]),
+    eps,
+    momentum,
+    training: true,
+  }
+}
+
+///|
+pub fn BatchNorm2d::train(self : BatchNorm2d, flag : Bool) -> Unit {
+  self.training = flag
+}
+
+///|
+pub fn BatchNorm2d::apply(
+  self : BatchNorm2d,
+  x : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  if self.training {
+    let y = @ops.batch_norm(x, self.gamma, self.beta, eps=self.eps)
+    self.update_running(x)
+    y
+  } else {
+    let c = x.shape[1]
+    let rm = self.running_mean.reshape([1, c, 1, 1])
+    let rv = self.running_var.reshape([1, c, 1, 1])
+    let gamma = self.gamma.reshape([1, c, 1, 1])
+    let beta = self.beta.reshape([1, c, 1, 1])
+    let centered = @ops.sub(x, rm)
+    let denom = @ops.sqrt(@ops.add_scalar(rv, self.eps))
+    let normed = @ops.div(centered, denom)
+    @ops.add(@ops.mul(normed, gamma), beta)
+  }
+}
+
+///|
+fn BatchNorm2d::update_running(self : BatchNorm2d, x : @tensor.Tensor) -> Unit {
+  let c = x.shape[1]
+  let n = x.shape[0]
+  let hw = x.shape[2] * x.shape[3]
+  let count = n * hw
+  for ci in 0..<c {
+    let mut sum = 0.0
+    for ni in 0..<n {
+      for i in 0..<hw {
+        sum = sum + x.data[(ni * c + ci) * hw + i]
+      }
+    }
+    let mu = sum / count.to_double()
+    let mut acc = 0.0
+    for ni in 0..<n {
+      for i in 0..<hw {
+        let d = x.data[(ni * c + ci) * hw + i] - mu
+        acc = acc + d * d
+      }
+    }
+    let variance = acc / count.to_double()
+    self.running_mean.data[ci] = self.running_mean.dtype.cast_value(
+      (1.0 - self.momentum) * self.running_mean.data[ci] + self.momentum * mu,
+    )
+    self.running_var.data[ci] = self.running_var.dtype.cast_value(
+      (1.0 - self.momentum) * self.running_var.data[ci] +
+      self.momentum * variance,
+    )
+  }
+}
+
+///|
+pub impl Module for BatchNorm2d with fn forward(self, x) {
+  self.apply(x)
+}
+
+///|
+pub impl Module for BatchNorm2d with fn parameters(self) {
+  [self.gamma, self.beta]
+}
+
+///|
+pub impl Module for BatchNorm2d with fn set_training(self, flag) {
+  self.training = flag
+}
+
+///|
+pub impl Module for BatchNorm2d with fn name(self) {
+  ignore(self)
+  "BatchNorm2d"
+}
+
+///|
+/// Layer normalization over the last dimension.
+pub struct LayerNorm {
+  gamma : @tensor.Tensor
+  beta : @tensor.Tensor
+  eps : Double
+}
+
+///|
+pub fn LayerNorm::new(
+  normalized_shape : Int32,
+  eps~ : Double = 1.0e-5,
+) -> LayerNorm raise @core.TorchError {
+  {
+    gamma: @tensor.ones([normalized_shape], requires_grad=true),
+    beta: @tensor.zeros([normalized_shape], requires_grad=true),
+    eps,
+  }
+}
+
+///|
+pub fn LayerNorm::apply(
+  self : LayerNorm,
+  x : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  @ops.layer_norm(x, self.gamma, self.beta, eps=self.eps)
+}
+
+///|
+pub impl Module for LayerNorm with fn forward(self, x) {
+  self.apply(x)
+}
+
+///|
+pub impl Module for LayerNorm with fn parameters(self) {
+  [self.gamma, self.beta]
+}
+
+///|
+pub impl Module for LayerNorm with fn set_training(self, flag) {
+  ignore(self)
+  ignore(flag)
+}
+
+///|
+pub impl Module for LayerNorm with fn name(self) {
+  ignore(self)
+  "LayerNorm"
+}

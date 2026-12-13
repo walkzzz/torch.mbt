@@ -1,0 +1,197 @@
+///|
+fn numel_of(shape : Array[Int32]) -> Int32 {
+  let mut n = 1
+  for d in shape {
+    n = n * d
+  }
+  n
+}
+
+///|
+/// Reshape with PyTorch `-1` inference. The result shares the input buffer and
+/// stays linked to the autograd graph.
+pub fn Tensor::reshape(
+  self : Tensor,
+  shape : Array[Int32],
+) -> Tensor raise @core.TorchError {
+  let target = shape.copy()
+  let mut infer_at = -1
+  let mut known = 1
+  for i, d in target {
+    if d == -1 {
+      if infer_at >= 0 {
+        raise @core.InvalidArgument("only one dimension can be inferred")
+      }
+      infer_at = i
+    } else {
+      known = known * d
+    }
+  }
+  if infer_at >= 0 {
+    if known == 0 || self.numel() % known != 0 {
+      raise @core.ShapeMismatch(
+        "cannot infer shape \{@core.shape_to_str(shape)}",
+      )
+    }
+    target[infer_at] = self.numel() / known
+  }
+  if numel_of(target) != self.numel() {
+    raise @core.ShapeMismatch(
+      "cannot reshape \{@core.shape_to_str(self.shape)} into \{@core.shape_to_str(target)}",
+    )
+  }
+  tracked_output(self.data, target, self.dtype, self.device, [self], fn(g) {
+    acc_grad(self, g)
+  })
+}
+
+///|
+/// Flatten all dimensions into a single one.
+pub fn Tensor::flatten(self : Tensor) -> Tensor raise @core.TorchError {
+  self.reshape([self.numel()])
+}
+
+///|
+/// Flatten starting at `start`, keeping the leading dimensions.
+pub fn Tensor::flatten_from(
+  self : Tensor,
+  start : Int32,
+) -> Tensor raise @core.TorchError {
+  if start < 0 || start >= self.rank() {
+    raise @core.InvalidArgument("flatten start out of range")
+  }
+  let target = Array::make(start + 1, 0)
+  for i in 0..<start {
+    target[i] = self.shape[i]
+  }
+  let mut tail = 1
+  for i in start..<self.rank() {
+    tail = tail * self.shape[i]
+  }
+  target[start] = tail
+  self.reshape(target)
+}
+
+///|
+fn permute_data(
+  data : Array[Double],
+  shape : Array[Int32],
+  d0 : Int32,
+  d1 : Int32,
+) -> Array[Double] {
+  let rank = shape.length()
+  let out_shape = shape.copy()
+  out_shape[d0] = shape[d1]
+  out_shape[d1] = shape[d0]
+  let out_strides = @core.contiguous_strides(out_shape)
+  let in_strides = @core.contiguous_strides(shape)
+  let n = numel_of(shape)
+  let out = Array::make(n, 0.0)
+  let mut flat = 0
+  while flat < n {
+    let mut src = 0
+    let mut d = 0
+    while d < rank {
+      let dim = if d == d0 { d1 } else if d == d1 { d0 } else { d }
+      let coord = flat / out_strides[d] % out_shape[d]
+      src = src + coord * in_strides[dim]
+      d = d + 1
+    }
+    out[flat] = data[src]
+    flat = flat + 1
+  }
+  out
+}
+
+///|
+/// Swap two dimensions, materialising the permutation.
+pub fn Tensor::transpose(
+  self : Tensor,
+  d0 : Int32,
+  d1 : Int32,
+) -> Tensor raise @core.TorchError {
+  if d0 < 0 || d0 >= self.rank() || d1 < 0 || d1 >= self.rank() {
+    raise @core.InvalidArgument("transpose dimension out of range")
+  }
+  let out_shape = self.shape.copy()
+  out_shape[d0] = self.shape[d1]
+  out_shape[d1] = self.shape[d0]
+  let out = tracked_output(
+    permute_data(self.data, self.shape, d0, d1),
+    out_shape,
+    self.dtype,
+    self.device,
+    [self],
+    fn(g) { acc_grad(self, permute_data(g, out_shape, d0, d1)) },
+  )
+  out
+}
+
+///|
+/// Matrix transpose for rank-2 tensors.
+pub fn Tensor::t(self : Tensor) -> Tensor raise @core.TorchError {
+  if self.rank() != 2 {
+    raise @core.InvalidArgument("t() expects a rank-2 tensor")
+  }
+  self.transpose(0, 1)
+}
+
+///|
+/// Insert a size-1 dimension at `dim`.
+pub fn Tensor::unsqueeze(
+  self : Tensor,
+  dim : Int32,
+) -> Tensor raise @core.TorchError {
+  if dim < 0 || dim > self.rank() {
+    raise @core.InvalidArgument("unsqueeze dimension out of range")
+  }
+  let out_shape = Array::make(self.rank() + 1, 1)
+  for i in 0..<self.rank() {
+    let src = if i < dim { i } else { i + 1 }
+    out_shape[src] = self.shape[i]
+  }
+  self.reshape(out_shape)
+}
+
+///|
+/// Remove all size-1 dimensions.
+pub fn Tensor::squeeze(self : Tensor) -> Tensor raise @core.TorchError {
+  let dims = []
+  for d in self.shape {
+    if d != 1 {
+      dims.push(d)
+    }
+  }
+  self.reshape(dims)
+}
+
+///|
+/// Concatenate tensors along dimension 0.
+pub fn cat(tensors : Array[Tensor]) -> Tensor raise @core.TorchError {
+  if tensors.length() == 0 {
+    raise @core.InvalidArgument("cat expects at least one tensor")
+  }
+  let first = tensors[0]
+  let mut total = 0
+  for t in tensors {
+    if t.rank() != first.rank() {
+      raise @core.ShapeMismatch("cat requires equal ranks")
+    }
+    total = total + t.shape[0]
+  }
+  let out_shape = first.shape.copy()
+  out_shape[0] = total
+  let mut offset = 0
+  let chunk = first.numel() /
+    (if first.shape[0] == 0 { 1 } else { first.shape[0] })
+  let data = Array::make(numel_of(out_shape), 0.0)
+  for t in tensors {
+    let mut i = 0
+    while i < t.data.length() {
+      data[offset + i] = t.data[i]
+      i = i + 1
+    }
+    offset = offset + chunk * t.shape[0]
+  }
+  Tensor::from_data(data, out_shape, dtype=first.dtype, device=first.device)
+}

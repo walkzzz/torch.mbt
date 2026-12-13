@@ -1,0 +1,184 @@
+///|
+/// Create a tensor filled with zeros.
+pub fn zeros(
+  shape : Array[Int32],
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+  requires_grad~ : Bool = false,
+) -> Tensor raise @core.TorchError {
+  Tensor::from_data(
+    Array::make(@core.numel(shape), 0.0),
+    shape,
+    dtype~,
+    device~,
+    requires_grad~,
+  )
+}
+
+///|
+pub fn ones(
+  shape : Array[Int32],
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+  requires_grad~ : Bool = false,
+) -> Tensor raise @core.TorchError {
+  Tensor::from_data(
+    Array::make(@core.numel(shape), 1.0),
+    shape,
+    dtype~,
+    device~,
+    requires_grad~,
+  )
+}
+
+///|
+pub fn full(
+  shape : Array[Int32],
+  value : Double,
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+  requires_grad~ : Bool = false,
+) -> Tensor raise @core.TorchError {
+  Tensor::from_data(
+    Array::make(@core.numel(shape), value),
+    shape,
+    dtype~,
+    device~,
+    requires_grad~,
+  )
+}
+
+///|
+/// Half-open range `[start, end)` with a positive `step`.
+pub fn arange(
+  start : Double,
+  end : Double,
+  step~ : Double = 1.0,
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+) -> Tensor raise @core.TorchError {
+  if step <= 0.0 {
+    raise @core.InvalidArgument("arange step must be positive")
+  }
+  let n = @math.ceil((end - start) / step).to_int()
+  let count = if n < 0 { 0 } else { n }
+  let data = Array::make(count, 0.0)
+  for i in 0..<count {
+    data[i] = start + step * i.to_double()
+  }
+  Tensor::from_data(data, [count], dtype~, device~)
+}
+
+///|
+/// 1-D identity-like tensor with ones on the diagonal.
+pub fn eye(
+  n : Int32,
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+) -> Tensor raise @core.TorchError {
+  let t = zeros([n, n], dtype~, device~)
+  for i in 0..<n {
+    t.data[i * n + i] = t.dtype.cast_value(1.0)
+  }
+  t
+}
+
+///|
+/// Scalar (rank-0) tensor.
+pub fn scalar(
+  value : Double,
+  dtype~ : @core.DType = @core.F32,
+  requires_grad~ : Bool = false,
+) -> Tensor raise @core.TorchError {
+  Tensor::from_data([value], [], dtype~, requires_grad~)
+}
+
+///|
+/// Deterministic 32-byte seed derived from an integer.
+fn seed_bytes(seed : Int32) -> Bytes {
+  let prefix = "mtorch-seed-"
+  let digits = (seed % 100000000).to_string()
+  let used = prefix.length() + digits.length()
+  let mut pad = 32 - used
+  if pad < 0 {
+    pad = 0
+  }
+  let buf = StringBuilder()
+  buf.write_string(prefix)
+  buf.write_string(digits)
+  for _ in 0..<pad {
+    buf.write_string(".")
+  }
+  @utf8.encode(buf.to_string())
+}
+
+///|
+fn new_rand(seed : Int32) -> @random.Rand {
+  if seed < 0 {
+    @random.Rand::chacha8()
+  } else {
+    @random.Rand::chacha8(seed=seed_bytes(seed))
+  }
+}
+
+///|
+/// Uniform samples in [0, 1).
+pub fn rand(
+  shape : Array[Int32],
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+  seed~ : Int32 = -1,
+) -> Tensor raise @core.TorchError {
+  let n = @core.numel(shape)
+  let rng = new_rand(seed)
+  let data = Array::make(n, 0.0)
+  for i in 0..<n {
+    data[i] = rng.double(min=0.0, max=1.0)
+  }
+  Tensor::from_data(data, shape, dtype~, device~)
+}
+
+///|
+/// Standard normal samples via the Box-Muller transform.
+pub fn randn(
+  shape : Array[Int32],
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+  requires_grad~ : Bool = false,
+  seed~ : Int32 = -1,
+) -> Tensor raise @core.TorchError {
+  let n = @core.numel(shape)
+  let rng = new_rand(seed)
+  let data = Array::make(n, 0.0)
+  let mut i = 0
+  while i < n {
+    let u1 = rng.double(min=0.0, max=1.0).max(1.0e-12)
+    let u2 = rng.double(min=0.0, max=1.0)
+    let r = (-2.0 * @math.ln(u1)).sqrt()
+    data[i] = r * @math.cos(2.0 * @math.PI * u2)
+    if i + 1 < n {
+      data[i + 1] = r * @math.sin(2.0 * @math.PI * u2)
+    }
+    i = i + 2
+  }
+  Tensor::from_data(data, shape, dtype~, device~, requires_grad~)
+}
+
+///|
+/// Uniform samples in [low, high).
+pub fn uniform(
+  shape : Array[Int32],
+  low : Double,
+  high : Double,
+  dtype~ : @core.DType = @core.F32,
+  requires_grad~ : Bool = false,
+  seed~ : Int32 = -1,
+) -> Tensor raise @core.TorchError {
+  let n = @core.numel(shape)
+  let rng = new_rand(seed)
+  let data = Array::make(n, 0.0)
+  for i in 0..<n {
+    data[i] = rng.double(min=low, max=high)
+  }
+  Tensor::from_data(data, shape, dtype~, requires_grad~)
+}

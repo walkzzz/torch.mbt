@@ -1,0 +1,7 @@
+// Package `optim` provides SGD, Adam and AdamW optimizers for `tensor` values.
+import {
+  "moonbitlang/core/math",
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}

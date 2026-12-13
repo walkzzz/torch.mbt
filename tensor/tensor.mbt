@@ -1,0 +1,285 @@
+///|
+/// A dense n-dimensional array.
+///
+/// V0.1 keeps a row-major `data` buffer per tensor and materialises views, so
+/// every kernel can assume contiguity. `strides` is kept as metadata and is
+/// always the contiguous stride vector of `shape`.
+///
+/// Autograd is expressed with `grad_fn` closures: an output tensor records its
+/// input tensors in `parents` and a closure that pushes gradients into them.
+/// `backward` walks this DAG in reverse topological order.
+pub struct Tensor {
+  id : Int32
+  shape : Array[Int32]
+  strides : Array[Int32]
+  data : Array[Double]
+  dtype : @core.DType
+  device : @core.Device
+  mut requires_grad : Bool
+  mut grad : Array[Double]?
+  mut grad_fn : ((Array[Double]) -> Unit)?
+  mut parents : Array[Tensor]
+  mut name : String
+}
+
+///|
+pub fn Tensor::from_data(
+  data : Array[Double],
+  shape : Array[Int32],
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+  requires_grad~ : Bool = false,
+) -> Tensor raise @core.TorchError {
+  let n = @core.numel(shape)
+  if data.length() != n {
+    raise @core.ShapeMismatch(
+      "data length \{data.length()} does not match shape \{@core.shape_to_str(shape)} (= \{n})",
+    )
+  }
+  let buf = Array::make(n, 0.0)
+  for i, v in data {
+    buf[i] = dtype.cast_value(v)
+  }
+  {
+    id: @core.fresh_id(),
+    shape: shape.copy(),
+    strides: @core.contiguous_strides(shape),
+    data: buf,
+    dtype,
+    device,
+    requires_grad,
+    grad: None,
+    grad_fn: None,
+    parents: [],
+    name: "",
+  }
+}
+
+///|
+/// Build a tensor from an existing buffer without copying. The buffer is
+/// assumed to already respect `dtype` precision.
+pub fn Tensor::from_buffer(
+  data : Array[Double],
+  shape : Array[Int32],
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+  requires_grad~ : Bool = false,
+) -> Tensor raise @core.TorchError {
+  let n = @core.numel(shape)
+  if data.length() != n {
+    raise @core.ShapeMismatch("buffer length \{data.length()} != numel \{n}")
+  }
+  {
+    id: @core.fresh_id(),
+    shape: shape.copy(),
+    strides: @core.contiguous_strides(shape),
+    data,
+    dtype,
+    device,
+    requires_grad,
+    grad: None,
+    grad_fn: None,
+    parents: [],
+    name: "",
+  }
+}
+
+///|
+pub fn Tensor::numel(self : Tensor) -> Int32 {
+  let mut n = 1
+  for d in self.shape {
+    n = n * d
+  }
+  n
+}
+
+///|
+pub fn Tensor::rank(self : Tensor) -> Int32 {
+  self.shape.length()
+}
+
+///|
+pub fn Tensor::is_contiguous(self : Tensor) -> Bool {
+  self.strides == @core.contiguous_strides(self.shape)
+}
+
+///|
+pub fn Tensor::set_name(self : Tensor, name : String) -> Tensor {
+  self.name = name
+  self
+}
+
+///|
+pub fn Tensor::requires_grad_(self : Tensor, flag : Bool) -> Tensor {
+  self.requires_grad = flag
+  self
+}
+
+///|
+/// Flat offset of a multi-index, honouring strides and bounds checking.
+pub fn Tensor::flat_index(
+  self : Tensor,
+  index : Array[Int32],
+) -> Int32 raise @core.TorchError {
+  if index.length() != self.rank() {
+    raise @core.IndexOutOfBounds(
+      "expected \{self.rank()} indices, got \{index.length()}",
+    )
+  }
+  let mut offset = 0
+  let mut d = 0
+  while d < index.length() {
+    let i = index[d]
+    if i < 0 || i >= self.shape[d] {
+      raise @core.IndexOutOfBounds(
+        "index \{i} out of range for dim \{d} of size \{self.shape[d]}",
+      )
+    }
+    offset = offset + i * self.strides[d]
+    d = d + 1
+  }
+  offset
+}
+
+///|
+pub fn Tensor::at(
+  self : Tensor,
+  index : Array[Int32],
+) -> Double raise @core.TorchError {
+  self.data[self.flat_index(index)]
+}
+
+///|
+pub fn Tensor::set_at(
+  self : Tensor,
+  index : Array[Int32],
+  value : Double,
+) -> Unit raise @core.TorchError {
+  let offset = self.flat_index(index)
+  self.data[offset] = self.dtype.cast_value(value)
+}
+
+///|
+pub fn Tensor::get1(self : Tensor, i : Int32) -> Double raise @core.TorchError {
+  self.at([i])
+}
+
+///|
+pub fn Tensor::get2(
+  self : Tensor,
+  i : Int32,
+  j : Int32,
+) -> Double raise @core.TorchError {
+  self.at([i, j])
+}
+
+///|
+pub fn Tensor::max_value(self : Tensor) -> Double {
+  let mut m = self.data[0]
+  for v in self.data {
+    if v > m {
+      m = v
+    }
+  }
+  m
+}
+
+///|
+pub fn Tensor::min_value(self : Tensor) -> Double {
+  let mut m = self.data[0]
+  for v in self.data {
+    if v < m {
+      m = v
+    }
+  }
+  m
+}
+
+///|
+pub fn Tensor::sum_all(self : Tensor) -> Double {
+  let mut s = 0.0
+  for v in self.data {
+    s = s + v
+  }
+  s
+}
+
+///|
+/// Total elementwise L2 distance to `other`, used by tests and benchmarks.
+pub fn Tensor::l2_distance(
+  self : Tensor,
+  other : Tensor,
+) -> Double raise @core.TorchError {
+  if self.shape != other.shape {
+    raise @core.ShapeMismatch("l2_distance requires equal shapes")
+  }
+  let mut acc = 0.0
+  let mut i = 0
+  while i < self.data.length() {
+    let d = self.data[i] - other.data[i]
+    acc = acc + d * d
+    i = i + 1
+  }
+  acc.sqrt()
+}
+
+///|
+/// Materialise a contiguous copy. V0.1 tensors are always contiguous, so this
+/// is a plain clone used to detach storage when needed.
+pub fn Tensor::contiguous(self : Tensor) -> Tensor raise @core.TorchError {
+  Tensor::from_data(
+    self.data.copy(),
+    self.shape,
+    dtype=self.dtype,
+    device=self.device,
+  )
+}
+
+///|
+/// Detach from the autograd graph, sharing the underlying buffer.
+pub fn Tensor::detach(self : Tensor) -> Tensor {
+  {
+    id: @core.fresh_id(),
+    shape: self.shape.copy(),
+    strides: self.strides.copy(),
+    data: self.data,
+    dtype: self.dtype,
+    device: self.device,
+    requires_grad: false,
+    grad: None,
+    grad_fn: None,
+    parents: [],
+    name: self.name,
+  }
+}
+
+///|
+/// Copy a tensor to another device, preserving values and autograd linkage.
+pub fn Tensor::to(
+  self : Tensor,
+  device : @core.Device,
+) -> Tensor raise @core.TorchError {
+  let out = Tensor::from_data(
+    self.data.copy(),
+    self.shape,
+    dtype=self.dtype,
+    device~,
+    requires_grad=self.requires_grad && @core.is_grad_enabled(),
+  )
+  out.parents = [self]
+  out.grad_fn = Some(fn(g) { acc_grad(self, g) })
+  out
+}
+
+///|
+pub fn Tensor::copy(self : Tensor) -> Tensor raise @core.TorchError {
+  let out = Tensor::from_data(
+    self.data.copy(),
+    self.shape,
+    dtype=self.dtype,
+    device=self.device,
+    requires_grad=self.requires_grad,
+  )
+  out.name = self.name
+  out
+}

@@ -1,0 +1,10 @@
+// Executable entry point for the MTorch demo.
+import {
+  "walkzzz/torch/examples",
+  "walkzzz/torch/ir",
+  "walkzzz/torch/nn",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

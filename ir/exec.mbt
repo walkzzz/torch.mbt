@@ -1,0 +1,122 @@
+///|
+/// Interprets a graph with eager `ops` kernels. `dtype` controls the precision of
+/// every intermediate value, which is how the tests emulate a lower-precision
+/// device: the arithmetic runs on the host but each result is rounded to `dtype`.
+pub fn execute(
+  graph : Graph,
+  inputs : Array[@tensor.Tensor],
+  dtype~ : @core.DType = @core.F32,
+) -> Array[@tensor.Tensor] raise @core.TorchError {
+  let n_inputs = graph.input_count()
+  if inputs.length() != n_inputs {
+    raise @core.InvalidArgument(
+      "graph expects \{n_inputs} inputs, got \{inputs.length()}",
+    )
+  }
+  let nodes = graph.nodes()
+  let values : Array[@tensor.Tensor] = []
+  for t in inputs {
+    values.push(cast_to(t, dtype))
+  }
+  for n in nodes {
+    let args : Array[@tensor.Tensor] = []
+    for idx in n.inputs {
+      args.push(values[idx])
+    }
+    let raw = eval_node(n, args)
+    values.push(cast_to(raw, dtype))
+  }
+  let outs : Array[@tensor.Tensor] = []
+  let outputs = graph.outputs()
+  if outputs.length() == 0 {
+    // Default: the last node is the graph output.
+    outs.push(values[values.length() - 1])
+  } else {
+    for id in outputs {
+      outs.push(values[id])
+    }
+  }
+  outs
+}
+
+///|
+fn cast_to(
+  t : @tensor.Tensor,
+  dtype : @core.DType,
+) -> @tensor.Tensor raise @core.TorchError {
+  if t.dtype == dtype {
+    return t
+  }
+  let data : Array[Double] = []
+  for v in t.data {
+    data.push(dtype.cast_value(v))
+  }
+  @tensor.Tensor::from_buffer(data, t.shape, dtype~, device=t.device)
+}
+
+///|
+fn attr(attrs : Array[Double], index : Int32, fallback : Double) -> Double {
+  if index < attrs.length() {
+    attrs[index]
+  } else {
+    fallback
+  }
+}
+
+///|
+fn eval_node(
+  n : Node,
+  args : Array[@tensor.Tensor],
+) -> @tensor.Tensor raise @core.TorchError {
+  match n.op {
+    Add => @ops.add(args[0], args[1])
+    Sub => @ops.sub(args[0], args[1])
+    Mul => @ops.mul(args[0], args[1])
+    Div => @ops.div(args[0], args[1])
+    Neg => @ops.neg(args[0])
+    MatMul => @ops.matmul(args[0], args[1])
+    Relu => @ops.relu(args[0])
+    Sigmoid => @ops.sigmoid(args[0])
+    Tanh => @ops.tanh(args[0])
+    Softmax => @ops.softmax(args[0], dim=attr(n.attrs, 0, -1.0).to_int())
+    Sum => @ops.sum(args[0])
+    DimMean =>
+      @ops.mean_dim(
+        args[0],
+        attr(n.attrs, 0, -1.0).to_int(),
+        keepdim=attr(n.attrs, 1, 0.0) != 0.0,
+      )
+    Reshape => {
+      let target : Array[Int32] = []
+      for v in n.attrs {
+        target.push(v.to_int())
+      }
+      args[0].reshape(target)
+    }
+    Transpose =>
+      args[0].transpose(
+        attr(n.attrs, 0, 0.0).to_int(),
+        attr(n.attrs, 1, 1.0).to_int(),
+      )
+    Conv2d =>
+      @ops.conv2d(
+        args[0],
+        args[1],
+        Some(args[2]),
+        stride=attr(n.attrs, 0, 1.0).to_int(),
+        padding=attr(n.attrs, 1, 0.0).to_int(),
+      )
+    MaxPool2d =>
+      @ops.max_pool2d(
+        args[0],
+        attr(n.attrs, 0, 2.0).to_int(),
+        stride=attr(n.attrs, 1, 0.0).to_int(),
+      )
+    LayerNorm =>
+      @ops.layer_norm(args[0], args[1], args[2], eps=attr(n.attrs, 0, 1.0e-5))
+    BatchNorm =>
+      @ops.batch_norm(args[0], args[1], args[2], eps=attr(n.attrs, 0, 1.0e-5))
+    Linear => @ops.linear(args[0], args[1], Some(args[2]))
+    CrossEntropy => @ops.cross_entropy(args[0], args[1])
+  }
+}

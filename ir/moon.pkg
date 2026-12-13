@@ -1,0 +1,6 @@
+// Package `ir` contains the vendor-neutral graph IR, backend trait and planner.
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}

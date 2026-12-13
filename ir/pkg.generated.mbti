@@ -1,0 +1,110 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/torch/ir"
+
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/tensor",
+}
+
+// Values
+pub fn execute(Graph, Array[@tensor.Tensor], dtype? : @core.DType) -> Array[@tensor.Tensor] raise @core.TorchError
+
+pub fn plan(Graph, Array[&Backend]) -> ExecPlan raise @core.TorchError
+
+// Errors
+
+// Types and methods
+pub struct CpuRefBackend {
+  placeholder : Unit
+}
+pub fn CpuRefBackend::new() -> Self
+pub impl Backend for CpuRefBackend
+
+pub struct ExecPlan {
+  backend_of : Array[String]
+  segments : Array[Segment]
+  boundary_copies : Int32
+  total_cost : Double
+}
+pub fn ExecPlan::backend_of(Self, Int32) -> String raise @core.TorchError
+pub fn ExecPlan::boundary_copies(Self) -> Int32
+pub fn ExecPlan::describe(Self) -> String
+pub fn ExecPlan::segments(Self) -> Array[Segment]
+pub fn ExecPlan::total_cost(Self) -> Double
+
+pub struct Graph {
+  nodes : Array[Node]
+  input_count : Int32
+  outputs : Array[Int32]
+}
+pub fn Graph::add_node(Self, OpKind, Array[Int32], Array[Int32], attrs? : Array[Double]) -> Int32 raise @core.TorchError
+pub fn Graph::describe(Self) -> String
+pub fn Graph::edge_count(Self) -> Int32
+pub fn Graph::input_count(Self) -> Int32
+pub fn Graph::new(Int32) -> Self raise @core.TorchError
+pub fn Graph::node(Self, Int32) -> Node raise @core.TorchError
+pub fn Graph::nodes(Self) -> Array[Node]
+pub fn Graph::outputs(Self) -> Array[Int32]
+pub fn Graph::set_outputs(Self, Array[Int32]) -> Unit raise @core.TorchError
+pub fn Graph::size(Self) -> Int32
+pub fn Graph::topological_order(Self) -> Array[Int32]
+
+pub struct Node {
+  id : Int32
+  op : OpKind
+  inputs : Array[Int32]
+  shape : Array[Int32]
+  attrs : Array[Double]
+}
+
+#derive(Eq)
+pub(all) enum OpKind {
+  Add
+  Sub
+  Mul
+  Div
+  Neg
+  MatMul
+  Relu
+  Sigmoid
+  Tanh
+  Softmax
+  Sum
+  DimMean
+  Reshape
+  Transpose
+  Conv2d
+  MaxPool2d
+  LayerNorm
+  BatchNorm
+  Linear
+  CrossEntropy
+}
+pub fn OpKind::arity(Self) -> Int32
+pub fn OpKind::is_compute_heavy(Self) -> Bool
+pub fn OpKind::is_elementwise(Self) -> Bool
+pub fn OpKind::to_str(Self) -> String
+
+pub struct Segment {
+  backend : String
+  nodes : Array[Int32]
+}
+pub fn Segment::backend(Self) -> String
+pub fn Segment::nodes(Self) -> Array[Int32]
+pub fn Segment::size(Self) -> Int32
+
+pub struct WasmBackend {
+  placeholder : Unit
+}
+pub fn WasmBackend::new() -> Self
+pub impl Backend for WasmBackend
+
+// Type aliases
+
+// Traits
+pub(open) trait Backend {
+  fn name(Self) -> String
+  fn supports_op(Self, OpKind) -> Bool
+  fn estimate_cost(Self, OpKind, Array[Int32]) -> Double
+  fn lower(Self, Graph) -> String raise @core.TorchError
+}

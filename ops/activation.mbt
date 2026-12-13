@@ -1,0 +1,115 @@
+///|
+pub fn relu(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  unary_op(t, fn(x) { if x > 0.0 { x } else { 0.0 } }, fn(x, _) {
+    if x > 0.0 {
+      1.0
+    } else {
+      0.0
+    }
+  })
+}
+
+///|
+pub fn sigmoid(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  unary_op(t, fn(x) { 1.0 / (1.0 + @math.exp(-x)) }, fn(_, y) { y * (1.0 - y) })
+}
+
+///|
+pub fn tanh(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  unary_op(t, fn(x) { @math.tanh(x) }, fn(_, y) { 1.0 - y * y })
+}
+
+///|
+pub fn gelu(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  // Tanh approximation of GELU.
+  let c = 0.7978845608028654
+  unary_op(
+    t,
+    fn(x) { 0.5 * x * (1.0 + @math.tanh(c * (x + 0.044715 * x * x * x))) },
+    fn(x, _y) {
+      let inner = c * (x + 0.044715 * x * x * x)
+      let th = @math.tanh(inner)
+      let d_inner = c * (1.0 + 3.0 * 0.044715 * x * x)
+      0.5 * (1.0 + th) + 0.5 * x * (1.0 - th * th) * d_inner
+    },
+  )
+}
+
+///|
+/// Numerically stable softmax along `dim` (default: last dimension).
+pub fn softmax(
+  t : @tensor.Tensor,
+  dim~ : Int32 = -1,
+) -> @tensor.Tensor raise @core.TorchError {
+  let d = resolve_dim(dim, t.rank())
+  let dim_size = t.shape[d]
+  let st = t.strides
+  let inner = st[d]
+  let outer = t.numel() / (dim_size * inner)
+  let data = Array::make(t.numel(), 0.0)
+  let mut o = 0
+  while o < outer {
+    let mut i = 0
+    while i < inner {
+      let base = o * dim_size * inner + i
+      let mut max_v = t.data[base]
+      let mut k = 1
+      while k < dim_size {
+        let v = t.data[base + k * inner]
+        if v > max_v {
+          max_v = v
+        }
+        k = k + 1
+      }
+      let mut sum = 0.0
+      let mut k2 = 0
+      while k2 < dim_size {
+        let e = @math.exp(t.data[base + k2 * inner] - max_v)
+        data[base + k2 * inner] = e
+        sum = sum + e
+        k2 = k2 + 1
+      }
+      let mut k3 = 0
+      while k3 < dim_size {
+        data[base + k3 * inner] = data[base + k3 * inner] / sum
+        k3 = k3 + 1
+      }
+      i = i + 1
+    }
+    o = o + 1
+  }
+  @tensor.tracked_output(data, t.shape, t.dtype, t.device, [t], fn(g) {
+    let gt = Array::make(t.numel(), 0.0)
+    let mut oo = 0
+    while oo < outer {
+      let mut ii = 0
+      while ii < inner {
+        let base = oo * dim_size * inner + ii
+        let mut dot = 0.0
+        let mut k = 0
+        while k < dim_size {
+          dot = dot + g[base + k * inner] * data[base + k * inner]
+          k = k + 1
+        }
+        let mut k2 = 0
+        while k2 < dim_size {
+          gt[base + k2 * inner] = data[base + k2 * inner] *
+            (g[base + k2 * inner] - dot)
+          k2 = k2 + 1
+        }
+        ii = ii + 1
+      }
+      oo = oo + 1
+    }
+    @tensor.acc_grad(t, gt)
+  })
+}
+
+///|
+/// Log-softmax, used by cross entropy.
+pub fn log_softmax(
+  t : @tensor.Tensor,
+  dim~ : Int32 = -1,
+) -> @tensor.Tensor raise @core.TorchError {
+  log(softmax(t, dim~))
+}
