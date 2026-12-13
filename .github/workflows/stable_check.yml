@@ -44,3 +44,8 @@ jobs:
       - name: moon test --release
         run: |
           moon test --target all --release
+
+      # Exercises the native C stub behind `sysinfo` on all three platforms.
+      - name: memory probe
+        run: |
+          moon run --target native cmd/memcheck
