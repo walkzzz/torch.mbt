@@ -106,6 +106,20 @@ fn demo_backend_plan() -> Unit raise {
   println(
     "  mixed f32/f16/f32 -> \{mixed.outputs()[0].dtype.to_str()} \{mixed.outputs()[0].to_string()}",
   )
+  // The same MLP as an IR graph: the parameters enter as graph inputs, so a
+  // trained model can be replayed without rebuilding the graph.
+  let mlp = @examples.mlp_graph(2, 4, 8, 2)
+  let mlp_plan = @ir.plan(mlp, backends)
+  println("  mlp graph: \{mlp.describe()}")
+  println(mlp_plan.describe())
+  let mlp_out = @ir.execute(mlp, [
+      @tensor.randn([2, 4], seed=20),
+      @tensor.randn([4, 8], seed=21),
+      @tensor.zeros([8]),
+      @tensor.randn([8, 2], seed=22),
+      @tensor.zeros([2]),
+    ])[0]
+  println("  mlp graph out -> \{mlp_out.to_string()}")
   let model = @nn.Sequential::new([
     @nn.Linear::new(4, 8, seed=7),
     @nn.ReLU::new(),
