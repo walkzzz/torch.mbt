@@ -255,3 +255,64 @@ test "pooling modules dispatch to the ops kernels" {
   }
   assert_true(bad)
 }
+
+///|
+test "multi-head attention keeps the sequence shape and trains" {
+  let layer = MultiheadAttention::new(8, 2, seed=61)
+  let x = @tensor.randn([1, 3, 8], seed=62)
+  let y = layer.apply(x)
+  assert_eq(y.shape, [1, 3, 8])
+  for v in y.data {
+    assert_true(v == v)
+  }
+  let loss = @ops.sum(@ops.mul(y, y))
+  loss.backward()
+  let mut with_grad = 0
+  for p in (layer : &Module).parameters() {
+    match p.grad {
+      Some(g) => {
+        let mut total = 0.0
+        for v in g {
+          total = total + v.abs()
+        }
+        if total > 0.0 {
+          with_grad = with_grad + 1
+        }
+      }
+      None => ()
+    }
+  }
+  // 4 projections x (weight + bias)
+  assert_true(with_grad == 8)
+  assert_true(count_parameters(layer) == 4 * (8 * 8 + 8))
+  assert_true((layer : &Module).name() == "MultiheadAttention(h=2, d_head=4)")
+}
+
+///|
+test "multi-head attention rejects invalid head splits and batches" {
+  let indivisible = try {
+    ignore(MultiheadAttention::new(7, 2))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(indivisible)
+  let zero_heads = try {
+    ignore(MultiheadAttention::new(8, 0))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(zero_heads)
+  let layer = MultiheadAttention::new(4, 1, seed=63)
+  let batched = try {
+    ignore(layer.apply(@tensor.ones([2, 3, 4])))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(batched)
+}
