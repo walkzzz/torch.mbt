@@ -69,6 +69,21 @@ fn make_dataset(
 }
 
 ///|
+/// The two affine layers of the demo MLP, kept separately so tests can read their
+/// weights and check that the graph path reproduces the eager path.
+fn make_layers(
+  in_features : Int32,
+  hidden : Int32,
+  out_features : Int32,
+  seed : Int32,
+) -> (@nn.Linear, @nn.Linear) raise @core.TorchError {
+  (
+    @nn.Linear::new(in_features, hidden, seed=seed + 2),
+    @nn.Linear::new(hidden, out_features, seed=seed + 3),
+  )
+}
+
+///|
 /// Builds the 2-layer MLP used by both training demos.
 fn make_model(
   in_features : Int32,
@@ -76,11 +91,8 @@ fn make_model(
   out_features : Int32,
   seed : Int32,
 ) -> @nn.Sequential raise @core.TorchError {
-  @nn.Sequential::new([
-    @nn.Linear::new(in_features, hidden, seed=seed + 2),
-    @nn.ReLU::new(),
-    @nn.Linear::new(hidden, out_features, seed=seed + 3),
-  ])
+  let (first, second) = make_layers(in_features, hidden, out_features, seed)
+  @nn.Sequential::new([first, @nn.ReLU::new(), second])
 }
 
 ///|

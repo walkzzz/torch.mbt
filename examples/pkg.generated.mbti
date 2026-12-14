@@ -3,11 +3,16 @@ package "walkzzz/torch/examples"
 
 import {
   "walkzzz/torch/core",
+  "walkzzz/torch/ir",
   "walkzzz/torch/tensor",
 }
 
 // Values
 pub fn cnn_logits(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn mlp_graph(Int32, Int32, Int32, Int32) -> @ir.Graph raise @core.TorchError
+
+pub fn mlp_graph_input_shapes(Int32, Int32, Int32, Int32) -> Array[Array[Int32]]
 
 pub fn train_mlp(steps? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainReport raise @core.TorchError
 

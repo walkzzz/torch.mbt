@@ -1,6 +1,7 @@
 // Package `examples` contains runnable end-to-end demos built on the public API.
 import {
   "walkzzz/torch/core",
+  "walkzzz/torch/ir",
   "walkzzz/torch/nn",
   "walkzzz/torch/ops",
   "walkzzz/torch/optim",
