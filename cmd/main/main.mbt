@@ -78,13 +78,24 @@ fn demo_backend_plan() -> Unit raise {
     @ir.CpuRefBackend::new(),
     @ir.WasmBackend::new(),
   ]
-  println(@ir.plan(g, backends).describe())
+  let scheduled = @ir.plan(g, backends)
+  println(scheduled.describe())
   // The planner is a DP over (node, backend): a large transfer cost collapses the
   // same graph onto a single backend.
   let steady = @ir.plan_with(g, backends, switch_cost=1000.0)
   println(
     "  with switch_cost=1000: segments=\{steady.segments().length()} cost=\{steady.total_cost()}",
   )
+  // Run the graph through the plan: the interpreter follows the segments and
+  // materializes the values that cross each backend boundary.
+  let x = @tensor.Tensor::from_data([0.5, -1.0, 2.0, -3.0], [1, 4])
+  let w = @tensor.Tensor::from_data(
+    [1.0, 0.0, 0.5, 1.0, -0.5, 0.25, 2.0, -1.0],
+    [4, 2],
+  )
+  let bias = @tensor.Tensor::from_data([0.5, -0.5], [2])
+  let run = @ir.execute_with_plan(g, [x, w, bias], scheduled)
+  println("  \{run.describe()} -> \{run.outputs()[0].to_string()}")
   let model = @nn.Sequential::new([
     @nn.Linear::new(4, 8, seed=7),
     @nn.ReLU::new(),

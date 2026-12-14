@@ -9,6 +9,8 @@ import {
 // Values
 pub fn execute(Graph, Array[@tensor.Tensor], dtype? : @core.DType) -> Array[@tensor.Tensor] raise @core.TorchError
 
+pub fn execute_with_plan(Graph, Array[@tensor.Tensor], ExecPlan, dtype? : @core.DType) -> PlannedRun raise @core.TorchError
+
 pub fn plan(Graph, Array[&Backend]) -> ExecPlan raise @core.TorchError
 
 pub fn plan_with(Graph, Array[&Backend], switch_cost? : Double) -> ExecPlan raise @core.TorchError
@@ -89,6 +91,16 @@ pub fn OpKind::infer_shape(Self, Array[Array[Int32]], Array[Double]) -> Array[In
 pub fn OpKind::is_compute_heavy(Self) -> Bool
 pub fn OpKind::is_elementwise(Self) -> Bool
 pub fn OpKind::to_str(Self) -> String
+
+pub struct PlannedRun {
+  outputs : Array[@tensor.Tensor]
+  transfers : Int32
+  tensors_copied : Int32
+}
+pub fn PlannedRun::describe(Self) -> String
+pub fn PlannedRun::outputs(Self) -> Array[@tensor.Tensor]
+pub fn PlannedRun::tensors_copied(Self) -> Int32
+pub fn PlannedRun::transfers(Self) -> Int32
 
 pub struct Segment {
   backend : String
