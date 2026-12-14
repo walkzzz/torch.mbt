@@ -41,7 +41,9 @@ async function main() {
   const readmeText = await readFile(README, 'utf8');
   const readmeNext = readmeText
     .replaceAll(`moon add walkzzz/torch@${cur}`, `moon add walkzzz/torch@${next}`)
-    .replaceAll(`\`walkzzz/torch@${cur}\``, `\`walkzzz/torch@${next}\``);
+    .replaceAll(`\`walkzzz/torch@${cur}\``, `\`walkzzz/torch@${next}\``)
+    // README 头部的「版本：`x.y.z`」，release-ready 会校验它与 moon.mod 一致。
+    .replaceAll(`版本：\`${cur}\``, `版本：\`${next}\``);
 
   const changed = [];
   if (modNext !== modText) changed.push('moon.mod');
