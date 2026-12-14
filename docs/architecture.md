@@ -23,7 +23,7 @@ sysinfo / cmd/memcheck 独立旁路：只读 OS 进程内存，供性能度量�
 | `tensor` | 连续 buffer、创建、视图物化、序列化、反向传播调度 | 算子数学 |
 | `ops` | 算子前向 + 反向闭包、形状/广播校验 | 参数管理 |
 | `nn` | 模块组合、参数枚举、train/eval 状态 | 优化算法 |
-| `optim` | 参数更新规则、梯度裁剪 | 建图 |
+| `optim` | 参数更新规则、学习率调度、梯度裁剪 | 建图 |
 | `ir` | 图 IR、`Backend` trait、规划、解释执行、精度模拟 | 厂商私有算子 |
 | `numerics` | 标量超越函数（`fast_ln`、`fast_exp`/`approx_exp`、`sin_turns`/`cos_turns`）；`ops` 内的 `exp_kernel` 按目标挑选 `exp` 实现 | 张量与形状逻辑 |
 | `sysinfo` | 进程工作集 / 峰值工作集（C stub + 平台 API） | 张量内存核算 |
@@ -179,6 +179,7 @@ boundary_copies = number of backend transitions
   `1-β^t` 做偏差修正，`AdamW` 复用 `Adam` 结构并以 `decoupled_decay` 开关
   区分解耦衰减与 L2 正则。
 - `clip_grad_norm` 先求全局 L2 范数，再原地缩放；`clip_grad_value` 逐元素截断。
+- 学习率调度（`StepLR` / `ExponentialLR` / `CosineAnnealingLR`）是与优化器解耦的纯 `epoch -> lr` 对象：只读遍历不改变训练状态，可用同一对象分别驱动 `SGD` 与 `Adam`，每轮由调用方 `opt.set_learning_rate(sched.lr(epoch))` 推入。`CosineAnnealingLR` 单周期在 `t_max` 后钳在 `min_lr`，不回升。
 
 ## 8. 关键取舍
 
@@ -187,6 +188,7 @@ boundary_copies = number of backend transitions
 | 视图 | 物化 | 避免 strided kernel 的复杂度，先保证语义与梯度正确 |
 | 矩阵乘 | 右操作数先转置，再走 4×4 分块内核 | 两侧都按行连续读；16 个累加器复用 8 次加载，反向复用同一内核 |
 | 存储 | f64 + dtype 舍入 | 一套内核覆盖多精度，低精度可测试 |
+| 张量创建 | 直接接管缓冲区（`from_owned`） | 创建期不再整块复制；主语句已独占数组，无需防御性拷贝 |
 | 建图 | 闭包 `grad_fn` | 无需全局 tape，节点生命周期由引用计数管理 |
 | IR 接入 | 独立子系统 + 对拍 | 首期先验证 IR 语义，再替换 eager 执行路径 |
 | WASM 后端 | 精度模拟 + 子集声明 | 在无 codegen 时仍能验证规划、切段与容差 |
@@ -209,11 +211,11 @@ boundary_copies = number of backend transitions
 | `tensor` | `create_wbtest.mbt` | 3 项：`randn` 均值/方差/±1σ 占比、`rand` 均匀性、定种可复现 |
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
-| `optim` | `optim_wbtest.mbt` | 7 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 |
+| `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt` | 12 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量 |
 | `ir` | `ir_wbtest.mbt` | 5 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
 | `examples` | `mlp.mbt`、`cnn.mbt` | 3 项：训练损失下降、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 55/55 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 60/60 通过，`--release` 复测通过。

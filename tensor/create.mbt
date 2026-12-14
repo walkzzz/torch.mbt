@@ -6,7 +6,7 @@ pub fn zeros(
   device~ : @core.Device = @core.CPU,
   requires_grad~ : Bool = false,
 ) -> Tensor raise @core.TorchError {
-  Tensor::from_data(
+  Tensor::from_owned(
     Array::make(@core.numel(shape), 0.0),
     shape,
     dtype~,
@@ -22,7 +22,7 @@ pub fn ones(
   device~ : @core.Device = @core.CPU,
   requires_grad~ : Bool = false,
 ) -> Tensor raise @core.TorchError {
-  Tensor::from_data(
+  Tensor::from_owned(
     Array::make(@core.numel(shape), 1.0),
     shape,
     dtype~,
@@ -39,7 +39,7 @@ pub fn full(
   device~ : @core.Device = @core.CPU,
   requires_grad~ : Bool = false,
 ) -> Tensor raise @core.TorchError {
-  Tensor::from_data(
+  Tensor::from_owned(
     Array::make(@core.numel(shape), value),
     shape,
     dtype~,
@@ -66,7 +66,7 @@ pub fn arange(
   for i in 0..<count {
     data[i] = start + step * i.to_double()
   }
-  Tensor::from_data(data, [count], dtype~, device~)
+  Tensor::from_owned(data, [count], dtype~, device~)
 }
 
 ///|
@@ -90,7 +90,7 @@ pub fn scalar(
   dtype~ : @core.DType = @core.F32,
   requires_grad~ : Bool = false,
 ) -> Tensor raise @core.TorchError {
-  Tensor::from_data([value], [], dtype~, requires_grad~)
+  Tensor::from_owned([value], [], dtype~, requires_grad~)
 }
 
 ///|
@@ -135,7 +135,7 @@ pub fn rand(
   for i in 0..<n {
     data[i] = rng.double(min=0.0, max=1.0)
   }
-  Tensor::from_data(data, shape, dtype~, device~)
+  Tensor::from_owned(data, shape, dtype~, device~)
 }
 
 ///|
@@ -166,7 +166,7 @@ pub fn randn(
     }
     i = i + 2
   }
-  Tensor::from_data(data, shape, dtype~, device~, requires_grad~)
+  Tensor::from_owned(data, shape, dtype~, device~, requires_grad~)
 }
 
 ///|
@@ -185,5 +185,5 @@ pub fn uniform(
   for i in 0..<n {
     data[i] = rng.double(min=low, max=high)
   }
-  Tensor::from_data(data, shape, dtype~, requires_grad~)
+  Tensor::from_owned(data, shape, dtype~, requires_grad~)
 }

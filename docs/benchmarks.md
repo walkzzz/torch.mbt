@@ -69,6 +69,39 @@ log_softmax ≈ 67 Melem/s、exp ≈ 62 Melem/s、log ≈ 65 Melem/s、randn ≈
 
 ## 本轮改动
 
+### 张量创建路径：接管缓冲区（`from_owned`）
+
+`zeros / ones / full / arange / scalar / rand / randn / uniform` 原先经 `Tensor::from_data`：
+先分配数组并填值，再整块复制进张量。新增 `Tensor::from_owned` 就地按 dtype 舍入后
+交给 `from_buffer`（不复制），八处创建入口全部切换。省掉的是一次创建期复制，属于
+可证明的多余工作，但其成本低于本机噪声（见下），因此只作为代码整洁性收益记录，
+不宣称吞吐提升。
+
+### 负结果：`unsafe_make_uninit` 丢弃零初始化（未采纳）
+
+顺着上一条把分配侧的初始化也省掉：`ops` 内 14 处 `Array::make(n, 0.0)` 改为
+`Array::unsafe_make_uninit(n)`（已逐一核对每个内核都全量写满输出）。用同进程 40 次
+取最小的算子探针 A/B（ms）：
+
+| 算子 | native 改前 | native 改后 | wasm 改前 | wasm 改后 |
+| --- | --- | --- | --- | --- |
+| `add [256, 1024]` | 1.281 | 1.247 | 1.904 | 1.693 |
+| `softmax [256, 1024]` | 3.832 | 4.148 | 6.684 | 6.188 |
+| `randn [256, 1024]` | 7.552 | 7.627 | — | — |
+| `matmul [256, 512]×[512, 256]` | 5.964 | 6.142 | — | — |
+
+差异全部落在噪声内且方向不一致（`softmax`/`matmul` 还略慢），说明分配与清零不是
+瓶颈，单算子耗时由计算与 dtype 舍入遍历决定：262144 元素的一次 `Array::make` 实测
+wasm 0.197 ms / native 0.474 ms，相对 1–7 ms 的算子是二阶项。据此**回退**该改动：
+不为零收益引入 unsafe API 与「内核漏写即静默读到未初始化数据」的维护风险。
+
+### 学习率调度（`optim/scheduler.mbt`）
+
+功能增量，与吞吐无关：`StepLR`、`ExponentialLR`、`CosineAnnealingLR` 三个纯
+`epoch -> lr` 对象，由调用方每轮 `opt.set_learning_rate(sched.lr(epoch))` 推入
+`SGD`/`Adam`。构造时校验超参（`base > 0`、`step_size >= 1`、`gamma ∈ (0, 1]`、
+`t_max >= 1`、`min_lr ∈ [0, base]`），余弦调度在 `t_max` 之后钳在 `min_lr` 不回升。
+
 ### `ops` 的超越函数：`exp` 按目标分派、`ln` 全量替换
 
 先用探针量单函数成本（同进程 2M 次调用的最速值，ns/call）：
@@ -271,4 +304,5 @@ Linux `/proc/self/status`、macOS/BSD `getrusage`），因此 `sysinfo` 与
 - 需要判断小幅优化是否有效时，应回退实现、在同一会话内交错 A/B，而不是跨会话比绝对值。
 - 只在同一构建目标内比较；跨目标（wasm ↔ native）的比值见「参考结果」最后一列。
 - 若某项吞吐超过上表 1.5 倍，或延迟 P50 超过 2 倍，视为性能回归。
+- 分配/清零类微优化（缓冲区复用、省去零初始化）在 256×1024 规模已测为噪声内，勿重复尝试；先怀疑计算与舍入遍历。
 - 内存峰值以 `cmd/memcheck` 的「OS 峰值工作集」为准，超过 16 MiB 视为回归；该项仅在 native 生效。

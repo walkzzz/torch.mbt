@@ -56,6 +56,33 @@ pub fn Tensor::from_data(
 }
 
 ///|
+/// Build a tensor from a buffer the caller hands over, rounding it to `dtype`
+/// precision in place instead of copying.
+///
+/// `from_data` copies because it cannot know whether the caller keeps the
+/// buffer; the creation helpers and operator kernels always build a fresh
+/// array, so they can transfer ownership and skip one full-size allocation
+/// plus the copy that fills it.
+pub fn Tensor::from_owned(
+  data : Array[Double],
+  shape : Array[Int32],
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+  requires_grad~ : Bool = false,
+) -> Tensor raise @core.TorchError {
+  let n = @core.numel(shape)
+  if data.length() != n {
+    raise @core.ShapeMismatch(
+      "data length \{data.length()} does not match shape \{@core.shape_to_str(shape)} (= \{n})",
+    )
+  }
+  for i in 0..<n {
+    data[i] = dtype.cast_value(data[i])
+  }
+  Tensor::from_buffer(data, shape, dtype~, device~, requires_grad~)
+}
+
+///|
 /// Build a tensor from an existing buffer without copying. The buffer is
 /// assumed to already respect `dtype` precision.
 pub fn Tensor::from_buffer(

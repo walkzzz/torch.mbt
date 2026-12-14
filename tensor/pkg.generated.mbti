@@ -64,6 +64,7 @@ pub fn Tensor::flatten(Self) -> Self raise @core.TorchError
 pub fn Tensor::flatten_from(Self, Int32) -> Self raise @core.TorchError
 pub fn Tensor::from_buffer(Array[Double], Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Self raise @core.TorchError
 pub fn Tensor::from_data(Array[Double], Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Self raise @core.TorchError
+pub fn Tensor::from_owned(Array[Double], Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Self raise @core.TorchError
 pub fn Tensor::get1(Self, Int32) -> Double raise @core.TorchError
 pub fn Tensor::get2(Self, Int32, Int32) -> Double raise @core.TorchError
 pub fn Tensor::grad_tensor(Self) -> Self?
