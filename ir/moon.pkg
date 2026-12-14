@@ -1,5 +1,6 @@
 // Package `ir` contains the vendor-neutral graph IR, backend trait and planner.
 import {
+  "moonbitlang/core/bench" @mbench,
   "walkzzz/torch/core",
   "walkzzz/torch/ops",
   "walkzzz/torch/tensor",

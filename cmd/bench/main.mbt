@@ -263,6 +263,21 @@ fn report_compile_time() -> Unit {
     println(
       "  alternating plan: segments=\{plan.segments().length()}, copies=\{plan.boundary_copies()}; switch_cost=1000: segments=\{steady.segments().length()}, copies=\{steady.boundary_copies()}",
     )
+    // Segment-level timing: one timed run of the few-segment plan shows where the
+    // wall clock actually goes instead of only reporting the total.
+    let timed = @ir.execute_with_plan(g, [x, w], steady, timed=true)
+    let segs = timed.segments()
+    if segs.length() > 0 {
+      let mut slowest = 0
+      for i, seg in segs {
+        if seg.elapsed_us() > segs[slowest].elapsed_us() {
+          slowest = i
+        }
+      }
+      println(
+        "  timed run: total=\{timed.elapsed_us()} us, slowest segment [\{slowest}] \{segs[slowest].elapsed_us()} us on \{segs[slowest].backend()} (\{segs[slowest].nodes()} nodes)",
+      )
+    }
     run("ir execute (20 nodes)", () => ignore(@ir.execute(g, [x, w])))
     run("ir execute_with_plan (segments=\{plan.segments().length()})", () => {
       ignore(@ir.execute_with_plan(g, [x, w], plan))

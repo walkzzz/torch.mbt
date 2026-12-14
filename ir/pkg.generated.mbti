@@ -9,7 +9,7 @@ import {
 // Values
 pub fn execute(Graph, Array[@tensor.Tensor], dtype? : @core.DType) -> Array[@tensor.Tensor] raise @core.TorchError
 
-pub fn execute_with_plan(Graph, Array[@tensor.Tensor], ExecPlan, dtype? : @core.DType, segment_dtypes? : Array[@core.DType]) -> PlannedRun raise @core.TorchError
+pub fn execute_with_plan(Graph, Array[@tensor.Tensor], ExecPlan, dtype? : @core.DType, segment_dtypes? : Array[@core.DType], timed? : Bool) -> PlannedRun raise @core.TorchError
 
 pub fn plan(Graph, Array[&Backend]) -> ExecPlan raise @core.TorchError
 
@@ -105,10 +105,12 @@ pub struct PlannedRun {
   tensors_copied : Int32
   segments : Array[RunSegment]
   copied_elements : Int32
+  elapsed_us : Int64
 }
 pub fn PlannedRun::copied_elements(Self) -> Int32
 pub fn PlannedRun::describe(Self) -> String
 pub fn PlannedRun::describe_segments(Self) -> String
+pub fn PlannedRun::elapsed_us(Self) -> Int64
 pub fn PlannedRun::outputs(Self) -> Array[@tensor.Tensor]
 pub fn PlannedRun::segments(Self) -> Array[RunSegment]
 pub fn PlannedRun::tensors_copied(Self) -> Int32
@@ -120,10 +122,12 @@ pub struct RunSegment {
   elements : Int32
   copied_elements : Int32
   dtype : @core.DType
+  elapsed_us : Int64
 }
 pub fn RunSegment::backend(Self) -> String
 pub fn RunSegment::copied_elements(Self) -> Int32
 pub fn RunSegment::dtype(Self) -> @core.DType
+pub fn RunSegment::elapsed_us(Self) -> Int64
 pub fn RunSegment::elements(Self) -> Int32
 pub fn RunSegment::nodes(Self) -> Int32
 

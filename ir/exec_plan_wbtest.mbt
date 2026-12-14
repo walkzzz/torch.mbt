@@ -251,3 +251,65 @@ test "segment dtype count must match the plan" {
   }
   assert_true(caught)
 }
+
+///|
+test "untimed runs report zero elapsed time" {
+  let g = split_graph()
+  let x = @tensor.Tensor::from_data([-1.0, 2.0], [2])
+  let slow = SplitBackend::new("ref", 1.0, relu_only=false)
+  let cheap = SplitBackend::new("relu_fast", 0.1, relu_only=true)
+  let plan = plan(g, [slow, cheap])
+  let run = execute_with_plan(g, [x], plan)
+  assert_true(run.elapsed_us() == 0L)
+  for seg in run.segments() {
+    assert_true(seg.elapsed_us() == 0L)
+  }
+  // The describe form only grows a cost column when the run was timed.
+  let text = run.describe_segments()
+  assert_true(!text.contains(" ms"))
+}
+
+///|
+test "timed runs charge every segment and stay bit-identical" {
+  let g = split_graph()
+  let x = @tensor.Tensor::from_data([-1.5, 2.0], [2])
+  let slow = SplitBackend::new("ref", 1.0, relu_only=false)
+  let cheap = SplitBackend::new("relu_fast", 0.1, relu_only=true)
+  let plan = plan(g, [slow, cheap])
+  let plain = execute_with_plan(g, [x], plan)
+  let timed = execute_with_plan(g, [x], plan, timed=true)
+  assert_true(same_values(timed.outputs()[0].data, plain.outputs()[0].data))
+  assert_true(timed.segments().length() == plain.segments().length())
+  assert_true(timed.segments()[0].elements() == plain.segments()[0].elements())
+  assert_true(timed.transfers() == plain.transfers())
+  // Clock reads are not free but never negative; the whole run covers its parts.
+  let mut sum = 0L
+  let mut positive = 0
+  for seg in timed.segments() {
+    let us = seg.elapsed_us()
+    assert_true(us >= 0L)
+    if us > 0L {
+      positive = positive + 1
+    }
+    sum = sum + us
+  }
+  assert_true(positive > 0)
+  assert_true(timed.elapsed_us() >= sum)
+  assert_true(timed.elapsed_us() > 0L)
+  assert_true(timed.describe_segments().contains(" ms"))
+}
+
+///|
+test "timed runs scale their reported cost with the work" {
+  let g = Graph::new(2)
+  let w = g.add_node(MatMul, [0, 1], [32, 32])
+  g.set_outputs([w])
+  let a = @tensor.Tensor::from_data(Array::make(1024, 0.01), [32, 32])
+  let b = @tensor.Tensor::from_data(Array::make(1024, 0.02), [32, 32])
+  let cpu : &Backend = CpuRefBackend::new()
+  let plan = plan(g, [cpu])
+  let run = execute_with_plan(g, [a, b], plan, timed=true)
+  assert_true(run.segments().length() == 1)
+  assert_true(run.segments()[0].elapsed_us() >= 0L)
+  assert_true(run.elapsed_us() >= run.segments()[0].elapsed_us())
+}

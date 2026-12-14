@@ -6,6 +6,7 @@ pub struct RunSegment {
   elements : Int32
   copied_elements : Int32
   dtype : @core.DType
+  elapsed_us : Int64
 }
 
 ///|
@@ -36,6 +37,12 @@ pub fn RunSegment::dtype(self : RunSegment) -> @core.DType {
 }
 
 ///|
+/// Wall-clock microseconds this segment took. Zero unless the run was timed.
+pub fn RunSegment::elapsed_us(self : RunSegment) -> Int64 {
+  self.elapsed_us
+}
+
+///|
 /// Result of running a graph through an `ExecPlan`.
 pub struct PlannedRun {
   outputs : Array[@tensor.Tensor]
@@ -43,6 +50,7 @@ pub struct PlannedRun {
   tensors_copied : Int32
   segments : Array[RunSegment]
   copied_elements : Int32
+  elapsed_us : Int64
 }
 
 ///|
@@ -76,6 +84,13 @@ pub fn PlannedRun::copied_elements(self : PlannedRun) -> Int32 {
 }
 
 ///|
+/// Wall-clock microseconds for the whole planned run, boundary copies included.
+/// Zero unless the run was timed.
+pub fn PlannedRun::elapsed_us(self : PlannedRun) -> Int64 {
+  self.elapsed_us
+}
+
+///|
 pub fn PlannedRun::describe(self : PlannedRun) -> String {
   "PlannedRun(outputs=\{self.outputs.length()}, transfers=\{self.transfers}, tensors_copied=\{self.tensors_copied}, copied_elements=\{self.copied_elements})"
 }
@@ -84,9 +99,15 @@ pub fn PlannedRun::describe(self : PlannedRun) -> String {
 pub fn PlannedRun::describe_segments(self : PlannedRun) -> String {
   let buf = StringBuilder()
   buf.write_string("PlannedRun segments (\{self.segments.length()}):\n")
+  let timed = self.elapsed_us > 0L
   for i, seg in self.segments {
+    let cost = if timed {
+      " \{seg.elapsed_us.to_double() / 1000.0} ms"
+    } else {
+      ""
+    }
     buf.write_string(
-      "  [\{i}] \{seg.backend}/\{seg.dtype.to_str()}: \{seg.nodes} nodes, \{seg.elements} elements, \{seg.copied_elements} copied\n",
+      "  [\{i}] \{seg.backend}/\{seg.dtype.to_str()}: \{seg.nodes} nodes, \{seg.elements} elements, \{seg.copied_elements} copied\{cost}\n",
     )
   }
   buf.to_string()
@@ -101,12 +122,18 @@ pub fn PlannedRun::describe_segments(self : PlannedRun) -> String {
 /// buffers, which is how a real device transfer would appear. `transfers` must
 /// match `plan.boundary_copies()`; a mismatch means the plan and the graph
 /// disagree about node count or order.
+///
+/// Pass `timed=true` to fill the `elapsed_us` counters. Timing is off by default
+/// so the common path does not pay for two clock reads per segment, and the
+/// arithmetic is untouched either way: a timed run is bit-identical to an
+/// untimed one.
 pub fn execute_with_plan(
   graph : Graph,
   inputs : Array[@tensor.Tensor],
   plan : ExecPlan,
   dtype~ : @core.DType = @core.F32,
   segment_dtypes~ : Array[@core.DType] = [],
+  timed~ : Bool = false,
 ) -> PlannedRun raise @core.TorchError {
   let n_inputs = graph.input_count()
   if inputs.length() != n_inputs {
@@ -154,10 +181,18 @@ pub fn execute_with_plan(
   let mut copied = 0
   let mut copied_elements = 0
   let recorded : Array[RunSegment] = []
+  let mut run_start : @mbench.Timestamp? = None
+  if timed {
+    run_start = Some(@mbench.monotonic_clock_start())
+  }
   for k, seg in segments {
     let ids = seg.nodes()
     if ids.length() == 0 {
       continue
+    }
+    let mut seg_start : @mbench.Timestamp? = None
+    if timed {
+      seg_start = Some(@mbench.monotonic_clock_start())
     }
     let seg_dtype = if staged { segment_dtypes[k] } else { dtype }
     let mut seg_copied_elements = 0
@@ -211,6 +246,10 @@ pub fn execute_with_plan(
       elements: seg_elements,
       copied_elements: seg_copied_elements,
       dtype: seg_dtype,
+      elapsed_us: match seg_start {
+        Some(ts) => @mbench.monotonic_clock_end(ts).to_int64()
+        None => 0L
+      },
     })
   }
   let outs : Array[@tensor.Tensor] = []
@@ -228,6 +267,10 @@ pub fn execute_with_plan(
     tensors_copied: copied,
     segments: recorded,
     copied_elements,
+    elapsed_us: match run_start {
+      Some(ts) => @mbench.monotonic_clock_end(ts).to_int64()
+      None => 0L
+    },
   }
 }
 
