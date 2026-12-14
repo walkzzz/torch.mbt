@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.2`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 142/142 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.3`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 160/160 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.2`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.3`）：
 
 ```
-moon add walkzzz/torch@0.1.2
+moon add walkzzz/torch@0.1.3
 ```
 
 
@@ -82,7 +82,7 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 | --- | --- |
 | `core` | `DType`（F32/F16/BF16/I32/I64/BOOL）、`Device`、`Layout`、`TorchError`、`shape_to_str`、`no_grad`、`Tolerance`/`DType::tolerance`/`within`/`max_relative_error`（容差矩阵的唯一来源） |
 | `tensor` | `Tensor::from_data`、`from_buffer`/`from_owned`（无拷贝接管缓冲区）、`zeros/ones/full/arange/eye/rand/randn/uniform`、`reshape/flatten/transpose/t`、`backward/zero_grad`、`serialize/deserialize` |
-| `ops` | 25 个 MVP 算子 + `exp/log/abs/sqrt`、`gelu`、`sum_dim/mean_dim/argmax`、`mse_loss/nll_loss` |
+| `ops` | 25 个 MVP 算子 + `exp/log/abs/sqrt`、`gelu`、`sum_dim/mean_dim/argmax`、`mse_loss/nll_loss`、`clamp/permute/narrow/stack`、`avg_pool2d` |
 | `nn` | `Module` trait、`Linear`、`Conv2d`、`ReLU/Sigmoid/Tanh`、`Softmax`、`Flatten`、`BatchNorm2d`（`update_running` 公开，供推理后手动累计统计）、`LayerNorm`、`Dropout`、`Embedding`（`apply` 委托 `ops.embedding_gather`）、`Sequential` |
 | `optim` | `SGD`（momentum/weight_decay/nesterov）、`Adam`、`AdamW`（解耦衰减）、`StepLR`/`ExponentialLR`/`CosineAnnealingLR` 学习率调度、`clip_grad_norm`（全局）、`clip_grad_norm_per_param`（逐参数）、`grad_norms`、`clip_grad_value` |
 | `ir` | `Graph/Node/OpKind`、`OpKind::infer_shape`/`Graph::verify`（静态形状推断与校验）、`Backend` trait、`CpuRefBackend`、`WasmBackend`、`plan`/`plan_with`（含切换代价的 DP 规划）、`execute`、`execute_with_plan`（按计划分段执行、按段指定精度、搬运边界值并给出段级统计，可选 `timed` 段级耗时）、`Graph::retarget`（按新输入形状重推声明形状，供多 batch 复用同一图）、`Graph::prune`/`Graph::dead_node_count`（死节点消除）、`ExecPlan::audit`/`is_executable`（计划可执行性审计，`execute_with_plan` 的 `strict` 模式据此拒绝非法计划） |
@@ -99,6 +99,10 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 `reduce_max`（`sum` `mean` `max` 及 `sum_dim/mean_dim`）；激活 `softmax` `relu`
 `sigmoid` `tanh`；卷积 `conv2d` `max_pool2d`；归一化 `batch_norm` `layer_norm`；
 损失 `cross_entropy`。全部算子均带反向实现，并由有限差分校验覆盖。
+
+在 MVP 之外还提供形状/索引类算子：`clamp`（标量上下界）、`permute`（任意轴置换，
+结果物化为连续 buffer）、`narrow`（沿轴切片）、`stack`（沿新轴拼接）与
+`avg_pool2d`（`count_include_pad` 语义，窗口重叠时反向累加）。
 
 ## 自动微分
 
@@ -158,12 +162,13 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 142/142（native）
-moon test --target all     # 142/142 × native / wasm / wasm-gc / js
+moon test                  # 160/160（native）
+moon test --target all     # 160/160 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
-覆盖面：算子前向/反向与有限差分梯度校验（含 conv2d、max_pool2d、batch_norm、layer_norm、softmax、mean_dim、cross_entropy）、序列化往返、`no_grad`、
+覆盖面：算子前向/反向与有限差分梯度校验（含 conv2d、avg_pool2d、max_pool2d、batch_norm、layer_norm、softmax、mean_dim、cross_entropy）、`clamp`/`permute`/`narrow`/`stack` 的切片与梯度路由、
+卷积窗口越界的拒绝路径、序列化往返、`no_grad`、
 模块形状与参数计数、Dropout train/eval 差异、Embedding gather/scatter 梯度、
 BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 eager 对拍、
 后端切段、F32/F16 精度一致性、非法图拒绝。

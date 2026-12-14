@@ -1,0 +1,220 @@
+///|
+/// Elementwise clamp into `[min, max]`, following `torch.clamp` with scalar
+/// bounds. Values outside the range saturate, and the backward pass zeroes the
+/// gradient there because the output no longer depends on the input.
+pub fn clamp(
+  t : @tensor.Tensor,
+  min~ : Double,
+  max~ : Double,
+) -> @tensor.Tensor raise @core.TorchError {
+  if min > max {
+    raise @core.InvalidArgument("clamp requires min <= max")
+  }
+  unary_op(t, fn(x) { if x < min { min } else if x > max { max } else { x } }, fn(
+    x,
+    _,
+  ) {
+    if x > min && x < max {
+      1.0
+    } else {
+      0.0
+    }
+  })
+}
+
+///|
+/// Permute dimensions (`torch.permute`). `dims` must name every axis exactly
+/// once and may use negative indices.
+///
+/// The result is materialised: `strides` stays metadata, so the caller never
+/// has to worry about a non-contiguous buffer reaching a kernel.
+pub fn permute(
+  t : @tensor.Tensor,
+  dims : Array[Int32],
+) -> @tensor.Tensor raise @core.TorchError {
+  let rank = t.rank()
+  if dims.length() != rank {
+    raise @core.InvalidArgument(
+      "permute expects \{rank} indices, got \{dims.length()}",
+    )
+  }
+  let order = Array::make(rank, 0)
+  let seen = Array::make(rank, false)
+  for i, d in dims {
+    let r = resolve_dim(d, rank)
+    if seen[r] {
+      raise @core.InvalidArgument("permute indices must be unique")
+    }
+    seen[r] = true
+    order[i] = r
+  }
+  let out_shape = Array::make(rank, 0)
+  for i in 0..<rank {
+    out_shape[i] = t.shape[order[i]]
+  }
+  let in_strides = t.strides
+  let out_strides = @core.contiguous_strides(out_shape)
+  let n = t.numel()
+  let xdata = t.data
+  let data = Array::make(n, 0.0)
+  for flat in 0..<n {
+    let mut src = 0
+    for d in 0..<rank {
+      let coord = flat / out_strides[d] % out_shape[d]
+      src = src + coord * in_strides[order[d]]
+    }
+    data[flat] = xdata[src]
+  }
+  @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
+    let gt = Array::make(n, 0.0)
+    for flat in 0..<n {
+      let mut src = 0
+      for d in 0..<rank {
+        let coord = flat / out_strides[d] % out_shape[d]
+        src = src + coord * in_strides[order[d]]
+      }
+      // A permutation is a bijection, so plain assignment cannot drop a value.
+      gt[src] = g[flat]
+    }
+    @tensor.acc_grad(t, gt)
+  })
+}
+
+///|
+/// Contiguous slice of `length` elements along `dim`, starting at `start`
+/// (`torch.narrow`). The gradient is the upstream slice scattered back into a
+/// zero tensor, so untouched positions receive exactly 0.
+pub fn narrow(
+  t : @tensor.Tensor,
+  dim : Int32,
+  start : Int32,
+  length : Int32,
+) -> @tensor.Tensor raise @core.TorchError {
+  let d = resolve_dim(dim, t.rank())
+  let dim_size = t.shape[d]
+  if length < 0 {
+    raise @core.InvalidArgument("narrow length must be non-negative")
+  }
+  if start < 0 || start + length > dim_size {
+    raise @core.InvalidArgument(
+      "narrow [\{start}, \{start + length}) out of range for size \{dim_size}",
+    )
+  }
+  let rank = t.rank()
+  let out_shape = t.shape.copy()
+  out_shape[d] = length
+  let n = numel_of(out_shape)
+  let in_strides = t.strides
+  let out_strides = @core.contiguous_strides(out_shape)
+  let dim_stride = in_strides[d]
+  let xdata = t.data
+  let data = Array::make(n, 0.0)
+  for flat in 0..<n {
+    let mut src = 0
+    for k in 0..<rank {
+      let coord = flat / out_strides[k] % out_shape[k]
+      src = src + coord * in_strides[k]
+    }
+    data[flat] = xdata[src + start * dim_stride]
+  }
+  @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
+    let gt = Array::make(t.numel(), 0.0)
+    for flat in 0..<n {
+      let mut src = 0
+      for k in 0..<rank {
+        let coord = flat / out_strides[k] % out_shape[k]
+        src = src + coord * in_strides[k]
+      }
+      gt[src + start * dim_stride] = g[flat]
+    }
+    @tensor.acc_grad(t, gt)
+  })
+}
+
+///|
+/// Join equally shaped tensors along a new axis `dim` (`torch.stack`).
+pub fn stack(
+  tensors : Array[@tensor.Tensor],
+  dim~ : Int32 = 0,
+) -> @tensor.Tensor raise @core.TorchError {
+  let count = tensors.length()
+  if count == 0 {
+    raise @core.InvalidArgument("stack expects at least one tensor")
+  }
+  let first = tensors[0]
+  let rank = first.rank()
+  let d = resolve_dim(dim, rank + 1)
+  for i, t in tensors {
+    if t.rank() != rank {
+      raise @core.ShapeMismatch("stack requires equal ranks")
+    }
+    if t.shape != first.shape {
+      raise @core.ShapeMismatch(
+        "stack input \{i} has shape \{@core.shape_to_str(t.shape)}, expected \{@core.shape_to_str(first.shape)}",
+      )
+    }
+    if t.dtype != first.dtype {
+      raise @core.DTypeMismatch("stack requires equal dtypes")
+    }
+  }
+  let out_shape = Array::make(rank + 1, 0)
+  let mut pos = 0
+  for k in 0..<(rank + 1) {
+    if k == d {
+      out_shape[k] = count
+    } else {
+      out_shape[k] = first.shape[pos]
+      pos = pos + 1
+    }
+  }
+  let n = numel_of(out_shape)
+  let out_strides = @core.contiguous_strides(out_shape)
+  let inner_strides = first.strides
+  let data = Array::make(n, 0.0)
+  for flat in 0..<n {
+    let (slice, inner) = stack_index(
+      flat, out_shape, out_strides, d, inner_strides,
+    )
+    data[flat] = tensors[slice].data[inner]
+  }
+  @tensor.tracked_output(data, out_shape, first.dtype, first.device, tensors, fn(
+    g,
+  ) {
+    for idx in 0..<count {
+      let gt = Array::make(first.numel(), 0.0)
+      for flat in 0..<n {
+        let (slice, inner) = stack_index(
+          flat, out_shape, out_strides, d, inner_strides,
+        )
+        if slice == idx {
+          gt[inner] = g[flat]
+        }
+      }
+      @tensor.acc_grad(tensors[idx], gt)
+    }
+  })
+}
+
+///|
+/// Split an output flat index of `stack` into (input index, input flat index).
+fn stack_index(
+  flat : Int32,
+  out_shape : Array[Int32],
+  out_strides : Array[Int32],
+  axis : Int32,
+  inner_strides : Array[Int32],
+) -> (Int32, Int32) {
+  let mut slice = 0
+  let mut inner = 0
+  let mut pos = 0
+  for k in 0..<out_shape.length() {
+    let coord = flat / out_strides[k] % out_shape[k]
+    if k == axis {
+      slice = coord
+    } else {
+      inner = inner + coord * inner_strides[pos]
+      pos = pos + 1
+    }
+  }
+  (slice, inner)
+}

@@ -25,6 +25,11 @@ pub fn conv2d(
   if @core.numel([n, c, h, w]) != input.numel() {
     raise @core.InvalidArgument("inconsistent input shape")
   }
+  // Checked before the division so a kernel that overhangs by less than `stride`
+  // cannot truncate to `out = 1` and read past the padded input.
+  if kh > h + 2 * padding || kw > w + 2 * padding {
+    raise @core.InvalidArgument("conv2d kernel larger than padded input")
+  }
   let out_h = (h + 2 * padding - kh) / stride + 1
   let out_w = (w + 2 * padding - kw) / stride + 1
   if out_h <= 0 || out_w <= 0 {
@@ -182,6 +187,9 @@ pub fn max_pool2d(
   let c = input.shape[1]
   let h = input.shape[2]
   let w = input.shape[3]
+  if kernel > h || kernel > w {
+    raise @core.InvalidArgument("max_pool2d kernel larger than input")
+  }
   let out_h = (h - kernel) / s + 1
   let out_w = (w - kernel) / s + 1
   if out_h <= 0 || out_w <= 0 {

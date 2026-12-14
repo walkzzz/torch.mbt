@@ -1,0 +1,321 @@
+///|
+test "clamp saturates outside the range and keeps the interior" {
+  let t = @tensor.Tensor::from_data([-2.0, -0.5, 0.5, 3.0], [4])
+  let y = clamp(t, min=-1.0, max=1.0)
+  assert_eq(y.shape.length(), 1)
+  assert_true(y.get1(0) == -1.0)
+  assert_true(y.get1(1) == -0.5)
+  assert_true(y.get1(2) == 0.5)
+  assert_true(y.get1(3) == 1.0)
+}
+
+///|
+test "clamp backward is zero where the input saturated" {
+  let x = @tensor.Tensor::from_data(
+    [-3.0, -0.25, 0.75, 5.0],
+    [4],
+    requires_grad=true,
+  )
+  let loss = sum(clamp(x, min=-1.0, max=1.0))
+  loss.backward()
+  let g = match x.grad {
+    Some(v) => v
+    None => abort("clamp did not produce a gradient")
+  }
+  assert_true(g[0] == 0.0)
+  assert_true(g[1] == 1.0)
+  assert_true(g[2] == 1.0)
+  assert_true(g[3] == 0.0)
+  // Interior points only, so central differences stay on the same branch.
+  check_grad(
+    v => sum(clamp(v, min=-1.0, max=1.0)),
+    @tensor.Tensor::from_data([-0.9, -0.3, 0.2, 0.8], [4], requires_grad=true),
+  )
+}
+
+///|
+test "clamp rejects an inverted range" {
+  let rejected = try {
+    ignore(clamp(@tensor.ones([2]), min=1.0, max=-1.0))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}
+
+///|
+test "permute transposes a matrix" {
+  let t = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+  let p = permute(t, [1, 0])
+  assert_true(p.shape[0] == 3)
+  assert_true(p.shape[1] == 2)
+  assert_true(p.get2(0, 0) == 1.0)
+  assert_true(p.get2(0, 1) == 4.0)
+  assert_true(p.get2(2, 1) == 6.0)
+}
+
+///|
+test "permute round-trips a 3-D tensor with the inverse permutation" {
+  let t = @tensor.arange(0.0, 24.0).reshape([2, 3, 4])
+  let p = permute(t, [2, 0, 1])
+  assert_true(p.shape[0] == 4)
+  assert_true(p.shape[1] == 2)
+  assert_true(p.shape[2] == 3)
+  let back = permute(p, [1, 2, 0])
+  for i in 0..<24 {
+    assert_true(back.data[i] == t.data[i])
+  }
+}
+
+///|
+test "permute backward matches finite differences" {
+  let x = @tensor.Tensor::from_data(
+    [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+    [2, 3],
+    requires_grad=true,
+  )
+  // Weighting keeps the two axes distinguishable, so a transposed gradient fails.
+  let w = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2])
+  check_grad(v => sum(mul(permute(v, [1, 0]), w)), x)
+}
+
+///|
+test "permute rejects repeated or miscounted dimensions" {
+  let t = @tensor.arange(0.0, 6.0).reshape([2, 3])
+  let repeated = try {
+    ignore(permute(t, [0, 0]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(repeated)
+  let miscounted = try {
+    ignore(permute(t, [0]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(miscounted)
+}
+
+///|
+test "narrow slices a dimension and keeps the rest intact" {
+  let t = @tensor.arange(0.0, 12.0).reshape([3, 4])
+  let cols = narrow(t, 1, 1, 2)
+  assert_true(cols.shape[0] == 3)
+  assert_true(cols.shape[1] == 2)
+  assert_true(cols.get2(0, 0) == 1.0)
+  assert_true(cols.get2(0, 1) == 2.0)
+  assert_true(cols.get2(2, 1) == 10.0)
+  let rows = narrow(t, 0, 1, 2)
+  assert_true(rows.shape[0] == 2)
+  assert_true(rows.shape[1] == 4)
+  assert_true(rows.get2(0, 0) == 4.0)
+}
+
+///|
+test "narrow backward only fills the window it sliced" {
+  let x = @tensor.Tensor::from_data(
+    Array::make(12, 1.0),
+    [3, 4],
+    requires_grad=true,
+  )
+  let loss = sum(narrow(x, 1, 1, 2))
+  loss.backward()
+  let g = match x.grad {
+    Some(v) => v
+    None => abort("narrow did not produce a gradient")
+  }
+  for r in 0..<3 {
+    let base = r * 4
+    assert_true(g[base] == 0.0)
+    assert_true(g[base + 1] == 1.0)
+    assert_true(g[base + 2] == 1.0)
+    assert_true(g[base + 3] == 0.0)
+  }
+}
+
+///|
+test "narrow rejects windows outside the dimension" {
+  let t = @tensor.arange(0.0, 12.0).reshape([3, 4])
+  let negative = try {
+    ignore(narrow(t, 1, 0, -1))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(negative)
+  let overshoot = try {
+    ignore(narrow(t, 1, 2, 3))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(overshoot)
+}
+
+///|
+test "stack joins tensors along a new leading axis" {
+  let a = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2])
+  let b = @tensor.Tensor::from_data([5.0, 6.0, 7.0, 8.0], [2, 2])
+  let s = stack([a, b])
+  assert_true(s.shape[0] == 2)
+  assert_true(s.shape[1] == 2)
+  assert_true(s.shape[2] == 2)
+  assert_true(s.data[0] == 1.0)
+  assert_true(s.data[3] == 4.0)
+  assert_true(s.data[4] == 5.0)
+  assert_true(s.data[7] == 8.0)
+  // `dim=1` interleaves whole rows: `out[i, s, :]` is row `i` of input `s`.
+  let mid = stack([a, b], dim=1)
+  assert_true(mid.shape[0] == 2)
+  assert_true(mid.shape[1] == 2)
+  assert_true(mid.shape[2] == 2)
+  assert_true(mid.data[0] == 1.0)
+  assert_true(mid.data[1] == 2.0)
+  assert_true(mid.data[2] == 5.0)
+  assert_true(mid.data[3] == 6.0)
+  assert_true(mid.data[4] == 3.0)
+  assert_true(mid.data[7] == 8.0)
+  // `dim=2` interleaves element by element.
+  let last = stack([a, b], dim=2)
+  assert_true(last.shape[2] == 2)
+  assert_true(last.data[0] == 1.0)
+  assert_true(last.data[1] == 5.0)
+  assert_true(last.data[2] == 2.0)
+  assert_true(last.data[3] == 6.0)
+  assert_true(last.data[7] == 8.0)
+}
+
+///|
+test "stack backward routes each slice to its own input" {
+  let b = @tensor.Tensor::from_data([5.0, 6.0, 7.0, 8.0], [2, 2])
+  let w = @tensor.arange(1.0, 9.0).reshape([2, 2, 2])
+  check_grad(
+    v => sum(mul(stack([v, b]), w)),
+    @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2], requires_grad=true),
+  )
+  let a = @tensor.Tensor::from_data(
+    [1.0, 2.0, 3.0, 4.0],
+    [2, 2],
+    requires_grad=true,
+  )
+  let loss = sum(mul(stack([a, b]), w))
+  loss.backward()
+  let g = match a.grad {
+    Some(v) => v
+    None => abort("stack did not produce a gradient")
+  }
+  // `w[0]` is exactly the gradient of the first slice.
+  assert_true(g[0] == 1.0)
+  assert_true(g[1] == 2.0)
+  assert_true(g[2] == 3.0)
+  assert_true(g[3] == 4.0)
+}
+
+///|
+test "stack rejects mismatched shapes" {
+  let a = @tensor.ones([2, 2])
+  let b = @tensor.ones([2, 3])
+  let rejected = try {
+    ignore(stack([a, b]))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}
+
+///|
+test "avg_pool2d averages disjoint 2x2 windows" {
+  let x = @tensor.arange(0.0, 16.0).reshape([1, 1, 4, 4])
+  let y = avg_pool2d(x, 2)
+  assert_true(y.shape[2] == 2)
+  assert_true(y.shape[3] == 2)
+  assert_true(y.data[0] == 2.5)
+  assert_true(y.data[1] == 4.5)
+  assert_true(y.data[2] == 10.5)
+  assert_true(y.data[3] == 12.5)
+}
+
+///|
+test "avg_pool2d backward spreads and accumulates on overlap" {
+  let disjoint = @tensor.Tensor::from_data(
+    Array::make(16, 1.0),
+    [1, 1, 4, 4],
+    requires_grad=true,
+  )
+  let loss = sum(avg_pool2d(disjoint, 2))
+  loss.backward()
+  let g = match disjoint.grad {
+    Some(v) => v
+    None => abort("avg_pool2d did not produce a gradient")
+  }
+  for i in 0..<16 {
+    assert_true(g[i] == 0.25)
+  }
+  // stride 1 overlaps: a corner belongs to one window, the centre to four.
+  let overlapping = @tensor.Tensor::from_data(
+    Array::make(16, 1.0),
+    [1, 1, 4, 4],
+    requires_grad=true,
+  )
+  let loss2 = sum(avg_pool2d(overlapping, 2, stride=1))
+  loss2.backward()
+  let g2 = match overlapping.grad {
+    Some(v) => v
+    None => abort("avg_pool2d did not produce a gradient")
+  }
+  assert_true(g2[0] == 0.25)
+  assert_true(g2[5] == 1.0)
+  assert_true(g2[15] == 0.25)
+}
+
+///|
+test "avg_pool2d rejects a kernel larger than the input" {
+  let x = @tensor.ones([1, 1, 2, 2])
+  let rejected = try {
+    ignore(avg_pool2d(x, 3))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}
+
+///|
+test "max_pool2d rejects a kernel larger than the input" {
+  // Regression: with `stride = 3` the truncated `(2 - 3) / 3 + 1` used to be
+  // `1`, so the window ran past the buffer instead of raising.
+  let x = @tensor.ones([1, 1, 2, 2])
+  let rejected = try {
+    ignore(max_pool2d(x, 3, stride=3))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}
+
+///|
+test "conv2d rejects a kernel larger than the padded input" {
+  let x = @tensor.ones([1, 1, 2, 2])
+  let w = @tensor.ones([1, 1, 3, 3])
+  let rejected = try {
+    ignore(conv2d(x, w, None, stride=3))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}

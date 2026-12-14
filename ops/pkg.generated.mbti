@@ -15,9 +15,13 @@ pub fn add_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchErr
 
 pub fn argmax(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
+pub fn avg_pool2d(@tensor.Tensor, Int32, stride? : Int32) -> @tensor.Tensor raise @core.TorchError
+
 pub fn batch_norm(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
 
 pub fn broadcast_index_map(Array[Int32], Array[Int32]) -> Array[Int32]
+
+pub fn clamp(@tensor.Tensor, min~ : Double, max~ : Double) -> @tensor.Tensor raise @core.TorchError
 
 pub fn conv2d(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?, stride? : Int32, padding? : Int32) -> @tensor.Tensor raise @core.TorchError
 
@@ -63,11 +67,15 @@ pub fn mul(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchEr
 
 pub fn mul_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
 
+pub fn narrow(@tensor.Tensor, Int32, Int32, Int32) -> @tensor.Tensor raise @core.TorchError
+
 pub fn neg(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn nll_loss(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn numel_of(Array[Int32]) -> Int32
+
+pub fn permute(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.TorchError
 
 pub fn pow_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
 
@@ -80,6 +88,8 @@ pub fn sigmoid(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn softmax(@tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn sqrt(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn stack(Array[@tensor.Tensor], dim? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn sub(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
