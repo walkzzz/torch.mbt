@@ -14,6 +14,14 @@ pub fn zeros_grad(&Module) -> Unit
 // Errors
 
 // Types and methods
+pub struct AvgPool2d {
+  kernel : Int32
+  stride : Int32
+}
+pub fn AvgPool2d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn AvgPool2d::new(Int32, stride? : Int32) -> Self raise @core.TorchError
+pub impl Module for AvgPool2d
+
 pub struct BatchNorm2d {
   gamma : @tensor.Tensor
   beta : @tensor.Tensor
@@ -83,6 +91,14 @@ pub fn Linear::bias_tensor(Self) -> @tensor.Tensor?
 pub fn Linear::new(Int32, Int32, bias? : Bool, seed? : Int32) -> Self raise @core.TorchError
 pub fn Linear::weight(Self) -> @tensor.Tensor
 pub impl Module for Linear
+
+pub struct MaxPool2d {
+  kernel : Int32
+  stride : Int32
+}
+pub fn MaxPool2d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn MaxPool2d::new(Int32, stride? : Int32) -> Self raise @core.TorchError
+pub impl Module for MaxPool2d
 
 pub struct ReLU {
   placeholder : Unit

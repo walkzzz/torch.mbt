@@ -223,3 +223,35 @@ test "updating the running stats does not touch the batch" {
   }
   assert_true(x.grad_tensor() is None)
 }
+
+///|
+test "pooling modules dispatch to the ops kernels" {
+  let x = @tensor.Tensor::from_data(
+    [
+      1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0,
+      15.0, 16.0,
+    ],
+    [1, 1, 4, 4],
+  )
+  let mp = MaxPool2d::new(2)
+  let y = mp.apply(x)
+  assert_true(y.shape[2] == 2)
+  assert_true(y.data[0] == 6.0)
+  assert_true(y.data[3] == 16.0)
+  let ap = AvgPool2d::new(2, stride=1)
+  let z = ap.apply(x)
+  assert_true(z.shape[2] == 3)
+  // The top-left 2x2 window averages to 3.5.
+  assert_true((z.data[0] - 3.5).abs() < 1.0e-9)
+  assert_true(count_parameters(mp) == 0)
+  assert_true((mp : &Module).name() == "MaxPool2d(k=2, s=2)")
+  assert_true((ap : &Module).name() == "AvgPool2d(k=2, s=1)")
+  let bad = try {
+    ignore(AvgPool2d::new(0))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(bad)
+}
