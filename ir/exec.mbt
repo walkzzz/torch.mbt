@@ -80,6 +80,9 @@ fn eval_node(
     Tanh => @ops.tanh(args[0])
     Softmax => @ops.softmax(args[0], dim=attr(n.attrs, 0, -1.0).to_int())
     Sum => @ops.sum(args[0])
+    Max => @ops.max(args[0])
+    Min => @ops.min(args[0])
+    ArgMax => @ops.argmax(args[0])
     DimMean =>
       @ops.mean_dim(
         args[0],

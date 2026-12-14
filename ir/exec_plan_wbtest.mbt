@@ -144,6 +144,7 @@ test "plans that do not match the graph are rejected" {
   // A hand-built plan whose segments skip a node is rejected before running.
   let gap : ExecPlan = {
     backend_of: ["ref", "ref"],
+    node_ids: [1, 3],
     segments: [{ backend: "ref", nodes: [1], }, { backend: "ref", nodes: [3], }],
     boundary_copies: 1,
     total_cost: 2.0,

@@ -24,20 +24,28 @@ pub fn Segment::size(self : Segment) -> Int32 {
 /// Backend assignment plus the cost model of the resulting schedule.
 pub struct ExecPlan {
   backend_of : Array[String]
+  node_ids : Array[Int32]
   segments : Array[Segment]
   boundary_copies : Int32
   total_cost : Double
 }
 
 ///|
+/// Backend chosen for `node_id`.
+///
+/// Node ids are offset by the graph's input slots (`input_count + position`), so
+/// the assignment is looked up through the id list rather than indexing the array
+/// directly — otherwise a graph with inputs would return its neighbour's backend.
 pub fn ExecPlan::backend_of(
   self : ExecPlan,
   node_id : Int32,
 ) -> String raise @core.TorchError {
-  if node_id < 0 || node_id >= self.backend_of.length() {
-    raise @core.IndexOutOfBounds("plan has no assignment for node \{node_id}")
+  for i, id in self.node_ids {
+    if id == node_id {
+      return self.backend_of[i]
+    }
   }
-  self.backend_of[node_id]
+  raise @core.IndexOutOfBounds("plan has no assignment for node \{node_id}")
 }
 
 ///|
@@ -96,6 +104,7 @@ pub fn plan_with(
     // Empty graph: an empty plan is correct and the DP below has no states.
     return {
       backend_of: [],
+      node_ids: [],
       segments: [],
       boundary_copies: 0,
       total_cost: 0.0,
@@ -169,8 +178,10 @@ pub fn plan_with(
     i = i - 1
   }
   let assignment : Array[String] = []
+  let ids : Array[Int32] = []
   for k in 0..<nn {
     assignment.push(backends[choice[k].to_int()].name())
+    ids.push(nodes[k].id)
   }
   let total = last_cost
   let segments : Array[Segment] = []
@@ -187,6 +198,7 @@ pub fn plan_with(
   }
   {
     backend_of: assignment,
+    node_ids: ids,
     segments,
     boundary_copies: transitions,
     total_cost: total,

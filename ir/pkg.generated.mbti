@@ -26,6 +26,7 @@ pub impl Backend for CpuRefBackend
 
 pub struct ExecPlan {
   backend_of : Array[String]
+  node_ids : Array[Int32]
   segments : Array[Segment]
   boundary_copies : Int32
   total_cost : Double
@@ -76,6 +77,9 @@ pub(all) enum OpKind {
   Tanh
   Softmax
   Sum
+  Max
+  Min
+  ArgMax
   DimMean
   DimSum
   Reshape

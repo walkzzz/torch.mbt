@@ -50,6 +50,10 @@ test "unary operators execute" {
   assert_true(run_single(Softmax, x, [2, 3], attrs=[1.0]).shape[1] == 3)
   // Sum reduces to a rank-0 scalar.
   assert_true(run_single(Sum, x, []).shape.length() == 0)
+  // Global max/min/argmax are scalar reductions too.
+  assert_true(run_single(Max, x, []).data[0] == 2.0)
+  assert_true(run_single(Min, x, []).data[0] == -3.0)
+  assert_true(run_single(ArgMax, x, []).data[0] == 2.0)
   assert_true(run_single(DimMean, x, [2], attrs=[1.0, 0.0]).shape[0] == 2)
   assert_true(run_single(DimSum, x, [2], attrs=[1.0, 0.0]).shape[0] == 2)
   assert_true(run_single(DimSum, x, [2, 1], attrs=[1.0, 1.0]).shape[1] == 1)

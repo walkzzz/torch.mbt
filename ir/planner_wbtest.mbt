@@ -84,7 +84,7 @@ test "switch cost trades a slower kernel for fewer boundaries" {
   assert_true(steady.segments().length() == 1)
   assert_true(steady.boundary_copies() == 0)
   assert_true((steady.total_cost() - 4.0).abs() < 1.0e-9)
-  for id in 0..<4 {
+  for id in 1..<5 {
     assert_true(steady.backend_of(id) == "ref")
   }
   // A cheap transfer does not simply restore the alternation: the DP finds the
@@ -93,8 +93,8 @@ test "switch cost trades a slower kernel for fewer boundaries" {
   let mixed = plan_with(g, backends, switch_cost=0.5)
   assert_true(mixed.segments().length() == 2)
   assert_true(mixed.boundary_copies() == 1)
-  assert_true(mixed.backend_of(0) == "relu_fast")
-  assert_true(mixed.backend_of(1) == "ref")
+  assert_true(mixed.backend_of(1) == "relu_fast")
+  assert_true(mixed.backend_of(2) == "ref")
   assert_true((mixed.total_cost() - 3.6).abs() < 1.0e-9)
 }
 

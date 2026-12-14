@@ -98,8 +98,8 @@ test "backend selection splits conv from elementwise" {
   let backends : Array[&Backend] = [CpuRefBackend::new(), WasmBackend::new()]
   let p = plan(g, backends)
   // Conv2d and MaxPool2d are not in the wasm subset; relu is.
-  assert_eq(p.backend_of(0), "cpu-ref")
-  assert_eq(p.backend_of(1), "wasm")
+  assert_eq(p.backend_of(conv), "cpu-ref")
+  assert_eq(p.backend_of(relu), "wasm")
   assert_true(p.segments().length() >= 2)
   assert_true(p.boundary_copies() >= 1)
   let text = p.describe()

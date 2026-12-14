@@ -94,7 +94,7 @@ pub fn OpKind::infer_shape(
       }
       [a[0], b[1]]
     }
-    Sum => []
+    Sum | Max | Min | ArgMax => []
     DimMean | DimSum => {
       let shape = inputs[0]
       let d = dim_of(attrs, 0, -1, shape.length())

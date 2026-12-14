@@ -50,6 +50,8 @@ pub impl Backend for CpuRefBackend with fn lower(self, graph) {
 ///|
 /// WebAssembly subset backend used to exercise backend selection and fallback.
 /// It only claims the portable subset: elementwise math, matmul and reductions.
+/// `argmax` stays out on purpose: it is a serial scan with no portable SIMD form,
+/// so planning pins those nodes to the reference backend.
 pub struct WasmBackend {
   placeholder : Unit
 }
@@ -79,6 +81,8 @@ pub impl Backend for WasmBackend with fn supports_op(self, op) {
     | Tanh
     | MatMul
     | Sum
+    | Max
+    | Min
     | DimMean
     | DimSum
     | Reshape => true

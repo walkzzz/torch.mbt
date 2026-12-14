@@ -16,6 +16,9 @@ pub(all) enum OpKind {
   Tanh
   Softmax
   Sum
+  Max
+  Min
+  ArgMax
   DimMean
   DimSum
   Reshape
@@ -43,6 +46,9 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Tanh => "tanh"
     Softmax => "softmax"
     Sum => "reduce_sum"
+    Max => "reduce_max"
+    Min => "reduce_min"
+    ArgMax => "argmax"
     DimMean => "reduce_mean"
     DimSum => "reduce_sum_dim"
     Reshape => "reshape"
@@ -68,6 +74,9 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Tanh
     | Softmax
     | Sum
+    | Max
+    | Min
+    | ArgMax
     | DimMean
     | DimSum
     | Reshape
