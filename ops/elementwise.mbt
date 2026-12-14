@@ -149,11 +149,11 @@ pub fn pow_scalar(
   t : @tensor.Tensor,
   p : Double,
 ) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(t, fn(x) { @math.pow(x, p) }, fn(x, _) {
+  unary_op(t, fn(x) { pow_kernel(x, p) }, fn(x, _) {
     if x == 0.0 {
       0.0
     } else {
-      p * @math.pow(x, p - 1.0)
+      p * pow_kernel(x, p - 1.0)
     }
   })
 }

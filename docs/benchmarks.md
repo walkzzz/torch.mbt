@@ -32,6 +32,7 @@ moon run --target native --release cmd/bench  # native CPU 口径
 | max_pool2d | `1×8×32×32`，k=2 | 记录 argmax 的前向 |
 | softmax / log_softmax | `[256, 1024]`，dim=1 | 每行 3 趟扫描；log_softmax 每行只算一次 `ln` |
 | exp / log | `[256, 1024]` | 单目超越函数本身，把 `softmax` 里的 `exp` 成本与归约分开看 |
+| tanh / pow | `[256, 1024]` | 单目核；`pow` 分别测常数指数 2（折叠成乘法）与 1.5（通用路径） |
 | randn | `[256, 1024]` | 单独列出，作为 setup 成本参考 |
 | IR 执行 | matmul + relu，bs=32 | 解释器逐节点执行 |
 
@@ -57,17 +58,51 @@ Windows x86_64，单线程；每个目标各取 3–5 次独立进程运行的�
 | randn `[256, 1024]` | 21.77 | 8.90 | 0.41 |
 | exp `[256, 1024]` | 5.24 | 4.26 | 0.81 |
 | log `[256, 1024]` | 5.14 | 4.01 | 0.78 |
+| tanh `[256, 1024]` | 8.55 | 6.40 | 0.75 |
+| pow^2 `[256, 1024]` | 2.45 | 1.31 | 0.53 |
+| pow^1.5 `[256, 1024]` | 15.28 | 23.23 | 1.52 |
 | IR 执行（6 节点） | 0.22 | 0.18 | 0.82 |
 
 单位 ms/iter。派生吞吐（native）：add ≈ 191 Melem/s、matmul ≈ 4.2 GFLOP/s、
 Linear ≈ 2.2 GFLOP/s、conv2d ≈ 0.68 GFLOP/s、softmax ≈ 63 Melem/s、
-log_softmax ≈ 67 Melem/s、exp ≈ 62 Melem/s、log ≈ 65 Melem/s、randn ≈ 29 Melem/s。
+log_softmax ≈ 67 Melem/s、exp ≈ 62 Melem/s、log ≈ 65 Melem/s、randn ≈ 29 Melem/s；新增项 tanh ≈ 41 Melem/s、pow^2 ≈ 200 Melem/s（已是纯带宽）、pow^1.5 ≈ 11 Melem/s。
 
 差距集中在逐元素访存与分支密集的项：`randn`、`max_pool2d`（wasm 侧每次访问
 都走边界检查与内存增长路径）、`log`（`ln` 在 wasm 上是纯 MoonBit 实现）。`matmul`
 与 IR 解释执行差距最小，说明分块内核与调度逻辑在两个后端上代价相近。
 
 ## 本轮改动
+
+### `tanh` / `pow`：按目标挑选核，`pow` 折叠常数指数
+
+新增两个 `numerics` 核：`fast_tanh`（`|x| < 0.25` 用 11 阶 Taylor，`[0.25, 20)` 由
+`approx_exp` 组装，`>= 20` 饱和；绝对误差 ~5e-8）、`fast_pow`（`exp(y ln x)`，用 9 阶
+`fast_exp` 而非 `approx_exp`，避免 `y ln x` 把归约误差放大）。`ops/math_kernel.mbt`
+负责同包分派——跨包调用在 native 上不内联，这一课上一轮已经付过学费。
+
+`pow` 另加了常数指数折叠：`p = 0/1/2/3/0.5` 分别折成 `1.0`、`x`、`x*x`、`x*x*x`、
+`x.sqrt()`。`Double::sqrt` 是 `%f64_sqrt` 单指令，比任何通用幂都快且精确；这条路径
+在 native 上同样生效，也是本轮唯一一项跨目标收益。
+
+同会话 A/B（同一 build、相邻两次运行取较小值，ms/iter）：
+
+| 项 | wasm 改前 | wasm 改后 | native 改前 | native 改后 |
+| --- | --- | --- | --- | --- |
+| `tanh` | 13.53 | 8.55 | 8.67 | 6.40 |
+| `pow^2` | 5.10 | 2.45 | 4.62 | 1.31 |
+| `pow^1.5` | 31.62 | 15.28 | 25.79 | 23.23 |
+
+读法：
+
+- wasm 侧是真实收益：`@math.tanh` / `@math.pow` 在 wasm 上是纯 MoonBit 实现。
+- native 的 `tanh` 代码**没有改**（仍是 `libm`），读数却从 8.67 掉到 6.40：这就是本机
+  噪声，约 25%。所以 wasm `tanh` 的 1.58× 只略高于噪声底，只能按「同会话、同方向」
+  理解，不能当作精确倍数。
+- native `pow^2` 的 3.5× 是真的：改前走 `libm pow`，改后一次乘法。
+- native `pow^1.5` 基本不动（25.79 → 23.23）：该分支仍是 `libm`。也试过 native 一起换成
+  `exp(y ln x)`（23.94），差异在噪声内、精度反而更低，故保留 `libm`。
+
+### 张量创建路径：接管缓冲区（`from_owned`）
 
 ### 张量创建路径：接管缓冲区（`from_owned`）
 

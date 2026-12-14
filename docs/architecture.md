@@ -25,7 +25,7 @@ sysinfo / cmd/memcheck 独立旁路：只读 OS 进程内存，供性能度量�
 | `nn` | 模块组合、参数枚举、train/eval 状态 | 优化算法 |
 | `optim` | 参数更新规则、学习率调度、梯度裁剪 | 建图 |
 | `ir` | 图 IR、`Backend` trait、规划、解释执行、精度模拟 | 厂商私有算子 |
-| `numerics` | 标量超越函数（`fast_ln`、`fast_exp`/`approx_exp`、`sin_turns`/`cos_turns`）；`ops` 内的 `exp_kernel` 按目标挑选 `exp` 实现 | 张量与形状逻辑 |
+| `numerics` | 标量超越函数（`fast_ln`、`fast_exp`/`approx_exp`、`fast_tanh`、`fast_pow`、`sin_turns`/`cos_turns`）；`ops` 内的 `exp_kernel`/`math_kernel` 按目标挑选实现 | 张量与形状逻辑 |
 | `sysinfo` | 进程工作集 / 峰值工作集（C stub + 平台 API） | 张量内存核算 |
 
 ## 2. 张量表示
@@ -189,6 +189,7 @@ boundary_copies = number of backend transitions
 | 矩阵乘 | 右操作数先转置，再走 4×4 分块内核 | 两侧都按行连续读；16 个累加器复用 8 次加载，反向复用同一内核 |
 | 存储 | f64 + dtype 舍入 | 一套内核覆盖多精度，低精度可测试 |
 | 张量创建 | 直接接管缓冲区（`from_owned`） | 创建期不再整块复制；主语句已独占数组，无需防御性拷贝 |
+| 超越函数 | 同包分派，native 用 `libm`、wasm/js 用多项式；`pow` 先折叠常数指数 | 跨包调用在 native 不内联（已在 softmax 上实测退化）；`exp`/`tanh` 的 `libm` 在 native 更快，`pow` 折叠在两端都更快 |
 | 建图 | 闭包 `grad_fn` | 无需全局 tape，节点生命周期由引用计数管理 |
 | IR 接入 | 独立子系统 + 对拍 | 首期先验证 IR 语义，再替换 eager 执行路径 |
 | WASM 后端 | 精度模拟 + 子集声明 | 在无 codegen 时仍能验证规划、切段与容差 |
@@ -207,7 +208,7 @@ boundary_copies = number of backend transitions
 | 层 | 测试文件 | 覆盖点 |
 | --- | --- | --- |
 | 根包 | `torch_wbtest.mbt` | 版本与容差元数据 |
-| `numerics` | `fastmath_wbtest.mbt`、`exp_wbtest.mbt` | 6 项：`fast_ln` 精度（含次正规与特殊值）、turn 制 sin/cos 与参考实现对比、`fast_exp` 精度、`approx_exp` 按 f32 分辨率的精度、三个核的特殊值一致性 |
+| `numerics` | `fastmath_wbtest.mbt`、`exp_wbtest.mbt`、`fastmath2_wbtest.mbt` | 10 项：`fast_ln` 精度（含次正规与特殊值）、turn 制 sin/cos、`fast_exp`/`approx_exp` 精度、`fast_tanh` 全域误差与饱和/符号、`fast_pow` 相对误差与 IEEE 特殊值、各核特殊值一致性 |
 | `tensor` | `create_wbtest.mbt` | 3 项：`randn` 均值/方差/±1σ 占比、`rand` 均匀性、定种可复现 |
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
@@ -218,4 +219,4 @@ boundary_copies = number of backend transitions
 | `examples` | `mlp.mbt`、`cnn.mbt` | 4 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 61/61 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 65/65 通过，`--release` 复测通过。

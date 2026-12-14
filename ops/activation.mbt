@@ -16,7 +16,7 @@ pub fn sigmoid(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
 
 ///|
 pub fn tanh(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(t, fn(x) { @math.tanh(x) }, fn(_, y) { 1.0 - y * y })
+  unary_op(t, fn(x) { tanh_kernel(x) }, fn(_, y) { 1.0 - y * y })
 }
 
 ///|
@@ -25,10 +25,10 @@ pub fn gelu(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
   let c = 0.7978845608028654
   unary_op(
     t,
-    fn(x) { 0.5 * x * (1.0 + @math.tanh(c * (x + 0.044715 * x * x * x))) },
+    fn(x) { 0.5 * x * (1.0 + tanh_kernel(c * (x + 0.044715 * x * x * x))) },
     fn(x, _y) {
       let inner = c * (x + 0.044715 * x * x * x)
-      let th = @math.tanh(inner)
+      let th = tanh_kernel(inner)
       let d_inner = c * (1.0 + 3.0 * 0.044715 * x * x)
       0.5 * (1.0 + th) + 0.5 * x * (1.0 - th * th) * d_inner
     },

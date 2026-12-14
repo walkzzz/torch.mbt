@@ -12,7 +12,11 @@ pub fn fast_exp(Double) -> Double
 
 pub fn fast_ln(Double) -> Double
 
+pub fn fast_pow(Double, Double) -> Double
+
 pub fn fast_sin_turns(Double) -> Double
+
+pub fn fast_tanh(Double) -> Double
 
 pub fn sin_turns(Double) -> Double
 

@@ -77,6 +77,11 @@ fn bench_all() -> Unit raise {
   let positive = @ops.abs(@tensor.randn([256, 1024], seed=15))
   run("exp [256, 1024]", () => ignore(@ops.exp(logits)))
   run("log [256, 1024]", () => ignore(@ops.log(positive)))
+  // `tanh` and `pow` sit on the same dispatch: native keeps `libm`, wasm/js use
+  // the `numerics` kernels; `pow` also folds constant exponents (2, 3, 0.5).
+  run("tanh [256, 1024]", () => ignore(@ops.tanh(logits)))
+  run("pow^2 [256, 1024]", () => ignore(@ops.pow_scalar(logits, 2.0)))
+  run("pow^1.5 [256, 1024]", () => ignore(@ops.pow_scalar(positive, 1.5)))
   let g = inference_graph()
   let ia = @tensor.randn([32, 784], seed=12)
   let ib = @tensor.randn([784, 10], seed=13)
