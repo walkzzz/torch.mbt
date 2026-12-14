@@ -25,6 +25,7 @@ sysinfo / cmd/memcheck 独立旁路：只读 OS 进程内存，供性能度量�
 | `nn` | 模块组合、参数枚举、train/eval 状态 | 优化算法 |
 | `optim` | 参数更新规则、梯度裁剪 | 建图 |
 | `ir` | 图 IR、`Backend` trait、规划、解释执行、精度模拟 | 厂商私有算子 |
+| `numerics` | 标量超越函数（`fast_ln`、`sin_turns`/`cos_turns`），按目标分派 | 张量与形状逻辑 |
 | `sysinfo` | 进程工作集 / 峰值工作集（C stub + 平台 API） | 张量内存核算 |
 
 ## 2. 张量表示
@@ -204,6 +205,8 @@ boundary_copies = number of backend transitions
 | 层 | 测试文件 | 覆盖点 |
 | --- | --- | --- |
 | 根包 | `torch_wbtest.mbt` | 版本与容差元数据 |
+| `numerics` | `fastmath_wbtest.mbt` | 3 项：`fast_ln` 精度（含次正规与特殊值）、turn 制 sin/cos 与参考实现对比 |
+| `tensor` | `create_wbtest.mbt` | 3 项：`randn` 均值/方差/±1σ 占比、`rand` 均匀性、定种可复现 |
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
 | `optim` | `optim_wbtest.mbt` | 7 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 |
@@ -213,4 +216,4 @@ boundary_copies = number of backend transitions
 | `examples` | `mlp.mbt`、`cnn.mbt` | 3 项：训练损失下降、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 46/46 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 52/52 通过，`--release` 复测通过。

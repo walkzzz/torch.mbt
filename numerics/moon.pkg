@@ -1,0 +1,12 @@
+// Package `numerics` holds scalar math kernels that are hot enough to be worth
+// implementing locally instead of calling `moonbitlang/core/math`.
+//
+// The only entry so far is `fast_ln`. The core implementation of `ln` is pure
+// MoonBit and measured at ~79 ns per call on native (see docs/benchmarks.md),
+// which is an order of magnitude above the libm-backed `sin`/`cos` (~7-9 ns).
+// Normal sampling and any per-row log (softmax family, cross entropy) pay that
+// difference, so a bit-decomposition logarithm with a short series is worth it.
+import {
+  "moonbitlang/core/double",
+  "moonbitlang/core/math",
+}

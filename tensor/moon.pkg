@@ -7,4 +7,5 @@ import {
   "moonbitlang/core/math",
   "moonbitlang/core/random",
   "walkzzz/torch/core",
+  "walkzzz/torch/numerics",
 }

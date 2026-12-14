@@ -53,18 +53,52 @@ Windows x86_64，单线程；每个目标各取 3 次独立进程运行的最小
 | max_pool2d `8×32×32` k2 | 0.099 | 0.030 | 0.30 |
 | softmax `[256, 1024]` | 7.41 | 4.51 | 0.61 |
 | log_softmax `[256, 1024]` | 5.85 | 3.98 | 0.68 |
-| randn `[256, 1024]` | 51.74 | 20.15 | 0.39 |
+| randn `[256, 1024]` | 21.77 | 8.90 | 0.41 |
 | IR 执行（6 节点） | 0.22 | 0.18 | 0.82 |
 
 单位 ms/iter。派生吞吐（native）：add ≈ 191 Melem/s、matmul ≈ 4.2 GFLOP/s、
 Linear ≈ 2.2 GFLOP/s、conv2d ≈ 0.68 GFLOP/s、softmax ≈ 58 Melem/s、
-log_softmax ≈ 66 Melem/s、randn ≈ 13 Melem/s。
+log_softmax ≈ 66 Melem/s、randn ≈ 29 Melem/s。
 
-差距集中在依赖超越函数与逐元素访存的项：`randn`（`ln` 实现不同）、
-`max_pool2d`（wasm 侧每次访问都走边界检查与内存增长路径）、`softmax`（`exp`）。
-`matmul` 与 IR 解释执行差距最小，说明分块内核与调度逻辑在两个后端上代价相近。
+差距集中在依赖超越函数与逐元素访存的项：`randn`、`max_pool2d`（wasm 侧每次访问
+都走边界检查与内存增长路径）、`softmax`（`exp`）。`matmul` 与 IR 解释执行差距最小，
+说明分块内核与调度逻辑在两个后端上代价相近。
 
 ## 本轮改动
+
+### `randn`：快速超越函数（新包 `numerics`）
+
+探针先拆开每元素的成本（native / wasm，ns）：
+
+| 操作 | native | wasm |
+| --- | --- | --- |
+| `rng.double()` | 9.7 | 46 |
+| `@math.ln` | 79 | 89 |
+| `@math.cos` | 9.0 | 90 |
+| `@math.sin` | 7.0 | 104 |
+| `sqrt` | 1.8 | 2.9 |
+| Box-Muller 整体 | 66 | 266 |
+
+结论是 `ln` 在两个目标上都是纯 MoonBit 实现（慢），`sin`/`cos` 只在 wasm 侧慢。
+因此新增包 `numerics`：
+
+- `fast_ln`：位分解出指数 + `ln m = 2 atanh((m-1)/(m+1))` 截断到 `s^13`，
+  相对误差 < 1e-12（测试覆盖 600 个十进制数量级、次正规、0/负数/±inf/NaN）。
+- `sin_turns` / `cos_turns`：参数以「圈」为单位（`2πt`），正好是 Box-Muller 的用法。
+  按 8 个八分之一圈归约（乘 8 是二次幂，归约精确），残角 ≤ π/8 时泰勒级数
+  误差 ~1e-12。**按目标分派**：native 直接用 `libm`（7-9 ns，多项式只会更慢），
+  wasm/js 用多项式（比纯 MoonBit 实现快约 4×）。返回两个标量而不是元组——
+  元组在 native 上每次分配，实测比三角函数本身还贵。
+
+只测 `randn([256, 1024])` 的独立基准，5 次取最小、3 个进程取最小（ms）：
+
+| 目标 | 改动前 | 改动后 | 变化 |
+| --- | --- | --- | --- |
+| native | 20.78 | 7.65 | 2.72× |
+| wasm | 62.23 | 17.88 | 3.48× |
+
+`cmd/bench` 里的 `randn` 项读数更高（wasm 21.77 / native 8.90），因为它在若干常驻
+张量之间运行、受 GC 影响；两者都明显低于改动前的 51.74 / 20.15。
 
 ### 基准目标口径
 
@@ -109,11 +143,9 @@ log_softmax ≈ 66 Melem/s、randn ≈ 13 Melem/s。
    其余是读两个输入并做 dtype 舍入（native 1.37 ms ≈ 191 Melem/s）。
 3. `matmul` 分块后每个乘加约 0.48 ns（native，约 1.4 个周期），已接近标量访存极限；
    再提升一个量级需要显式 SIMD 内核或接外部 BLAS，属于后续阶段工作。
-4. `randn` 是当前最贵的初始化路径（native 约 77 ns/元素，wasm 约 197 ns/元素）。
-   探针拆开看：`rng.double()` native 9.7 / wasm 46 ns，`ln` 79 / 89 ns，
-   `cos` 9.0 / 90 ns，`sin` 7.0 / 104 ns。因此 native 侧瓶颈是 `ln`
-   （core 用 MoonBit 实现，不走 C libm），wasm 侧是三角函数；
-   Box-Muller 每两个样本只需一次 `ln`，已经摊薄到该结构的下限。
+4. `randn` 改走 `numerics` 之后降到 native 约 29 ns/元素、wasm 约 68 ns/元素
+   （独立基准）。剩下的成本主要是 RNG 与 Box-Muller 每样本一次 `sqrt`/乘法；
+   若还要再快，只能换采样器（如 ziggurat）或减少每样本的随机字消耗。
 5. IR 解释执行（0.18 ms，32×784×10）与同等 eager 组合接近，说明分段与调度开销可控；
    它也随 `matmul` 内核一起提速，说明解释器本身不构成额外瓶颈。
 6. 训练步约为前向的 3 倍开销，符合「前向 + 反向（≈2× 前向）+ 更新」的量级。
