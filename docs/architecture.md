@@ -215,7 +215,7 @@ boundary_copies = number of backend transitions
 | `ir` | `ir_wbtest.mbt` | 5 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
-| `examples` | `mlp.mbt`、`cnn.mbt` | 3 项：训练损失下降、CNN 推理、卷积核梯度 |
+| `examples` | `mlp.mbt`、`cnn.mbt` | 4 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 60/60 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 61/61 通过，`--release` 复测通过。

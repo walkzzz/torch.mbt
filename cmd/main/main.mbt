@@ -6,6 +6,7 @@ fn main {
   run_demo("tensor basics", () => demo_tensor())
   run_demo("reverse-mode autograd", () => demo_autograd())
   run_demo("MLP training", () => demo_training())
+  run_demo("cosine lr schedule", () => demo_schedule())
   run_demo("backend planning", () => demo_backend_plan())
 }
 
@@ -53,6 +54,14 @@ fn demo_training() -> Unit raise {
   println("  initial loss = \{report.initial_loss()}")
   println("  final loss   = \{report.final_loss()}")
   println("  steps        = \{report.steps()}")
+}
+
+///|
+fn demo_schedule() -> Unit raise {
+  let report = @examples.train_mlp_cosine(steps=40, lr=0.05, min_lr=0.002)
+  println("  lr first/last = \{report.first_lr()} -> \{report.last_lr()}")
+  println("  initial loss  = \{report.initial_loss()}")
+  println("  final loss    = \{report.final_loss()}")
 }
 
 ///|

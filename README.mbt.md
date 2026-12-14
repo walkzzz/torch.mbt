@@ -5,7 +5,7 @@
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
 - 版本：`0.1.0`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 60/60 通过（native / wasm / wasm-gc / js）
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 61/61 通过（native / wasm / wasm-gc / js）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -64,7 +64,7 @@ moon run --release cmd/bench # 基准（默认 wasm 目标）；加 --target nat
 moon run --target native cmd/memcheck # 内存峰值（仅 native）
 ```
 
-输出张量元信息、`sum(tanh(x^2))` 的解析梯度、MLP 训练损失曲线与后端规划结果。
+输出张量元信息、`sum(tanh(x^2))` 的解析梯度、MLP 训练损失、余弦退火学习率的前后取值与损失、后端规划结果。
 
 ## 包与 API
 
@@ -78,7 +78,7 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 | `ir` | `Graph/Node/OpKind`、`Backend` trait、`CpuRefBackend`、`WasmBackend`、`plan`、`execute` |
 | `numerics` | `fast_ln`、`fast_exp`/`approx_exp`、`sin_turns`/`cos_turns`（快速超越函数；`ops` 按目标挑选 `exp` 核） |
 | `sysinfo` | `current_rss_bytes`、`peak_rss_bytes`、`format_bytes`（仅 native，经 C stub 读 OS 工作集） |
-| `examples` | `train_mlp`（回归，损失下降 >75%）、`cnn_logits`（Conv2d + pool + Linear 推理） |
+| `examples` | `train_mlp`（回归，损失下降 >75%）、`train_mlp_cosine`（余弦退火学习率端到端）、`cnn_logits`（Conv2d + pool + Linear 推理） |
 | `cmd/bench` | 第一阶段基准：逐元素、matmul、Linear、MLP 训练步、conv2d、pool、IR 执行；延迟分位数、冷启动与图编译耗时 |
 | `cmd/memcheck` | 训练步内存峰值（baseline / 稳态 / OS 峰值工作集），仅 native |
 
@@ -133,8 +133,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 60/60（native）
-moon test --target all     # 60/60 × native / wasm / wasm-gc / js
+moon test                  # 61/61（native）
+moon test --target all     # 61/61 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 

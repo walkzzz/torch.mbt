@@ -11,9 +11,22 @@ pub fn cnn_logits(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn train_mlp(steps? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainReport raise @core.TorchError
 
+pub fn train_mlp_cosine(steps? : Int32, batch_size? : Int32, lr? : Double, min_lr? : Double, seed? : Int32) -> ScheduleReport raise @core.TorchError
+
 // Errors
 
 // Types and methods
+pub struct ScheduleReport {
+  run : TrainReport
+  first_lr : Double
+  last_lr : Double
+}
+pub fn ScheduleReport::final_loss(Self) -> Double
+pub fn ScheduleReport::first_lr(Self) -> Double
+pub fn ScheduleReport::initial_loss(Self) -> Double
+pub fn ScheduleReport::last_lr(Self) -> Double
+pub fn ScheduleReport::run(Self) -> TrainReport
+
 pub struct TrainReport {
   initial_loss : Double
   final_loss : Double
