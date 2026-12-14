@@ -9,8 +9,12 @@ fn main {
     "MTorch benchmark (phase-1 baseline: MLP 784-128-10, CIFAR-sized CNN)",
   )
   println(
-    "reps=\{REPS}; tensor creation and RNG happen in setup, outside the timed region\n",
+    "reps=\{REPS}; tensor creation and RNG happen in setup, outside the timed region",
   )
+  println(
+    "note: numbers are only comparable within one build target; `moon run --release` uses the module default (wasm), pass `--target native` for the native CPU figure",
+  )
+  println("")
   // Cold start has to be the very first inference this process ever runs, so
   // this section is deliberately placed before every other workload.
   println("startup (first workload in the process)")

@@ -60,7 +60,7 @@ fn train() -> Unit raise {
 
 ```
 moon run cmd/main           # 功能演示
-moon run --release cmd/bench # 基准：吞吐、P50/P95/P99、冷启动、图编译
+moon run --release cmd/bench # 基准（默认 wasm 目标）；加 --target native 测 native 口径
 moon run --target native cmd/memcheck # 内存峰值（仅 native）
 ```
 

@@ -49,3 +49,12 @@ jobs:
       - name: memory probe
         run: |
           moon run --target native cmd/memcheck
+
+      # Smoke-runs the benchmark executable on both targets it is documented
+      # for, so a target-specific break (e.g. a native-only build error) fails
+      # CI instead of being discovered while reading the numbers.
+      - name: benchmark smoke (wasm + native)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          moon run --release cmd/bench
+          moon run --target native --release cmd/bench
