@@ -8,6 +8,7 @@ fn main {
   run_demo("MLP training", () => demo_training())
   run_demo("cosine lr schedule", () => demo_schedule())
   run_demo("backend planning", () => demo_backend_plan())
+  run_demo("graph optimization", () => demo_graph_optimize())
 }
 
 ///|
@@ -126,4 +127,49 @@ fn demo_backend_plan() -> Unit raise {
     @nn.Linear::new(8, 2, seed=8),
   ])
   println("  model: \{model.describe()}")
+}
+
+///|
+fn demo_graph_optimize() -> Unit raise {
+  let g = @ir.Graph::new(3)
+  let relu = g.add_node(@ir.Relu, [0], [1, 4])
+  let spare = g.add_node(@ir.Sigmoid, [relu], [1, 4])
+  let mm = g.add_node(@ir.MatMul, [relu, 1], [1, 2])
+  let out = g.add_node(@ir.Add, [mm, 2], [1, 2])
+  ignore(spare)
+  g.set_outputs([out])
+  println("  built \{g.size()} nodes; dead = \{g.dead_node_count()}")
+  let slim = g.prune()
+  println(
+    "  pruned to \{slim.size()} nodes, edges \{g.edge_count()} -> \{slim.edge_count()}",
+  )
+  println("  pruned ids: \{slim.describe()}")
+  let backends : Array[&@ir.Backend] = [
+    @ir.CpuRefBackend::new(),
+    @ir.WasmBackend::new(),
+  ]
+  let slim_plan = @ir.plan(slim, backends)
+  println(
+    "  audit against both backends: \{slim_plan.audit(slim, backends).length()} problem(s)",
+  )
+  let x = @tensor.Tensor::from_data([0.5, -1.0, 2.0, 1.0], [1, 4])
+  let w = @tensor.Tensor::from_data(
+    [1.0, 0.0, 0.5, 1.0, -0.5, 0.25, 2.0, -1.0],
+    [4, 2],
+  )
+  let bias = @tensor.Tensor::from_data([0.5, -0.5], [2])
+  let run = @ir.execute_with_plan(
+    slim,
+    [x, w, bias],
+    slim_plan,
+    strict=true,
+    backends~,
+  )
+  println("  strict run -> \{run.outputs()[0].to_string()}")
+  // The same plan audited against a backend set it was not built for.
+  let only_cpu : Array[&@ir.Backend] = [@ir.CpuRefBackend::new()]
+  let problems = slim_plan.audit(slim, only_cpu)
+  if problems.length() > 0 {
+    println("  against cpu-ref only: " + problems[0])
+  }
 }

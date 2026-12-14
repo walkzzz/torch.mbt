@@ -64,7 +64,7 @@ moon run --release cmd/bench # 基准（默认 wasm 目标）；加 --target nat
 moon run --target native cmd/memcheck # 内存峰值（仅 native）
 ```
 
-输出张量元信息、`sum(tanh(x^2))` 的解析梯度、MLP 训练损失、余弦退火学习率的前后取值与损失、后端规划结果。
+输出张量元信息、`sum(tanh(x^2))` 的解析梯度、MLP 训练损失、余弦退火学习率的前后取值与损失、后端规划结果，以及「建图 → 死节点消除 → 计划审计 → 严格计划执行」的完整链路。
 
 ## 包与 API
 
