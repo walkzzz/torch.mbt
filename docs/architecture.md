@@ -121,7 +121,7 @@ pub struct Graph { nodes : Array[Node]; input_count : Int; outputs : Array[Int] 
 `add_node` 里的 `shape` 是调用方的**声明**，不是推断结果，所以另有一套
 `OpKind::infer_shape(input_shapes, attrs)` 按算子语义重算输出形状，
 `Graph::infer_shapes(input_shapes)` 从头到尾推一遍，`Graph::verify(input_shapes)`
-把推断值与声明值逐节点比对，不一致时报出节点号、算子、声明与推断两个形状。
+把推断值与声明值逐节点比对，不一致时报出节点号、算子、声明与推断两个形状。\n\n`Graph::retarget(input_shapes)` 复用同一条计算链换批次：它以新输入形状跑一遍推断，\n再用推断值作为新图的声明形状，算子/操作数/`attrs` 原样复制。因此「同一权重图服务多个\nbatch」只需重定向一次，不必重建图；而带固定目标的 `reshape` 会把元素数矛盾暴露在\n推断阶段，不会静默拷贝错数量的数据。
 
 规则与 `ops` 对齐，包括容易被忽略的几处：`sum`/`max`/`min`/`argmax`/`cross_entropy` 产出 rank-0（`argmax` 报的是扁平下标，并列取首次出现）；`sum_dim`/`mean_dim` 共用同一条降维规则（`keepdim` 时该轴置 1，`dim` 可为负）；
 `linear` 的 IR 权重是 `[in, out]`（`ops.linear` 就是 `matmul(x, w)`，与
@@ -271,10 +271,10 @@ assignment = argmin_b best[N-1][b]
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
 | `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt` | 15 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、全局裁剪、逐参数裁剪（各自封顶/小梯度不动/非正上限被拒）、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量 |
-| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt` | 45 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 25 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错 |
+| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt`、`retarget_wbtest.mbt` | 49 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 25 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错、`retarget` 按新 batch 重推声明形状且原图不变、新输入不匹配时报形状错、`reshape` 固定目标下元素数变化被拒、重定向后的图按计划执行结果与 eager 一致 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
 | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt` | 7 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 111/111 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 115/115 通过，`--release` 复测通过。

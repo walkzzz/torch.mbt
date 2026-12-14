@@ -51,6 +51,7 @@ pub fn Graph::new(Int32) -> Self raise @core.TorchError
 pub fn Graph::node(Self, Int32) -> Node raise @core.TorchError
 pub fn Graph::nodes(Self) -> Array[Node]
 pub fn Graph::outputs(Self) -> Array[Int32]
+pub fn Graph::retarget(Self, Array[Array[Int32]]) -> Self raise @core.TorchError
 pub fn Graph::set_outputs(Self, Array[Int32]) -> Unit raise @core.TorchError
 pub fn Graph::size(Self) -> Int32
 pub fn Graph::topological_order(Self) -> Array[Int32]
