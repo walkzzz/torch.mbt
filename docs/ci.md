@@ -92,8 +92,13 @@ git tag v0.1.2 && git push origin main --tags
 
 | 流水线 | run | 结果 |
 | --- | --- | --- |
-| CI（commit `eb8ac03`） | 49261735625 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release |
-| Release（tag `v0.1.1`） | 49262993694 | `verify` / `GitHub Release` / `Publish` 三作业成功；发布页 [v0.1.1](https://github.com/walkzzz/torch.mbt/releases/tag/v0.1.1) 带基准与内存附件 |
+| CI（commit `eb8ac03`、`fda037c`、`a1cd3c3`） | 49261735625、49263808106、49265093550 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release |
+| Release（tag `v0.1.1`） | 49262993694 | `verify` / `GitHub Release` / `Publish` 三作业成功（当时未配置凭据，publish 只打 notice） |
+| Release（tag `v0.1.2`） | 49265093207 | 三作业成功且**真的发布**：registry `walkzzz/torch@0.1.2`、`build_status = success` |
+
+仓库 secret `MOONCAKES_CREDENTIALS` 已配置（内容即 `~/.moon/credentials.json`）。换账号或吊销 token 时
+重新 `gh secret set MOONCAKES_CREDENTIALS < ~/.moon/credentials.json`，`moon login` 本身只支持交互式 OAuth，
+不能在 workflow 里直接调。
 
 演练中修掉的三个真问题（都属流水线自身缺陷，不是被测代码）：
 

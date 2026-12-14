@@ -72,27 +72,30 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.1`**（registry `build_status = success`；`0.1.0` 为首版，
-因打包内含与项目无关的图片素材而由 `0.1.1` 取代）。
+**已发布：`walkzzz/torch@0.1.2`**（由 CI 发布，registry `build_status = success`、`license = Apache-2.0`。
+`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完自动化发布链路的版本）。
 
 ```bash
-moon add walkzzz/torch@0.1.1   # 消费者侧
+moon add walkzzz/torch@0.1.2   # 消费者侧
 ```
 
 发布流程与复核：
 
 ```bash
 moon publish --dry-run         # 打包 → 在解包目录重跑 moon check → 服务端校验（202 Accepted）
-moon publish                   # 正式发布
+moon publish                   # 正式发布（CI 里由 release.yml 的 publish 作业代劳）
 ```
 
-消费者侧验证（独立空模块，仅依赖 registry）：`moon add walkzzz/torch@0.1.1` 拉取成功，
-用 `matmul` + `sum` 求 `x^T·J + J·x`，`x=[[1,2],[3,4]]` 得到梯度 `[7, 11, 9, 13]`（解析值一致），
-`@nn.Linear::new(4, 3)` 前向输出形状 `[2, 3]`，`moon run` 正常结束。
+消费者侧验证（独立空模块 `verify/consumer`，仅依赖 registry）：`moon add walkzzz/torch@0.1.2`
+下载成功，解包目录含 `LICENSE`（首字节即 `Apache License` 标题）、`NOTICE`、各分层包源码，
+无二进制素材；`matmul` + `sum` 求 `x^T·J + J·x`，`x=[[1,2],[3,4]]` 得到梯度 `[7, 11, 9, 13]`
+（解析值一致），`@nn.Linear::new(4, 3)` 前向输出形状 `[2, 3]`。
 
-Git tag `v0.1.1` 触发的 `release.yml` 已跑通，产出 GitHub Release
-`https://github.com/walkzzz/torch.mbt/releases/tag/v0.1.1`，附件为 wasm / native 基准与内存快照
-（`bench-wasm.txt`、`bench-native.txt`、`memcheck.txt`）。
+Git tag `v0.1.2` 触发的 `release.yml` 三个作业全部成功（run 49265093207）：`verify` 校验
+tag 与 `moon.mod` 版本一致并跑完整测试，`release` 产出
+[v0.1.2 发布页](https://github.com/walkzzz/torch.mbt/releases/tag/v0.1.2)（附件为 wasm / native
+基准与内存快照），`publish` 用仓库 secret `MOONCAKES_CREDENTIALS` 在 runner 上完成 `moon publish`。
+registry 侧时间戳与服务端构建状态可复核：`curl -s https://mooncakes.io/api/v0/modules/walkzzz/torch`。
 
 ## 6. 开源许可证合规
 
