@@ -4,6 +4,7 @@ package "walkzzz/torch/examples"
 import {
   "walkzzz/torch/core",
   "walkzzz/torch/ir",
+  "walkzzz/torch/nn",
   "walkzzz/torch/tensor",
 }
 
@@ -33,6 +34,15 @@ pub fn ScheduleReport::first_lr(Self) -> Double
 pub fn ScheduleReport::initial_loss(Self) -> Double
 pub fn ScheduleReport::last_lr(Self) -> Double
 pub fn ScheduleReport::run(Self) -> TrainReport
+
+pub struct SelfAttention {
+  q : @nn.Linear
+  k : @nn.Linear
+  v : @nn.Linear
+}
+pub fn SelfAttention::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn SelfAttention::new(Int32, seed? : Int32) -> Self raise @core.TorchError
+pub fn SelfAttention::parameters(Self) -> Array[@tensor.Tensor]
 
 pub struct TrainReport {
   initial_loss : Double
