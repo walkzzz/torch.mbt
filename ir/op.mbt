@@ -26,6 +26,7 @@ pub(all) enum OpKind {
   BatchNorm
   Linear
   CrossEntropy
+  Embedding
 }
 
 ///|
@@ -52,6 +53,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     BatchNorm => "batch_norm"
     Linear => "linear"
     CrossEntropy => "cross_entropy"
+    Embedding => "embedding"
   }
 }
 
@@ -59,7 +61,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
 /// Number of tensor operands consumed by the operator.
 pub fn OpKind::arity(self : OpKind) -> Int32 {
   match self {
-    Add | Sub | Mul | Div | MatMul | CrossEntropy => 2
+    Add | Sub | Mul | Div | MatMul | CrossEntropy | Embedding => 2
     Neg
     | Relu
     | Sigmoid

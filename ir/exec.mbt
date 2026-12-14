@@ -122,6 +122,7 @@ fn eval_node(
       @ops.layer_norm(args[0], args[1], args[2], eps=attr(n.attrs, 0, 1.0e-5))
     BatchNorm =>
       @ops.batch_norm(args[0], args[1], args[2], eps=attr(n.attrs, 0, 1.0e-5))
+    Embedding => @ops.embedding_gather(args[0], args[1])
     Linear => @ops.linear(args[0], args[1], Some(args[2]))
     CrossEntropy => @ops.cross_entropy(args[0], args[1])
   }

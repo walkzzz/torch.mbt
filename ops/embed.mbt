@@ -1,0 +1,55 @@
+///|
+/// Row gather: `out[i * D + d] = weight[indices[i] * D + d]`.
+///
+/// The output shape is `indices.shape ++ [D]`, so a rank-2 index tensor maps to
+/// a rank-3 result — the layout `nn.Embedding` expects. Gradients scatter-add
+/// back into `weight`, so repeated indices accumulate, which is the rule both
+/// PyTorch and the earlier `nn.Embedding` implementation follow.
+pub fn embedding_gather(
+  weight : @tensor.Tensor,
+  indices : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  if weight.rank() != 2 {
+    raise @core.InvalidArgument(
+      "embedding weight must be rank 2 [num_embeddings, dim], got rank \{weight.rank()}",
+    )
+  }
+  let rows = weight.shape[0]
+  let dim = weight.shape[1]
+  let out_shape : Array[Int32] = []
+  for d in indices.shape {
+    out_shape.push(d)
+  }
+  out_shape.push(dim)
+  let n = indices.numel()
+  let data = Array::make(n * dim, 0.0)
+  let idx = Array::make(n, 0)
+  for i in 0..<n {
+    let row = indices.data[i].to_int()
+    if row < 0 || row >= rows {
+      raise @core.IndexOutOfBounds(
+        "embedding index \{row} outside [0, \{rows})",
+      )
+    }
+    idx[i] = row
+    for d in 0..<dim {
+      data[i * dim + d] = weight.data[row * dim + d]
+    }
+  }
+  @tensor.tracked_output(
+    data,
+    out_shape,
+    weight.dtype,
+    weight.device,
+    [weight],
+    fn(g) {
+      let gw = Array::make(weight.numel(), 0.0)
+      for i in 0..<n {
+        for d in 0..<dim {
+          gw[idx[i] * dim + d] = gw[idx[i] * dim + d] + g[i * dim + d]
+        }
+      }
+      @tensor.acc_grad(weight, gw)
+    },
+  )
+}

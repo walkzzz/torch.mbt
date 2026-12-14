@@ -69,6 +69,10 @@ test "binary operators execute" {
     assert_true(out.shape[0] == 2)
     assert_true(out.shape[1] == 3)
   }
+  // Embedding is binary in the IR: weight rows plus an index tensor.
+  let ew = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2])
+  let ei = @tensor.Tensor::from_data([0.0, 2.0], [2])
+  assert_true(run_multi(Embedding, [ew, ei], [2, 2]).shape[1] == 2)
   let w = @tensor.Tensor::from_data(
     [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
     [3, 4],

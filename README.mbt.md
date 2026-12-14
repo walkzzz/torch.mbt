@@ -5,7 +5,7 @@
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
 - 版本：`0.1.0`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 95/95 通过（native / wasm / wasm-gc / js）
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 100/100 通过（native / wasm / wasm-gc / js）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -73,7 +73,7 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 | `core` | `DType`（F32/F16/BF16/I32/I64/BOOL）、`Device`、`Layout`、`TorchError`、`shape_to_str`、`no_grad` |
 | `tensor` | `Tensor::from_data`、`from_buffer`/`from_owned`（无拷贝接管缓冲区）、`zeros/ones/full/arange/eye/rand/randn/uniform`、`reshape/flatten/transpose/t`、`backward/zero_grad`、`serialize/deserialize` |
 | `ops` | 25 个 MVP 算子 + `exp/log/abs/sqrt`、`gelu`、`sum_dim/mean_dim/argmax`、`mse_loss/nll_loss` |
-| `nn` | `Module` trait、`Linear`、`Conv2d`、`ReLU/Sigmoid/Tanh`、`Softmax`、`Flatten`、`BatchNorm2d`、`LayerNorm`、`Dropout`、`Embedding`、`Sequential` |
+| `nn` | `Module` trait、`Linear`、`Conv2d`、`ReLU/Sigmoid/Tanh`、`Softmax`、`Flatten`、`BatchNorm2d`、`LayerNorm`、`Dropout`、`Embedding`（`apply` 委托 `ops.embedding_gather`）、`Sequential` |
 | `optim` | `SGD`（momentum/weight_decay/nesterov）、`Adam`、`AdamW`（解耦衰减）、`StepLR`/`ExponentialLR`/`CosineAnnealingLR` 学习率调度、`clip_grad_norm`、`clip_grad_value` |
 | `ir` | `Graph/Node/OpKind`、`OpKind::infer_shape`/`Graph::verify`（静态形状推断与校验）、`Backend` trait、`CpuRefBackend`、`WasmBackend`、`plan`/`plan_with`（含切换代价的 DP 规划）、`execute`、`execute_with_plan`（按计划分段执行、按段指定精度、搬运边界值并给出段级统计） |
 | `numerics` | `fast_ln`、`fast_exp`/`approx_exp`、`fast_tanh`、`fast_pow`、`sin_turns`/`cos_turns`（快速超越函数；`ops` 按目标挑选 `exp`/`tanh`/`pow` 核，`pow` 另折 `x^2`/`x^3`/`x^0.5`） |
@@ -133,8 +133,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 95/95（native）
-moon test --target all     # 95/95 × native / wasm / wasm-gc / js
+moon test                  # 100/100（native）
+moon test --target all     # 100/100 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 

@@ -90,43 +90,9 @@ pub fn Embedding::apply(
   self : Embedding,
   indices : @tensor.Tensor,
 ) -> @tensor.Tensor raise @core.TorchError {
-  let n = indices.numel()
-  let out_shape = Array::make(indices.rank() + 1, 0)
-  for i in 0..<indices.rank() {
-    out_shape[i] = indices.shape[i]
-  }
-  out_shape[indices.rank()] = self.dim
-  let data = Array::make(n * self.dim, 0.0)
-  let idx = Array::make(n, 0)
-  for i in 0..<n {
-    let row = indices.data[i].to_int()
-    if row < 0 || row >= self.num_embeddings {
-      raise @core.IndexOutOfBounds(
-        "embedding index \{row} outside [0, \{self.num_embeddings})",
-      )
-    }
-    idx[i] = row
-    for d in 0..<self.dim {
-      data[i * self.dim + d] = self.weight.data[row * self.dim + d]
-    }
-  }
-  @tensor.tracked_output(
-    data,
-    out_shape,
-    self.weight.dtype,
-    self.weight.device,
-    [self.weight],
-    fn(g) {
-      let gw = Array::make(self.weight.numel(), 0.0)
-      for i in 0..<n {
-        for d in 0..<self.dim {
-          gw[idx[i] * self.dim + d] = gw[idx[i] * self.dim + d] +
-            g[i * self.dim + d]
-        }
-      }
-      @tensor.acc_grad(self.weight, gw)
-    },
-  )
+  // The gather (forward + scatter-add backward) lives in `ops` so the IR can
+  // execute exactly the same code path instead of re-deriving it.
+  @ops.embedding_gather(self.weight, indices)
 }
 
 ///|

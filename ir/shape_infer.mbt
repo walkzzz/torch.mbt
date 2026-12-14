@@ -189,6 +189,21 @@ pub fn OpKind::infer_shape(
       [x[0], x[1], oh, ow]
     }
     LayerNorm | BatchNorm => inputs[0]
+    Embedding => {
+      let weight = inputs[0]
+      let indices = inputs[1]
+      if weight.length() != 2 {
+        raise @core.InvalidArgument(
+          "embedding weight must be [num_embeddings, dim], got rank \{weight.length()}",
+        )
+      }
+      let out : Array[Int32] = []
+      for d in indices {
+        out.push(d)
+      }
+      out.push(weight[1])
+      out
+    }
     Linear => {
       // `ops.linear` is `matmul(x, w) + b`, so the IR weight is `[in, out]` --
       // the transpose of the `nn.Linear` parameter layout.
