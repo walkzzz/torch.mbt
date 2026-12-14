@@ -2,9 +2,13 @@
 package "walkzzz/torch/numerics"
 
 // Values
+pub fn approx_exp(Double) -> Double
+
 pub fn cos_turns(Double) -> Double
 
 pub fn fast_cos_turns(Double) -> Double
+
+pub fn fast_exp(Double) -> Double
 
 pub fn fast_ln(Double) -> Double
 

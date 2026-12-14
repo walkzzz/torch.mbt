@@ -4,5 +4,6 @@
 import {
   "moonbitlang/core/math",
   "walkzzz/torch/core",
+  "walkzzz/torch/numerics",
   "walkzzz/torch/tensor",
 }

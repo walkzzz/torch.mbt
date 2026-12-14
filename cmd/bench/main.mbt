@@ -71,6 +71,12 @@ fn bench_all() -> Unit raise {
   run("randn [256, 1024] (setup cost)", () => {
     ignore(@tensor.randn([256, 1024], seed=14))
   })
+  // Transcendental kernels on their own: `exp` and `ln` are what softmax and
+  // cross-entropy are made of, so their per-element cost is reported apart
+  // from the reductions that host them.
+  let positive = @ops.abs(@tensor.randn([256, 1024], seed=15))
+  run("exp [256, 1024]", () => ignore(@ops.exp(logits)))
+  run("log [256, 1024]", () => ignore(@ops.log(positive)))
   let g = inference_graph()
   let ia = @tensor.randn([32, 784], seed=12)
   let ib = @tensor.randn([784, 10], seed=13)

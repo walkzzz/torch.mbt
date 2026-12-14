@@ -42,7 +42,7 @@ pub fn cross_entropy(
     let mut sum_exp = 0.0
     let mut k = 0
     while k < c {
-      let e = @math.exp(logits.data[base + k] - max_v)
+      let e = exp_kernel(logits.data[base + k] - max_v)
       probs[base + k] = e
       sum_exp = sum_exp + e
       k = k + 1
@@ -52,7 +52,7 @@ pub fn cross_entropy(
       probs[base + k2] = probs[base + k2] / sum_exp
       k2 = k2 + 1
     }
-    loss = loss + (max_v + @math.ln(sum_exp) - logits.data[base + cls])
+    loss = loss + (max_v + @numerics.fast_ln(sum_exp) - logits.data[base + cls])
     ti = ti + 1
   }
   loss = loss / n.to_double()

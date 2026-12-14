@@ -31,6 +31,7 @@ moon run --target native --release cmd/bench  # native CPU 口径
 | conv2d | `1×3×32×32 → 8×3×32×32`，pad=1 | 直接卷积，内层循环裁掉零填充区 |
 | max_pool2d | `1×8×32×32`，k=2 | 记录 argmax 的前向 |
 | softmax / log_softmax | `[256, 1024]`，dim=1 | 每行 3 趟扫描；log_softmax 每行只算一次 `ln` |
+| exp / log | `[256, 1024]` | 单目超越函数本身，把 `softmax` 里的 `exp` 成本与归约分开看 |
 | randn | `[256, 1024]` | 单独列出，作为 setup 成本参考 |
 | IR 执行 | matmul + relu，bs=32 | 解释器逐节点执行 |
 
@@ -40,7 +41,7 @@ moon run --target native --release cmd/bench  # native CPU 口径
 
 ## 参考结果
 
-Windows x86_64，单线程；每个目标各取 3 次独立进程运行的最小值。实测同一构建的两次
+Windows x86_64，单线程；每个目标各取 3–5 次独立进程运行的最小值。实测同一构建的两次
 运行可差 30% 以上，因此本表只用于判断量级，回归对比一律在同一会话内做 A/B。
 
 | 项 | wasm（默认目标） | native | native/wasm |
@@ -51,20 +52,67 @@ Windows x86_64，单线程；每个目标各取 3 次独立进程运行的最小
 | MLP 训练步（bs=32） | 11.32 | 8.59 | 0.76 |
 | conv2d `3×32×32 → 8×32×32` | 1.17 | 0.65 | 0.56 |
 | max_pool2d `8×32×32` k2 | 0.099 | 0.030 | 0.30 |
-| softmax `[256, 1024]` | 7.41 | 4.51 | 0.61 |
-| log_softmax `[256, 1024]` | 5.85 | 3.98 | 0.68 |
+| softmax `[256, 1024]` | 7.49 | 4.15 | 0.55 |
+| log_softmax `[256, 1024]` | 6.78 | 3.93 | 0.58 |
 | randn `[256, 1024]` | 21.77 | 8.90 | 0.41 |
+| exp `[256, 1024]` | 5.24 | 4.26 | 0.81 |
+| log `[256, 1024]` | 5.14 | 4.01 | 0.78 |
 | IR 执行（6 节点） | 0.22 | 0.18 | 0.82 |
 
 单位 ms/iter。派生吞吐（native）：add ≈ 191 Melem/s、matmul ≈ 4.2 GFLOP/s、
-Linear ≈ 2.2 GFLOP/s、conv2d ≈ 0.68 GFLOP/s、softmax ≈ 58 Melem/s、
-log_softmax ≈ 66 Melem/s、randn ≈ 29 Melem/s。
+Linear ≈ 2.2 GFLOP/s、conv2d ≈ 0.68 GFLOP/s、softmax ≈ 63 Melem/s、
+log_softmax ≈ 67 Melem/s、exp ≈ 62 Melem/s、log ≈ 65 Melem/s、randn ≈ 29 Melem/s。
 
-差距集中在依赖超越函数与逐元素访存的项：`randn`、`max_pool2d`（wasm 侧每次访问
-都走边界检查与内存增长路径）、`softmax`（`exp`）。`matmul` 与 IR 解释执行差距最小，
-说明分块内核与调度逻辑在两个后端上代价相近。
+差距集中在逐元素访存与分支密集的项：`randn`、`max_pool2d`（wasm 侧每次访问
+都走边界检查与内存增长路径）、`log`（`ln` 在 wasm 上是纯 MoonBit 实现）。`matmul`
+与 IR 解释执行差距最小，说明分块内核与调度逻辑在两个后端上代价相近。
 
 ## 本轮改动
+
+### `ops` 的超越函数：`exp` 按目标分派、`ln` 全量替换
+
+先用探针量单函数成本（同进程 2M 次调用的最速值，ns/call）：
+
+| 核 | native | wasm |
+| --- | --- | --- |
+| `@math.ln` | 101–122 | 68 |
+| `numerics.fast_ln` | 7–12 | 12 |
+| `@math.exp` | 7.1 | 22.0 |
+| `numerics.fast_exp`（9 阶） | 11.8 | 21.6 |
+| `numerics.approx_exp`（6 阶） | 5.9 | 14.6 |
+
+两个结论：
+
+1. `ln` 的 core 实现是纯 MoonBit，两个目标上都慢一个量级，`fast_ln`（相对误差
+   1e-12）可以直接替换，不需要分派——`log` 算子、`log_softmax` 每行的 `ln`、
+   `cross_entropy` 的归一化项全部换掉。
+2. `exp` 只在 wasm/js 上划得来：native 的 libm 已经比多项式快，多项式只有在
+   wasm（`@math.exp` 是纯 MoonBit，22 ns）上赢 1.5×。因此 `ops` 内部做目标分派。
+
+**工程结论：分派要放在 `ops` 里，不能放在 `numerics` 里。** 第一版把
+`tensor_exp` 写成 `numerics` 的公开函数、由 `ops` 跨包调用，native 上这一层
+调用不内联，softmax 262k 元素时额外开销比收益更贵——实测 native softmax
+从 4.22 ms 退到 4.71 ms。改成 `ops/exp_kernel.mbt`（native 分支直接就是 libm
+调用）后回到基线。
+
+A/B（同会话、同口径，3–5 个进程取最小，ms/iter）：
+
+| 项 | 目标 | 改动前 | 改动后 | 变化 |
+| --- | --- | --- | --- | --- |
+| `log [256, 1024]` | native | 26.46 | 4.01 | 6.6× |
+| `log [256, 1024]` | wasm | 21.37 | 5.14 | 4.2× |
+| `exp [256, 1024]` | wasm | 5.89 | 5.24 | 1.12× |
+| `exp [256, 1024]` | native | 3.93 | 4.26 | 持平（±8%，噪声内） |
+| `softmax` | wasm | 7.35 | 7.49 | 持平 |
+| `softmax` | native | 4.27 | 4.15 | 持平 |
+| `log_softmax` | wasm | 7.26 | 6.78 | 1.07× |
+| `log_softmax` | native | 4.02 | 3.93 | 持平 |
+
+参考结果表里的 `softmax`、`log_softmax`、`exp`、`log` 四行已按本轮采样更新。
+
+`softmax` 基本不动，说明 `exp` 只占它的一半左右：每行 3 趟扫描、逐元素 dtype
+舍入、以及 `tracked_output` 的输出分配把收益摊薄了。`log` 这种直接落在
+`ln` 上的算子才有倍数级提升。
 
 ### `randn`：快速超越函数（新包 `numerics`）
 

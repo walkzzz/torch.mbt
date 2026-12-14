@@ -160,12 +160,15 @@ pub fn pow_scalar(
 
 ///|
 pub fn exp(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(t, fn(x) { @math.exp(x) }, fn(_, y) { y })
+  unary_op(t, fn(x) { exp_kernel(x) }, fn(_, y) { y })
 }
 
 ///|
 pub fn log(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(t, fn(x) { if x <= 0.0 { -1.0e30 } else { @math.ln(x) } }, fn(x, _) {
+  unary_op(t, fn(x) { if x <= 0.0 { -1.0e30 } else { @numerics.fast_ln(x) } }, fn(
+    x,
+    _,
+  ) {
     if x <= 0.0 {
       0.0
     } else {

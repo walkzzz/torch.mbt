@@ -11,7 +11,7 @@ pub fn relu(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
 
 ///|
 pub fn sigmoid(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(t, fn(x) { 1.0 / (1.0 + @math.exp(-x)) }, fn(_, y) { y * (1.0 - y) })
+  unary_op(t, fn(x) { 1.0 / (1.0 + exp_kernel(-x)) }, fn(_, y) { y * (1.0 - y) })
 }
 
 ///|
@@ -65,7 +65,7 @@ pub fn softmax(
       let mut sum = 0.0
       let mut k2 = 0
       while k2 < dim_size {
-        let e = @math.exp(tdata[base + k2 * inner] - max_v)
+        let e = exp_kernel(tdata[base + k2 * inner] - max_v)
         data[base + k2 * inner] = e
         sum = sum + e
         k2 = k2 + 1
@@ -140,10 +140,10 @@ pub fn log_softmax(
       let mut sum = 0.0
       let mut k2 = 0
       while k2 < dim_size {
-        sum = sum + @math.exp(tdata[base + k2 * inner] - max_v)
+        sum = sum + exp_kernel(tdata[base + k2 * inner] - max_v)
         k2 = k2 + 1
       }
-      let shift = max_v + @math.ln(sum)
+      let shift = max_v + @numerics.fast_ln(sum)
       let mut k3 = 0
       while k3 < dim_size {
         data[base + k3 * inner] = tdata[base + k3 * inner] - shift
@@ -170,7 +170,7 @@ pub fn log_softmax(
         while k2 < dim_size {
           // softmax(x) = exp(log_softmax(x)), so the softmax value is reused.
           gt[base + k2 * inner] = g[base + k2 * inner] -
-            @math.exp(data[base + k2 * inner]) * gsum
+            exp_kernel(data[base + k2 * inner]) * gsum
           k2 = k2 + 1
         }
         ii = ii + 1
