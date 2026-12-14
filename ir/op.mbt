@@ -67,9 +67,8 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | DimMean
     | Reshape
     | Transpose
-    | LayerNorm
     | MaxPool2d => 1
-    Conv2d | BatchNorm | Linear => 3
+    Conv2d | BatchNorm | Linear | LayerNorm => 3
   }
 }
 

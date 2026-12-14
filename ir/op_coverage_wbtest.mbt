@@ -1,0 +1,121 @@
+///|
+/// Executability audit: every `OpKind` in the vocabulary gets a one-node graph
+/// and is actually run.
+///
+/// This exists because a declared arity that disagrees with what `execute` reads
+/// is invisible until the node runs -- `Linear` and `LayerNorm` both shipped
+/// that way, where the operator claimed one operand and `execute` indexed a
+/// third. Shape inference cannot catch it either: the graph is well formed, the
+/// failure is at execution. So the rule is: adding an `OpKind` means adding a
+/// case here.
+fn run_single(
+  op : OpKind,
+  x : @tensor.Tensor,
+  shape : Array[Int32],
+  attrs~ : Array[Double] = [],
+) -> @tensor.Tensor raise @core.TorchError {
+  let g = Graph::new(1)
+  let id = g.add_node(op, [0], shape, attrs~)
+  g.set_outputs([id])
+  let out = execute(g, [x])
+  out[0]
+}
+
+///|
+/// Runs `op` with several operands and returns the first output.
+fn run_multi(
+  op : OpKind,
+  inputs : Array[@tensor.Tensor],
+  shape : Array[Int32],
+  attrs~ : Array[Double] = [],
+) -> @tensor.Tensor raise @core.TorchError {
+  let g = Graph::new(inputs.length())
+  let ids : Array[Int32] = []
+  for i in 0..<inputs.length() {
+    ids.push(i)
+  }
+  let id = g.add_node(op, ids, shape, attrs~)
+  g.set_outputs([id])
+  let out = execute(g, inputs)
+  out[0]
+}
+
+///|
+test "unary operators execute" {
+  let x = @tensor.Tensor::from_data([-1.0, 0.5, 2.0, -3.0, 1.0, 0.25], [2, 3])
+  assert_true(run_single(Neg, x, [2, 3]).shape[1] == 3)
+  assert_true(run_single(Relu, x, [2, 3]).shape[1] == 3)
+  assert_true(run_single(Sigmoid, x, [2, 3]).shape[1] == 3)
+  assert_true(run_single(Tanh, x, [2, 3]).shape[1] == 3)
+  assert_true(run_single(Softmax, x, [2, 3], attrs=[1.0]).shape[1] == 3)
+  // Sum reduces to a rank-0 scalar.
+  assert_true(run_single(Sum, x, []).shape.length() == 0)
+  assert_true(run_single(DimMean, x, [2], attrs=[1.0, 0.0]).shape[0] == 2)
+  let flat = run_single(Reshape, x, [6], attrs=[6.0])
+  assert_true(flat.shape[0] == 6)
+  let transposed = run_single(Transpose, x, [3, 2], attrs=[0.0, 1.0])
+  assert_true(transposed.shape[0] == 3)
+  assert_true(transposed.shape[1] == 2)
+}
+
+///|
+test "binary operators execute" {
+  let a = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+  let b = @tensor.Tensor::from_data([1.0, 1.0, 1.0], [3])
+  for op in [Add, Sub, Mul, Div] {
+    let out = run_multi(op, [a, b], [2, 3])
+    assert_true(out.shape[0] == 2)
+    assert_true(out.shape[1] == 3)
+  }
+  let w = @tensor.Tensor::from_data(
+    [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+    [3, 4],
+  )
+  let mm = run_multi(MatMul, [a, w], [2, 4])
+  assert_true(mm.shape[0] == 2)
+  assert_true(mm.shape[1] == 4)
+}
+
+///|
+test "conv and pool execute" {
+  let x = @tensor.Tensor::from_data(Array::make(16, 1.0), [1, 1, 4, 4])
+  let w = @tensor.Tensor::from_data(Array::make(18, 1.0), [2, 1, 3, 3])
+  let bias = @tensor.Tensor::from_data([0.5, -0.5], [2])
+  let y = run_multi(Conv2d, [x, w, bias], [1, 2, 4, 4], attrs=[1.0, 1.0])
+  assert_true(y.shape[1] == 2)
+  assert_true(y.shape[2] == 4)
+  // An interior window covers 9 ones; (0, 0, 1, 1) is flat index 5.
+  assert_true((y.data[5] - 9.5).abs() < 1.0e-6)
+  let p = run_single(MaxPool2d, x, [1, 1, 2, 2], attrs=[2.0, 2.0])
+  assert_true(p.shape[2] == 2)
+  assert_true((p.data[0] - 1.0).abs() < 1.0e-9)
+}
+
+///|
+test "normalisation, linear and loss execute" {
+  let x = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+  let gamma = @tensor.Tensor::from_data([1.0, 1.0, 1.0], [3])
+  let beta = @tensor.Tensor::from_data([0.0, 0.0, 0.0], [3])
+  let ln = run_multi(LayerNorm, [x, gamma, beta], [2, 3], attrs=[1.0e-5])
+  // Each row is normalised to zero mean and unit variance.
+  let row0_mean = (ln.data[0] + ln.data[1] + ln.data[2]) / 3.0
+  assert_true(row0_mean.abs() < 1.0e-6)
+  // `batch_norm` is NCHW-only, so it gets a 4-D input and a 2-channel affine.
+  let x4 = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [
+    1, 2, 2, 2,
+  ])
+  let g2 = @tensor.Tensor::from_data([1.0, 1.0], [2])
+  let b2 = @tensor.Tensor::from_data([0.0, 0.0], [2])
+  let bn = run_multi(BatchNorm, [x4, g2, b2], [1, 2, 2, 2], attrs=[1.0e-5])
+  assert_true(bn.shape[0] == 1)
+  assert_true(bn.shape[1] == 2)
+  let w = @tensor.Tensor::from_data([1.0, 0.0, 0.0, 0.0, 1.0, 0.0], [3, 2])
+  let b = @tensor.Tensor::from_data([0.0, 0.0], [2])
+  let lin = run_multi(Linear, [x, w, b], [2, 2])
+  assert_true(lin.shape[1] == 2)
+  let logits = @tensor.Tensor::from_data([2.0, 0.0, 0.0, 0.0, 2.0, 0.0], [2, 3])
+  let target = @tensor.Tensor::from_data([0.0, 1.0], [2])
+  let loss = run_multi(CrossEntropy, [logits, target], [])
+  assert_true(loss.shape.length() == 0)
+  assert_true(loss.data[0] > 0.0)
+}

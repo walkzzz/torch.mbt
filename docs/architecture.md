@@ -133,6 +133,11 @@ pub struct Graph { nodes : Array[Node]; input_count : Int; outputs : Array[Int] 
 `verify` 是显式调用而非 `execute` 内建：一次执行多一层全图校验不划算，而建图
 阶段本来就该早查。
 
+元数与 `execute` 读取的操作数必须一致，这一条靠形状推断查不出来（图本身合法，
+错在执行期）。`Linear` 与 `LayerNorm` 都曾声明为更少的操作数而在 `execute` 里
+索引第三个操作数，因此 `ir/op_coverage_wbtest.mbt` 对全部 20 个 `OpKind` 各建一个
+最小图并真正执行一遍——新增算子必须在这里补用例。
+
 ### 5.4 Backend trait
 
 ```moonbit
@@ -230,10 +235,10 @@ boundary_copies = number of backend transitions
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
 | `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt` | 12 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量 |
-| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt` | 11 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行 + 形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错 |
+| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt` | 15 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 20 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
 | `examples` | `mlp.mbt`、`cnn.mbt` | 4 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 71/71 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 75/75 通过，`--release` 复测通过。
