@@ -398,3 +398,55 @@ test "concat rejects mismatched non-cat axes and ranks" {
   }
   assert_true(bad_rank)
 }
+
+///|
+test "pad fills the border and crops the gradient back" {
+  let t = @tensor.Tensor::from_data(
+    [1.0, 2.0, 3.0, 4.0],
+    [2, 2],
+    requires_grad=true,
+  )
+  let out = pad(t, [1, 1, 0, 0], value=9.0)
+  assert_eq(out.shape, [2, 4])
+  assert_eq(out.data, [9.0, 1.0, 2.0, 9.0, 9.0, 3.0, 4.0, 9.0])
+  let loss = sum(mul(out, out))
+  loss.backward()
+  // Only the copied cells reach the input: 1, 2, 3, 4 doubled.
+  assert_eq(t.grad.unwrap(), [2.0, 4.0, 6.0, 8.0])
+}
+
+///|
+test "pad honours the per-axis amounts and its rejections" {
+  let t = @tensor.ones([2, 3])
+  let out = pad(t, [0, 2, 1, 0])
+  assert_eq(out.shape, [3, 5])
+  // Top row is inserted, the right two columns of every row are filled.
+  assert_eq(out.data[0], 0.0)
+  assert_eq(out.data[5], 1.0)
+  assert_eq(out.data[12], 1.0)
+  assert_eq(out.data[14], 0.0)
+  let odd = try {
+    ignore(pad(t, [1, 1, 1]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(odd)
+  let negative = try {
+    ignore(pad(t, [-1, 1]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(negative)
+  let too_many = try {
+    ignore(pad(t, [1, 1, 1, 1, 1, 1]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(too_many)
+}

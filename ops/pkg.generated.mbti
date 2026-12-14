@@ -77,6 +77,8 @@ pub fn nll_loss(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.To
 
 pub fn numel_of(Array[Int32]) -> Int32
 
+pub fn pad(@tensor.Tensor, Array[Int32], value? : Double) -> @tensor.Tensor raise @core.TorchError
+
 pub fn permute(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.TorchError
 
 pub fn pow_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
