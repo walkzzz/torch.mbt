@@ -18,6 +18,7 @@ fn main {
     "  phase 1: IR compile + planned execution (\{IR_NODES} nodes, tensors \{IR_DIM}x\{IR_DIM})",
   )
   println("  phase 2: MLP 784-128-10 train step, bs=32, \{STEPS} steps")
+  println("  phase 3: mlp_graph build + retarget + execute")
   println("")
   run_ir() catch {
     _ => println("  ir memory probe failed")
@@ -25,6 +26,10 @@ fn main {
   println("")
   run() catch {
     _ => println("  training memory probe failed")
+  }
+  println("")
+  run_model_graph() catch {
+    _ => println("  model graph memory probe failed")
   }
 }
 
@@ -126,4 +131,41 @@ fn train_step(
   opt.zero_grad()
   loss.backward()
   opt.step()
+}
+
+///|
+/// Cost of the model-shaped graph path: build + verify, retarget to a 4x batch,
+/// then one execution. Larger than the 200-node chain's compile step because this
+/// graph is a real model (5 inputs, 3 nodes) and the tensors are `[32, 16]`.
+fn run_model_graph() -> Unit raise {
+  let baseline = @sysinfo.current_rss_bytes()
+  let g = @examples.mlp_graph(32, 16, 32, 4)
+  let shapes = @examples.mlp_graph_input_shapes(32, 16, 32, 4)
+  ignore(g.verify(shapes))
+  let after_build = @sysinfo.current_rss_bytes()
+  let wide = g.retarget([[128, 16], [16, 32], [32], [32, 4], [4]])
+  let after_retarget = @sysinfo.current_rss_bytes()
+  let inputs : Array[@tensor.Tensor] = [
+    @tensor.randn([32, 16], seed=61),
+    @tensor.randn([16, 32], seed=62),
+    @tensor.zeros([32]),
+    @tensor.randn([32, 4], seed=63),
+    @tensor.zeros([4]),
+  ]
+  let after_inputs = @sysinfo.current_rss_bytes()
+  let out = @ir.execute(g, inputs)[0]
+  let after_run = @sysinfo.current_rss_bytes()
+  let peak = @sysinfo.peak_rss_bytes()
+  println("  [model] baseline             : \{@sysinfo.format_bytes(baseline)}")
+  println(
+    "  [model] build + verify       : \{@sysinfo.format_bytes(after_build)} (+\{@sysinfo.format_bytes(after_build - baseline)})",
+  )
+  println(
+    "  [model] retarget batch 128   : +\{{@sysinfo.format_bytes(after_retarget - after_build)}}",
+  )
+  println(
+    "  [model] inputs + one run     : +\{{@sysinfo.format_bytes(after_run - after_inputs)}} (out \{@core.shape_to_str(out.shape)})",
+  )
+  println("  [model] OS peak working set  : \{@sysinfo.format_bytes(peak)}")
+  ignore(wide)
 }

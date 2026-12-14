@@ -2,6 +2,8 @@
 supported_targets = "native"
 
 import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/examples",
   "walkzzz/torch/ir",
   "walkzzz/torch/nn",
   "walkzzz/torch/ops",
