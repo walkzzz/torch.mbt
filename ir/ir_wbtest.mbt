@@ -47,9 +47,9 @@ fn allclose(
   if a.shape != b.shape {
     return false
   }
+  let tol = @core.Tolerance::new(rtol, atol)
   for i in 0..<a.data.length() {
-    let diff = (a.data[i] - b.data[i]).abs()
-    if diff > atol + rtol * b.data[i].abs() {
+    if !tol.allows(b.data[i], a.data[i]) {
       return false
     }
   }
@@ -129,8 +129,9 @@ test "f16 and f32 executions agree within tolerance" {
   let b2 = @tensor.randn([2], dtype=@core.DType::F32, seed=35)
   let hi = execute(g, [x32, w1, b1, w2, b2], dtype=@core.DType::F32)
   let lo = execute(g, [x32, w1, b1, w2, b2], dtype=@core.DType::F16)
-  // Requirement matrix: F16 rtol 1e-2, atol 1e-3.
-  assert_true(allclose(lo[0], hi[0], 1.0e-2, 1.0e-3))
+  // Requirement matrix: F16 rtol 1e-2, atol 1e-3, read from `core`.
+  let tol = @core.DType::F16.tolerance()
+  assert_true(allclose(lo[0], hi[0], tol.rtol(), tol.atol()))
 }
 
 ///|

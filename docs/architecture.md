@@ -256,6 +256,9 @@ assignment = argmin_b best[N-1][b]
 | F16 | 1e-2 | 1e-3 | 低精度推理路径 |
 | BF16 | 5e-2 | 5e-3 | 极低精度推理路径 |
 
+容差矩阵的唯一实现在 `core/tolerance.mbt`：`DType::tolerance()` 返回该精度档的 `Tolerance{rtol, atol}`，`Tolerance::allows(expected, actual)` 用 `|Δ| ≤ atol + rtol·|expected|` 判定，整数/布尔档的 `rtol` 与 `atol` 均为 0（要求精确相等）。测试里不再各自写死 1e-2/1e-3，`ir/ir_wbtest.mbt` 的 F16 对拍已改为从 `@core.DType::F16.tolerance()` 取值，基准与文档共用同一组数字。
+`max_relative_error(expected, actual)` 给出两个等长缓冲区的最坏相对误差（以 `max(|e|, 1)` 为尺度），用于把「差多少」写进断言消息而不是只给布尔结果。
+
 一致性测试分两类：
 
 1. **IR vs eager**：同一图结构分别走解释器与手写 eager 组合，逐元素比较；
@@ -302,6 +305,7 @@ assignment = argmin_b best[N-1][b]
 | 层 | 测试文件 | 覆盖点 |
 | --- | --- | --- |
 | 根包 | `torch_wbtest.mbt` | 版本与容差元数据 |
+| `core` | `tolerance_wbtest.mbt` | 5 项：容差矩阵取值（F32/F16/BF16 与整数档）、`allows` 的相对/绝对项组合与双侧、整数档零容差、`cast_value` 在各精度档落在界内且幂等、`max_relative_error` 取最坏元素与长度不符报错 |
 | `numerics` | `fastmath_wbtest.mbt`、`exp_wbtest.mbt`、`fastmath2_wbtest.mbt` | 10 项：`fast_ln` 精度（含次正规与特殊值）、turn 制 sin/cos、`fast_exp`/`approx_exp` 精度、`fast_tanh` 全域误差与饱和/符号、`fast_pow` 相对误差与 IEEE 特殊值、各核特殊值一致性 |
 | `tensor` | `create_wbtest.mbt` | 3 项：`randn` 均值/方差/±1σ 占比、`rand` 均匀性、定种可复现 |
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
@@ -313,4 +317,4 @@ assignment = argmin_b best[N-1][b]
 | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt` | 7 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 134/134 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 139/139 通过，`--release` 复测通过。

@@ -10,6 +10,8 @@ pub fn fresh_id() -> Int32
 
 pub fn is_grad_enabled() -> Bool
 
+pub fn max_relative_error(Array[Double], Array[Double]) -> Double raise TorchError
+
 pub fn[T] no_grad(() -> T raise) -> T raise
 
 pub fn numel(Array[Int32]) -> Int32 raise TorchError
@@ -47,6 +49,8 @@ pub fn DType::cast_value(Self, Double) -> Double
 pub fn DType::is_float(Self) -> Bool
 pub fn DType::size_bytes(Self) -> Int32
 pub fn DType::to_str(Self) -> String
+pub fn DType::tolerance(Self) -> Tolerance
+pub fn DType::within(Self, Double, Double) -> Bool
 
 #derive(Eq)
 pub(all) enum Device {
@@ -65,6 +69,15 @@ pub(all) enum Layout {
   ChannelLast
 }
 pub fn Layout::to_str(Self) -> String
+
+pub struct Tolerance {
+  rtol : Double
+  atol : Double
+}
+pub fn Tolerance::allows(Self, Double, Double) -> Bool
+pub fn Tolerance::atol(Self) -> Double
+pub fn Tolerance::new(Double, Double) -> Self
+pub fn Tolerance::rtol(Self) -> Double
 
 // Type aliases
 

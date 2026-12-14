@@ -5,7 +5,7 @@
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
 - 版本：`0.1.0`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 134/134 通过（native / wasm / wasm-gc / js）
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 139/139 通过（native / wasm / wasm-gc / js）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -70,7 +70,7 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 
 | 包 | 关键 API |
 | --- | --- |
-| `core` | `DType`（F32/F16/BF16/I32/I64/BOOL）、`Device`、`Layout`、`TorchError`、`shape_to_str`、`no_grad` |
+| `core` | `DType`（F32/F16/BF16/I32/I64/BOOL）、`Device`、`Layout`、`TorchError`、`shape_to_str`、`no_grad`、`Tolerance`/`DType::tolerance`/`within`/`max_relative_error`（容差矩阵的唯一来源） |
 | `tensor` | `Tensor::from_data`、`from_buffer`/`from_owned`（无拷贝接管缓冲区）、`zeros/ones/full/arange/eye/rand/randn/uniform`、`reshape/flatten/transpose/t`、`backward/zero_grad`、`serialize/deserialize` |
 | `ops` | 25 个 MVP 算子 + `exp/log/abs/sqrt`、`gelu`、`sum_dim/mean_dim/argmax`、`mse_loss/nll_loss` |
 | `nn` | `Module` trait、`Linear`、`Conv2d`、`ReLU/Sigmoid/Tanh`、`Softmax`、`Flatten`、`BatchNorm2d`（`update_running` 公开，供推理后手动累计统计）、`LayerNorm`、`Dropout`、`Embedding`（`apply` 委托 `ops.embedding_gather`）、`Sequential` |
@@ -133,8 +133,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 134/134（native）
-moon test --target all     # 134/134 × native / wasm / wasm-gc / js
+moon test                  # 139/139（native）
+moon test --target all     # 139/139 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
