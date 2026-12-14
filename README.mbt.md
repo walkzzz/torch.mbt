@@ -27,6 +27,13 @@
 
 ## 快速开始
 
+已发布到 mooncakes.io（`walkzzz/torch@0.1.1`）：
+
+```
+moon add walkzzz/torch@0.1.1
+```
+
+
 ```moonbit nocheck
 ///|
 import {
@@ -162,3 +169,13 @@ BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 ea
 2. `ir` 接入 eager 运行路径，按 `plan` 自动切分后端并插入边界拷贝。
 3. 昇腾 CANN 后端（复用 `walkzzz/cann`），并补齐 ONNX 导入。
 4. 基准套件：WASM 与 native 对比、多后端真实切分的端到端耗时与内存峰值。
+
+## 许可证
+
+[Apache License 2.0](LICENSE)，Copyright 2026 walkzzz，版权与归属声明见 [NOTICE](NOTICE)。
+`moon.mod` 的 `license` 字段与本文件、`LICENSE`、`NOTICE` 四处一致。
+
+- 仓库内全部源码（含原生内存统计桩 `sysinfo/procstat.c`）均为本项目原创，未收录第三方代码、
+  数据集或图片素材。
+- 唯一运行时依赖为 MoonBit 标准库 `moonbitlang/core`（Apache-2.0）。
+- 文档中的 `PyTorch` 仅指 API 风格参照，不包含、不衍生于其任何代码。

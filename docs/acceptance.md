@@ -18,7 +18,8 @@
 | 9 | CPU ↔ WASM 跨后端一致性测试 | `ir/exec_plan_wbtest.mbt` | 同一张图三种规划输出逐位相同 | 通过 |
 | 10 | 三 OS CI | `.github/workflows/stable_check.yml` | ubuntu / macos / windows matrix | 通过 |
 | 11 | README 与使用文档 | `README.mbt.md`、`docs/architecture.md`、`docs/benchmarks.md` | 与本文件互相引用 | 通过 |
-| 12 | 发布 mooncakes.io | `moon.mod` | `moon publish` | 见 §5 |
+| 12 | 发布 mooncakes.io | `moon.mod` | `moon publish`；registry 侧 `build_status=success` | 通过 |
+| 13 | 开源许可证合规 | `LICENSE`、`NOTICE`、`moon.mod`、`README.mbt.md` | 四处声明一致 + 发布包内容核对 | 通过 |
 
 ## 2. 单命令复核
 
@@ -64,13 +65,38 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
+**已发布：`walkzzz/torch@0.1.1`**（registry `build_status = success`；`0.1.0` 为首版，
+因打包内含与项目无关的图片素材而由 `0.1.1` 取代）。
+
 ```bash
-moon login                 # 浏览器 OAuth，需账号本人授权
-moon publish --dry-run     # 干跑校验清单
-moon publish               # 发布到 mooncakes.io
+moon add walkzzz/torch@0.1.1   # 消费者侧
 ```
 
-## 6. 本期明确不做（不属本切片）
+发布流程与复核：
+
+```bash
+moon publish --dry-run         # 打包 → 在解包目录重跑 moon check → 服务端校验（202 Accepted）
+moon publish                   # 正式发布
+```
+
+消费者侧验证（独立空模块，仅依赖 registry）：`moon add walkzzz/torch@0.1.1` 拉取成功，
+用 `matmul` + `sum` 求 `x^T·J + J·x`，`x=[[1,2],[3,4]]` 得到梯度 `[7, 11, 9, 13]`（解析值一致），
+`@nn.Linear::new(4, 3)` 前向输出形状 `[2, 3]`，`moon run` 正常结束。
+
+## 6. 开源许可证合规
+
+| 检查点 | 结论 |
+| --- | --- |
+| `LICENSE` 完整性 | Apache License 2.0 官方全文（含 §1–§9 与 APPENDIX），未被裁剪 |
+| `moon.mod` 声明 | `license = "Apache-2.0"`，与 `LICENSE`、`README.mbt.md`、`NOTICE` 一致 |
+| 版权归属 | `NOTICE` 与 README「许可证」节均写明 `Copyright 2026 walkzzz` |
+| 第三方代码 | 无 vendor、无拷贝代码；`sysinfo/procstat.c` 为自写 OS API 桩 |
+| 依赖许可证 | 仅 MoonBit 标准库 `moonbitlang/core`（Apache-2.0），无其他模块依赖 |
+| 素材与数据 | 仓库不包含第三方数据集、图片或字体 |
+| 商标使用 | `PyTorch` 仅作 API 风格参照提及，不含其代码 |
+| 发布包内容 | 仅源码、文档、`LICENSE`、`NOTICE`、`moon.mod`；无构建产物、无无关图片 |
+
+## 7. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
