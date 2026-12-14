@@ -9,7 +9,7 @@ import {
 // Values
 pub fn execute(Graph, Array[@tensor.Tensor], dtype? : @core.DType) -> Array[@tensor.Tensor] raise @core.TorchError
 
-pub fn execute_with_plan(Graph, Array[@tensor.Tensor], ExecPlan, dtype? : @core.DType, segment_dtypes? : Array[@core.DType], timed? : Bool) -> PlannedRun raise @core.TorchError
+pub fn execute_with_plan(Graph, Array[@tensor.Tensor], ExecPlan, dtype? : @core.DType, segment_dtypes? : Array[@core.DType], timed? : Bool, strict? : Bool, backends? : Array[&Backend]) -> PlannedRun raise @core.TorchError
 
 pub fn plan(Graph, Array[&Backend]) -> ExecPlan raise @core.TorchError
 
@@ -31,9 +31,11 @@ pub struct ExecPlan {
   boundary_copies : Int32
   total_cost : Double
 }
+pub fn ExecPlan::audit(Self, Graph, Array[&Backend]) -> Array[String]
 pub fn ExecPlan::backend_of(Self, Int32) -> String raise @core.TorchError
 pub fn ExecPlan::boundary_copies(Self) -> Int32
 pub fn ExecPlan::describe(Self) -> String
+pub fn ExecPlan::is_executable(Self, Graph, Array[&Backend]) -> Bool
 pub fn ExecPlan::segments(Self) -> Array[Segment]
 pub fn ExecPlan::total_cost(Self) -> Double
 

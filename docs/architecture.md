@@ -184,6 +184,13 @@ assignment = argmin_b best[N-1][b]
 供「多后端协同」调参。空图直接返回空计划。segments 与 boundary_copies 是后续插入
 设备间拷贝、做子图融合的依据；当前 `lower` 返回文本程序，便于在无代码生成器时验证语义。
 
+`ExecPlan::audit(graph, backends)` 校验「计划是否真的能在这组后端上执行」：节点数是否
+匹配、节点 id 是否都指向真实节点、每个 assignment 名的后端是否在传入列表中、该后端是否
+`supports_op` 对应算子、segments 是否按顺序铺满 assignment、`boundary_copies` 是否等于段数
+减一。返回问题列表（空表即通过），`is_executable` 是它的布尔包装。这一层是必要的：
+`execute_with_plan` 默认按解释器逐节点算，不看 assignment，因此一份手搓或过期的计划
+会「跑得通」但并不合法——审计把这种静默不一致变成可检测的结论。
+
 ### 5.6 执行与精度模拟
 
 `execute(graph, inputs, dtype=F32)` 逐节点调用 `ops` 内核，并在每个节点后把结果
@@ -216,6 +223,10 @@ assignment = argmin_b best[N-1][b]
 记录整轮耗时（含边界搬运），单位微秒，`describe_segments()` 会为每段追加毫秒列。
 计时只读时钟、不改算术：定时运行与不计时运行逐位一致，不计时运行所有耗时字段为 0。
 整轮耗时 ≥ 各段之和，差额即段间记账与输出收集开销——这条不等式也是断言的落点。
+
+`strict~` 配合 `backends~` 会在执行前跑一次 `audit`：把节点分给一个从未声明该算子的
+后端时抛 `InvalidArgument`（错误消息带第一条问题），而不是继续按解释器算。默认关闭，
+因为只用计划做调度实验的调用方不必携带后端列表。
 
 ### 5.7 图优化：死节点消除
 
@@ -296,10 +307,10 @@ assignment = argmin_b best[N-1][b]
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
 | `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt` | 15 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、全局裁剪、逐参数裁剪（各自封顶/小梯度不动/非正上限被拒）、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量 |
-| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt`、`retarget_wbtest.mbt`、`prune_wbtest.mbt` | 58 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 25 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错、`retarget` 按新 batch 重推声明形状且原图不变、新输入不匹配时报形状错、`reshape` 固定目标下元素数变化被拒、重定向后的图按计划执行结果与 eager 一致、不计时的耗时字段全为 0 且描述里无耗时列、定时运行与不计时逐位一致且整轮耗时不少于各段之和、单段 `matmul` 定时运行耗时非负且被整轮覆盖、剪枝删掉无输出依赖的节点并保持 id 连续/剪枝前后 `execute` 逐位一致/剪枝后计划仍可执行/隐式末节点输出形式下剪枝正确/原图不变且剪枝幂等/输出即输入时剪成零节点图 |
+| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt`、`retarget_wbtest.mbt`、`prune_wbtest.mbt`、`audit_wbtest.mbt` | 64 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 25 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错、`retarget` 按新 batch 重推声明形状且原图不变、新输入不匹配时报形状错、`reshape` 固定目标下元素数变化被拒、重定向后的图按计划执行结果与 eager 一致、不计时的耗时字段全为 0 且描述里无耗时列、定时运行与不计时逐位一致且整轮耗时不少于各段之和、单段 `matmul` 定时运行耗时非负且被整轮覆盖、剪枝删掉无输出依赖的节点并保持 id 连续/剪枝前后 `execute` 逐位一致/剪枝后计划仍可执行/隐式末节点输出形式下剪枝正确/原图不变且剪枝幂等/输出即输入时剪成零节点图、计划审计对规划器产物无问题/未知后端名与不支持算子各自报错/严格执行拒绝非法计划而宽松执行仍能跑/边界计数不一致被审计/严格执行缺后端列表被拒 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
 | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt` | 7 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 124/124 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 130/130 通过，`--release` 复测通过。

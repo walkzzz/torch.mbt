@@ -127,6 +127,11 @@ pub fn PlannedRun::describe_segments(self : PlannedRun) -> String {
 /// so the common path does not pay for two clock reads per segment, and the
 /// arithmetic is untouched either way: a timed run is bit-identical to an
 /// untimed one.
+///
+/// Pass `strict=true` together with `backends` to audit the plan first: a node
+/// assigned to a backend that never claimed its op raises `InvalidArgument`
+/// instead of being silently interpreted. Lazy execution stays the default so
+/// plan-only experiments do not have to carry the backend list.
 pub fn execute_with_plan(
   graph : Graph,
   inputs : Array[@tensor.Tensor],
@@ -134,12 +139,25 @@ pub fn execute_with_plan(
   dtype~ : @core.DType = @core.F32,
   segment_dtypes~ : Array[@core.DType] = [],
   timed~ : Bool = false,
+  strict~ : Bool = false,
+  backends~ : Array[&Backend] = [],
 ) -> PlannedRun raise @core.TorchError {
   let n_inputs = graph.input_count()
   if inputs.length() != n_inputs {
     raise @core.InvalidArgument(
       "graph expects \{n_inputs} inputs, got \{inputs.length()}",
     )
+  }
+  if strict {
+    if backends.length() == 0 {
+      raise @core.InvalidArgument(
+        "strict execution needs the backend list to audit the plan against",
+      )
+    }
+    let problems = plan.audit(graph, backends)
+    if problems.length() > 0 {
+      raise @core.InvalidArgument("plan audit failed: \{problems[0]}")
+    }
   }
   let nodes = graph.nodes()
   let nn = nodes.length()
