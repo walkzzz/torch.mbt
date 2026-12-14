@@ -167,3 +167,25 @@ test "linear node executes with its bias" {
   let inferred = g.verify([[1, 3], [3, 2], [2]])
   assert_true(shapes_equal(inferred[y], [1, 2]))
 }
+
+///|
+test "bf16 execution stays inside the wider band" {
+  let g = mlp_graph()
+  let x32 = @tensor.randn([2, 3], dtype=@core.DType::F32, seed=31)
+  let w1 = @tensor.randn([3, 4], dtype=@core.DType::F32, seed=32)
+  let b1 = @tensor.randn([4], dtype=@core.DType::F32, seed=33)
+  let w2 = @tensor.randn([4, 2], dtype=@core.DType::F32, seed=34)
+  let b2 = @tensor.randn([2], dtype=@core.DType::F32, seed=35)
+  let inputs = [x32, w1, b1, w2, b2]
+  let hi = execute(g, inputs, dtype=@core.DType::F32)
+  let f16 = execute(g, inputs, dtype=@core.DType::F16)
+  let bf16 = execute(g, inputs, dtype=@core.DType::BF16)
+  let tol = @core.DType::BF16.tolerance()
+  assert_true(allclose(bf16[0], hi[0], tol.rtol(), tol.atol()))
+  // BF16 keeps 8 mantissa bits and F16 keeps 11, so the same graph must drift
+  // further at BF16 — otherwise the dtype is not actually being applied.
+  let bf16_err = @core.max_relative_error(hi[0].data, bf16[0].data)
+  let f16_err = @core.max_relative_error(hi[0].data, f16[0].data)
+  assert_true(bf16_err >= f16_err)
+  assert_true(bf16[0].dtype == @core.DType::BF16)
+}
