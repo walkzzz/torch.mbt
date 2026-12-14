@@ -11,6 +11,8 @@ pub fn execute(Graph, Array[@tensor.Tensor], dtype? : @core.DType) -> Array[@ten
 
 pub fn plan(Graph, Array[&Backend]) -> ExecPlan raise @core.TorchError
 
+pub fn plan_with(Graph, Array[&Backend], switch_cost? : Double) -> ExecPlan raise @core.TorchError
+
 // Errors
 
 // Types and methods

@@ -79,6 +79,12 @@ fn demo_backend_plan() -> Unit raise {
     @ir.WasmBackend::new(),
   ]
   println(@ir.plan(g, backends).describe())
+  // The planner is a DP over (node, backend): a large transfer cost collapses the
+  // same graph onto a single backend.
+  let steady = @ir.plan_with(g, backends, switch_cost=1000.0)
+  println(
+    "  with switch_cost=1000: segments=\{steady.segments().length()} cost=\{steady.total_cost()}",
+  )
   let model = @nn.Sequential::new([
     @nn.Linear::new(4, 8, seed=7),
     @nn.ReLU::new(),

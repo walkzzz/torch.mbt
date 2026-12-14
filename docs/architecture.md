@@ -24,7 +24,7 @@ sysinfo / cmd/memcheck 独立旁路：只读 OS 进程内存，供性能度量�
 | `ops` | 算子前向 + 反向闭包、形状/广播校验 | 参数管理 |
 | `nn` | 模块组合、参数枚举、train/eval 状态 | 优化算法 |
 | `optim` | 参数更新规则、学习率调度、梯度裁剪 | 建图 |
-| `ir` | 图 IR、静态形状推断与校验、`Backend` trait、规划、解释执行、精度模拟 | 厂商私有算子 |
+| `ir` | 图 IR、静态形状推断与校验、`Backend` trait、带切换代价的 DP 规划、解释执行、精度模拟 | 厂商私有算子 |
 | `numerics` | 标量超越函数（`fast_ln`、`fast_exp`/`approx_exp`、`fast_tanh`、`fast_pow`、`sin_turns`/`cos_turns`）；`ops` 内的 `exp_kernel`/`math_kernel` 按目标挑选实现 | 张量与形状逻辑 |
 | `sysinfo` | 进程工作集 / 峰值工作集（C stub + 平台 API） | 张量内存核算 |
 
@@ -156,17 +156,26 @@ pub(open) trait Backend {
 
 ### 5.5 规划算法
 
+规划是**逐节点动态规划**，不是贪心：贪心按单节点代价选后端会忽略切换代价，
+在「某个算子便宜 1.8、切换一次贵 2.0」时反而比全放一个后端更贵。
+
 ```
-for node in graph.nodes:
-    candidates = [b for b in backends if b.supports_op(node.op)]
-    if candidates empty: raise BackendUnsupported
-    assign node to argmin(cost)
-group consecutive same-backend nodes into segments
-boundary_copies = number of backend transitions
+kernel[i][b] = estimate_cost(b, op_i) if b.supports_op(op_i) else -1
+if any node has all kernel[i][b] == -1: raise BackendUnsupported
+if switch_cost < 0: raise InvalidArgument
+best[0][b] = kernel[0][b]
+best[i][b] = kernel[i][b] + min(best[i-1][b], min_{b'!=b} best[i-1][b'] + switch_cost)
+assignment = argmin_b best[N-1][b]
 ```
 
-复杂度 `O(N·B)`。segments 与 boundary_copies 是后续插入设备间拷贝、
-做子图融合的依据；当前 `lower` 返回文本程序，便于在无代码生成器时验证语义。
+复杂度 `O(N·B²)`；地址表与 `prev` 一起保存，回溯得到每个节点的后端。并列时取列表中
+靠前的后端，保证计划确定性。`segments` 由相邻 assignment 压缩得到，
+`boundary_copies` 即切换次数，`total_cost` = 末行最优值（含切换代价）。
+
+`plan(graph, backends)` 是 `switch_cost = 0.0` 的薄包装（等价于原贪心结果，
+保持既有调用方与演示不变），`plan_with(graph, backends, switch_cost=..)` 暴露切换代价，
+供「多后端协同」调参。空图直接返回空计划。segments 与 boundary_copies 是后续插入
+设备间拷贝、做子图融合的依据；当前 `lower` 返回文本程序，便于在无代码生成器时验证语义。
 
 ### 5.6 执行与精度模拟
 
@@ -211,6 +220,7 @@ boundary_copies = number of backend transitions
 | 矩阵乘 | 右操作数先转置，再走 4×4 分块内核 | 两侧都按行连续读；16 个累加器复用 8 次加载，反向复用同一内核 |
 | 存储 | f64 + dtype 舍入 | 一套内核覆盖多精度，低精度可测试 |
 | 张量创建 | 直接接管缓冲区（`from_owned`） | 创建期不再整块复制；主语句已独占数组，无需防御性拷贝 |
+| 多后端规划 | 逐节点贪心 → `(node, backend)` 动态规划，切换代价可配 | 贪心看不到跨节点影响：便宜算子与便宜切换并存时会做出比单后端更贵的计划；DP 仍为 `O(N·B²)`，`switch_cost=0` 时与贪心同解 |
 | 超越函数 | 同包分派，native 用 `libm`、wasm/js 用多项式；`pow` 先折叠常数指数 | 跨包调用在 native 不内联（已在 softmax 上实测退化）；`exp`/`tanh` 的 `libm` 在 native 更快，`pow` 折叠在两端都更快 |
 | 建图 | 闭包 `grad_fn` | 无需全局 tape，节点生命周期由引用计数管理 |
 | IR 接入 | 独立子系统 + 对拍 | 首期先验证 IR 语义，再替换 eager 执行路径 |
@@ -235,10 +245,10 @@ boundary_copies = number of backend transitions
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
 | `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt` | 12 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量 |
-| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt` | 15 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 20 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错 |
+| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt` | 19 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 20 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
 | `examples` | `mlp.mbt`、`cnn.mbt` | 4 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 75/75 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 79/79 通过，`--release` 复测通过。
