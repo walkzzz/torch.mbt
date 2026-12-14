@@ -39,8 +39,12 @@ runs:
           Write-Host "::endgroup::"
 
           if ((Test-Path (Join-Path $bin 'moon.exe')) -and (Test-Path (Join-Path $bin 'moonc.exe'))) {
+            $env:PATH = "$bin;$env:PATH"
             & (Join-Path $bin 'moon.exe') version --all
             if ($LASTEXITCODE -eq 0) {
+              # 安装脚本在 CI 里不一定会写 GITHUB_PATH（它的行为随版本变化），
+              # 自己追加一次，保证后续步骤能直接调用 moon。
+              Add-Content -Path $env:GITHUB_PATH -Value $bin
               Write-Host "MoonBit toolchain ready on attempt $attempt"
               exit 0
             }
