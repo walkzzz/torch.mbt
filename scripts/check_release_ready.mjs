@@ -1,0 +1,207 @@
+#!/usr/bin/env node
+// check_release_ready.mjs — 发布前元数据与仓库卫生检查。
+//
+// 用法：
+//   node scripts/check_release_ready.mjs            # 检查工作区
+//   node scripts/check_release_ready.mjs --tag v0.1.1   # 额外校验 git tag 与 moon.mod 版本一致
+//   node scripts/check_release_ready.mjs --self-test    # 解析器自检
+//
+// 退出码：全部通过 0；任一检查失败 1。输出为一行 JSON（schema=release-ready@1）。
+
+import { readFile, stat } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+
+const read = (rel) => readFile(path.join(ROOT, rel), 'utf8');
+const exists = async (rel) => {
+  try {
+    await stat(path.join(ROOT, rel));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/// 去掉行内 `//` 注释，但不误伤字符串里的 `https://`。
+const stripComment = (line) => {
+  let inQuote = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') inQuote = !inQuote;
+    else if (!inQuote && ch === '/' && line[i + 1] === '/') return line.slice(0, i);
+  }
+  return line;
+};
+
+/// 极简 moon.mod 解析：只取本仓库用到的 `key = value` 与字符串数组，避免引入依赖。
+/// 支持跨行数组（`keywords = [` … `]`）与行内 `//` 注释。
+export function parseMoonMod(text) {
+  const out = {};
+  const lines = text.split(/\r?\n/).map((l) => stripComment(l).trim());
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(/^([A-Za-z_][\w-]*)\s*=\s*(.*)$/);
+    if (!m) continue;
+    const [, key, head] = m;
+
+    if (head.startsWith('"') && head.endsWith('"') && head.length >= 2) {
+      out[key] = head.slice(1, -1);
+      continue;
+    }
+
+    if (head.startsWith('[')) {
+      // 把跨行数组拼成一行再切逗号；未闭合则一路吞到 `]`。
+      let joined = head;
+      while (!joined.includes(']') && i + 1 < lines.length) {
+        i += 1;
+        joined += ` ${lines[i]}`;
+      }
+      const inner = joined.slice(joined.indexOf('[') + 1, joined.lastIndexOf(']'));
+      out[key] = inner
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => s.replace(/^"|"$/g, ''));
+      continue;
+    }
+
+    if (head !== '') out[key] = head;
+  }
+  return out;
+}
+
+const MEDIA = /\.(png|jpe?g|gif|webp|bmp|tiff?|mp4|mov|pdf|zip|7z|tar|gz)$/i;
+
+async function walk(dir, acc = []) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.name === '.git' || entry.name === '_build' || entry.name === '.mooncakes' || entry.name === 'node_modules') {
+      continue;
+    }
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) await walk(full, acc);
+    else acc.push(full);
+  }
+  return acc;
+}
+
+async function checkTag(tag) {
+  const mod = parseMoonMod(await read('moon.mod'));
+  const expected = `v${mod.version}`;
+  return tag === expected
+    ? { ok: true, tag, version: mod.version }
+    : { ok: false, detail: `tag ${tag} != v${mod.version}` };
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const tagIdx = argv.indexOf('--tag');
+  const tag = tagIdx >= 0 ? argv[tagIdx + 1] : null;
+
+  const problems = [];
+  const facts = {};
+
+  if ((await exists('moon.mod')) === false) {
+    problems.push('moon.mod 不存在');
+  }
+  const mod = parseMoonMod(await read('moon.mod'));
+  facts.name = mod.name;
+  facts.version = mod.version;
+
+  if (mod.name !== 'walkzzz/torch') problems.push(`moon.mod name=${mod.name}，期望 walkzzz/torch`);
+  if (!/^\d+\.\d+\.\d+$/.test(mod.version ?? '')) problems.push(`moon.mod version=${mod.version} 不是 MAJOR.MINOR.PATCH`);
+  if (mod.license !== 'Apache-2.0') problems.push(`moon.mod license=${mod.license}，期望 Apache-2.0`);
+  if (mod.preferred_target !== 'wasm') problems.push(`moon.mod preferred_target=${mod.preferred_target}，期望 wasm`);
+  if (mod.repository !== 'https://github.com/walkzzz/torch.mbt') {
+    problems.push(`moon.mod repository=${mod.repository}，与仓库地址不一致`);
+  }
+  if (!mod.readme) problems.push('moon.mod 缺少 readme');
+  else if (!(await exists(mod.readme))) problems.push(`readme ${mod.readme} 不存在`);
+  if (!Array.isArray(mod.keywords) || mod.keywords.length === 0) problems.push('moon.mod 缺少 keywords');
+  if (!mod.description || mod.description.length < 10) problems.push('moon.mod description 过短');
+
+  // LICENSE：GitHub/licensee 只认从第 0 字节开始的标准 Apache-2.0 文本。
+  const license = await read('LICENSE').catch(() => '');
+  if (!license.startsWith('                                 Apache License')) {
+    problems.push('LICENSE 首行不是 Apache License（前导空行会让 GitHub 识别不到许可证）');
+  }
+  for (const marker of ['Version 2.0, January 2004', 'END OF TERMS AND CONDITIONS', 'APPENDIX']) {
+    if (!license.includes(marker)) problems.push(`LICENSE 缺少 “${marker}”`);
+  }
+
+  const notice = await read('NOTICE').catch(() => '');
+  if (!notice) problems.push('NOTICE 缺失');
+  else {
+    if (!notice.includes('Copyright')) problems.push('NOTICE 缺少 Copyright 行');
+    if (!notice.includes(mod.name)) problems.push('NOTICE 未写明模块名');
+    if (!notice.includes('Apache License, Version 2.0')) problems.push('NOTICE 未声明 Apache-2.0');
+  }
+
+  const readme = await read(mod.readme).catch(() => '');
+  if (readme && !readme.includes(`moon add ${mod.name}@${mod.version}`)) {
+    problems.push(`README 未出现安装命令 moon add ${mod.name}@${mod.version}`);
+  }
+  // README 头部的“版本：`x.y.z`”也必须跟着走，否则读者会被旧版本号误导。
+  const readmeVersion = readme.match(/版本：`(\d+\.\d+\.\d+)`/)?.[1];
+  if (readmeVersion && readmeVersion !== mod.version) {
+    problems.push(`README 标注版本 ${readmeVersion} 与 moon.mod ${mod.version} 不一致`);
+  }
+  if (readme && !readme.includes('.github/workflows/ci.yml')) {
+    problems.push('README 未提及 CI 工作流（docs/ci.md 与 ci.yml 应可被读者发现）');
+  }
+  for (const rel of ['docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md']) {
+    if (!(await exists(rel))) problems.push(`文档 ${rel} 缺失`);
+  }
+
+  // 仓库卫生：源码树里不允许带二进制素材（这类文件曾被误打进发布包）。
+  const stray = [];
+  for (const file of await walk(ROOT)) {
+    const rel = path.relative(ROOT, file).split(path.sep).join('/');
+    if (MEDIA.test(rel)) stray.push(rel);
+  }
+  if (stray.length > 0) problems.push(`仓库含二进制素材：${stray.join(', ')}`);
+  facts.strayMedia = stray.length;
+
+  if (tag) {
+    const r = await checkTag(tag);
+    facts.tag = tag;
+    if (!r.ok) problems.push(r.detail);
+  }
+
+  const result = { schema: 'release-ready@1', ok: problems.length === 0, module: mod.name, version: mod.version, tag, problems, ...facts };
+  console.log(JSON.stringify(result, null, 2));
+  if (problems.length > 0) {
+    console.error(`release-ready 检查失败：\n - ${problems.join('\n - ')}`);
+    process.exit(1);
+  }
+}
+
+if (process.argv.includes('--self-test')) {
+  const good = parseMoonMod('name = "walkzzz/torch"\nversion = "0.1.1"\nlicense = "Apache-2.0"\n');
+  const bad = parseMoonMod('version = "0.1"\nlicense = "MIT"\n');
+  const multiline = parseMoonMod(
+    [
+      'name = "walkzzz/torch"',
+      'repository = "https://github.com/walkzzz/torch.mbt" // 仓库地址',
+      'keywords = [',
+      '  "torch", // 主关键词',
+      '  "wasm",',
+      ']',
+      'preferred_target = "wasm"',
+      '',
+    ].join('\n'),
+  );
+  const ok =
+    good.version === '0.1.1' &&
+    good.license === 'Apache-2.0' &&
+    bad.license === 'MIT' &&
+    Array.isArray(multiline.keywords) &&
+    multiline.keywords.join(',') === 'torch,wasm' &&
+    multiline.repository === 'https://github.com/walkzzz/torch.mbt' &&
+    multiline.preferred_target === 'wasm';
+  console.log(JSON.stringify({ schema: 'release-ready-selftest@1', good, bad, multiline, ok }, null, 2));
+  if (!ok) process.exit(1);
+} else {
+  await main();
+}

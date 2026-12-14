@@ -1,11 +1,14 @@
 # MTorch (`walkzzz/torch`)
 
+[![CI](https://github.com/walkzzz/torch.mbt/actions/workflows/ci.yml/badge.svg)](https://github.com/walkzzz/torch.mbt/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 面向 MoonBit 的张量计算、自动微分与多后端 AI 框架。API 对齐 PyTorch 的
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.0`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 142/142 通过（native / wasm / wasm-gc / js）
+- 版本：`0.1.1`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 142/142 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -135,6 +138,21 @@ pub(open) trait Backend {
 | F32 | 1e-4 | 1e-5 |
 | F16 | 1e-2 | 1e-3 |
 | BF16 | 5e-2 | 5e-3 |
+
+## 持续集成
+
+`.github/workflows/ci.yml` 在 push / PR 上跑一条五作业流水线，详见 [docs/ci.md](docs/ci.md)：
+
+| 作业 | 内容 |
+| --- | --- |
+| `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs` |
+| `test` / `test-release` | ubuntu / macOS / Windows 三 OS × debug、release，`moon test --target all` |
+| `coverage` | native 覆盖率门槛 60%（当前 61.96%，1710/2760） |
+| `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + native 内存探针 |
+
+`.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
+再生成 GitHub Release（附基准与内存快照）并按需发布到 mooncakes.io。版本号用
+`node scripts/bump_version.mjs x.y.z` 一处改动即可对齐 `moon.mod` 与 README 安装命令。
 
 ## 测试
 

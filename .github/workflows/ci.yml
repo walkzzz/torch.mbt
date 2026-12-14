@@ -1,0 +1,185 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 质量门：一次失败的格式化/警告/公开 API 漂移/发布元数据问题，比三个 OS 全红线更好定位。
+  quality:
+    name: Quality gates (fmt / check / mbti / release-ready)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Toolchain version
+        run: moon version --all
+
+      - name: Update registry index
+        run: moon update
+
+      - name: Format check
+        run: moon fmt --check
+
+      - name: Check every target (warnings are errors)
+        run: |
+          for target in native wasm wasm-gc js; do
+            echo "::group::moon check --target $target"
+            moon check --deny-warn --target $target
+            echo "::endgroup::"
+          done
+
+      # `moon info` 重写 *.mbti；有差异说明公开 API 变了但没提交接口快照。
+      - name: Public API drift
+        run: |
+          moon info
+          git diff --exit-code -- '*.mbti'
+
+      # 发布元数据与仓库卫生（LICENSE 从第 0 字节开始、NOTICE、版本引用、无二进制素材）。
+      - name: Release metadata
+        run: |
+          node scripts/check_release_ready.mjs --self-test
+          node scripts/check_release_ready.mjs
+
+  test:
+    name: Test (${{ matrix.os }}, debug)
+    needs: quality
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Update registry index
+        run: moon update
+
+      - name: moon test --target all
+        run: moon test --target all
+
+  test-release:
+    name: Test (${{ matrix.os }}, release)
+    needs: quality
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Update registry index
+        run: moon update
+
+      - name: moon test --target all --release
+        run: moon test --target all --release
+
+  coverage:
+    name: Coverage gate (native)
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Update registry index
+        run: moon update
+
+      - name: Run instrumented tests
+        run: moon test --enable-coverage --target native
+
+      - name: Coverage summary
+        run: |
+          moon coverage report -f summary | tee coverage-summary.txt
+
+      - name: Enforce threshold
+        run: node scripts/check_coverage.mjs coverage-summary.txt --min=60
+
+      - name: Step summary
+        if: always()
+        run: |
+          {
+            echo "## Coverage (native)"
+            echo '```'
+            grep '^Total:' coverage-summary.txt || echo "Total: unavailable"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-native
+          path: coverage-summary.txt
+
+  bench:
+    name: Bench + memory probe (ubuntu)
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Update registry index
+        run: moon update
+
+      # 两个目标都跑一遍：只测 wasm 会漏掉 native-only 构建错误，只测 native 会漏掉默认目标。
+      - name: Bench (wasm, module default target)
+        run: |
+          moon run --release cmd/bench > bench-wasm.txt 2>&1
+          cat bench-wasm.txt
+
+      - name: Bench (native)
+        run: |
+          moon run --target native --release cmd/bench > bench-native.txt 2>&1
+          cat bench-native.txt
+
+      - name: Bench structure gate
+        run: |
+          node scripts/check_bench.mjs --self-test
+          node scripts/check_bench.mjs bench-wasm.txt --summary=bench-wasm.md
+          node scripts/check_bench.mjs bench-native.txt
+
+      - name: Memory probe (native)
+        run: moon run --target native cmd/memcheck | tee memcheck.txt
+
+      - name: Step summary
+        if: always()
+        run: |
+          {
+            echo "## Benchmark (wasm target)"
+            cat bench-wasm.md 2>/dev/null || echo "_bench output missing_"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload bench artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-and-memory
+          path: |
+            bench-wasm.txt
+            bench-native.txt
+            memcheck.txt

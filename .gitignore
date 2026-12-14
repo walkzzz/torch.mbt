@@ -4,3 +4,12 @@ target/
 target
 .mooncakes/
 .moonagent/
+node_modules/
+
+# CI 本地复跑产物（脚本会写在工作区根目录，不入库）
+bench-wasm.txt
+bench-native.txt
+bench-wasm.md
+memcheck.txt
+coverage-summary.txt
+*.log

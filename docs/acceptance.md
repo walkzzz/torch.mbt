@@ -16,7 +16,7 @@
 | 7 | 示例：MLP 784-128-10 收敛 | `examples/mlp.mbt::train_mlp_mnist` | 见 §3 实测曲线 | 通过 |
 | 8 | 示例：小 CNN 推理 | `examples/cnn.mbt::cnn_logits` | `examples` 包测试 + `cmd/main` 演示 | 通过 |
 | 9 | CPU ↔ WASM 跨后端一致性测试 | `ir/exec_plan_wbtest.mbt` | 同一张图三种规划输出逐位相同 | 通过 |
-| 10 | 三 OS CI | `.github/workflows/stable_check.yml` | ubuntu / macos / windows matrix | 通过 |
+| 10 | 三 OS CI + CD | `.github/workflows/ci.yml`、`.github/workflows/release.yml`、`docs/ci.md` | 5 作业（quality / test / test-release / coverage / bench），三 OS × debug+release；tag 触发发布 | 通过 |
 | 11 | README 与使用文档 | `README.mbt.md`、`docs/architecture.md`、`docs/benchmarks.md` | 与本文件互相引用 | 通过 |
 | 12 | 发布 mooncakes.io | `moon.mod` | `moon publish`；registry 侧 `build_status=success` | 通过 |
 | 13 | 开源许可证合规 | `LICENSE`、`NOTICE`、`moon.mod`、`README.mbt.md` | 四处声明一致 + 发布包内容核对 | 通过 |
@@ -30,6 +30,13 @@ moon test --target all            # 142/142 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
+
+# 与 CI 同一套闸门（脚本可在本地复跑）
+node scripts/check_release_ready.mjs --self-test && node scripts/check_release_ready.mjs
+moon test --enable-coverage --target native
+moon coverage report -f summary | tee coverage-summary.txt
+node scripts/check_coverage.mjs coverage-summary.txt --min=60
+node scripts/check_bench.mjs bench-wasm.txt --summary=bench-wasm.md
 ```
 
 ## 3. MLP 784-128-10 收敛数据
@@ -96,7 +103,30 @@ moon publish                   # 正式发布
 | 商标使用 | `PyTorch` 仅作 API 风格参照提及，不含其代码 |
 | 发布包内容 | 仅源码、文档、`LICENSE`、`NOTICE`、`moon.mod`；无构建产物、无无关图片 |
 
-## 7. 本期明确不做（不属本切片）
+## 7. CI/CD 门禁与实测结果
+
+流水线定义见 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml`，判据与本地等价命令见 `docs/ci.md`。
+
+| 门 | 判据 | 本地实测 |
+| --- | --- | --- |
+| 格式化 | `moon fmt --check` | exit 0，无输出 |
+| 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
+| 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
+| 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
+| 测试 | `moon test --target all [--release]` | 142/142 × 4 目标 × debug/release |
+| 覆盖率 | `node scripts/check_coverage.mjs coverage-summary.txt --min=60` | 1710/2760 = 61.96%，`ok=true` |
+| 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 29 项度量，`failed=[]` |
+| 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.1` | `ok=true`；`--tag v0.1.2` 如期失败 |
+
+基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
+结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
+
+发布链路：`bump_version.mjs` 改版本 → 提交 → 打 `v*` tag → `release.yml` 校验 tag 与 `moon.mod` 一致、
+跑完整测试、生成 GitHub Release（附 wasm/native 基准与内存快照）、按需 `moon publish`
+（未配置 `MOONCAKES_CREDENTIALS` 时只打 notice；409 视为幂等成功）。
+
+## 8. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

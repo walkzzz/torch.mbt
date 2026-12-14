@@ -1,0 +1,84 @@
+# CI / CD 说明
+
+两条流水线，都在 `.github/workflows/`：
+
+| 文件 | 触发 | 作用 |
+| --- | --- | --- |
+| `ci.yml` | push 到 `main`、任意 PR、手动 | 质量门 + 三 OS 测试矩阵 + 覆盖率门 + 基准/内存探针 |
+| `release.yml` | 推送 `v*` tag、手动 | 发布校验 → GitHub Release（附基准/内存证据）→ mooncakes.io |
+
+## 1. CI 作业图
+
+```
+quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布元数据
+   ├── test          ubuntu + macos + windows, debug   moon test --target all
+   ├── test-release  ubuntu + macos + windows, release moon test --target all --release
+   ├── coverage      ubuntu, native    覆盖率门槛 60%（基线 61.96%）
+   └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
+```
+
+`test` / `test-release` / `coverage` / `bench` 都 `needs: quality`：格式化、警告、API 快照、
+发布元数据这类"一改就崩"的问题先失败，避免三 OS 同时红屏却看不出根因。
+
+## 2. 每个门的判据
+
+| 门 | 命令 | 失败条件 |
+| --- | --- | --- |
+| 格式化 | `moon fmt --check` | 有文件需要重排 |
+| 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 任一目标有警告或错误 |
+| 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | `*.mbti` 快照与源码不一致 |
+| 发布元数据 | `node scripts/check_release_ready.mjs` | `moon.mod` 字段不符 / LICENSE 首字节非 Apache / NOTICE 缺失 / README 安装命令版本不符 / 文档缺失 / 仓库含二进制素材 |
+| 测试 | `moon test --target all [--release]` | 任一用例失败（三 OS 各跑 debug 与 release） |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60` | 低于门槛或解析不到 `Total:` |
+| 基准 | `scripts/check_bench.mjs bench-*.txt` | 出现 `failed` 条目、度量数 < 15、缺关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute） |
+| 内存 | `moon run --target native cmd/memcheck` | 进程非 0 退出 |
+
+基准不断言耗时阈值：GitHub runner 抖动可达数倍，耗时只写进 step summary 与 artifact 供人对比。
+
+## 3. 本地等价命令
+
+```bash
+moon fmt --check
+moon check --deny-warn
+moon info && git diff --exit-code -- '*.mbti'
+node scripts/check_release_ready.mjs --self-test && node scripts/check_release_ready.mjs
+moon test --target all && moon test --target all --release
+
+moon test --enable-coverage --target native
+moon coverage report -f summary | tee coverage-summary.txt
+node scripts/check_coverage.mjs coverage-summary.txt --min=60
+
+moon run --release cmd/bench > bench-wasm.txt 2>&1
+moon run --target native --release cmd/bench > bench-native.txt 2>&1
+node scripts/check_bench.mjs bench-wasm.txt
+moon run --target native cmd/memcheck
+```
+
+## 4. 发布流程
+
+```bash
+node scripts/bump_version.mjs 0.1.2     # moon.mod + README 安装命令一起改
+git commit -am "Release 0.1.2"
+git tag v0.1.2 && git push origin main --tags
+```
+
+`release.yml` 随后：
+
+1. `verify`：`fmt --check`、`check --deny-warn`、`test --target all`（debug + release）、
+   `check_release_ready.mjs --tag v0.1.2`——tag 与 `moon.mod` 版本不一致直接失败；
+2. `release`：跑一遍 wasm / native 基准与 native 内存探针，作为附件挂到 GitHub Release；
+3. `publish`：若仓库配置了 secret `MOONCAKES_CREDENTIALS`（内容即 `~/.moon/credentials.json`），
+   写入后执行 `moon publish`；未配置时只打 notice，不阻断。`409 Conflict` 表示该版本已发布，
+   按幂等处理。
+
+## 5. 脚本
+
+| 脚本 | 用途 |
+| --- | --- |
+| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验版本，`--self-test` 自检解析器 |
+| `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total` |
+| `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
+| `scripts/bump_version.mjs` | 版本号对齐 `moon.mod` 与 README 安装命令 |
+
+全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
+可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。
