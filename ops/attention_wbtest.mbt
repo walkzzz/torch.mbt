@@ -26,7 +26,6 @@ test "attention picks the closest key when scores are well separated" {
 
 ///|
 test "attention gradients reach the query through the composition" {
-  let q = @tensor.Tensor::from_data([1.0, 0.5, -1.0, 2.0], [1, 2, 2])
   let k = @tensor.Tensor::from_data([0.5, -0.5, 1.0, 1.0], [1, 2, 2])
   let v = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [1, 2, 2])
   let w = @tensor.Tensor::from_data([1.0, -1.0, 0.5, 2.0], [1, 2, 2])
