@@ -31,6 +31,8 @@ fn main {
   }
   println("\ngraph compilation")
   report_compile_time()
+  println("\nmodel graph vs eager")
+  report_model_graph()
 }
 
 ///|
@@ -274,5 +276,61 @@ fn report_compile_time() -> Unit {
   }
   if !ok {
     println("graph compile measurement failed")
+  }
+}
+
+///|
+/// Graph vs eager for the demo MLP, at a batch size big enough that the per-node
+/// interpreter overhead is visible but small enough to stay in cache.
+fn report_model_graph() -> Unit {
+  let ok = try {
+    let batch = 16
+    let in_features = 16
+    let hidden = 32
+    let out_features = 4
+    let g = @examples.mlp_graph(batch, in_features, hidden, out_features)
+    let shapes = @examples.mlp_graph_input_shapes(
+      batch, in_features, hidden, out_features,
+    )
+    ignore(g.verify(shapes))
+    run("mlp graph: verify (5 inputs, 3 nodes)", () => ignore(g.verify(shapes)))
+    let wide = [
+      [batch * 4, in_features],
+      [in_features, hidden],
+      [hidden],
+      [hidden, out_features],
+      [out_features],
+    ]
+    ignore(g.retarget(wide))
+    run("mlp graph: retarget to batch \{batch * 4}", () => {
+      ignore(g.retarget(wide))
+    })
+    let x = @tensor.randn([batch, in_features], seed=31)
+    let inputs : Array[@tensor.Tensor] = [
+      x,
+      @tensor.randn([in_features, hidden], seed=32),
+      @tensor.zeros([hidden]),
+      @tensor.randn([hidden, out_features], seed=33),
+      @tensor.zeros([out_features]),
+    ]
+    ignore(@ir.execute(g, inputs))
+    run("mlp graph: execute (batch \{batch})", () => {
+      ignore(@ir.execute(g, inputs))
+    })
+    // The same shapes through the eager module path, which is what the training
+    // loop pays per step; the difference is the interpreter and shape bookkeeping.
+    let model = @nn.Sequential::new([
+      @nn.Linear::new(in_features, hidden, seed=34),
+      @nn.ReLU::new(),
+      @nn.Linear::new(hidden, out_features, seed=35),
+    ])
+    ignore(model.apply(x))
+    run("nn forward (same shapes)", () => ignore(model.apply(x)))
+    true
+  } catch {
+    _ => false
+  }
+  if !ok {
+    println("model graph measurement failed")
   }
 }

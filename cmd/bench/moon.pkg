@@ -1,6 +1,7 @@
 // Benchmark entry point (see `moon run cmd/bench`).
 import {
   "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/examples",
   "walkzzz/torch/ir",
   "walkzzz/torch/nn",
   "walkzzz/torch/ops",
