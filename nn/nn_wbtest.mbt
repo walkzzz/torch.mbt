@@ -129,3 +129,97 @@ test "layernorm zero mean" {
     assert_true((sum / 4.0).abs() < 1.0e-6)
   }
 }
+
+///|
+/// [2, 2, 2, 2] with channel 0 = 0..7 and channel 1 = 10..17 in storage order.
+fn bn_batch() -> @tensor.Tensor raise @core.TorchError {
+  @tensor.Tensor::from_data(
+    [
+      0.0, 1.0, 2.0, 3.0, 10.0, 11.0, 12.0, 13.0, 4.0, 5.0, 6.0, 7.0, 14.0, 15.0,
+      16.0, 17.0,
+    ],
+    [2, 2, 2, 2],
+  )
+}
+
+///|
+/// Channel-first reference: walks one channel at a time, unlike the module sweep.
+fn bn_reference(x : @tensor.Tensor, channel : Int32) -> (Double, Double) {
+  let n = x.shape[0]
+  let c = x.shape[1]
+  let hw = x.shape[2] * x.shape[3]
+  let mut sum = 0.0
+  for ni in 0..<n {
+    for i in 0..<hw {
+      sum = sum + x.data[(ni * c + channel) * hw + i]
+    }
+  }
+  let mu = sum / (n * hw).to_double()
+  let mut acc = 0.0
+  for ni in 0..<n {
+    for i in 0..<hw {
+      let d = x.data[(ni * c + channel) * hw + i] - mu
+      acc = acc + d * d
+    }
+  }
+  (mu, acc / (n * hw).to_double())
+}
+
+///|
+test "batchnorm running stats match a channel-first reference" {
+  let bn = BatchNorm2d::new(2, momentum=1.0)
+  let x = bn_batch()
+  let y = bn.apply(x)
+  assert_eq(y.shape, [2, 2, 2, 2])
+  for c in 0..<2 {
+    let (mu, variance) = bn_reference(x, c)
+    assert_true((bn.running_mean.data[c] - mu).abs() < 1.0e-9)
+    assert_true((bn.running_var.data[c] - variance).abs() < 1.0e-9)
+  }
+  assert_true((bn.running_mean.data[0] - 3.5).abs() < 1.0e-9)
+  assert_true((bn.running_mean.data[1] - 13.5).abs() < 1.0e-9)
+  assert_true((bn.running_var.data[0] - 5.25).abs() < 1.0e-9)
+}
+
+///|
+test "momemtum zero freezes the running stats" {
+  let bn = BatchNorm2d::new(2, momentum=0.0)
+  let x = bn_batch()
+  ignore(bn.apply(x))
+  assert_true(bn.running_mean.data[0] == 0.0)
+  assert_true(bn.running_mean.data[1] == 0.0)
+  assert_true(bn.running_var.data[0] == 1.0)
+  assert_true(bn.running_var.data[1] == 1.0)
+}
+
+///|
+test "eval mode normalizes with the accumulated statistics" {
+  let bn = BatchNorm2d::new(2, eps=1.0e-5, momentum=1.0)
+  let x = bn_batch()
+  ignore(bn.apply(x))
+  bn.train(false)
+  let y = bn.apply(x)
+  let mu = bn.running_mean.data[0]
+  let variance = bn.running_var.data[0]
+  let denom = (variance + 1.0e-5).sqrt()
+  for i in 0..<4 {
+    let want = (x.data[i] - mu) / denom
+    // The forward path rounds to F32, so compare at that width.
+    assert_true((y.data[i] - want).abs() < 1.0e-6)
+  }
+}
+
+///|
+test "updating the running stats does not touch the batch" {
+  let bn = BatchNorm2d::new(2, momentum=0.5)
+  let x = bn_batch()
+  let before : Array[Double] = []
+  for v in x.data {
+    before.push(v)
+  }
+  ignore(bn.apply(x))
+  for i, v in x.data {
+    assert_true(v == before[i])
+  }
+  assert_true(x.grad_tensor() is None)
+}

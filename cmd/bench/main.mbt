@@ -65,6 +65,12 @@ fn bench_all() -> Unit raise {
   run("conv2d 3x32x32 -> 8x32x32 k3", () => ignore(conv.apply(image)))
   let pooled = @tensor.randn([1, 8, 32, 32], seed=11)
   run("max_pool2d 8x32x32 k2", () => ignore(@ops.max_pool2d(pooled, 2)))
+  // `batch_norm` alone vs the module in training mode isolates the running-stat
+  // sweep: the difference is two storage-order passes over the batch.
+  let bn = @nn.BatchNorm2d::new(8)
+  let bn_x = @tensor.randn([4, 8, 16, 16], seed=16)
+  run("BatchNorm2d running stats 4x8x16x16", () => bn.update_running(bn_x))
+  run("BatchNorm2d train (norm + running stats)", () => ignore(bn.apply(bn_x)))
   let logits = @tensor.randn([256, 1024], seed=14)
   run("softmax [256, 1024] dim=1", () => ignore(@ops.softmax(logits, dim=1)))
   run("log_softmax [256, 1024] dim=1", () => {

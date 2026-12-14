@@ -26,6 +26,7 @@ pub struct BatchNorm2d {
 pub fn BatchNorm2d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn BatchNorm2d::new(Int32, eps? : Double, momentum? : Double) -> Self raise @core.TorchError
 pub fn BatchNorm2d::train(Self, Bool) -> Unit
+pub fn BatchNorm2d::update_running(Self, @tensor.Tensor) -> Unit
 pub impl Module for BatchNorm2d
 
 pub struct Conv2d {
