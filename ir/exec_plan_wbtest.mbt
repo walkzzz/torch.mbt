@@ -292,7 +292,12 @@ test "timed runs stay bit-identical and report non-negative segment times" {
     sum = sum + us
   }
   assert_true(timed.elapsed_us() >= sum)
-  assert_true(timed.describe_segments().contains(" ms"))
+  // The cost column appears exactly when the run reported a nonzero total. On a
+  // coarse clock this 2-element workload can legitimately round to 0 us, so the
+  // description and the reported total must simply agree with each other.
+  assert_true(
+    timed.describe_segments().contains(" ms") == (timed.elapsed_us() > 0L),
+  )
 }
 
 ///|

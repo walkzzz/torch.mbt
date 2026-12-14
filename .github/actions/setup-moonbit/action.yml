@@ -1,0 +1,54 @@
+name: Setup MoonBit toolchain
+description: >-
+  Install the MoonBit toolchain with a retry on Windows. The official Windows
+  installer occasionally fails to swap %USERPROFILE%\.moon\bin because a handle
+  from the previous step is still open ("Could not replace ... Access is denied"),
+  which turns unrelated jobs red. Retrying with the staging directory cleaned
+  makes the matrix depend on the code under test, not on the installer race.
+
+inputs:
+  version:
+    description: Toolchain version to install ("latest" tracks the release channel).
+    required: false
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - name: Install MoonBit toolchain (POSIX)
+      if: runner.os != 'Windows'
+      uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+      with:
+        version: ${{ inputs.version }}
+
+    - name: Install MoonBit toolchain (Windows, retry)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Continue'
+        $bin = Join-Path $env:USERPROFILE '.moon\bin'
+        $staging = Join-Path $env:USERPROFILE '.moon\.install'
+
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+          Write-Host "::group::moonbit install attempt $attempt"
+          try {
+            irm https://cli.moonbitlang.com/install/powershell.ps1 | iex
+          } catch {
+            Write-Host "attempt $attempt threw: $($_.Exception.Message)"
+          }
+          Write-Host "::endgroup::"
+
+          if ((Test-Path (Join-Path $bin 'moon.exe')) -and (Test-Path (Join-Path $bin 'moonc.exe'))) {
+            & (Join-Path $bin 'moon.exe') version --all
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "MoonBit toolchain ready on attempt $attempt"
+              exit 0
+            }
+          }
+
+          Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 5
+        }
+
+        Write-Error "MoonBit toolchain install failed after 3 attempts"
+        exit 1

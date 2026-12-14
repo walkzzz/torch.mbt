@@ -20,6 +20,11 @@ quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布
 `test` / `test-release` / `coverage` / `bench` 都 `needs: quality`：格式化、警告、API 快照、
 发布元数据这类"一改就崩"的问题先失败，避免三 OS 同时红屏却看不出根因。
 
+工具链安装统一走本地复合 action `.github/actions/setup-moonbit`：非 Windows 直接用
+`moonbit-community/setup-moonbit`；Windows 上重试官方安装脚本最多三次并清理暂存目录。
+原因是 Windows 安装器偶发在替换 `%USERPROFILE%\.moon\bin` 时报 `Access is denied`
+（上一进程句柄未释放），与被测代码无关，会把无关作业刷成红色。
+
 ## 2. 每个门的判据
 
 | 门 | 命令 | 失败条件 |
