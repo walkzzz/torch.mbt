@@ -24,7 +24,7 @@ sysinfo / cmd/memcheck 独立旁路：只读 OS 进程内存，供性能度量�
 | `ops` | 算子前向 + 反向闭包、形状/广播校验 | 参数管理 |
 | `nn` | 模块组合、参数枚举、train/eval 状态 | 优化算法 |
 | `optim` | 参数更新规则、学习率调度、梯度裁剪 | 建图 |
-| `ir` | 图 IR、`Backend` trait、规划、解释执行、精度模拟 | 厂商私有算子 |
+| `ir` | 图 IR、静态形状推断与校验、`Backend` trait、规划、解释执行、精度模拟 | 厂商私有算子 |
 | `numerics` | 标量超越函数（`fast_ln`、`fast_exp`/`approx_exp`、`fast_tanh`、`fast_pow`、`sin_turns`/`cos_turns`）；`ops` 内的 `exp_kernel`/`math_kernel` 按目标挑选实现 | 张量与形状逻辑 |
 | `sysinfo` | 进程工作集 / 峰值工作集（C stub + 平台 API） | 张量内存核算 |
 
@@ -116,7 +116,24 @@ pub struct Graph { nodes : Array[Node]; input_count : Int; outputs : Array[Int] 
 从构造上保证图是 DAG 且无悬空引用。`attrs` 承载标量属性：softmax/reduce 的
 `dim`、reshape 的目标形状、conv 的 `stride/padding`、norm 的 `eps`。
 
-### 5.3 Backend trait
+### 5.3 静态形状推断
+
+`add_node` 里的 `shape` 是调用方的**声明**，不是推断结果，所以另有一套
+`OpKind::infer_shape(input_shapes, attrs)` 按算子语义重算输出形状，
+`Graph::infer_shapes(input_shapes)` 从头到尾推一遍，`Graph::verify(input_shapes)`
+把推断值与声明值逐节点比对，不一致时报出节点号、算子、声明与推断两个形状。
+
+规则与 `ops` 对齐，包括容易被忽略的几处：`sum`/`cross_entropy` 产出 rank-0；
+`linear` 的 IR 权重是 `[in, out]`（`ops.linear` 就是 `matmul(x, w)`，与
+`nn.Linear` 参数的 `[out, in]` 相反）；`conv2d` 权重 `[O, C, KH, KW]`、输出按
+`(H + 2p - K)/s + 1` 向下取整；`max_pool2d` 的 `stride = 0` 表示取 `k`；
+广播按右对齐、`1` 可拉伸。窗口大于输入、通道不匹配、维度越界都在这里报错，
+而不是留到内核里算出错误结果。
+
+`verify` 是显式调用而非 `execute` 内建：一次执行多一层全图校验不划算，而建图
+阶段本来就该早查。
+
+### 5.4 Backend trait
 
 ```moonbit
 pub(open) trait Backend {
@@ -132,7 +149,7 @@ pub(open) trait Backend {
 - `WasmBackend`：仅声明逐元素/`matmul`/归约/`reshape`，`matmul` 代价更高，
   用来触发真实的后端切换。
 
-### 5.4 规划算法
+### 5.5 规划算法
 
 ```
 for node in graph.nodes:
@@ -146,7 +163,7 @@ boundary_copies = number of backend transitions
 复杂度 `O(N·B)`。segments 与 boundary_copies 是后续插入设备间拷贝、
 做子图融合的依据；当前 `lower` 返回文本程序，便于在无代码生成器时验证语义。
 
-### 5.5 执行与精度模拟
+### 5.6 执行与精度模拟
 
 `execute(graph, inputs, dtype=F32)` 逐节点调用 `ops` 内核，并在每个节点后把结果
 舍入到 `dtype`。因此：
@@ -213,10 +230,10 @@ boundary_copies = number of backend transitions
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
 | `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt` | 12 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量 |
-| `ir` | `ir_wbtest.mbt` | 5 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图 |
+| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt` | 11 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行 + 形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
 | `examples` | `mlp.mbt`、`cnn.mbt` | 4 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 65/65 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 71/71 通过，`--release` 复测通过。

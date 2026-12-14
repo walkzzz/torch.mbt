@@ -1,0 +1,259 @@
+///|
+/// Static shape inference for the graph IR.
+///
+/// `add_node` takes the output shape as an argument, because a hand-built graph
+/// is often an experiment where the caller already knows what it expects. That
+/// makes the shape a *claim*, so this module recomputes it from the input shapes
+/// and the operator semantics, and `Graph::verify` compares the two. Catching a
+/// transposed shape here is much cheaper than reading a wrong-but-plausible
+/// result out of a kernel.
+///
+/// The rules mirror `ops` exactly, including the few places where the operator
+/// is narrower than the elementwise case: `sum` and `cross_entropy` produce
+/// rank-0 scalars, `linear` only needs the trailing dimension to match, and
+/// broadcasting is right-aligned with size-1 stretching.
+
+///|
+/// Two shapes are equal when they have the same rank and dimensions.
+fn shapes_equal(a : Array[Int32], b : Array[Int32]) -> Bool {
+  if a.length() != b.length() {
+    return false
+  }
+  for i, d in a {
+    if b[i] != d {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Right-aligned broadcast of two shapes, as `ops.add` performs it.
+fn broadcast_shape(
+  a : Array[Int32],
+  b : Array[Int32],
+) -> Array[Int32] raise @core.TorchError {
+  let rank = if a.length() > b.length() { a.length() } else { b.length() }
+  let out : Array[Int32] = Array::make(rank, 1)
+  for i in 0..<rank {
+    let da = if i < rank - a.length() { 1 } else { a[i - (rank - a.length())] }
+    let db = if i < rank - b.length() { 1 } else { b[i - (rank - b.length())] }
+    if da != db && da != 1 && db != 1 {
+      raise @core.ShapeMismatch(
+        "cannot broadcast \{@core.shape_to_str(a)} with \{@core.shape_to_str(b)}",
+      )
+    }
+    out[i] = if da > db { da } else { db }
+  }
+  out
+}
+
+///|
+/// Normalizes a possibly negative dimension against `rank`.
+fn dim_of(
+  attrs : Array[Double],
+  index : Int32,
+  fallback : Int32,
+  rank : Int32,
+) -> Int32 raise @core.TorchError {
+  let raw = attr(attrs, index, fallback.to_double()).to_int()
+  let d = if raw < 0 { raw + rank } else { raw }
+  if d < 0 || d >= rank {
+    raise @core.InvalidArgument(
+      "dimension \{raw} out of range for rank \{rank}",
+    )
+  }
+  d
+}
+
+///|
+/// Output shape of `op` given the shapes of its inputs, using the same
+/// attribute encoding as `exec`.
+pub fn OpKind::infer_shape(
+  self : OpKind,
+  inputs : Array[Array[Int32]],
+  attrs : Array[Double],
+) -> Array[Int32] raise @core.TorchError {
+  if inputs.length() != self.arity() {
+    raise @core.InvalidArgument(
+      "op \{self.to_str()} expects \{self.arity()} inputs, got \{inputs.length()}",
+    )
+  }
+  match self {
+    Add | Sub | Mul | Div => broadcast_shape(inputs[0], inputs[1])
+    Neg | Relu | Sigmoid | Tanh => inputs[0]
+    Softmax => inputs[0]
+    MatMul => {
+      let a = inputs[0]
+      let b = inputs[1]
+      if a.length() != 2 || b.length() != 2 {
+        raise @core.InvalidArgument("matmul expects two rank-2 inputs")
+      }
+      if a[1] != b[0] {
+        raise @core.ShapeMismatch("matmul contraction \{a[1]} != \{b[0]}")
+      }
+      [a[0], b[1]]
+    }
+    Sum => []
+    DimMean => {
+      let shape = inputs[0]
+      let d = dim_of(attrs, 0, -1, shape.length())
+      let keepdim = attr(attrs, 1, 0.0) != 0.0
+      let out : Array[Int32] = []
+      for i, dim in shape {
+        if i == d {
+          if keepdim {
+            out.push(1)
+          }
+        } else {
+          out.push(dim)
+        }
+      }
+      out
+    }
+    Reshape => {
+      let out : Array[Int32] = []
+      for v in attrs {
+        let d = v.to_int()
+        if d < 0 {
+          raise @core.InvalidArgument("reshape target must be non-negative")
+        }
+        out.push(d)
+      }
+      out
+    }
+    Transpose => {
+      let shape = inputs[0]
+      let d0 = dim_of(attrs, 0, 0, shape.length())
+      let d1 = dim_of(attrs, 1, 1, shape.length())
+      let out : Array[Int32] = []
+      for i, dim in shape {
+        if i == d0 {
+          out.push(shape[d1])
+        } else if i == d1 {
+          out.push(shape[d0])
+        } else {
+          out.push(dim)
+        }
+      }
+      out
+    }
+    Conv2d => {
+      let x = inputs[0]
+      let w = inputs[1]
+      if x.length() != 4 || w.length() != 4 {
+        raise @core.InvalidArgument("conv2d expects NCHW input and OIHW weight")
+      }
+      if x[1] != w[1] {
+        raise @core.ShapeMismatch(
+          "conv2d channel mismatch: input \{x[1]}, weight \{w[1]}",
+        )
+      }
+      let stride = attr(attrs, 0, 1.0).to_int()
+      let padding = attr(attrs, 1, 0.0).to_int()
+      if stride < 1 {
+        raise @core.InvalidArgument("conv2d stride must be at least 1")
+      }
+      let oh = (x[2] + 2 * padding - w[2]) / stride + 1
+      let ow = (x[3] + 2 * padding - w[3]) / stride + 1
+      if oh < 1 || ow < 1 {
+        raise @core.ShapeMismatch("conv2d window larger than padded input")
+      }
+      [x[0], w[0], oh, ow]
+    }
+    MaxPool2d => {
+      let x = inputs[0]
+      if x.length() != 4 {
+        raise @core.InvalidArgument("max_pool2d expects an NCHW input")
+      }
+      let k = attr(attrs, 0, 2.0).to_int()
+      let raw_stride = attr(attrs, 1, 0.0).to_int()
+      let stride = if raw_stride <= 0 { k } else { raw_stride }
+      if k < 1 || stride < 1 {
+        raise @core.InvalidArgument("max_pool2d kernel and stride must be >= 1")
+      }
+      let oh = (x[2] - k) / stride + 1
+      let ow = (x[3] - k) / stride + 1
+      if oh < 1 || ow < 1 {
+        raise @core.ShapeMismatch("max_pool2d window larger than input")
+      }
+      [x[0], x[1], oh, ow]
+    }
+    LayerNorm | BatchNorm => inputs[0]
+    Linear => {
+      // `ops.linear` is `matmul(x, w) + b`, so the IR weight is `[in, out]` --
+      // the transpose of the `nn.Linear` parameter layout.
+      let x = inputs[0]
+      let w = inputs[1]
+      if x.length() == 0 || w.length() != 2 {
+        raise @core.InvalidArgument("linear expects [..., in] and [in, out]")
+      }
+      if x[x.length() - 1] != w[0] {
+        raise @core.ShapeMismatch(
+          "linear input feature \{x[x.length() - 1]} != weight rows \{w[0]}",
+        )
+      }
+      let out : Array[Int32] = []
+      for i, dim in x {
+        if i == x.length() - 1 {
+          out.push(w[1])
+        } else {
+          out.push(dim)
+        }
+      }
+      out
+    }
+    CrossEntropy => []
+  }
+}
+
+///|
+/// Shapes of every value slot: the `input_shapes` first, then one entry per node
+/// in definition order.
+pub fn Graph::infer_shapes(
+  self : Graph,
+  input_shapes : Array[Array[Int32]],
+) -> Array[Array[Int32]] raise @core.TorchError {
+  if input_shapes.length() != self.input_count {
+    raise @core.InvalidArgument(
+      "graph has \{self.input_count} inputs, got \{input_shapes.length()} shapes",
+    )
+  }
+  let values : Array[Array[Int32]] = []
+  for s in input_shapes {
+    values.push(s)
+  }
+  for n in self.nodes {
+    let args : Array[Array[Int32]] = []
+    for idx in n.inputs {
+      if idx < 0 || idx >= values.length() {
+        raise @core.IndexOutOfBounds(
+          "node \{n.id} reads value \{idx} before it is defined",
+        )
+      }
+      args.push(values[idx])
+    }
+    values.push(n.op.infer_shape(args, n.attrs))
+  }
+  values
+}
+
+///|
+/// Checks every node's declared shape against inference and returns the inferred
+/// shapes.
+pub fn Graph::verify(
+  self : Graph,
+  input_shapes : Array[Array[Int32]],
+) -> Array[Array[Int32]] raise @core.TorchError {
+  let inferred = self.infer_shapes(input_shapes)
+  for n in self.nodes {
+    let declared = n.shape
+    let actual = inferred[n.id]
+    if !shapes_equal(declared, actual) {
+      raise @core.ShapeMismatch(
+        "node \{n.id} (\{n.op.to_str()}) declares \{@core.shape_to_str(declared)}, inference says \{@core.shape_to_str(actual)}",
+      )
+    }
+  }
+  inferred
+}

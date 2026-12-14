@@ -57,7 +57,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
 /// Number of tensor operands consumed by the operator.
 pub fn OpKind::arity(self : OpKind) -> Int32 {
   match self {
-    Add | Sub | Mul | Div | MatMul | Linear | CrossEntropy => 2
+    Add | Sub | Mul | Div | MatMul | CrossEntropy => 2
     Neg
     | Relu
     | Sigmoid
@@ -69,7 +69,7 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Transpose
     | LayerNorm
     | MaxPool2d => 1
-    Conv2d | BatchNorm => 3
+    Conv2d | BatchNorm | Linear => 3
   }
 }
 

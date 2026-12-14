@@ -71,6 +71,9 @@ fn demo_backend_plan() -> Unit raise {
   let mm = g.add_node(@ir.MatMul, [relu, 1], [1, 2])
   let out = g.add_node(@ir.Add, [mm, 2], [1, 2])
   g.set_outputs([out])
+  // Static shape check before planning: the declared shapes above are claims.
+  let inferred = g.verify([[1, 4], [4, 2], [2]])
+  println("  verified output shape = " + @core.shape_to_str(inferred[out]))
   let backends : Array[&@ir.Backend] = [
     @ir.CpuRefBackend::new(),
     @ir.WasmBackend::new(),

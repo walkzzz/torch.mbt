@@ -147,3 +147,22 @@ test "graph rejects malformed nodes" {
   }
   assert_true(shape_failed)
 }
+
+///|
+/// `Linear` used to declare arity 2 while `execute` read a third operand for the
+/// bias, so any `Linear` node built through `add_node` indexed out of bounds.
+/// This pins the three-operand form and the arithmetic it produces.
+test "linear node executes with its bias" {
+  let g = Graph::new(3)
+  let y = g.add_node(Linear, [0, 1, 2], [1, 2])
+  g.set_outputs([y])
+  let x = @tensor.Tensor::from_data([1.0, 2.0, 3.0], [1, 3])
+  let w = @tensor.Tensor::from_data([1.0, 4.0, 2.0, 5.0, 3.0, 6.0], [3, 2])
+  let b = @tensor.Tensor::from_data([0.5, -0.5], [2])
+  let out = execute(g, [x, w, b])
+  assert_true((out[0].data[0] - 14.5).abs() < 1.0e-9)
+  assert_true((out[0].data[1] - 31.5).abs() < 1.0e-9)
+  // The declared shape must survive inference.
+  let inferred = g.verify([[1, 3], [3, 2], [2]])
+  assert_true(shapes_equal(inferred[y], [1, 2]))
+}

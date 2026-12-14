@@ -1,5 +1,6 @@
 // Executable entry point for the MTorch demo.
 import {
+  "walkzzz/torch/core",
   "walkzzz/torch/examples",
   "walkzzz/torch/ir",
   "walkzzz/torch/nn",

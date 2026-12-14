@@ -40,6 +40,7 @@ pub struct Graph {
 pub fn Graph::add_node(Self, OpKind, Array[Int32], Array[Int32], attrs? : Array[Double]) -> Int32 raise @core.TorchError
 pub fn Graph::describe(Self) -> String
 pub fn Graph::edge_count(Self) -> Int32
+pub fn Graph::infer_shapes(Self, Array[Array[Int32]]) -> Array[Array[Int32]] raise @core.TorchError
 pub fn Graph::input_count(Self) -> Int32
 pub fn Graph::new(Int32) -> Self raise @core.TorchError
 pub fn Graph::node(Self, Int32) -> Node raise @core.TorchError
@@ -48,6 +49,7 @@ pub fn Graph::outputs(Self) -> Array[Int32]
 pub fn Graph::set_outputs(Self, Array[Int32]) -> Unit raise @core.TorchError
 pub fn Graph::size(Self) -> Int32
 pub fn Graph::topological_order(Self) -> Array[Int32]
+pub fn Graph::verify(Self, Array[Array[Int32]]) -> Array[Array[Int32]] raise @core.TorchError
 
 pub struct Node {
   id : Int32
@@ -81,6 +83,7 @@ pub(all) enum OpKind {
   CrossEntropy
 }
 pub fn OpKind::arity(Self) -> Int32
+pub fn OpKind::infer_shape(Self, Array[Array[Int32]], Array[Double]) -> Array[Int32] raise @core.TorchError
 pub fn OpKind::is_compute_heavy(Self) -> Bool
 pub fn OpKind::is_elementwise(Self) -> Bool
 pub fn OpKind::to_str(Self) -> String
