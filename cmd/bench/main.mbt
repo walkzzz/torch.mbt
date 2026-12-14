@@ -30,7 +30,7 @@ fn main {
     _ => println("latency section failed")
   }
   println("\ngraph compilation")
-  report_plan_time()
+  report_compile_time()
 }
 
 ///|
@@ -121,11 +121,30 @@ fn mlp_inference_model() -> @nn.Sequential raise {
 }
 
 ///|
+/// Two-node inference graph used by the throughput and latency rows.
 fn inference_graph() -> @ir.Graph raise {
   let g = @ir.Graph::new(2)
   let mm = g.add_node(@ir.MatMul, [0, 1], [32, 10])
   let relu = g.add_node(@ir.Relu, [mm], [32, 10])
   g.set_outputs([relu])
+  g
+}
+
+///|
+/// One `MatMul` followed by 19 alternating `Relu`/`MatMul` nodes on a
+/// `[4, 4]` working tensor: long enough that per-node planning cost and
+/// per-boundary copy cost both show up.
+fn chain_graph() -> @ir.Graph raise {
+  let g = @ir.Graph::new(2)
+  let mut cur = g.add_node(@ir.MatMul, [0, 1], [4, 4])
+  for i in 0..<19 {
+    cur = if i % 2 == 0 {
+      g.add_node(@ir.Relu, [cur], [4, 4])
+    } else {
+      g.add_node(@ir.MatMul, [cur, 1], [4, 4])
+    }
+  }
+  g.set_outputs([cur])
   g
 }
 
@@ -212,25 +231,44 @@ fn report_cold_warm() -> Unit {
 }
 
 ///|
-fn report_plan_time() -> Unit {
-  let result = try {
-    let g = inference_graph()
+fn report_compile_time() -> Unit {
+  let ok = try {
+    let g = chain_graph()
+    let shapes : Array[Array[Int32]] = [[4, 4], [4, 4]]
     let backends : Array[&@ir.Backend] = [
       @ir.CpuRefBackend::new(),
       @ir.WasmBackend::new(),
     ]
+    // Warm both passes so the first-call allocation does not land in the mean.
+    ignore(g.verify(shapes))
     ignore(@ir.plan(g, backends))
-    let start = @mbench.monotonic_clock_start()
-    for _ in 0..<100 {
+    run("infer_shapes + verify (20 nodes)", () => ignore(g.verify(shapes)))
+    run("plan, DP (20 nodes, 2 backends)", () => ignore(@ir.plan(g, backends)))
+    run("compile = shapes + verify + plan", () => {
+      ignore(g.verify(shapes))
       ignore(@ir.plan(g, backends))
-    }
-    Some(@mbench.monotonic_clock_end(start) / 1000.0 / 100.0)
+    })
+    // The two shipped backends disagree on elementwise vs matmul cost, so the
+    // switch_cost = 0 plan alternates; the copy rows measure what that costs.
+    let plan = @ir.plan(g, backends)
+    let steady = @ir.plan_with(g, backends, switch_cost=1000.0)
+    let x = @tensor.randn([4, 4], seed=21)
+    let w = @tensor.randn([4, 4], seed=22)
+    println(
+      "  alternating plan: segments=\{plan.segments().length()}, copies=\{plan.boundary_copies()}; switch_cost=1000: segments=\{steady.segments().length()}, copies=\{steady.boundary_copies()}",
+    )
+    run("ir execute (20 nodes)", () => ignore(@ir.execute(g, [x, w])))
+    run("ir execute_with_plan (segments=\{plan.segments().length()})", () => {
+      ignore(@ir.execute_with_plan(g, [x, w], plan))
+    })
+    run("ir execute_with_plan (segments=\{steady.segments().length()})", () => {
+      ignore(@ir.execute_with_plan(g, [x, w], steady))
+    })
+    true
   } catch {
-    _ => None
+    _ => false
   }
-  match result {
-    Some(ms) =>
-      println("graph compile (plan, 6 nodes): \{format_latency(ms)} ms")
-    None => println("graph compile measurement failed")
+  if !ok {
+    println("graph compile measurement failed")
   }
 }

@@ -79,7 +79,7 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 | `numerics` | `fast_ln`、`fast_exp`/`approx_exp`、`fast_tanh`、`fast_pow`、`sin_turns`/`cos_turns`（快速超越函数；`ops` 按目标挑选 `exp`/`tanh`/`pow` 核，`pow` 另折 `x^2`/`x^3`/`x^0.5`） |
 | `sysinfo` | `current_rss_bytes`、`peak_rss_bytes`、`format_bytes`（仅 native，经 C stub 读 OS 工作集） |
 | `examples` | `train_mlp`（回归，损失下降 >75%）、`train_mlp_cosine`（余弦退火学习率端到端）、`cnn_logits`（Conv2d + pool + Linear 推理） |
-| `cmd/bench` | 第一阶段基准：逐元素、matmul、Linear、MLP 训练步、conv2d、pool、IR 执行；延迟分位数、冷启动与图编译耗时 |
+| `cmd/bench` | 第一阶段基准：逐元素、matmul、Linear、MLP 训练步、conv2d、pool、`exp`/`log`/`tanh`/`pow`、IR 执行；延迟分位数、冷启动，以及 20 节点图上的「形状推断 + 校验 + DP 规划」与「按计划执行」耗时 |
 | `cmd/memcheck` | 训练步内存峰值（baseline / 稳态 / OS 峰值工作集），仅 native |
 
 ### MVP 算子对照
