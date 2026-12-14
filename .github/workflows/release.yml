@@ -90,6 +90,10 @@ jobs:
     name: Publish to mooncakes.io
     needs: release
     runs-on: ubuntu-latest
+    # secrets 不能直接出现在 if 条件里（GitHub 会判整个工作流文件无效），
+    # 先落到 job 级 env，再用 env 上下文判断。
+    env:
+      MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,9 +107,7 @@ jobs:
 
       # 凭据来自仓库 secret（内容即 ~/.moon/credentials.json）；未配置则跳过，不阻断发布。
       - name: Write mooncakes credentials
-        if: ${{ secrets.MOONCAKES_CREDENTIALS != '' }}
-        env:
-          MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
+        if: env.MOONCAKES_CREDENTIALS != ''
         run: |
           mkdir -p "$HOME/.moon"
           printf '%s' "$MOONCAKES_CREDENTIALS" > "$HOME/.moon/credentials.json"
@@ -113,7 +115,7 @@ jobs:
 
       # 409 Conflict 表示该版本已发布：幂等成功，不算失败。
       - name: moon publish
-        if: ${{ secrets.MOONCAKES_CREDENTIALS != '' }}
+        if: env.MOONCAKES_CREDENTIALS != ''
         run: |
           set +e
           moon publish > publish.log 2>&1
@@ -130,5 +132,5 @@ jobs:
           exit "$status"
 
       - name: Skip notice
-        if: ${{ secrets.MOONCAKES_CREDENTIALS == '' }}
+        if: env.MOONCAKES_CREDENTIALS == ''
         run: echo "::notice::未配置 MOONCAKES_CREDENTIALS，跳过 mooncakes.io 发布"
