@@ -319,3 +319,82 @@ test "conv2d rejects a kernel larger than the padded input" {
   }
   assert_true(rejected)
 }
+
+///|
+test "silu matches x*sigmoid(x) and passes the finite-difference check" {
+  let x = @tensor.Tensor::from_data([-2.0, 0.0, 1.0, 3.0], [2, 2])
+  let y = silu(x)
+  assert_true(y.data[0].abs() < 0.24)
+  assert_true(y.data[1] == 0.0)
+  // 1 * sigmoid(1) = 0.7310585786...
+  assert_true((y.data[2] - 0.7310585786300049).abs() < 1.0e-6)
+  check_grad(
+    v => sum(silu(v)),
+    @tensor.Tensor::from_data([-2.0, 0.0, 1.0, 3.0], [2, 2], requires_grad=true),
+  )
+}
+
+///|
+test "concat joins along an existing axis and splits the gradient back" {
+  let a = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2])
+  let b = @tensor.Tensor::from_data([5.0, 6.0], [1, 2])
+  let c = concat(a, b)
+  assert_true(c.shape[0] == 3)
+  assert_true(c.shape[1] == 2)
+  assert_true(c.data[4] == 5.0)
+  assert_true(c.data[5] == 6.0)
+  // Along axis 1 the halves alternate by row.
+  let side = concat(a, a, dim=1)
+  assert_true(side.shape[1] == 4)
+  assert_true(side.data[0] == 1.0)
+  assert_true(side.data[1] == 2.0)
+  assert_true(side.data[2] == 1.0)
+  let w = @tensor.arange(1.0, 7.0).reshape([3, 2])
+  check_grad(
+    v => sum(mul(concat(v, b), w)),
+    @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2], requires_grad=true),
+  )
+  let x = @tensor.Tensor::from_data(
+    [1.0, 2.0, 3.0, 4.0],
+    [2, 2],
+    requires_grad=true,
+  )
+  let y = @tensor.Tensor::from_data([5.0, 6.0], [1, 2], requires_grad=true)
+  let loss = sum(mul(concat(x, y), w))
+  loss.backward()
+  let gx = match x.grad {
+    Some(v) => v
+    None => abort("concat did not produce a gradient for the first operand")
+  }
+  let gy = match y.grad {
+    Some(v) => v
+    None => abort("concat did not produce a gradient for the second operand")
+  }
+  assert_true(gx[0] == 1.0)
+  assert_true(gx[3] == 4.0)
+  assert_true(gy[0] == 5.0)
+  assert_true(gy[1] == 6.0)
+}
+
+///|
+test "concat rejects mismatched non-cat axes and ranks" {
+  let a = @tensor.ones([2, 2])
+  let b = @tensor.ones([1, 3])
+  let bad_axis = try {
+    ignore(concat(a, b))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(bad_axis)
+  let flat = @tensor.ones([4])
+  let bad_rank = try {
+    ignore(concat(a, flat))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(bad_rank)
+}

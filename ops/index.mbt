@@ -218,3 +218,81 @@ fn stack_index(
   }
   (slice, inner)
 }
+
+///|
+/// Concatenate two tensors along an existing axis (`torch.cat`). Every other
+/// axis must match; the backward pass slices the upstream gradient back into the
+/// two input shapes.
+pub fn concat(
+  a : @tensor.Tensor,
+  b : @tensor.Tensor,
+  dim~ : Int32 = 0,
+) -> @tensor.Tensor raise @core.TorchError {
+  let rank = a.rank()
+  if b.rank() != rank {
+    raise @core.ShapeMismatch(
+      "concat requires equal ranks, got \{rank} and \{b.rank()}",
+    )
+  }
+  let d = resolve_dim(dim, rank)
+  for k in 0..<rank {
+    if k != d && a.shape[k] != b.shape[k] {
+      raise @core.ShapeMismatch(
+        "concat axis \{k} differs: \{a.shape[k]} vs \{b.shape[k]}",
+      )
+    }
+  }
+  if a.dtype != b.dtype {
+    raise @core.DTypeMismatch("concat requires equal dtypes")
+  }
+  let out_shape = a.shape.copy()
+  out_shape[d] = a.shape[d] + b.shape[d]
+  let out_strides = @core.contiguous_strides(out_shape)
+  let n = numel_of(out_shape)
+  let a_strides = a.strides
+  let b_strides = b.strides
+  let cut = a.shape[d]
+  let data = Array::make(n, 0.0)
+  for flat in 0..<n {
+    let coords = coords_of(flat, out_shape, out_strides)
+    let c = coords[d]
+    if c < cut {
+      let mut src = 0
+      for k in 0..<rank {
+        src = src + coords[k] * a_strides[k]
+      }
+      data[flat] = a.data[src]
+    } else {
+      coords[d] = c - cut
+      let mut src = 0
+      for k in 0..<rank {
+        src = src + coords[k] * b_strides[k]
+      }
+      data[flat] = b.data[src]
+    }
+  }
+  @tensor.tracked_output(data, out_shape, a.dtype, a.device, [a, b], fn(g) {
+    let ga = Array::make(a.numel(), 0.0)
+    let gb = Array::make(b.numel(), 0.0)
+    for flat in 0..<n {
+      let coords = coords_of(flat, out_shape, out_strides)
+      let c = coords[d]
+      if c < cut {
+        let mut dst = 0
+        for k in 0..<rank {
+          dst = dst + coords[k] * a_strides[k]
+        }
+        ga[dst] = g[flat]
+      } else {
+        coords[d] = c - cut
+        let mut dst = 0
+        for k in 0..<rank {
+          dst = dst + coords[k] * b_strides[k]
+        }
+        gb[dst] = g[flat]
+      }
+    }
+    @tensor.acc_grad(a, ga)
+    @tensor.acc_grad(b, gb)
+  })
+}

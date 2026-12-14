@@ -296,6 +296,31 @@ pub fn OpKind::infer_shape(
       }
       out
     }
+    Silu => inputs[0]
+    Concat => {
+      let a = inputs[0]
+      let b = inputs[1]
+      if a.length() != b.length() {
+        raise @core.ShapeMismatch(
+          "concat requires equal ranks, got \{a.length()} and \{b.length()}",
+        )
+      }
+      let d = dim_of(attrs, 0, 0, a.length())
+      let out : Array[Int32] = []
+      for i, dim in a {
+        if i == d {
+          out.push(dim + b[i])
+        } else {
+          if dim != b[i] {
+            raise @core.ShapeMismatch(
+              "concat axis \{i} differs: \{dim} vs \{b[i]}",
+            )
+          }
+          out.push(dim)
+        }
+      }
+      out
+    }
     AvgPool2d => {
       let x = inputs[0]
       if x.length() != 4 {

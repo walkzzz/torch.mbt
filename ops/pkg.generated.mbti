@@ -23,6 +23,8 @@ pub fn broadcast_index_map(Array[Int32], Array[Int32]) -> Array[Int32]
 
 pub fn clamp(@tensor.Tensor, min~ : Double, max~ : Double) -> @tensor.Tensor raise @core.TorchError
 
+pub fn concat(@tensor.Tensor, @tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
+
 pub fn conv2d(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?, stride? : Int32, padding? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn coords_of(Int32, Array[Int32], Array[Int32]) -> Array[Int32]
@@ -84,6 +86,8 @@ pub fn relu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn resolve_dim(Int32, Int32) -> Int32 raise @core.TorchError
 
 pub fn sigmoid(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn silu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn softmax(@tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
 

@@ -197,3 +197,28 @@ test "new operators reject malformed shapes at inference" {
   }
   assert_true(stack_rejected)
 }
+
+///|
+test "silu and concat execute in the graph" {
+  let x = @tensor.Tensor::from_data([-2.0, 0.0, 1.0, 3.0], [2, 2])
+  let s = run_single(Silu, x, [2, 2])
+  assert_true(s.data[1] == 0.0)
+  assert_true(s.data[2] > 0.7)
+  let a = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2])
+  let b = @tensor.Tensor::from_data([5.0, 6.0], [1, 2])
+  let c = run_multi(Concat, [a, b], [3, 2], attrs=[0.0])
+  assert_true(c.shape[0] == 3)
+  assert_true(c.data[4] == 5.0)
+  // A rank mismatch is rejected during verification, not at the kernel.
+  let bad = Graph::new(2)
+  let node = bad.add_node(Concat, [0, 1], [4], attrs=[0.0])
+  bad.set_outputs([node])
+  let rejected = try {
+    ignore(bad.verify([[2, 2], [4]]))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}

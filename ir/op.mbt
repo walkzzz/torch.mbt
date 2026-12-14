@@ -39,6 +39,8 @@ pub(all) enum OpKind {
   Narrow
   Stack
   AvgPool2d
+  Silu
+  Concat
 }
 
 ///|
@@ -74,6 +76,8 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Narrow => "narrow"
     Stack => "stack"
     AvgPool2d => "avg_pool2d"
+    Silu => "silu"
+    Concat => "concat"
   }
 }
 
@@ -81,7 +85,15 @@ pub fn OpKind::to_str(self : OpKind) -> String {
 /// Number of tensor operands consumed by the operator.
 pub fn OpKind::arity(self : OpKind) -> Int32 {
   match self {
-    Add | Sub | Mul | Div | MatMul | CrossEntropy | Embedding | Stack => 2
+    Add
+    | Sub
+    | Mul
+    | Div
+    | MatMul
+    | CrossEntropy
+    | Embedding
+    | Stack
+    | Concat => 2
     Neg
     | Relu
     | Sigmoid
@@ -99,7 +111,8 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Clamp
     | Permute
     | Narrow
-    | AvgPool2d => 1
+    | AvgPool2d
+    | Silu => 1
     Conv2d | BatchNorm | Linear | LayerNorm => 3
   }
 }
@@ -108,7 +121,7 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
 /// True when the operator is defined element by element and is cheap to fuse.
 pub fn OpKind::is_elementwise(self : OpKind) -> Bool {
   match self {
-    Add | Sub | Mul | Div | Neg | Relu | Sigmoid | Tanh | Clamp => true
+    Add | Sub | Mul | Div | Neg | Relu | Sigmoid | Tanh | Clamp | Silu => true
     _ => false
   }
 }

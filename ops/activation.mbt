@@ -36,6 +36,15 @@ pub fn gelu(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
 }
 
 ///|
+/// SiLU / Swish: `x * sigmoid(x)`.
+pub fn silu(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  unary_op(t, fn(x) { x / (1.0 + exp_kernel(-x)) }, fn(x, _y) {
+    let s = 1.0 / (1.0 + exp_kernel(-x))
+    s * (1.0 + x * (1.0 - s))
+  })
+}
+
+///|
 /// Numerically stable softmax along `dim` (default: last dimension).
 pub fn softmax(
   t : @tensor.Tensor,

@@ -87,7 +87,8 @@ pub impl Backend for WasmBackend with fn supports_op(self, op) {
     | DimSum
     | Reshape
     | Clamp
-    | Permute => true
+    | Permute
+    | Silu => true
     _ => false
   }
 }
