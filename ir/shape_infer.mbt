@@ -120,6 +120,15 @@ pub fn OpKind::infer_shape(
         }
         out.push(d)
       }
+      // Reshape may not invent or drop elements: [2, 3] -> [3, 3] must fail here
+      // rather than at the kernel, where the data array would simply be copied.
+      let want = @core.numel(out)
+      let have = @core.numel(inputs[0])
+      if want != have {
+        raise @core.ShapeMismatch(
+          "reshape target \{@core.shape_to_str(out)} has \{want} elements, input has \{have}",
+        )
+      }
       out
     }
     Transpose => {
