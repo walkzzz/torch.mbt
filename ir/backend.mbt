@@ -85,7 +85,9 @@ pub impl Backend for WasmBackend with fn supports_op(self, op) {
     | Min
     | DimMean
     | DimSum
-    | Reshape => true
+    | Reshape
+    | Clamp
+    | Permute => true
     _ => false
   }
 }
@@ -119,7 +121,7 @@ fn cost_of(
   let factor = if op.is_compute_heavy() { heavy } else { per_element }
   // Reshape and transpose are metadata-only in the reference runtime.
   let metadata_only = match op {
-    Reshape | Transpose => true
+    Reshape | Transpose | Permute => true
     _ => false
   }
   if metadata_only {

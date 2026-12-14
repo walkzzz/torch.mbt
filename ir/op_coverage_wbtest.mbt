@@ -129,3 +129,71 @@ test "normalisation, linear and loss execute" {
   assert_true(loss.shape.length() == 0)
   assert_true(loss.data[0] > 0.0)
 }
+
+///|
+test "index and pooling operators execute" {
+  let x = @tensor.Tensor::from_data([-2.0, -0.5, 0.5, 3.0], [2, 2])
+  let c = run_single(Clamp, x, [2, 2], attrs=[-1.0, 1.0])
+  assert_true(c.data[0] == -1.0)
+  assert_true(c.data[3] == 1.0)
+  // `permute` with dims [1, 0] transposes the 2x2 matrix.
+  let p = run_single(Permute, x, [2, 2], attrs=[1.0, 0.0])
+  assert_true(p.data[1] == 0.5)
+  assert_true(p.data[2] == -0.5)
+  let n = run_single(Narrow, x, [2, 1], attrs=[1.0, 1.0, 1.0])
+  assert_true(n.data[0] == -0.5)
+  assert_true(n.data[1] == 3.0)
+  let y = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2])
+  let s = run_multi(Stack, [x, y], [2, 2, 2], attrs=[0.0])
+  assert_true(s.shape[0] == 2)
+  assert_true(s.data[4] == 1.0)
+  let img = @tensor.Tensor::from_data(Array::make(16, 1.0), [1, 1, 4, 4])
+  let a = run_single(AvgPool2d, img, [1, 1, 2, 2], attrs=[2.0, 2.0])
+  assert_true(a.shape[2] == 2)
+  assert_true((a.data[0] - 1.0).abs() < 1.0e-9)
+}
+
+///|
+test "new operators reject malformed shapes at inference" {
+  let g = Graph::new(1)
+  let id = g.add_node(Clamp, [0], [2, 2], attrs=[-1.0, 1.0])
+  g.set_outputs([id])
+  let verified = g.verify([[2, 2]])
+  assert_true(verified.length() == 2)
+  // `permute` must name every axis exactly once.
+  let bad = Graph::new(1)
+  let perm = bad.add_node(Permute, [0], [2, 2], attrs=[0.0, 0.0])
+  bad.set_outputs([perm])
+  let rejected = try {
+    ignore(bad.verify([[2, 2]]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+  // `narrow` may not run past the axis it slices.
+  let over = Graph::new(1)
+  let nar = over.add_node(Narrow, [0], [2, 2], attrs=[0.0, 1.0, 2.0])
+  over.set_outputs([nar])
+  let nar_rejected = try {
+    ignore(over.verify([[2, 2]]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(nar_rejected)
+  // `stack` requires two equal shapes.
+  let mismatched = Graph::new(2)
+  let st = mismatched.add_node(Stack, [0, 1], [2, 2, 2], attrs=[0.0])
+  mismatched.set_outputs([st])
+  let stack_rejected = try {
+    ignore(mismatched.verify([[2, 2], [3, 2]]))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(stack_rejected)
+}

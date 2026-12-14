@@ -3,6 +3,10 @@
 ///
 /// The IR deliberately contains no vendor-private operator: backends translate
 /// these primitives into their own kernels during lowering.
+///
+/// `Stack` is binary on purpose: an n-way stack lowers to a tree of two-input
+/// nodes, which keeps `arity` a constant and every backend's operand handling
+/// uniform.
 #derive(Eq)
 pub(all) enum OpKind {
   Add
@@ -30,6 +34,11 @@ pub(all) enum OpKind {
   Linear
   CrossEntropy
   Embedding
+  Clamp
+  Permute
+  Narrow
+  Stack
+  AvgPool2d
 }
 
 ///|
@@ -60,6 +69,11 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Linear => "linear"
     CrossEntropy => "cross_entropy"
     Embedding => "embedding"
+    Clamp => "clamp"
+    Permute => "permute"
+    Narrow => "narrow"
+    Stack => "stack"
+    AvgPool2d => "avg_pool2d"
   }
 }
 
@@ -67,7 +81,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
 /// Number of tensor operands consumed by the operator.
 pub fn OpKind::arity(self : OpKind) -> Int32 {
   match self {
-    Add | Sub | Mul | Div | MatMul | CrossEntropy | Embedding => 2
+    Add | Sub | Mul | Div | MatMul | CrossEntropy | Embedding | Stack => 2
     Neg
     | Relu
     | Sigmoid
@@ -81,7 +95,11 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | DimSum
     | Reshape
     | Transpose
-    | MaxPool2d => 1
+    | MaxPool2d
+    | Clamp
+    | Permute
+    | Narrow
+    | AvgPool2d => 1
     Conv2d | BatchNorm | Linear | LayerNorm => 3
   }
 }
@@ -90,7 +108,7 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
 /// True when the operator is defined element by element and is cheap to fuse.
 pub fn OpKind::is_elementwise(self : OpKind) -> Bool {
   match self {
-    Add | Sub | Mul | Div | Neg | Relu | Sigmoid | Tanh => true
+    Add | Sub | Mul | Div | Neg | Relu | Sigmoid | Tanh | Clamp => true
     _ => false
   }
 }

@@ -128,5 +128,28 @@ fn eval_node(
     Embedding => @ops.embedding_gather(args[0], args[1])
     Linear => @ops.linear(args[0], args[1], Some(args[2]))
     CrossEntropy => @ops.cross_entropy(args[0], args[1])
+    Clamp =>
+      @ops.clamp(args[0], min=attr(n.attrs, 0, 0.0), max=attr(n.attrs, 1, 1.0))
+    Permute => {
+      let dims : Array[Int32] = []
+      for v in n.attrs {
+        dims.push(v.to_int())
+      }
+      @ops.permute(args[0], dims)
+    }
+    Narrow =>
+      @ops.narrow(
+        args[0],
+        attr(n.attrs, 0, 0.0).to_int(),
+        attr(n.attrs, 1, 0.0).to_int(),
+        attr(n.attrs, 2, 1.0).to_int(),
+      )
+    Stack => @ops.stack([args[0], args[1]], dim=attr(n.attrs, 0, 0.0).to_int())
+    AvgPool2d =>
+      @ops.avg_pool2d(
+        args[0],
+        attr(n.attrs, 0, 2.0).to_int(),
+        stride=attr(n.attrs, 1, 0.0).to_int(),
+      )
   }
 }

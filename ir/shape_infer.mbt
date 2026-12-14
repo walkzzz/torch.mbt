@@ -228,6 +228,95 @@ pub fn OpKind::infer_shape(
       out
     }
     CrossEntropy => []
+    Clamp => inputs[0]
+    Permute => {
+      let shape = inputs[0]
+      let rank = shape.length()
+      if attrs.length() != rank {
+        raise @core.InvalidArgument(
+          "permute expects \{rank} dims, got \{attrs.length()}",
+        )
+      }
+      let out : Array[Int32] = []
+      let seen = Array::make(rank, false)
+      for i in 0..<rank {
+        let raw = attrs[i].to_int()
+        let d = if raw < 0 { raw + rank } else { raw }
+        if d < 0 || d >= rank {
+          raise @core.InvalidArgument(
+            "permute dim \{raw} out of range for rank \{rank}",
+          )
+        }
+        if seen[d] {
+          raise @core.InvalidArgument("permute dims must be unique")
+        }
+        seen[d] = true
+        out.push(shape[d])
+      }
+      out
+    }
+    Narrow => {
+      let shape = inputs[0]
+      let d = dim_of(attrs, 0, 0, shape.length())
+      let start = attr(attrs, 1, 0.0).to_int()
+      let length = attr(attrs, 2, 1.0).to_int()
+      if start < 0 || length < 0 || start + length > shape[d] {
+        raise @core.InvalidArgument(
+          "narrow [\{start}, \{start + length}) out of range for size \{shape[d]}",
+        )
+      }
+      let out : Array[Int32] = []
+      for i, dim in shape {
+        if i == d {
+          out.push(length)
+        } else {
+          out.push(dim)
+        }
+      }
+      out
+    }
+    Stack => {
+      let a = inputs[0]
+      let b = inputs[1]
+      if !shapes_equal(a, b) {
+        raise @core.ShapeMismatch(
+          "stack requires equal shapes, got \{@core.shape_to_str(a)} and \{@core.shape_to_str(b)}",
+        )
+      }
+      let d = dim_of(attrs, 0, 0, a.length() + 1)
+      let out : Array[Int32] = []
+      let mut pos = 0
+      for k in 0..<(a.length() + 1) {
+        if k == d {
+          out.push(2)
+        } else {
+          out.push(a[pos])
+          pos = pos + 1
+        }
+      }
+      out
+    }
+    AvgPool2d => {
+      let x = inputs[0]
+      if x.length() != 4 {
+        raise @core.InvalidArgument("avg_pool2d expects an NCHW input")
+      }
+      let k = attr(attrs, 0, 2.0).to_int()
+      let raw_stride = attr(attrs, 1, 0.0).to_int()
+      let stride = if raw_stride <= 0 { k } else { raw_stride }
+      if k < 1 || stride < 1 {
+        raise @core.InvalidArgument("avg_pool2d kernel and stride must be >= 1")
+      }
+      if k > x[2] || k > x[3] {
+        raise @core.ShapeMismatch("avg_pool2d window larger than input")
+      }
+      let oh = (x[2] - k) / stride + 1
+      let ow = (x[3] - k) / stride + 1
+      if oh < 1 || ow < 1 {
+        raise @core.ShapeMismatch("avg_pool2d window larger than input")
+      }
+      [x[0], x[1], oh, ow]
+    }
   }
 }
 
