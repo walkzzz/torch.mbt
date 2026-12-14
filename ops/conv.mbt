@@ -31,29 +31,40 @@ pub fn conv2d(
     raise @core.InvalidArgument("conv2d kernel larger than padded input")
   }
   let data = Array::make(n * o * out_h * out_w, 0.0)
+  let idata = input.data
+  let wdata = weight.data
   let mut ni = 0
   while ni < n {
+    let in_n = ni * c * h * w
+    let out_n = ni * o * out_h * out_w
     let mut oi = 0
     while oi < o {
+      let w_o = oi * c * kh * kw
+      let out_o = out_n + oi * out_h * out_w
       let mut oh = 0
       while oh < out_h {
+        let ih0 = oh * stride - padding
+        let out_row = out_o + oh * out_w
         let mut ow = 0
         while ow < out_w {
+          let iw0 = ow * stride - padding
+          // Clip the kernel window instead of testing bounds per element.
+          let xi0 = if iw0 < 0 { -iw0 } else { 0 }
+          let xi1 = if iw0 + kw > w { w - iw0 } else { kw }
           let mut acc = 0.0
           let mut ci = 0
           while ci < c {
+            let in_c = in_n + ci * h * w
+            let w_c = w_o + ci * kh * kw
             let mut xh = 0
             while xh < kh {
-              let ih = oh * stride - padding + xh
+              let ih = ih0 + xh
               if ih >= 0 && ih < h {
-                let mut xi = 0
-                while xi < kw {
-                  let iw = ow * stride - padding + xi
-                  if iw >= 0 && iw < w {
-                    let xv = input.data[((ni * c + ci) * h + ih) * w + iw]
-                    let wv = weight.data[((oi * c + ci) * kh + xh) * kw + xi]
-                    acc = acc + xv * wv
-                  }
+                let in_row = in_c + ih * w + iw0
+                let w_row = w_c + xh * kw
+                let mut xi = xi0
+                while xi < xi1 {
+                  acc = acc + idata[in_row + xi] * wdata[w_row + xi]
                   xi = xi + 1
                 }
               }
@@ -61,8 +72,7 @@ pub fn conv2d(
             }
             ci = ci + 1
           }
-          let offset = ((ni * o + oi) * out_h + oh) * out_w + ow
-          data[offset] = acc
+          data[out_row + ow] = acc
           ow = ow + 1
         }
         oh = oh + 1
@@ -82,29 +92,39 @@ pub fn conv2d(
       let gw = Array::make(o * c * kh * kw, 0.0)
       let mut nn = 0
       while nn < n {
+        let in_n = nn * c * h * w
+        let out_n = nn * o * out_h * out_w
         let mut oo = 0
         while oo < o {
+          let w_o = oo * c * kh * kw
+          let out_o = out_n + oo * out_h * out_w
           let mut oh = 0
           while oh < out_h {
+            let ih0 = oh * stride - padding
+            let out_row = out_o + oh * out_w
             let mut ow = 0
             while ow < out_w {
-              let gr = g[((nn * o + oo) * out_h + oh) * out_w + ow]
+              let gr = g[out_row + ow]
               if gr != 0.0 {
+                let iw0 = ow * stride - padding
+                let xi0 = if iw0 < 0 { -iw0 } else { 0 }
+                let xi1 = if iw0 + kw > w { w - iw0 } else { kw }
                 let mut cc = 0
                 while cc < c {
+                  let in_c = in_n + cc * h * w
+                  let w_c = w_o + cc * kh * kw
                   let mut xh = 0
                   while xh < kh {
-                    let ih = oh * stride - padding + xh
+                    let ih = ih0 + xh
                     if ih >= 0 && ih < h {
-                      let mut xi = 0
-                      while xi < kw {
-                        let iw = ow * stride - padding + xi
-                        if iw >= 0 && iw < w {
-                          let x_idx = ((nn * c + cc) * h + ih) * w + iw
-                          let w_idx = ((oo * c + cc) * kh + xh) * kw + xi
-                          gx[x_idx] = gx[x_idx] + gr * weight.data[w_idx]
-                          gw[w_idx] = gw[w_idx] + gr * input.data[x_idx]
-                        }
+                      let in_row = in_c + ih * w + iw0
+                      let w_row = w_c + xh * kw
+                      let mut xi = xi0
+                      while xi < xi1 {
+                        let x_idx = in_row + xi
+                        let w_idx = w_row + xi
+                        gx[x_idx] = gx[x_idx] + gr * wdata[w_idx]
+                        gw[w_idx] = gw[w_idx] + gr * idata[x_idx]
                         xi = xi + 1
                       }
                     }
@@ -169,6 +189,7 @@ pub fn max_pool2d(
   }
   let data = Array::make(n * c * out_h * out_w, 0.0)
   let arg = Array::make(n * c * out_h * out_w, 0)
+  let xdata = input.data
   let mut nc = 0
   while nc < n * c {
     let mut oh = 0
@@ -179,13 +200,13 @@ pub fn max_pool2d(
         let mut best_idx = 0
         let mut xh = 0
         while xh < kernel {
+          let row = (nc * h + oh * s + xh) * w
           let mut xi = 0
           while xi < kernel {
-            let ih = oh * s + xh
-            let iw = ow * s + xi
-            let idx = (nc * h + ih) * w + iw
-            if input.data[idx] > best {
-              best = input.data[idx]
+            let idx = row + ow * s + xi
+            let v = xdata[idx]
+            if v > best {
+              best = v
               best_idx = idx
             }
             xi = xi + 1

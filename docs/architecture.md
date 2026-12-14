@@ -190,7 +190,7 @@ boundary_copies = number of backend transitions
 | 层 | 测试文件 | 覆盖点 |
 | --- | --- | --- |
 | 根包 | `torch_wbtest.mbt` | 版本与容差元数据 |
-| `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 17 项：元数据、广播、matmul、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
+| `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 18 项：元数据、广播、matmul、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
 | `optim` | `optim_wbtest.mbt` | 7 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 |
 | `ir` | `ir_wbtest.mbt` | 5 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图 |
@@ -199,4 +199,4 @@ boundary_copies = number of backend transitions
 | `examples` | `mlp.mbt`、`cnn.mbt` | 3 项：训练损失下降、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 44/44 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 45/45 通过，`--release` 复测通过。

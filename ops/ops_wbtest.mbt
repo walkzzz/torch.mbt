@@ -194,3 +194,25 @@ test "serialization roundtrip" {
   assert_true(back.shape[0] == 2)
   assert_true((back.get2(1, 1) - 4.5).abs() < 1.0e-6)
 }
+
+///|
+test "log_softmax matches log of softmax and survives large logits" {
+  let x = @tensor.Tensor::from_data(
+    [-2.0, -1.0, 1.0, 2.0],
+    [2, 2],
+    requires_grad=true,
+  )
+  let lp = log_softmax(x, dim=1)
+  let s = softmax(x, dim=1)
+  for i in 0..<4 {
+    assert_true((lp.data[i] - @math.ln(s.data[i])).abs() < 1.0e-5)
+  }
+  check_grad(t => sum(log_softmax(t, dim=1)), x)
+  // log(softmax(x)) underflows to -inf here; the direct form stays finite.
+  let big = @tensor.Tensor::from_data([1000.0, 0.0, -1000.0, 0.0], [2, 2])
+  let lb = log_softmax(big, dim=1)
+  assert_true((lb.data[0] - 0.0).abs() < 1.0e-6)
+  assert_true((lb.data[1] + 1000.0).abs() < 1.0e-3)
+  assert_true((lb.data[2] + 1000.0).abs() < 1.0e-3)
+  assert_true((lb.data[3] - 0.0).abs() < 1.0e-6)
+}
