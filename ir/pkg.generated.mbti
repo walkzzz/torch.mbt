@@ -77,6 +77,7 @@ pub(all) enum OpKind {
   Softmax
   Sum
   DimMean
+  DimSum
   Reshape
   Transpose
   Conv2d

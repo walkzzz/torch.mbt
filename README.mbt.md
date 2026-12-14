@@ -5,7 +5,7 @@
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
 - 版本：`0.1.0`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 91/91 通过（native / wasm / wasm-gc / js）
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 95/95 通过（native / wasm / wasm-gc / js）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -133,8 +133,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 91/91（native）
-moon test --target all     # 91/91 × native / wasm / wasm-gc / js
+moon test                  # 95/95（native）
+moon test --target all     # 95/95 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 

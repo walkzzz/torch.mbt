@@ -86,6 +86,12 @@ fn eval_node(
         attr(n.attrs, 0, -1.0).to_int(),
         keepdim=attr(n.attrs, 1, 0.0) != 0.0,
       )
+    DimSum =>
+      @ops.sum_dim(
+        args[0],
+        attr(n.attrs, 0, -1.0).to_int(),
+        keepdim=attr(n.attrs, 1, 0.0) != 0.0,
+      )
     Reshape => {
       let target : Array[Int32] = []
       for v in n.attrs {

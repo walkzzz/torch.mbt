@@ -17,6 +17,7 @@ pub(all) enum OpKind {
   Softmax
   Sum
   DimMean
+  DimSum
   Reshape
   Transpose
   Conv2d
@@ -42,6 +43,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Softmax => "softmax"
     Sum => "reduce_sum"
     DimMean => "reduce_mean"
+    DimSum => "reduce_sum_dim"
     Reshape => "reshape"
     Transpose => "transpose"
     Conv2d => "conv2d"
@@ -65,6 +67,7 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Softmax
     | Sum
     | DimMean
+    | DimSum
     | Reshape
     | Transpose
     | MaxPool2d => 1

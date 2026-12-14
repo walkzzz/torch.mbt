@@ -51,6 +51,8 @@ test "unary operators execute" {
   // Sum reduces to a rank-0 scalar.
   assert_true(run_single(Sum, x, []).shape.length() == 0)
   assert_true(run_single(DimMean, x, [2], attrs=[1.0, 0.0]).shape[0] == 2)
+  assert_true(run_single(DimSum, x, [2], attrs=[1.0, 0.0]).shape[0] == 2)
+  assert_true(run_single(DimSum, x, [2, 1], attrs=[1.0, 1.0]).shape[1] == 1)
   let flat = run_single(Reshape, x, [6], attrs=[6.0])
   assert_true(flat.shape[0] == 6)
   let transposed = run_single(Transpose, x, [3, 2], attrs=[0.0, 1.0])

@@ -80,6 +80,7 @@ pub impl Backend for WasmBackend with fn supports_op(self, op) {
     | MatMul
     | Sum
     | DimMean
+    | DimSum
     | Reshape => true
     _ => false
   }
