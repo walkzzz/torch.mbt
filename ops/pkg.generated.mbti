@@ -85,6 +85,8 @@ pub fn relu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn resolve_dim(Int32, Int32) -> Int32 raise @core.TorchError
 
+pub fn scaled_dot_product_attention(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
 pub fn sigmoid(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn silu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError

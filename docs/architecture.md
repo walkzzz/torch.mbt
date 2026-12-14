@@ -79,7 +79,7 @@ pub struct Tensor {
 4. 所有可能失败的路径返回 `TorchError`，不使用 panic。
 
 重量级算子（`conv2d`、`max_pool2d`、`batch_norm`、`cross_entropy`）手写前向与
-反向；组合型算子（`layer_norm`、`mse_loss`、`mean_dim`）由基础算子组合，
+反向；组合型算子（`layer_norm`、`mse_loss`、`mean_dim`、`scaled_dot_product_attention`）由基础算子组合，
 梯度交给自动微分传播，降低出错面。
 
 `matmul` 是唯一的例外：反向不再组合基础算子，而是复用前向内核。内核约定
@@ -311,7 +311,7 @@ assignment = argmin_b best[N-1][b]
 | `core` | `tolerance_wbtest.mbt` | 5 项：容差矩阵取值（F32/F16/BF16 与整数档）、`allows` 的相对/绝对项组合与双侧、整数档零容差、`cast_value` 在各精度档落在界内且幂等、`max_relative_error` 取最坏元素与长度不符报错 |
 | `numerics` | `fastmath_wbtest.mbt`、`exp_wbtest.mbt`、`fastmath2_wbtest.mbt` | 10 项：`fast_ln` 精度（含次正规与特殊值）、turn 制 sin/cos、`fast_exp`/`approx_exp` 精度、`fast_tanh` 全域误差与饱和/符号、`fast_pow` 相对误差与 IEEE 特殊值、各核特殊值一致性 |
 | `tensor` | `create_wbtest.mbt` | 3 项：`randn` 均值/方差/±1σ 占比、`rand` 均匀性、定种可复现 |
-| `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt`、`ops_index_wbtest.mbt` | 25 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 + `clamp`/`permute`/`narrow`/`stack`/`avg_pool2d` 的值、梯度路由与越界拒绝（含 `max_pool2d`/`conv2d` 窗口大于输入的回归） |
+| `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt`、`ops_index_wbtest.mbt`、`attention_wbtest.mbt` | 29 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 + `clamp`/`permute`/`narrow`/`stack`/`avg_pool2d` 的值、梯度路由与越界拒绝（含 `max_pool2d`/`conv2d` 窗口大于输入的回归） |
 | `nn` | `nn_wbtest.mbt` | 13 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm、运行统计与通道主序参考值逐通道对齐（含 momentum=1 的均值/方差定值）、momentum=0 冻结统计、eval 态按累计统计归一化、统计更新不改动输入批次 |
 | `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt` | 15 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、全局裁剪、逐参数裁剪（各自封顶/小梯度不动/非正上限被拒）、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量 |
 | `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt`、`retarget_wbtest.mbt`、`prune_wbtest.mbt`、`audit_wbtest.mbt` | 69 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 30 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错、`retarget` 按新 batch 重推声明形状且原图不变、新输入不匹配时报形状错、`reshape` 固定目标下元素数变化被拒、重定向后的图按计划执行结果与 eager 一致、不计时的耗时字段全为 0 且描述里无耗时列、定时运行与不计时逐位一致且整轮耗时不少于各段之和、单段 `matmul` 定时运行耗时非负且被整轮覆盖、剪枝删掉无输出依赖的节点并保持 id 连续/剪枝前后 `execute` 逐位一致/剪枝后计划仍可执行/隐式末节点输出形式下剪枝正确/原图不变且剪枝幂等/输出即输入时剪成零节点图、计划审计对规划器产物无问题/未知后端名与不支持算子各自报错/严格执行拒绝非法计划而宽松执行仍能跑/边界计数不一致被审计/严格执行缺后端列表被拒、BF16 执行落在 5e-2/5e-3 档内且相对误差不小于同图 F16（证明低精度确实生效）、同一张图分别规划到 `cpu-ref`、`wasm` 与两者混排时输出逐位相同（跨后端一致性） |
@@ -320,4 +320,4 @@ assignment = argmin_b best[N-1][b]
 | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt` | 8 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 167/167 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 171/171 通过，`--release` 复测通过。
