@@ -97,6 +97,15 @@ fn demo_backend_plan() -> Unit raise {
   let run = @ir.execute_with_plan(g, [x, w, bias], scheduled)
   println("  \{run.describe()} -> \{run.outputs()[0].to_string()}")
   println(run.describe_segments())
+  // Per-segment precision: the matmul segment runs in F16, the rest in F32.
+  let mixed = @ir.execute_with_plan(g, [x, w, bias], scheduled, segment_dtypes=[
+    @core.F32,
+    @core.F16,
+    @core.F32,
+  ])
+  println(
+    "  mixed f32/f16/f32 -> \{mixed.outputs()[0].dtype.to_str()} \{mixed.outputs()[0].to_string()}",
+  )
   let model = @nn.Sequential::new([
     @nn.Linear::new(4, 8, seed=7),
     @nn.ReLU::new(),

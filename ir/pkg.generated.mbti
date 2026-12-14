@@ -9,7 +9,7 @@ import {
 // Values
 pub fn execute(Graph, Array[@tensor.Tensor], dtype? : @core.DType) -> Array[@tensor.Tensor] raise @core.TorchError
 
-pub fn execute_with_plan(Graph, Array[@tensor.Tensor], ExecPlan, dtype? : @core.DType) -> PlannedRun raise @core.TorchError
+pub fn execute_with_plan(Graph, Array[@tensor.Tensor], ExecPlan, dtype? : @core.DType, segment_dtypes? : Array[@core.DType]) -> PlannedRun raise @core.TorchError
 
 pub fn plan(Graph, Array[&Backend]) -> ExecPlan raise @core.TorchError
 
@@ -112,9 +112,11 @@ pub struct RunSegment {
   nodes : Int32
   elements : Int32
   copied_elements : Int32
+  dtype : @core.DType
 }
 pub fn RunSegment::backend(Self) -> String
 pub fn RunSegment::copied_elements(Self) -> Int32
+pub fn RunSegment::dtype(Self) -> @core.DType
 pub fn RunSegment::elements(Self) -> Int32
 pub fn RunSegment::nodes(Self) -> Int32
 

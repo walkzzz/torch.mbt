@@ -5,6 +5,7 @@ pub struct RunSegment {
   nodes : Int32
   elements : Int32
   copied_elements : Int32
+  dtype : @core.DType
 }
 
 ///|
@@ -27,6 +28,11 @@ pub fn RunSegment::elements(self : RunSegment) -> Int32 {
 /// Elements materialized at this segment's entry boundary.
 pub fn RunSegment::copied_elements(self : RunSegment) -> Int32 {
   self.copied_elements
+}
+
+///|
+pub fn RunSegment::dtype(self : RunSegment) -> @core.DType {
+  self.dtype
 }
 
 ///|
@@ -80,7 +86,7 @@ pub fn PlannedRun::describe_segments(self : PlannedRun) -> String {
   buf.write_string("PlannedRun segments (\{self.segments.length()}):\n")
   for i, seg in self.segments {
     buf.write_string(
-      "  [\{i}] \{seg.backend}: \{seg.nodes} nodes, \{seg.elements} elements, \{seg.copied_elements} copied\n",
+      "  [\{i}] \{seg.backend}/\{seg.dtype.to_str()}: \{seg.nodes} nodes, \{seg.elements} elements, \{seg.copied_elements} copied\n",
     )
   }
   buf.to_string()
@@ -100,6 +106,7 @@ pub fn execute_with_plan(
   inputs : Array[@tensor.Tensor],
   plan : ExecPlan,
   dtype~ : @core.DType = @core.F32,
+  segment_dtypes~ : Array[@core.DType] = [],
 ) -> PlannedRun raise @core.TorchError {
   let n_inputs = graph.input_count()
   if inputs.length() != n_inputs {
@@ -132,9 +139,16 @@ pub fn execute_with_plan(
       "plan segments cover \{covered} nodes, graph has \{nn}",
     )
   }
+  let staged = segment_dtypes.length() > 0
+  if staged && segment_dtypes.length() != segments.length() {
+    raise @core.InvalidArgument(
+      "segment_dtypes has \{segment_dtypes.length()} entries, plan has \{segments.length()} segments",
+    )
+  }
   let values : Array[@tensor.Tensor] = []
+  let entry_dtype = if staged { segment_dtypes[0] } else { dtype }
   for t in inputs {
-    values.push(cast_to(t, dtype))
+    values.push(cast_to(t, entry_dtype))
   }
   let mut transfers = 0
   let mut copied = 0
@@ -145,6 +159,7 @@ pub fn execute_with_plan(
     if ids.length() == 0 {
       continue
     }
+    let seg_dtype = if staged { segment_dtypes[k] } else { dtype }
     let mut seg_copied_elements = 0
     if k > 0 {
       transfers = transfers + 1
@@ -168,7 +183,7 @@ pub fn execute_with_plan(
       }
       for src in needed {
         let moved = values[src.to_int()]
-        values[src.to_int()] = clone_tensor(moved)
+        values[src.to_int()] = cast_copy(moved, seg_dtype)
         copied = copied + 1
         let moved_elements = @core.numel(moved.shape)
         copied_elements = copied_elements + moved_elements
@@ -180,10 +195,14 @@ pub fn execute_with_plan(
       let node = nodes[(id - n_inputs).to_int()]
       let args : Array[@tensor.Tensor] = []
       for idx in node.inputs {
-        args.push(values[idx.to_int()])
+        // A value produced by an earlier segment may still be at that segment's
+        // precision (graph inputs are read as-is on the first segment); the
+        // kernel needs this segment's dtype, so convert on read. The cast is a
+        // no-op when the dtypes already agree.
+        args.push(cast_to(values[idx.to_int()], seg_dtype))
       }
       let raw = eval_node(node, args)
-      values.push(cast_to(raw, dtype))
+      values.push(cast_to(raw, seg_dtype))
       seg_elements = seg_elements + @core.numel(node.shape)
     }
     recorded.push({
@@ -191,6 +210,7 @@ pub fn execute_with_plan(
       nodes: ids.length(),
       elements: seg_elements,
       copied_elements: seg_copied_elements,
+      dtype: seg_dtype,
     })
   }
   let outs : Array[@tensor.Tensor] = []
@@ -212,10 +232,15 @@ pub fn execute_with_plan(
 }
 
 ///|
-fn clone_tensor(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+/// Materializes a fresh buffer in `dtype`: the copy a device transfer would make,
+/// including the rounding when the receiving segment runs at lower precision.
+fn cast_copy(
+  t : @tensor.Tensor,
+  dtype : @core.DType,
+) -> @tensor.Tensor raise @core.TorchError {
   let data : Array[Double] = []
   for v in t.data {
-    data.push(v)
+    data.push(dtype.cast_value(v))
   }
-  @tensor.Tensor::from_buffer(data, t.shape, dtype=t.dtype, device=t.device)
+  @tensor.Tensor::from_buffer(data, t.shape, dtype~, device=t.device)
 }

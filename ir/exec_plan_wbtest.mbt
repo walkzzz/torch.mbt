@@ -182,3 +182,71 @@ test "segment records scale with tensor size, not node count" {
   assert_true(run.copied_elements() == 6)
   assert_true(run.describe_segments().contains("6 copied"))
 }
+
+///|
+test "segment dtypes convert at the boundary and stay within F16 tolerance" {
+  let g = split_graph()
+  let x = @tensor.Tensor::from_data([0.1, 2.0], [2])
+  let slow = SplitBackend::new("ref", 1.0, relu_only=false)
+  let cheap = SplitBackend::new("relu_fast", 0.1, relu_only=true)
+  let backends : Array[&Backend] = [slow, cheap]
+  let plan = plan(g, backends)
+  assert_true(plan.segments().length() == 2)
+  let mixed = execute_with_plan(g, [x], plan, segment_dtypes=[
+    @core.F32,
+    @core.F16,
+  ])
+  let pure = execute_with_plan(g, [x], plan)
+  let segs = mixed.segments()
+  assert_true(segs[0].dtype() == @core.F32)
+  assert_true(segs[1].dtype() == @core.F16)
+  assert_true(mixed.outputs()[0].dtype == @core.F16)
+  // 0.1 is not representable in F16, so the tail segment sees a rounded input
+  // and the result must differ from the pure F32 run -- but only within the
+  // F16 tolerance band (rtol 1e-2, atol 1e-3).
+  let a = mixed.outputs()[0].data[0]
+  let b = pure.outputs()[0].data[0]
+  assert_true(a != b)
+  let diff = (a - b).abs()
+  assert_true(diff <= 1.0e-2 * b.abs() + 1.0e-3)
+  // The second element is exactly representable, so it survives untouched.
+  assert_true(mixed.outputs()[0].data[1] == pure.outputs()[0].data[1])
+}
+
+///|
+test "uniform segment dtypes reproduce the plain run" {
+  let g = split_graph()
+  let x = @tensor.Tensor::from_data([-0.3, 1.7], [2])
+  let slow = SplitBackend::new("ref", 1.0, relu_only=false)
+  let cheap = SplitBackend::new("relu_fast", 0.1, relu_only=true)
+  let backends : Array[&Backend] = [slow, cheap]
+  let plan = plan(g, backends)
+  let staged = execute_with_plan(g, [x], plan, segment_dtypes=[
+    @core.F32,
+    @core.F32,
+  ])
+  let plain = execute_with_plan(g, [x], plan)
+  assert_true(same_values(staged.outputs()[0].data, plain.outputs()[0].data))
+}
+
+///|
+test "segment dtype count must match the plan" {
+  let g = split_graph()
+  let slow = SplitBackend::new("ref", 1.0, relu_only=false)
+  let cheap = SplitBackend::new("relu_fast", 0.1, relu_only=true)
+  let backends : Array[&Backend] = [slow, cheap]
+  let plan = plan(g, backends)
+  let caught = try {
+    let _ = execute_with_plan(
+      g,
+      [@tensor.Tensor::from_data([0.5, 0.5], [2])],
+      plan,
+      segment_dtypes=[@core.F16],
+    )
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(caught)
+}
