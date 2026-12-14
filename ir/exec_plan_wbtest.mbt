@@ -74,6 +74,16 @@ test "planned execution matches eager execution and reproduces the plan" {
   assert_true(run.transfers() == plan.boundary_copies())
   // Only the relu result crosses: the input is already on every backend.
   assert_true(run.tensors_copied() == 1)
+  assert_true(run.copied_elements() == 2)
+  let segs = run.segments()
+  assert_true(segs.length() == 2)
+  assert_true(segs[0].backend() == "relu_fast")
+  assert_true(segs[0].nodes() == 1)
+  assert_true(segs[0].elements() == 2)
+  assert_true(segs[0].copied_elements() == 0)
+  assert_true(segs[1].backend() == "ref")
+  assert_true(segs[1].elements() == 2)
+  assert_true(segs[1].copied_elements() == 2)
   let eager = execute(g, [x])
   assert_true(same_values(run.outputs()[0].data, eager[0].data))
   // add(relu(x), x): the negative entry keeps its value, the positive one doubles.
@@ -150,4 +160,25 @@ test "plans that do not match the graph are rejected" {
     _ => false
   }
   assert_true(skipped)
+}
+
+///|
+test "segment records scale with tensor size, not node count" {
+  let g = Graph::new(1)
+  let a = g.add_node(Relu, [0], [2, 3])
+  let b = g.add_node(Add, [a, 0], [2, 3])
+  ignore(g.set_outputs([b]))
+  let x = @tensor.Tensor::from_data([-1.0, 2.0, 3.0, -4.0, 5.0, 6.0], [2, 3])
+  let slow = SplitBackend::new("ref", 1.0, relu_only=false)
+  let cheap = SplitBackend::new("relu_fast", 0.1, relu_only=true)
+  let backends : Array[&Backend] = [slow, cheap]
+  let run = execute_with_plan(g, [x], plan(g, backends))
+  // One node per segment, six elements each; the whole relu output moves.
+  let segs = run.segments()
+  assert_true(segs.length() == 2)
+  assert_true(segs[0].elements() == 6)
+  assert_true(segs[1].elements() == 6)
+  assert_true(segs[1].copied_elements() == 6)
+  assert_true(run.copied_elements() == 6)
+  assert_true(run.describe_segments().contains("6 copied"))
 }

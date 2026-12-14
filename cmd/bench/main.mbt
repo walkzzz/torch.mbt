@@ -254,6 +254,10 @@ fn report_compile_time() -> Unit {
     let steady = @ir.plan_with(g, backends, switch_cost=1000.0)
     let x = @tensor.randn([4, 4], seed=21)
     let w = @tensor.randn([4, 4], seed=22)
+    let probe = @ir.execute_with_plan(g, [x, w], plan)
+    println(
+      "  alternating run: transfers=\{probe.transfers()}, tensors_copied=\{probe.tensors_copied()}, elements_copied=\{probe.copied_elements()}",
+    )
     println(
       "  alternating plan: segments=\{plan.segments().length()}, copies=\{plan.boundary_copies()}; switch_cost=1000: segments=\{steady.segments().length()}, copies=\{steady.boundary_copies()}",
     )

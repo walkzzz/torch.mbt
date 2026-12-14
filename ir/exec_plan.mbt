@@ -1,9 +1,42 @@
 ///|
+/// What one segment of a planned run actually did.
+pub struct RunSegment {
+  backend : String
+  nodes : Int32
+  elements : Int32
+  copied_elements : Int32
+}
+
+///|
+pub fn RunSegment::backend(self : RunSegment) -> String {
+  self.backend
+}
+
+///|
+pub fn RunSegment::nodes(self : RunSegment) -> Int32 {
+  self.nodes
+}
+
+///|
+/// Output elements produced by this segment.
+pub fn RunSegment::elements(self : RunSegment) -> Int32 {
+  self.elements
+}
+
+///|
+/// Elements materialized at this segment's entry boundary.
+pub fn RunSegment::copied_elements(self : RunSegment) -> Int32 {
+  self.copied_elements
+}
+
+///|
 /// Result of running a graph through an `ExecPlan`.
 pub struct PlannedRun {
   outputs : Array[@tensor.Tensor]
   transfers : Int32
   tensors_copied : Int32
+  segments : Array[RunSegment]
+  copied_elements : Int32
 }
 
 ///|
@@ -25,8 +58,32 @@ pub fn PlannedRun::tensors_copied(self : PlannedRun) -> Int32 {
 }
 
 ///|
+/// Per-segment records, in plan order.
+pub fn PlannedRun::segments(self : PlannedRun) -> Array[RunSegment] {
+  self.segments
+}
+
+///|
+/// Total elements materialized at all boundaries.
+pub fn PlannedRun::copied_elements(self : PlannedRun) -> Int32 {
+  self.copied_elements
+}
+
+///|
 pub fn PlannedRun::describe(self : PlannedRun) -> String {
-  "PlannedRun(outputs=\{self.outputs.length()}, transfers=\{self.transfers}, tensors_copied=\{self.tensors_copied})"
+  "PlannedRun(outputs=\{self.outputs.length()}, transfers=\{self.transfers}, tensors_copied=\{self.tensors_copied}, copied_elements=\{self.copied_elements})"
+}
+
+///|
+pub fn PlannedRun::describe_segments(self : PlannedRun) -> String {
+  let buf = StringBuilder()
+  buf.write_string("PlannedRun segments (\{self.segments.length()}):\n")
+  for i, seg in self.segments {
+    buf.write_string(
+      "  [\{i}] \{seg.backend}: \{seg.nodes} nodes, \{seg.elements} elements, \{seg.copied_elements} copied\n",
+    )
+  }
+  buf.to_string()
 }
 
 ///|
@@ -81,11 +138,14 @@ pub fn execute_with_plan(
   }
   let mut transfers = 0
   let mut copied = 0
+  let mut copied_elements = 0
+  let recorded : Array[RunSegment] = []
   for k, seg in segments {
     let ids = seg.nodes()
     if ids.length() == 0 {
       continue
     }
+    let mut seg_copied_elements = 0
     if k > 0 {
       transfers = transfers + 1
       let needed : Array[Int32] = []
@@ -107,10 +167,15 @@ pub fn execute_with_plan(
         }
       }
       for src in needed {
-        values[src.to_int()] = clone_tensor(values[src.to_int()])
+        let moved = values[src.to_int()]
+        values[src.to_int()] = clone_tensor(moved)
         copied = copied + 1
+        let moved_elements = @core.numel(moved.shape)
+        copied_elements = copied_elements + moved_elements
+        seg_copied_elements = seg_copied_elements + moved_elements
       }
     }
+    let mut seg_elements = 0
     for id in ids {
       let node = nodes[(id - n_inputs).to_int()]
       let args : Array[@tensor.Tensor] = []
@@ -119,7 +184,14 @@ pub fn execute_with_plan(
       }
       let raw = eval_node(node, args)
       values.push(cast_to(raw, dtype))
+      seg_elements = seg_elements + @core.numel(node.shape)
     }
+    recorded.push({
+      backend: seg.backend(),
+      nodes: ids.length(),
+      elements: seg_elements,
+      copied_elements: seg_copied_elements,
+    })
   }
   let outs : Array[@tensor.Tensor] = []
   let outputs = graph.outputs()
@@ -130,7 +202,13 @@ pub fn execute_with_plan(
       outs.push(values[id.to_int()])
     }
   }
-  { outputs: outs, transfers, tensors_copied: copied, }
+  {
+    outputs: outs,
+    transfers,
+    tensors_copied: copied,
+    segments: recorded,
+    copied_elements,
+  }
 }
 
 ///|

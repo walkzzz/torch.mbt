@@ -96,11 +96,27 @@ pub struct PlannedRun {
   outputs : Array[@tensor.Tensor]
   transfers : Int32
   tensors_copied : Int32
+  segments : Array[RunSegment]
+  copied_elements : Int32
 }
+pub fn PlannedRun::copied_elements(Self) -> Int32
 pub fn PlannedRun::describe(Self) -> String
+pub fn PlannedRun::describe_segments(Self) -> String
 pub fn PlannedRun::outputs(Self) -> Array[@tensor.Tensor]
+pub fn PlannedRun::segments(Self) -> Array[RunSegment]
 pub fn PlannedRun::tensors_copied(Self) -> Int32
 pub fn PlannedRun::transfers(Self) -> Int32
+
+pub struct RunSegment {
+  backend : String
+  nodes : Int32
+  elements : Int32
+  copied_elements : Int32
+}
+pub fn RunSegment::backend(Self) -> String
+pub fn RunSegment::copied_elements(Self) -> Int32
+pub fn RunSegment::elements(Self) -> Int32
+pub fn RunSegment::nodes(Self) -> Int32
 
 pub struct Segment {
   backend : String

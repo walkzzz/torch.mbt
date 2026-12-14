@@ -96,6 +96,7 @@ fn demo_backend_plan() -> Unit raise {
   let bias = @tensor.Tensor::from_data([0.5, -0.5], [2])
   let run = @ir.execute_with_plan(g, [x, w, bias], scheduled)
   println("  \{run.describe()} -> \{run.outputs()[0].to_string()}")
+  println(run.describe_segments())
   let model = @nn.Sequential::new([
     @nn.Linear::new(4, 8, seed=7),
     @nn.ReLU::new(),

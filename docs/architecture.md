@@ -189,6 +189,9 @@ assignment = argmin_b best[N-1][b]
 `execute_with_plan(graph, inputs, plan, dtype=F32)` 是**按计划执行**：段内节点仍走
 同一解释器，段边界把下一段要读、且由前段产生的值物化到新缓冲区（图输入本就在所有
 后端可用，不参与搬运），并返回 `PlannedRun{outputs, transfers, tensors_copied}`。
+返回值同时带 `segments: Array[RunSegment]`（每段的 `backend`/节点数/输出元素数/入口搬运
+元素数），`copied_elements` 是全部边界的元素总量：转移次数衡量调度抖动，元素量衡量真实
+带宽成本，例如 20 段计划搬 19 次、每次 16 个元素即 304 个元素。
 `transfers` 必须等于 `plan.boundary_copies()`——两者一致即证明计划与图在节点数、
 顺序、分段上没有漂移；`tensors_copied` 可以大于 `transfers`（一次切换可能搬多个值）。
 计划缺节点、分段不连续或节点顺序错位均在执行前抛 `InvalidArgument`，
@@ -254,10 +257,10 @@ assignment = argmin_b best[N-1][b]
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
 | `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt` | 12 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量 |
-| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt` | 23 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 20 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝 |
+| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt` | 24 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 20 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
 | `examples` | `mlp.mbt`、`cnn.mbt` | 4 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 83/83 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 84/84 通过，`--release` 复测通过。
