@@ -216,3 +216,42 @@ test "log_softmax matches log of softmax and survives large logits" {
   assert_true((lb.data[2] + 1000.0).abs() < 1.0e-3)
   assert_true((lb.data[3] - 0.0).abs() < 1.0e-6)
 }
+
+///|
+/// The tiled kernel processes 4x4 output blocks, so shapes that are not
+/// multiples of four exercise the edge paths; compare against the textbook
+/// triple loop.
+fn assert_matmul_matches_naive(m : Int32, k : Int32, n : Int32) -> Unit raise {
+  let a_vals = []
+  for i in 0..<(m * k) {
+    a_vals.push((i % 7).to_double() - 3.0)
+  }
+  let b_vals = []
+  for i in 0..<(k * n) {
+    b_vals.push((i % 5).to_double() - 2.0)
+  }
+  let a = @tensor.Tensor::from_data(a_vals, [m, k])
+  let b = @tensor.Tensor::from_data(b_vals, [k, n])
+  let c = matmul(a, b)
+  for i in 0..<m {
+    for j in 0..<n {
+      let mut expected = 0.0
+      for p in 0..<k {
+        expected = expected + a_vals[i * k + p] * b_vals[p * n + j]
+      }
+      assert_true(
+        (c.data[i * n + j] - expected).abs() < 1.0e-9,
+        msg="matmul [\{m},\{k}]x[\{k},\{n}] mismatch at (\{i},\{j}): \{c.data[i * n + j]} vs \{expected}",
+      )
+    }
+  }
+}
+
+///|
+test "matmul tile edges" {
+  assert_matmul_matches_naive(5, 3, 7)
+  assert_matmul_matches_naive(3, 5, 5)
+  assert_matmul_matches_naive(8, 8, 8)
+  assert_matmul_matches_naive(1, 9, 1)
+  assert_matmul_matches_naive(9, 1, 9)
+}

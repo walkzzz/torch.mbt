@@ -81,6 +81,19 @@ pub struct Tensor {
 反向；组合型算子（`layer_norm`、`mse_loss`、`mean_dim`）由基础算子组合，
 梯度交给自动微分传播，降低出错面。
 
+`matmul` 是唯一的例外：反向不再组合基础算子，而是复用前向内核。内核约定
+“输出 `[m, n] = ad[m, kk] · btd[n, kk]ᵀ`，两侧均行主序，右操作数行跨度为 `ld`
+（`ld ≥ kk`）”，于是
+
+| 调用 | 左 | 右（`ld`） | 输出 |
+| --- | --- | --- | --- |
+| 前向 `A·B` | `a`（`kk = k`） | `Bᵀ`（`ld = k`） | `[m, n]` |
+| 反向 `dA` | `g`（`kk = n`） | `b` 本身（`ld = n`） | `[m, k]` |
+| 反向 `dB` | `Aᵀ`（`kk = m`） | `Gᵀ`（`ld = m`） | `[k, n]` |
+
+内核内部按 4×4 输出分块，块内 16 个累加器、每次 `k` 步只加载 4+4 个元素；
+`m`/`n` 不被 4 整除时边缘退化为带 4 路累加的点积。
+
 ## 5. 图 IR 与后端
 
 ### 5.1 算子词汇表
@@ -171,6 +184,7 @@ boundary_copies = number of backend transitions
 | 取舍 | 选择 | 理由 |
 | --- | --- | --- |
 | 视图 | 物化 | 避免 strided kernel 的复杂度，先保证语义与梯度正确 |
+| 矩阵乘 | 右操作数先转置，再走 4×4 分块内核 | 两侧都按行连续读；16 个累加器复用 8 次加载，反向复用同一内核 |
 | 存储 | f64 + dtype 舍入 | 一套内核覆盖多精度，低精度可测试 |
 | 建图 | 闭包 `grad_fn` | 无需全局 tape，节点生命周期由引用计数管理 |
 | IR 接入 | 独立子系统 + 对拍 | 首期先验证 IR 语义，再替换 eager 执行路径 |
@@ -190,7 +204,7 @@ boundary_copies = number of backend transitions
 | 层 | 测试文件 | 覆盖点 |
 | --- | --- | --- |
 | 根包 | `torch_wbtest.mbt` | 版本与容差元数据 |
-| `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 18 项：元数据、广播、matmul、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
+| `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt` | 19 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 |
 | `nn` | `nn_wbtest.mbt` | 8 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度、BatchNorm 切换、LayerNorm |
 | `optim` | `optim_wbtest.mbt` | 7 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、裁剪、非法超参 |
 | `ir` | `ir_wbtest.mbt` | 5 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图 |
@@ -199,4 +213,4 @@ boundary_copies = number of backend transitions
 | `examples` | `mlp.mbt`、`cnn.mbt` | 3 项：训练损失下降、CNN 推理、卷积核梯度 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 45/45 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 46/46 通过，`--release` 复测通过。
