@@ -87,3 +87,19 @@ git tag v0.1.2 && git push origin main --tags
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。
+
+## 6. 首次演练记录
+
+| 流水线 | run | 结果 |
+| --- | --- | --- |
+| CI（commit `eb8ac03`） | 49261735625 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release |
+| Release（tag `v0.1.1`） | 49262993694 | `verify` / `GitHub Release` / `Publish` 三作业成功；发布页 [v0.1.1](https://github.com/walkzzz/torch.mbt/releases/tag/v0.1.1) 带基准与内存附件 |
+
+演练中修掉的三个真问题（都属流水线自身缺陷，不是被测代码）：
+
+1. `release.yml` 在 `if:` 里引用 `secrets` → GitHub 判定整个文件非法，每次 push 都多出一条以文件路径命名的失败 run；
+   改为 job 级 `env` 承载 secret，`if: env.MOONCAKES_CREDENTIALS != ''`。
+2. macOS release 上 2 元素图的分段耗时被粗粒度时钟舍入为 0，而 `describe_segments()` 只在总耗时为 0
+   以外才输出成本列；断言改为"描述与总耗时一致"，不再要求微秒级非零。
+3. Windows 安装器偶发 `Could not replace .moon\bin`（句柄未释放），且安装脚本在 CI 里不写 `GITHUB_PATH`；
+   复合 action 内重试三次并自行追加 PATH。
