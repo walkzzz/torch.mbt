@@ -189,3 +189,72 @@ test "cosine schedule anneals the rate and still converges" {
   // Annealing by 25x over 40 steps must not prevent convergence.
   assert_true(report.final_loss() < report.initial_loss() * 0.25)
 }
+
+///|
+/// A separable `classes`-way dataset in `in_features` dimensions: each sample is
+/// one class prototype plus noise. The prototypes are random, so a model has to
+/// learn a real decision boundary instead of memorising labels.
+fn make_classification_dataset(
+  samples : Int32,
+  in_features : Int32,
+  classes : Int32,
+  seed : Int32,
+) -> (@tensor.Tensor, @tensor.Tensor) raise @core.TorchError {
+  let prototypes = @tensor.randn([classes, in_features], seed~)
+  let noise = @tensor.randn([samples, in_features], seed=seed + 1)
+  let x = @tensor.zeros([samples, in_features])
+  let labels = Array::make(samples, 0.0)
+  for i in 0..<samples {
+    let cls = i % classes
+    labels[i] = cls.to_double()
+    for j in 0..<in_features {
+      let v = 0.2 * prototypes.data[cls * in_features + j] +
+        noise.data[i * in_features + j]
+      x.data[i * in_features + j] = x.dtype.cast_value(v)
+    }
+  }
+  (x, @tensor.Tensor::from_data(labels, [samples], dtype=@core.I32))
+}
+
+///|
+/// The MNIST-shaped acceptance model: 784 -> 128 -> 10, cross-entropy loss,
+/// SGD with momentum on a synthetic 10-class dataset.
+pub fn train_mlp_mnist(
+  steps~ : Int32 = 30,
+  batch_size~ : Int32 = 64,
+  lr~ : Double = 0.05,
+  seed~ : Int32 = 21,
+) -> TrainReport raise @core.TorchError {
+  let in_features = 784
+  let hidden = 128
+  let out_features = 10
+  let (x, labels) = make_classification_dataset(
+    batch_size, in_features, out_features, seed,
+  )
+  let model = make_model(in_features, hidden, out_features, seed)
+  let opt = @optim.SGD::new(model.params(), lr, momentum=0.9)
+  let mut initial = 0.0
+  let mut last = 0.0
+  for step in 0..<steps {
+    let logits = model.apply(x)
+    let loss = @ops.cross_entropy(logits, labels)
+    if step == 0 {
+      initial = loss.data[0]
+    }
+    last = loss.data[0]
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+  }
+  { initial_loss: initial, final_loss: last, steps, }
+}
+
+///|
+test "mnist-shaped mlp trains down on a separable task" {
+  let report = train_mlp_mnist(steps=20, batch_size=32, lr=0.05, seed=5)
+  assert_true(report.steps() == 20)
+  // ln(10) = 2.303 is the uniform-guess loss; a working run must fall below it.
+  assert_true(report.initial_loss() < 4.0)
+  assert_true(report.final_loss() < 2.0)
+  assert_true(report.final_loss() < report.initial_loss() * 0.5)
+}

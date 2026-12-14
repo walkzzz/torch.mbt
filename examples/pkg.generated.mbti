@@ -18,6 +18,8 @@ pub fn train_mlp(steps? : Int32, batch_size? : Int32, lr? : Double, seed? : Int3
 
 pub fn train_mlp_cosine(steps? : Int32, batch_size? : Int32, lr? : Double, min_lr? : Double, seed? : Int32) -> ScheduleReport raise @core.TorchError
 
+pub fn train_mlp_mnist(steps? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainReport raise @core.TorchError
+
 // Errors
 
 // Types and methods

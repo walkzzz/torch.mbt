@@ -313,3 +313,65 @@ test "timed runs scale their reported cost with the work" {
   assert_true(run.segments()[0].elapsed_us() >= 0L)
   assert_true(run.elapsed_us() >= run.segments()[0].elapsed_us())
 }
+
+///|
+/// A graph whose every node is inside the wasm subset, so the same computation
+/// can be planned on `cpu-ref`, on `wasm`, or on both.
+fn cross_backend_graph() -> Graph raise @core.TorchError {
+  let g = Graph::new(3)
+  let mm = g.add_node(MatMul, [0, 1], [2, 4])
+  let relu = g.add_node(Relu, [mm], [2, 4])
+  let bias = g.add_node(Add, [relu, 2], [2, 4])
+  let neg = g.add_node(Neg, [bias], [2, 4])
+  let flat = g.add_node(Reshape, [neg], [8], attrs=[8.0])
+  g.set_outputs([flat])
+  g
+}
+
+///|
+test "cpu-ref and wasm agree exactly on the same graph" {
+  let g = cross_backend_graph()
+  let inputs : Array[@tensor.Tensor] = [
+    @tensor.Tensor::from_data([0.5, -1.25, 2.0, 3.5, -0.75, 1.0], [2, 3]),
+    @tensor.Tensor::from_data(
+      [1.0, 0.0, -1.0, 2.0, 0.5, 1.5, -2.0, 0.25, 1.0, -0.5, 0.75, -1.5],
+      [3, 4],
+    ),
+    @tensor.Tensor::from_data([0.1, -0.2, 0.3, -0.4, 0.5, -0.6, 0.7, -0.8], [
+      2, 4,
+    ]),
+  ]
+  let cpu : &Backend = CpuRefBackend::new()
+  let wasm : &Backend = WasmBackend::new()
+  let cpu_plan = plan(g, [cpu])
+  let wasm_plan = plan(g, [wasm])
+  let mixed_plan = plan(g, [wasm, cpu])
+  // Single-backend plans stay on one backend and copy nothing across a boundary.
+  assert_eq(cpu_plan.segments().length(), 1)
+  assert_eq(cpu_plan.backend_of(3), "cpu-ref")
+  assert_eq(cpu_plan.boundary_copies(), 0)
+  assert_eq(wasm_plan.segments().length(), 1)
+  assert_eq(wasm_plan.backend_of(3), "wasm")
+  assert_eq(wasm_plan.boundary_copies(), 0)
+  let cpu_out = execute_with_plan(g, inputs, cpu_plan).outputs()[0]
+  let wasm_out = execute_with_plan(g, inputs, wasm_plan).outputs()[0]
+  let mixed_out = execute_with_plan(g, inputs, mixed_plan).outputs()[0]
+  assert_eq(cpu_out.shape, [8])
+  assert_true(same_values(cpu_out.data, wasm_out.data))
+  assert_true(same_values(cpu_out.data, mixed_out.data))
+  // Every backend is a reference interpreter today, so the numbers must be
+  // bit-identical, not merely close.
+  assert_true(max_abs_diff(cpu_out.data, wasm_out.data) == 0.0)
+}
+
+///|
+fn max_abs_diff(a : Array[Double], b : Array[Double]) -> Double {
+  let mut m = 0.0
+  for i, v in a {
+    let d = (v - b[i]).abs()
+    if d > m {
+      m = d
+    }
+  }
+  m
+}
