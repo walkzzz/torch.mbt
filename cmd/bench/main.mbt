@@ -278,6 +278,15 @@ fn report_compile_time() -> Unit {
         "  timed run: total=\{timed.elapsed_us()} us, slowest segment [\{slowest}] \{segs[slowest].elapsed_us()} us on \{segs[slowest].backend()} (\{segs[slowest].nodes()} nodes)",
       )
     }
+    // Dead-node elimination: keep only the first node of the chain, the other 19 die.
+    let fat = chain_graph()
+    fat.set_outputs([fat.input_count()])
+    let slim = fat.prune()
+    println(
+      "  prune: \{fat.size()} nodes -> \{slim.size()} node, edges \{fat.edge_count()} -> \{slim.edge_count()}, dead=\{fat.dead_node_count()}",
+    )
+    run("prune, dead-node elimination (20 -> 1)", () => ignore(fat.prune()))
+    run("plan on the pruned graph", () => ignore(@ir.plan(slim, backends)))
     run("ir execute (20 nodes)", () => ignore(@ir.execute(g, [x, w])))
     run("ir execute_with_plan (segments=\{plan.segments().length()})", () => {
       ignore(@ir.execute_with_plan(g, [x, w], plan))

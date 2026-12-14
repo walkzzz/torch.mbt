@@ -43,6 +43,7 @@ pub struct Graph {
   outputs : Array[Int32]
 }
 pub fn Graph::add_node(Self, OpKind, Array[Int32], Array[Int32], attrs? : Array[Double]) -> Int32 raise @core.TorchError
+pub fn Graph::dead_node_count(Self) -> Int32
 pub fn Graph::describe(Self) -> String
 pub fn Graph::edge_count(Self) -> Int32
 pub fn Graph::infer_shapes(Self, Array[Array[Int32]]) -> Array[Array[Int32]] raise @core.TorchError
@@ -51,6 +52,7 @@ pub fn Graph::new(Int32) -> Self raise @core.TorchError
 pub fn Graph::node(Self, Int32) -> Node raise @core.TorchError
 pub fn Graph::nodes(Self) -> Array[Node]
 pub fn Graph::outputs(Self) -> Array[Int32]
+pub fn Graph::prune(Self) -> Self raise @core.TorchError
 pub fn Graph::retarget(Self, Array[Array[Int32]]) -> Self raise @core.TorchError
 pub fn Graph::set_outputs(Self, Array[Int32]) -> Unit raise @core.TorchError
 pub fn Graph::size(Self) -> Int32
