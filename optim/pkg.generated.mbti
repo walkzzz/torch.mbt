@@ -11,7 +11,11 @@ pub fn adamw(Array[@tensor.Tensor], lr? : Double, beta1? : Double, beta2? : Doub
 
 pub fn clip_grad_norm(Array[@tensor.Tensor], Double) -> Double raise @core.TorchError
 
+pub fn clip_grad_norm_per_param(Array[@tensor.Tensor], Double) -> Double raise @core.TorchError
+
 pub fn clip_grad_value(Array[@tensor.Tensor], Double) -> Unit raise @core.TorchError
+
+pub fn grad_norms(Array[@tensor.Tensor]) -> Array[Double]
 
 pub fn quadratic_loss(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 

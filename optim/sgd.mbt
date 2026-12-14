@@ -132,6 +132,59 @@ pub fn clip_grad_norm(
 }
 
 ///|
+/// L2 norm of each parameter's gradient, in the same order as `params`.
+/// Parameters without a gradient report `0.0`.
+pub fn grad_norms(params : Array[@tensor.Tensor]) -> Array[Double] {
+  let out : Array[Double] = []
+  for p in params {
+    let mut total = 0.0
+    match p.grad {
+      Some(g) =>
+        for v in g {
+          total = total + v * v
+        }
+      None => ()
+    }
+    out.push(total.sqrt())
+  }
+  out
+}
+
+///|
+/// Per-parameter gradient clipping.
+///
+/// Each parameter's gradient is scaled down independently so that no single
+/// tensor exceeds `max_norm`, then the reported value is the norm of the clipped
+/// vector, `sqrt(sum_i min(norm_i, max_norm)^2)`. One exploding layer is capped
+/// without shrinking every other layer's update along with it, which is what the
+/// global variant does.
+pub fn clip_grad_norm_per_param(
+  params : Array[@tensor.Tensor],
+  max_norm : Double,
+) -> Double raise @core.TorchError {
+  if max_norm <= 0.0 {
+    raise @core.InvalidArgument("clip_grad_norm requires a positive max_norm")
+  }
+  let norms = grad_norms(params)
+  let mut total = 0.0
+  for i, norm in norms {
+    let capped = if norm > max_norm { max_norm } else { norm }
+    total = total + capped * capped
+    if norm > max_norm {
+      let scale = max_norm / (norm + 1.0e-6)
+      match params[i].grad {
+        Some(g) =>
+          for j in 0..<g.length() {
+            g[j] = g[j] * scale
+          }
+        None => ()
+      }
+    }
+  }
+  total.sqrt()
+}
+
+///|
 /// Clamps every gradient element into `[-max_value, max_value]`.
 pub fn clip_grad_value(
   params : Array[@tensor.Tensor],

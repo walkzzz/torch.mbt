@@ -90,3 +90,58 @@ test "sgd rejects bad hyperparameters" {
   }
   assert_true(failed)
 }
+
+///|
+test "per-parameter clipping caps each tensor separately" {
+  // Gradients of a^2 + 2b^2 are 2a and 4b: L2 norms sqrt(8) and sqrt(32). A global
+  // clip by 1.0 squeezes both by one factor; per-parameter caps each at 1.0.
+  let a = @tensor.Tensor::from_data([1.0, 1.0], [2], requires_grad=true)
+  let b = @tensor.Tensor::from_data([1.0, 1.0], [2], requires_grad=true)
+  // d/da of (a0^2 + a1^2 + 2*(...)) is engineered by scaling the loss.
+  let loss = @ops.add(
+    @ops.mul(a, a),
+    @ops.mul(@ops.mul(b, b), @tensor.scalar(2.0)),
+  )
+  loss.backward()
+  let before = grad_norms([a, b])
+  assert_true((before[0] - 2.8284271247461903).abs() < 1.0e-5)
+  assert_true((before[1] - 5.656854249492381).abs() < 1.0e-5)
+  let reported = clip_grad_norm_per_param([a, b], 1.0)
+  // sqrt(1^2 + 1^2)
+  assert_true((reported - 1.4142135623730951).abs() < 1.0e-5)
+  let after = grad_norms([a, b])
+  assert_true(after[0] <= 1.0 + 1.0e-6 && after[1] <= 1.0 + 1.0e-6)
+  assert_true((after[0] - after[1]).abs() < 1.0e-3)
+}
+
+///|
+test "per-parameter clipping leaves small gradients untouched" {
+  let x = @tensor.Tensor::from_data([0.3, 0.4], [2], requires_grad=true)
+  let loss = @ops.mul(x, x)
+  loss.backward()
+  let before = x.grad.unwrap()
+  let copy = before.copy()
+  let reported = clip_grad_norm_per_param([x], 10.0)
+  // sqrt(0.6^2 + 0.8^2) = 1.0
+  assert_true((reported - 1.0).abs() < 1.0e-5)
+  match x.grad {
+    Some(g) =>
+      for i, v in g {
+        assert_true(v == copy[i])
+      }
+    None => fail("gradient missing")
+  }
+}
+
+///|
+test "per-parameter clipping rejects a non-positive cap" {
+  let x = @tensor.Tensor::from_data([1.0], [1], requires_grad=true)
+  let failed = try {
+    ignore(clip_grad_norm_per_param([x], 0.0))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(failed)
+}
