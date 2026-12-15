@@ -459,3 +459,72 @@ test "transformer block rejects a wrong embedding width" {
   }
   assert_true(rejected)
 }
+
+///|
+test "gru cell updates the state and trains" {
+  let cell = GRUCell::new(3, 4, seed=91)
+  let x = @tensor.randn([2, 3], seed=92, requires_grad=true)
+  // From a zero state the weight of the state projection gets no gradient,
+  // so start from a non-zero one to cover all four parameter tensors.
+  let h0 = @tensor.randn([2, 4], seed=94)
+  let h1 = cell.apply(x, state=Some(h0))
+  assert_eq(h1.shape, [2, 4])
+  // A zero state means the gate combination is a pure function of x, so the
+  // output must not collapse to the initial state.
+  let mut moved = false
+  for i in 0..<h1.numel() {
+    if h1.data[i].abs() > 1.0e-6 {
+      moved = true
+    }
+  }
+  assert_true(moved)
+  // Omitting the state must behave exactly like passing zeros.
+  let explicit_zero = cell.apply(x, state=Some(@tensor.zeros([2, 4])))
+  let implicit_zero = cell.apply(x)
+  for i in 0..<h1.numel() {
+    assert_true((explicit_zero.data[i] - implicit_zero.data[i]).abs() < 1.0e-12)
+  }
+  let loss = @ops.sum(@ops.mul(h1, h1))
+  loss.backward()
+  assert_true(x.grad is Some(_))
+  let params = (cell : &Module).parameters()
+  assert_eq(params.length(), 4)
+  let mut with_grad = 0
+  for p in params {
+    match p.grad {
+      Some(g) => {
+        let mut total = 0.0
+        for v in g {
+          total = total + v.abs()
+        }
+        if total > 0.0 {
+          with_grad = with_grad + 1
+        }
+      }
+      None => ()
+    }
+  }
+  assert_eq(with_grad, 4)
+  assert_true((cell : &Module).name() == "GRUCell(in=3, hidden=4)")
+}
+
+///|
+test "gru cell rejects mismatched input and state" {
+  let cell = GRUCell::new(3, 4, seed=93)
+  let bad_input = try {
+    ignore(cell.apply(@tensor.ones([2, 5])))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(bad_input)
+  let bad_state = try {
+    ignore(cell.apply(@tensor.ones([2, 3]), state=Some(@tensor.ones([3, 4]))))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(bad_state)
+}

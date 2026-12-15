@@ -71,6 +71,16 @@ pub struct Flatten {
 pub fn Flatten::new(start_dim? : Int32) -> Self
 pub impl Module for Flatten
 
+pub struct GRUCell {
+  input_size : Int32
+  hidden_size : Int32
+  x_proj : Linear
+  h_proj : Linear
+}
+pub fn GRUCell::apply(Self, @tensor.Tensor, state? : @tensor.Tensor?) -> @tensor.Tensor raise @core.TorchError
+pub fn GRUCell::new(Int32, Int32, seed? : Int32) -> Self raise @core.TorchError
+pub impl Module for GRUCell
+
 pub struct GroupNorm {
   groups : Int32
   channels : Int32
