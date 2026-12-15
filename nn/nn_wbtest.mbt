@@ -316,3 +316,67 @@ test "multi-head attention rejects invalid head splits and batches" {
   }
   assert_true(batched)
 }
+
+///|
+test "group norm normalises every sample and group" {
+  let layer = GroupNorm::new(2, 4, eps=1.0e-5)
+  let x = @tensor.randn([1, 4, 2, 2], seed=71, requires_grad=true)
+  let y = layer.apply(x)
+  assert_eq(y.shape, [1, 4, 2, 2])
+  // Each group of two channels spans 2 * 2 * 2 = 8 values: mean 0, var 1.
+  let mut g = 0
+  while g < 2 {
+    let mut total = 0.0
+    let mut sq = 0.0
+    let mut c = 0
+    while c < 2 {
+      let ch = g * 2 + c
+      let mut i = 0
+      while i < 4 {
+        let v = y.data[ch * 4 + i]
+        total = total + v
+        sq = sq + v * v
+        i = i + 1
+      }
+      c = c + 1
+    }
+    assert_true(total.abs() < 1.0e-4)
+    assert_true((sq / 8.0 - 1.0).abs() < 1.0e-3)
+    g = g + 1
+  }
+  let loss = @ops.sum(@ops.mul(y, y))
+  loss.backward()
+  assert_true(x.grad is Some(_))
+  assert_true(layer.gamma.grad is Some(_))
+  assert_true(layer.beta.grad is Some(_))
+  assert_true((layer : &Module).name() == "GroupNorm(g=2, c=4)")
+}
+
+///|
+test "group norm rejects bad group counts and shapes" {
+  let indivisible = try {
+    ignore(GroupNorm::new(3, 4))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(indivisible)
+  let layer = GroupNorm::new(1, 4)
+  let wrong_channels = try {
+    ignore(layer.apply(@tensor.ones([1, 3, 2, 2])))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(wrong_channels)
+  let wrong_rank = try {
+    ignore(layer.apply(@tensor.ones([4, 2, 2])))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(wrong_rank)
+}

@@ -71,6 +71,17 @@ pub struct Flatten {
 pub fn Flatten::new(start_dim? : Int32) -> Self
 pub impl Module for Flatten
 
+pub struct GroupNorm {
+  groups : Int32
+  channels : Int32
+  gamma : @tensor.Tensor
+  beta : @tensor.Tensor
+  eps : Double
+}
+pub fn GroupNorm::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn GroupNorm::new(Int32, Int32, eps? : Double) -> Self raise @core.TorchError
+pub impl Module for GroupNorm
+
 pub struct LayerNorm {
   gamma : @tensor.Tensor
   beta : @tensor.Tensor
