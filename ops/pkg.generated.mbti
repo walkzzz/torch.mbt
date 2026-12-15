@@ -35,6 +35,8 @@ pub fn div(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchEr
 
 pub fn div_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
 
+pub fn einsum(String, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
 pub fn embedding_gather(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn equal_mask(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
