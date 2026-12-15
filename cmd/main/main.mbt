@@ -12,6 +12,7 @@ fn main {
   run_demo("sequence classifier", () => demo_sequence())
   run_demo("backend planning", () => demo_backend_plan())
   run_demo("graph optimization", () => demo_graph_optimize())
+  run_demo("binary classification", () => demo_binary())
   run_demo("interrupted training run", () => demo_resume())
   run_demo("shaping ops in the IR", () => demo_ir_ops())
 }
@@ -246,4 +247,15 @@ fn demo_resume() -> Unit raise {
   println("  straight loss = \{report.straight_loss()}")
   println("  resumed loss  = \{report.resumed_loss()}")
   println("  parameter gap = \{report.parameter_gap()}")
+}
+
+///|
+fn demo_binary() -> Unit raise {
+  // The logits form of binary cross entropy, trained to convergence: the loss
+  // asserts in the test package pin the numbers, this shows the descent.
+  let report = @examples.train_binary(steps=60)
+  println("  loss     \{report.initial_loss()} -> \{report.final_loss()}")
+  println(
+    "  accuracy \{report.initial_accuracy()} -> \{report.final_accuracy()}",
+  )
 }
