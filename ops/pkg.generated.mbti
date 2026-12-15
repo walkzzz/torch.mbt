@@ -55,6 +55,8 @@ pub fn log(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn log_softmax(@tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
 
+pub fn masked_fill(@tensor.Tensor, @tensor.Tensor, value? : Double) -> @tensor.Tensor raise @core.TorchError
+
 pub fn matmul(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn max(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
@@ -94,6 +96,8 @@ pub fn resolve_dim(Int32, Int32) -> Int32 raise @core.TorchError
 pub fn scaled_dot_product_attention(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn scatter_add(@tensor.Tensor, Array[Int32], @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn select(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn sigmoid(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
