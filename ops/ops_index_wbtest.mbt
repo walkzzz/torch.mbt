@@ -497,3 +497,59 @@ test "topk rejects a k outside the axis size" {
   }
   assert_true(zero)
 }
+
+///|
+test "scatter add accumulates repeated targets and routes gradients" {
+  let base = @tensor.Tensor::from_data(
+    [0.0, 0.0, 0.0, 0.0],
+    [2, 2],
+    requires_grad=true,
+  )
+  let src = @tensor.Tensor::from_data(
+    [1.0, 2.0, 3.0, 4.0],
+    [2, 2],
+    requires_grad=true,
+  )
+  // Row 0 writes 1 to column 1 then 2 to the same column; row 1 writes 3 to 0
+  // and 4 to 1.
+  let out = scatter_add(base, [1, 1, 0, 1], src)
+  assert_eq(out.shape, [2, 2])
+  assert_eq(out.data, [0.0, 3.0, 3.0, 4.0])
+  let loss = sum(out)
+  loss.backward()
+  // The base gets the incoming gradient unchanged.
+  assert_eq(base.grad.unwrap(), [1.0, 1.0, 1.0, 1.0])
+  // Each source takes the gradient of the cell it wrote to, so the two that
+  // both wrote to column 1 share it.
+  assert_eq(src.grad.unwrap(), [1.0, 1.0, 1.0, 1.0])
+}
+
+///|
+test "scatter add rejects out-of-range indices and mismatched shapes" {
+  let base = @tensor.zeros([2, 3])
+  let src = @tensor.ones([2, 3])
+  let out_of_range = try {
+    ignore(scatter_add(base, [0, 0, 0, 0, 0, 5], src))
+    false
+  } catch {
+    @core.IndexOutOfBounds(_) => true
+    _ => false
+  }
+  assert_true(out_of_range)
+  let short = try {
+    ignore(scatter_add(base, [0, 0, 0], src))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(short)
+  let wrong_shape = try {
+    ignore(scatter_add(base, [0, 0, 0, 0, 0, 0], @tensor.ones([3, 2])))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(wrong_shape)
+}
