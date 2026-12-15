@@ -675,3 +675,85 @@ test "embedding rejects an out-of-range index and an empty batch" {
   }
   assert_true(zero_rows)
 }
+
+///|
+test "a checkpoint round trip reproduces the model exactly" {
+  let source = Sequential::new([
+    Linear::new(4, 6, seed=41),
+    ReLU::new(),
+    Linear::new(6, 2, seed=42),
+  ])
+  let target = Sequential::new([
+    Linear::new(4, 6, seed=81),
+    ReLU::new(),
+    Linear::new(6, 2, seed=82),
+  ])
+  let x = @tensor.randn([3, 4], seed=43)
+  // Two seeded models start apart, so identical output after loading is a real
+  // assertion about the copy rather than about the initialisation.
+  assert_true(
+    (source.apply(x).data[0] - target.apply(x).data[0]).abs() > 1.0e-12,
+  )
+  let payload = save_parameters((source : &Module))
+  let restored = load_parameters((target : &Module), payload)
+  assert_eq(restored, 4)
+  let a = source.apply(x)
+  let b = target.apply(x)
+  for i in 0..<a.numel() {
+    assert_true((a.data[i] - b.data[i]).abs() < 1.0e-12)
+  }
+}
+
+///|
+test "loading rejects a truncated, foreign or misshaped checkpoint" {
+  let model = Sequential::new([
+    Linear::new(3, 3, seed=51),
+    ReLU::new(),
+    Linear::new(3, 1, seed=52),
+  ])
+  let short = Sequential::new([Linear::new(3, 3, seed=53)])
+  let short_payload = save_parameters((short : &Module))
+  let count_mismatch = try {
+    ignore(load_parameters((model : &Module), short_payload))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(count_mismatch)
+  let wide = Sequential::new([
+    Linear::new(3, 4, seed=51),
+    ReLU::new(),
+    Linear::new(4, 1, seed=52),
+  ])
+  let wide_payload = save_parameters((wide : &Module))
+  let shape_mismatch = try {
+    ignore(load_parameters((model : &Module), wide_payload))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(shape_mismatch)
+  let foreign = try {
+    ignore(
+      load_parameters(
+        (model : &Module),
+        "{\"format\":\"other/1\",\"tensors\":[]}",
+      ),
+    )
+    false
+  } catch {
+    @core.IoError(_) => true
+    _ => false
+  }
+  assert_true(foreign)
+  let malformed = try {
+    ignore(load_parameters((model : &Module), "not json"))
+    false
+  } catch {
+    @core.IoError(_) => true
+    _ => false
+  }
+  assert_true(malformed)
+}

@@ -1,5 +1,6 @@
 // Package `nn` provides PyTorch-style neural network modules on top of `ops`.
 import {
+  "moonbitlang/core/json",
   "moonbitlang/core/random",
   "walkzzz/torch/core",
   "walkzzz/torch/ops",
