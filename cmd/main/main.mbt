@@ -8,8 +8,11 @@ fn main {
   run_demo("MLP training", () => demo_training())
   run_demo("MNIST-shaped MLP (784-128-10)", () => demo_mnist())
   run_demo("cosine lr schedule", () => demo_schedule())
+  run_demo("self-attention", () => demo_attention())
+  run_demo("sequence classifier", () => demo_sequence())
   run_demo("backend planning", () => demo_backend_plan())
   run_demo("graph optimization", () => demo_graph_optimize())
+  run_demo("shaping ops in the IR", () => demo_ir_ops())
 }
 
 ///|
@@ -181,4 +184,54 @@ fn demo_graph_optimize() -> Unit raise {
   if problems.length() > 0 {
     println("  against cpu-ref only: " + problems[0])
   }
+}
+
+///|
+fn demo_attention() -> Unit raise {
+  let attn = @examples.SelfAttention::new(8, seed=31)
+  let x = @tensor.randn([1, 5, 8], seed=32, requires_grad=true)
+  let y = attn.apply(x)
+  println(
+    "  x \{@core.shape_to_str(x.shape)} -> y \{@core.shape_to_str(y.shape)}",
+  )
+  let loss = @ops.sum(y)
+  loss.backward()
+  // Every one of the six projection tensors has to receive a gradient; a
+  // missing one means the residual path bypassed a projection.
+  let mut with_grad = 0
+  for p in attn.parameters() {
+    if p.grad is Some(_) {
+      with_grad = with_grad + 1
+    }
+  }
+  println("  params with grad = \{with_grad} / \{attn.parameters().length()}")
+  println("  graph size = \{loss.graph_size()}")
+}
+
+///|
+fn demo_sequence() -> Unit raise {
+  let (before, after) = @examples.train_sequence_classifier(steps=40)
+  println("  accuracy first/last = \{before} -> \{after}")
+  let model = @examples.SequenceClassifier::new(3, 8, 2, 4, seed=611)
+  let batch = @tensor.randn([4, 4, 3], seed=612)
+  println(
+    "  logits \{@core.shape_to_str(model.apply(batch).shape)} from \{model.name()}",
+  )
+}
+
+///|
+fn demo_ir_ops() -> Unit raise {
+  // pad -> topk -> einsum, all as graph nodes: the point is that shape
+  // inference and execution agree on the same plan.
+  let g = @ir.Graph::new(2)
+  let padded = g.add_node(@ir.Pad, [0], [2, 4], attrs=[1.0, 1.0, 0.0, 0.0, 0.0])
+  let top = g.add_node(@ir.TopK, [padded], [2, 2], attrs=[2.0, 1.0])
+  let out = g.add_node(@ir.DimSum, [top], [2], attrs=[1.0])
+  g.set_outputs([out])
+  ignore(g.add_node(@ir.Relu, [padded], [2, 4]))
+  let slim = g.prune()
+  println("  \{g.size()} nodes, pruned to \{slim.size()}")
+  // Shape inference walks pad -> topk -> reduce and has to land on [2, 1].
+  let shapes = slim.verify([[2, 2], [2, 2]])
+  println("  verified tail = " + @core.shape_to_str(shapes[slim.outputs()[0]]))
 }

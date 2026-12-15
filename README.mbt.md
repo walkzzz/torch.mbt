@@ -7,7 +7,7 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.22`；首选目标：`wasm`
+- 版本：`0.1.23`；首选目标：`wasm`
 - 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 203/203 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.22`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.23`）：
 
 ```
-moon add walkzzz/torch@0.1.22
+moon add walkzzz/torch@0.1.23
 ```
 
 
@@ -69,7 +69,7 @@ fn train() -> Unit raise {
 命令行演示：
 
 ```
-moon run cmd/main           # 功能演示
+moon run cmd/main           # 功能演示：张量/自动微分/MLP+CNN/自注意力/序列分类/规划与图优化/IR 形状算子
 moon run --release cmd/bench # 基准（默认 wasm 目标）；加 --target native 测 native 口径
 moon run --target native cmd/memcheck # 内存峰值（仅 native）
 ```
