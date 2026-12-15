@@ -130,6 +130,7 @@ pub(all) enum OpKind {
   TopK
   Select
   Sdpa
+  TopKIndex
 }
 pub fn OpKind::arity(Self) -> Int32
 pub fn OpKind::infer_shape(Self, Array[Array[Int32]], Array[Double]) -> Array[Int32] raise @core.TorchError

@@ -395,7 +395,7 @@ pub fn OpKind::infer_shape(
       }
       [x[0], x[1], oh, ow]
     }
-    TopK => {
+    TopK | TopKIndex => {
       let shape = inputs[0]
       if shape.length() < 1 {
         raise @core.InvalidArgument("topk needs at least one axis")

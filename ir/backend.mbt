@@ -92,7 +92,8 @@ pub impl Backend for WasmBackend with fn supports_op(self, op) {
     | Pad
     | TopK
     | Select
-    | Sdpa => true
+    | Sdpa
+    | TopKIndex => true
     _ => false
   }
 }

@@ -525,3 +525,25 @@ test "cpu-ref and wasm agree on attention" {
     assert_true(sum >= 3.0 * lo - 1.0e-4 && sum <= 3.0 * hi + 1.0e-4)
   }
 }
+
+///|
+/// Attention follow-up: the winning positions feed a gather-style path, so the
+/// indices have to survive the planner with the same integers on every backend
+/// and the same element type.
+test "topk indices survive every backend unchanged" {
+  let g = Graph::new(1)
+  let idx = g.add_node(TopKIndex, [0], [2, 2], attrs=[2.0, 1.0])
+  g.set_outputs([idx])
+  let x = @tensor.Tensor::from_data(
+    [0.5, 3.0, -1.0, 2.0, 4.0, 0.25, 1.5, -0.5],
+    [2, 4],
+  )
+  let cpu : &Backend = CpuRefBackend::new()
+  let wasm : &Backend = WasmBackend::new()
+  let cpu_out = execute_with_plan(g, [x], plan(g, [cpu])).outputs()[0]
+  let wasm_out = execute_with_plan(g, [x], plan(g, [wasm])).outputs()[0]
+  assert_eq(cpu_out.dtype.to_str(), "i32")
+  assert_eq(wasm_out.dtype.to_str(), "i32")
+  assert_true(same_values(cpu_out.data, wasm_out.data))
+  assert_eq(cpu_out.data, [1.0, 3.0, 0.0, 2.0])
+}

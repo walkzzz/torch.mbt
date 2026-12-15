@@ -47,6 +47,12 @@ fn cast_to(
   if t.dtype == dtype {
     return t
   }
+  // Precision emulation is about float formats. Recasting an index tensor would
+  // relabel it as float and hand a downstream reader the wrong element type, so
+  // integer and boolean results pass through untouched.
+  if !is_float_dtype(t.dtype) {
+    return t
+  }
   let data : Array[Double] = []
   for v in t.data {
     data.push(dtype.cast_value(v))
@@ -168,5 +174,25 @@ fn eval_node(
         attr(n.attrs, 0, 1.0).to_int(),
         largest=attr(n.attrs, 1, 1.0) > 0.5,
       ).values
+    TopKIndex => {
+      let picked = @ops.topk(
+        args[0],
+        attr(n.attrs, 0, 1.0).to_int(),
+        largest=attr(n.attrs, 1, 1.0) > 0.5,
+      )
+      let data : Array[Double] = []
+      for i in picked.indices {
+        data.push(i.to_double())
+      }
+      @tensor.Tensor::from_data(data, picked.values.shape, dtype=@core.I32)
+    }
+  }
+}
+
+///|
+fn is_float_dtype(dtype : @core.DType) -> Bool {
+  match dtype {
+    @core.F32 | @core.F16 | @core.BF16 => true
+    _ => false
   }
 }

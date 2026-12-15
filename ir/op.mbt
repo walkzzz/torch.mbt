@@ -45,6 +45,7 @@ pub(all) enum OpKind {
   TopK
   Select
   Sdpa
+  TopKIndex
 }
 
 ///|
@@ -86,6 +87,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     TopK => "topk"
     Select => "select"
     Sdpa => "scaled_dot_product_attention"
+    TopKIndex => "topk_indices"
   }
 }
 
@@ -122,7 +124,8 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | AvgPool2d
     | Silu
     | Pad
-    | TopK => 1
+    | TopK
+    | TopKIndex => 1
     Conv2d | BatchNorm | Linear | LayerNorm | Select | Sdpa => 3
   }
 }

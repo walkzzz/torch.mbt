@@ -340,3 +340,33 @@ test "ir attention matches the eager kernel and rejects bad shapes" {
   }
   assert_true(rank_mismatch)
 }
+
+///|
+test "ir topk indices agree with the eager kernel and keep their dtype" {
+  let x = @tensor.Tensor::from_data(
+    [0.5, 3.0, -1.0, 2.0, 4.0, 0.25, 1.5, -0.5, 2.5, 0.75, 1.0, -2.0],
+    [3, 4],
+  )
+  let out = run_multi(TopKIndex, [x], [3, 2], attrs=[2.0, 1.0])
+  let eager = @ops.topk(x, 2)
+  assert_eq(out.shape, [3, 2])
+  // Indices must stay integers: execute rounds every float result to the target
+  // dtype, and a recast index tensor would silently become f32.
+  assert_eq(out.dtype.to_str(), "i32")
+  for i, idx in eager.indices {
+    assert_eq(out.data[i].to_int(), idx)
+  }
+  let smallest = run_multi(TopKIndex, [x], [3, 2], attrs=[2.0, 0.0])
+  let eager_small = @ops.topk(x, 2, largest=false)
+  for i, idx in eager_small.indices {
+    assert_eq(smallest.data[i].to_int(), idx)
+  }
+  let rejected = try {
+    ignore(TopKIndex.infer_shape([[3, 4]], [5.0]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}
