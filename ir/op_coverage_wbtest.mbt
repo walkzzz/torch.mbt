@@ -283,3 +283,30 @@ test "topk executes in the IR and rejects an out-of-range k" {
   }
   assert_true(rejected)
 }
+
+///|
+test "ir select picks per element and broadcasts a scalar branch" {
+  let condition = @tensor.Tensor::from_data([1.0, 0.0, 0.0, 1.0, 1.0, 0.0], [
+    2, 3,
+  ])
+  let a = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+  let fill = @tensor.Tensor::from_data([-1.0], [1])
+  let out = run_multi(Select, [condition, a, fill], [2, 3])
+  assert_eq(out.shape, [2, 3])
+  // A non-zero condition keeps `a`, a zero condition takes the broadcast scalar.
+  assert_eq(out.data, [1.0, -1.0, -1.0, 4.0, 5.0, -1.0])
+}
+
+///|
+test "ir select rejects branches that cannot broadcast" {
+  let ok = Select.infer_shape([[2, 3], [2, 3], [1]], [])
+  assert_eq(ok, [2, 3])
+  let rejected = try {
+    ignore(Select.infer_shape([[2, 3], [2, 4], [2, 3]], []))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}

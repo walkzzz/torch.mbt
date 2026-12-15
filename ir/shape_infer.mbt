@@ -81,6 +81,7 @@ pub fn OpKind::infer_shape(
   }
   match self {
     Add | Sub | Mul | Div => broadcast_shape(inputs[0], inputs[1])
+    Select => broadcast_shape(broadcast_shape(inputs[0], inputs[1]), inputs[2])
     Neg | Relu | Sigmoid | Tanh => inputs[0]
     Softmax => inputs[0]
     MatMul => {

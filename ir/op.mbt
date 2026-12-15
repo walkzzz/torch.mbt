@@ -43,6 +43,7 @@ pub(all) enum OpKind {
   Pad
   Concat
   TopK
+  Select
 }
 
 ///|
@@ -82,6 +83,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Concat => "concat"
     Pad => "pad"
     TopK => "topk"
+    Select => "select"
   }
 }
 
@@ -119,7 +121,7 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Silu
     | Pad
     | TopK => 1
-    Conv2d | BatchNorm | Linear | LayerNorm => 3
+    Conv2d | BatchNorm | Linear | LayerNorm | Select => 3
   }
 }
 
@@ -127,7 +129,17 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
 /// True when the operator is defined element by element and is cheap to fuse.
 pub fn OpKind::is_elementwise(self : OpKind) -> Bool {
   match self {
-    Add | Sub | Mul | Div | Neg | Relu | Sigmoid | Tanh | Clamp | Silu => true
+    Add
+    | Sub
+    | Mul
+    | Div
+    | Neg
+    | Relu
+    | Sigmoid
+    | Tanh
+    | Clamp
+    | Silu
+    | Select => true
     _ => false
   }
 }

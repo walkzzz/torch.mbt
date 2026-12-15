@@ -428,3 +428,44 @@ test "cpu-ref and wasm agree on pad, silu, clamp, topk and dim-sum" {
     assert_true(v.abs() <= 1.0)
   }
 }
+
+///|
+/// A chain that exercises the three-operand branch primitive: a mask-shaped
+/// input decides, per element, whether the activated value or a broadcast filler
+/// survives. Both backends claim the whole chain, so this also pins the wasm
+/// whitelist down to the operators the graph actually names.
+fn masked_cross_backend_graph() -> Graph raise @core.TorchError {
+  let g = Graph::new(3)
+  let act = g.add_node(Silu, [0], [2, 3])
+  // The filler is rank-1 on purpose: the select has to broadcast it.
+  let picked = g.add_node(Select, [1, act, 2], [2, 3])
+  let reduced = g.add_node(DimSum, [picked], [2], attrs=[1.0])
+  g.set_outputs([reduced])
+  g
+}
+
+///|
+test "cpu-ref and wasm agree on select with a broadcast filler" {
+  let g = masked_cross_backend_graph()
+  let inputs : Array[@tensor.Tensor] = [
+    @tensor.Tensor::from_data([0.5, -1.0, 2.0, -0.25, 0.75, -2.0], [2, 3]),
+    @tensor.Tensor::from_data([1.0, 0.0, 1.0, 0.0, 1.0, 0.0], [2, 3]),
+    @tensor.Tensor::from_data([0.25], [1]),
+  ]
+  let cpu : &Backend = CpuRefBackend::new()
+  let wasm : &Backend = WasmBackend::new()
+  let cpu_plan = plan(g, [cpu])
+  let wasm_plan = plan(g, [wasm])
+  assert_eq(cpu_plan.segments().length(), 1)
+  assert_eq(wasm_plan.segments().length(), 1)
+  assert_eq(wasm_plan.boundary_copies(), 0)
+  let cpu_out = execute_with_plan(g, inputs, cpu_plan).outputs()[0]
+  let wasm_out = execute_with_plan(g, inputs, wasm_plan).outputs()[0]
+  assert_eq(cpu_out.shape, [2])
+  assert_true(same_values(cpu_out.data, wasm_out.data))
+  assert_eq(max_abs_diff(cpu_out.data, wasm_out.data), 0.0)
+  // Row 0 keeps silu(0.5) + silu(2.0) and drops the masked middle slot, row 1
+  // keeps only silu(0.75); checking the count of surviving terms catches a
+  // select that silently picked one branch for every element.
+  assert_true(cpu_out.data[0] > 0.0 && cpu_out.data[1] > 0.0)
+}

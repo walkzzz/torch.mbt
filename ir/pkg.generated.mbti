@@ -105,6 +105,7 @@ pub(all) enum OpKind {
   Pad
   Concat
   TopK
+  Select
 }
 pub fn OpKind::arity(Self) -> Int32
 pub fn OpKind::infer_shape(Self, Array[Array[Int32]], Array[Double]) -> Array[Int32] raise @core.TorchError

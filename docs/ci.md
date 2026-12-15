@@ -20,6 +20,10 @@ quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布
 `test` / `test-release` / `coverage` / `bench` 都 `needs: quality`：格式化、警告、API 快照、
 发布元数据这类"一改就崩"的问题先失败，避免三 OS 同时红屏却看不出根因。
 
+并发策略按事件类型区分：PR 上 `cancel-in-progress: true`，被新提交取代的旧运行直接取消，
+省掉重复的 macOS 队列时间；`main` 上不取消，因为一次取消会以 `cancelled` 记进分支历史，
+读起来像失败，而它其实只是一次被覆盖的推送。
+
 工具链安装统一走本地复合 action `.github/actions/setup-moonbit`：非 Windows 直接用
 `moonbit-community/setup-moonbit`；Windows 上重试官方安装脚本最多三次并清理暂存目录。
 原因是 Windows 安装器偶发在替换 `%USERPROFILE%\.moon\bin` 时报 `Access is denied`

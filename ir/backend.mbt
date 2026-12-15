@@ -90,7 +90,8 @@ pub impl Backend for WasmBackend with fn supports_op(self, op) {
     | Permute
     | Silu
     | Pad
-    | TopK => true
+    | TopK
+    | Select => true
     _ => false
   }
 }
