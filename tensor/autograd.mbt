@@ -38,7 +38,16 @@ pub fn tracked_output(
 
 ///|
 /// Accumulate `g` into `t.grad`.
+///
+/// A tensor that does not require a gradient is skipped even when it sits under
+/// a tracked op as a parent: an untracked operand is a constant as far as the
+/// tape is concerned, and writing into it would let an optimizer move a frozen
+/// parameter. That is the whole point of freezing a layer, so the guard belongs
+/// here rather than in every backward closure.
 pub fn acc_grad(t : Tensor, g : Array[Double]) -> Unit {
+  if !t.requires_grad {
+    return
+  }
   match t.grad {
     Some(existing) =>
       if existing.length() == g.length() {

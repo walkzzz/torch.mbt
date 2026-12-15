@@ -82,6 +82,7 @@ pub fn Tensor::save_tensor(Self) -> String
 pub fn Tensor::serialize(Self) -> String
 pub fn Tensor::set_at(Self, Array[Int32], Double) -> Unit raise @core.TorchError
 pub fn Tensor::set_name(Self, String) -> Self
+pub fn Tensor::set_requires_grad(Self, Bool) -> Unit
 pub fn Tensor::squeeze(Self) -> Self raise @core.TorchError
 pub fn Tensor::sum_all(Self) -> Double
 pub fn Tensor::t(Self) -> Self raise @core.TorchError

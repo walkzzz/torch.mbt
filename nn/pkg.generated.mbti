@@ -9,9 +9,15 @@ import {
 // Values
 pub fn count_parameters(&Module) -> Int32
 
+pub fn count_trainable_parameters(&Module) -> Int32
+
+pub fn freeze(&Module) -> Unit
+
 pub fn load_parameters(&Module, String) -> Int32 raise @core.TorchError
 
 pub fn save_parameters(&Module) -> String
+
+pub fn unfreeze(&Module) -> Unit
 
 pub fn zeros_grad(&Module) -> Unit
 

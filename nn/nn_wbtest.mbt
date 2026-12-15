@@ -534,8 +534,8 @@ test "lstm cell carries both states and trains" {
   let cell = LSTMCell::new(3, 4, seed=101)
   let x = @tensor.randn([2, 3], seed=102, requires_grad=true)
   let (h0, c0) = (
-    @tensor.randn([2, 4], seed=103),
-    @tensor.randn([2, 4], seed=104),
+    @tensor.randn([2, 4], seed=103, requires_grad=true),
+    @tensor.randn([2, 4], seed=104, requires_grad=true),
   )
   let (h1, c1) = cell.apply(x, state=Some((h0, c0)))
   assert_eq(h1.shape, [2, 4])
