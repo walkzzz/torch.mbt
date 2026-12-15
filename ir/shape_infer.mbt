@@ -82,6 +82,30 @@ pub fn OpKind::infer_shape(
   match self {
     Add | Sub | Mul | Div => broadcast_shape(inputs[0], inputs[1])
     Select => broadcast_shape(broadcast_shape(inputs[0], inputs[1]), inputs[2])
+    Sdpa => {
+      let q = inputs[0]
+      let k = inputs[1]
+      let v = inputs[2]
+      if q.length() != 3 || k.length() != 3 || v.length() != 3 {
+        raise @core.InvalidArgument(
+          "scaled_dot_product_attention expects [B, T, D] operands",
+        )
+      }
+      if k[0] != q[0] || v[0] != q[0] {
+        raise @core.ShapeMismatch("attention batch sizes differ")
+      }
+      if k[2] != q[2] || v[2] != q[2] {
+        raise @core.ShapeMismatch(
+          "attention feature widths differ: \{q[2]} vs \{k[2]}",
+        )
+      }
+      if v[1] != k[1] {
+        raise @core.ShapeMismatch(
+          "attention value rows \{v[1]} must match key rows \{k[1]}",
+        )
+      }
+      q
+    }
     Neg | Relu | Sigmoid | Tanh => inputs[0]
     Softmax => inputs[0]
     MatMul => {

@@ -146,6 +146,7 @@ fn eval_node(
       )
     Stack => @ops.stack([args[0], args[1]], dim=attr(n.attrs, 0, 0.0).to_int())
     Select => @ops.select(args[0], args[1], args[2])
+    Sdpa => @ops.scaled_dot_product_attention(args[0], args[1], args[2])
     Silu => @ops.silu(args[0])
     Concat => @ops.concat(args[0], args[1], dim=attr(n.attrs, 0, 0.0).to_int())
     Pad => {

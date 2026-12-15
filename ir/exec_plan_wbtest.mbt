@@ -469,3 +469,59 @@ test "cpu-ref and wasm agree on select with a broadcast filler" {
   // select that silently picked one branch for every element.
   assert_true(cpu_out.data[0] > 0.0 && cpu_out.data[1] > 0.0)
 }
+
+///|
+/// Attention as a single IR node. It is declared on both backends, and because
+/// the eager kernel itself is a composition of lower-level operators, a second
+/// implementation in the interpreter would be a second place for the scaling to
+/// drift; this pins the two paths together instead.
+fn attention_cross_backend_graph() -> Graph raise @core.TorchError {
+  let g = Graph::new(3)
+  let att = g.add_node(Sdpa, [0, 1, 2], [2, 3, 4])
+  let reduced = g.add_node(DimSum, [att], [2, 4], attrs=[1.0])
+  g.set_outputs([reduced])
+  g
+}
+
+///|
+test "cpu-ref and wasm agree on attention" {
+  let g = attention_cross_backend_graph()
+  let inputs : Array[@tensor.Tensor] = [
+    @tensor.randn([2, 3, 4], seed=31),
+    @tensor.randn([2, 5, 4], seed=32),
+    @tensor.randn([2, 5, 4], seed=33),
+  ]
+  let cpu : &Backend = CpuRefBackend::new()
+  let wasm : &Backend = WasmBackend::new()
+  let mixed = plan_with(g, [cpu, wasm], switch_cost=1000.0)
+  let cpu_plan = plan(g, [cpu])
+  let wasm_plan = plan(g, [wasm])
+  assert_eq(wasm_plan.boundary_copies(), 0)
+  let cpu_out = execute_with_plan(g, inputs, cpu_plan).outputs()[0]
+  let wasm_out = execute_with_plan(g, inputs, wasm_plan).outputs()[0]
+  let mixed_out = execute_with_plan(g, inputs, mixed).outputs()[0]
+  assert_eq(cpu_out.shape, [2, 4])
+  assert_true(same_values(cpu_out.data, wasm_out.data))
+  assert_true(same_values(cpu_out.data, mixed_out.data))
+  // Attention is a convex combination of the value rows, so each summed feature
+  // must lie in [3*lo, 3*hi] for the three query positions. An unscaled or
+  // unbounded implementation leaves that interval.
+  for i in 0..<4 {
+    let v = inputs[2]
+    let mut lo = v.data[i]
+    let mut hi = v.data[i]
+    for b in 0..<2 {
+      for s in 0..<5 {
+        let x = v.data[(b * 5 + s) * 4 + i]
+        if x < lo {
+          lo = x
+        }
+        if x > hi {
+          hi = x
+        }
+      }
+    }
+    let sum = cpu_out.data[i]
+    assert_true(sum >= 3.0 * lo - 1.0e-4 && sum <= 3.0 * hi + 1.0e-4)
+  }
+}

@@ -137,3 +137,23 @@ test "attrs survive the round trip" {
   }
   inspect(caught, content="true")
 }
+
+///|
+test "names introduced after the format still parse" {
+  // The operator spelling is the document's ABI: an operator that exists but is
+  // missing from the reader would make every saved graph containing it
+  // unloadable, which is why `parse` is exercised for a recently added name.
+  let g = Graph::new(3)
+  let att = g.add_node(Sdpa, [0, 1, 2], [2, 3, 4])
+  g.set_outputs([att])
+  let text = g.to_json_string(input_shapes=[[2, 3, 4], [2, 5, 4], [2, 5, 4]])
+  inspect(text.contains("scaled_dot_product_attention"), content="true")
+  let back = graph_from_json_string(text)
+  inspect(back.size(), content="1")
+  let q = @tensor.randn([2, 3, 4], seed=41)
+  let k = @tensor.randn([2, 5, 4], seed=42)
+  let v = @tensor.randn([2, 5, 4], seed=43)
+  let left = execute(g, [q, k, v])[0]
+  let right = execute(back, [q, k, v])[0]
+  inspect(values_equal(left, right), content="true")
+}

@@ -44,6 +44,7 @@ pub(all) enum OpKind {
   Concat
   TopK
   Select
+  Sdpa
 }
 
 ///|
@@ -84,6 +85,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Pad => "pad"
     TopK => "topk"
     Select => "select"
+    Sdpa => "scaled_dot_product_attention"
   }
 }
 
@@ -121,7 +123,7 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Silu
     | Pad
     | TopK => 1
-    Conv2d | BatchNorm | Linear | LayerNorm | Select => 3
+    Conv2d | BatchNorm | Linear | LayerNorm | Select | Sdpa => 3
   }
 }
 
@@ -148,7 +150,7 @@ pub fn OpKind::is_elementwise(self : OpKind) -> Bool {
 /// True when the operator is compute heavy and worth offloading to an accelerator.
 pub fn OpKind::is_compute_heavy(self : OpKind) -> Bool {
   match self {
-    MatMul | Conv2d | Linear => true
+    MatMul | Conv2d | Linear | Sdpa => true
     _ => false
   }
 }

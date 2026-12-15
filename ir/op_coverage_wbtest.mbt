@@ -310,3 +310,33 @@ test "ir select rejects branches that cannot broadcast" {
   }
   assert_true(rejected)
 }
+
+///|
+test "ir attention matches the eager kernel and rejects bad shapes" {
+  let q = @tensor.randn([2, 3, 4], seed=11)
+  let k = @tensor.randn([2, 5, 4], seed=12)
+  let v = @tensor.randn([2, 5, 4], seed=13)
+  let graph_out = run_multi(Sdpa, [q, k, v], [2, 3, 4])
+  let eager = @ops.scaled_dot_product_attention(q, k, v)
+  assert_eq(graph_out.shape, [2, 3, 4])
+  assert_true(same_values(graph_out.data, eager.data))
+  // The output has as many positions as the query and as many features as the
+  // shared width: key positions must not leak into the result shape.
+  assert_eq(Sdpa.infer_shape([[2, 3, 4], [2, 5, 4], [2, 5, 4]], []), [2, 3, 4])
+  let feature_mismatch = try {
+    ignore(Sdpa.infer_shape([[2, 3, 4], [2, 5, 6], [2, 5, 4]], []))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(feature_mismatch)
+  let rank_mismatch = try {
+    ignore(Sdpa.infer_shape([[3, 4], [5, 4], [5, 4]], []))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rank_mismatch)
+}

@@ -91,7 +91,8 @@ pub impl Backend for WasmBackend with fn supports_op(self, op) {
     | Silu
     | Pad
     | TopK
-    | Select => true
+    | Select
+    | Sdpa => true
     _ => false
   }
 }

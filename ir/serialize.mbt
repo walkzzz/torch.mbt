@@ -56,6 +56,7 @@ pub fn OpKind::parse(name : String) -> OpKind raise @core.TorchError {
     "pad" => Pad
     "topk" => TopK
     "select" => Select
+    "scaled_dot_product_attention" => Sdpa
     other => raise @core.InvalidArgument("unknown op \{other}")
   }
 }
