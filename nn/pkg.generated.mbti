@@ -92,6 +92,16 @@ pub fn GroupNorm::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.Torc
 pub fn GroupNorm::new(Int32, Int32, eps? : Double) -> Self raise @core.TorchError
 pub impl Module for GroupNorm
 
+pub struct LSTMCell {
+  input_size : Int32
+  hidden_size : Int32
+  x_proj : Linear
+  h_proj : Linear
+}
+pub fn LSTMCell::apply(Self, @tensor.Tensor, state? : (@tensor.Tensor, @tensor.Tensor)?) -> (@tensor.Tensor, @tensor.Tensor) raise @core.TorchError
+pub fn LSTMCell::new(Int32, Int32, seed? : Int32) -> Self raise @core.TorchError
+pub impl Module for LSTMCell
+
 pub struct LayerNorm {
   gamma : @tensor.Tensor
   beta : @tensor.Tensor

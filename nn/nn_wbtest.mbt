@@ -528,3 +528,84 @@ test "gru cell rejects mismatched input and state" {
   }
   assert_true(bad_state)
 }
+
+///|
+test "lstm cell carries both states and trains" {
+  let cell = LSTMCell::new(3, 4, seed=101)
+  let x = @tensor.randn([2, 3], seed=102, requires_grad=true)
+  let (h0, c0) = (
+    @tensor.randn([2, 4], seed=103),
+    @tensor.randn([2, 4], seed=104),
+  )
+  let (h1, c1) = cell.apply(x, state=Some((h0, c0)))
+  assert_eq(h1.shape, [2, 4])
+  assert_eq(c1.shape, [2, 4])
+  // Both paths must move: the cell state is not just copied through.
+  let mut c_moved = false
+  for i in 0..<c1.numel() {
+    if (c1.data[i] - c0.data[i]).abs() > 1.0e-6 {
+      c_moved = true
+    }
+  }
+  assert_true(c_moved)
+  // h' is bounded by the tanh squash of the cell state.
+  for v in h1.data {
+    assert_true(v.abs() <= 1.0)
+  }
+  let loss = @ops.sum(@ops.mul(h1, h1))
+  loss.backward()
+  assert_true(x.grad is Some(_))
+  assert_true(c0.grad is Some(_))
+  let params = (cell : &Module).parameters()
+  assert_eq(params.length(), 4)
+  let mut with_grad = 0
+  for p in params {
+    match p.grad {
+      Some(g) => {
+        let mut total = 0.0
+        for v in g {
+          total = total + v.abs()
+        }
+        if total > 0.0 {
+          with_grad = with_grad + 1
+        }
+      }
+      None => ()
+    }
+  }
+  assert_eq(with_grad, 4)
+  assert_true((cell : &Module).name() == "LSTMCell(in=3, hidden=4)")
+}
+
+///|
+test "lstm cell defaults to zero states and rejects bad shapes" {
+  let cell = LSTMCell::new(3, 4, seed=105)
+  let x = @tensor.ones([2, 3])
+  let (h_implicit, c_implicit) = cell.apply(x)
+  let (h_explicit, c_explicit) = cell.apply(
+    x,
+    state=Some((@tensor.zeros([2, 4]), @tensor.zeros([2, 4]))),
+  )
+  for i in 0..<h_implicit.numel() {
+    assert_true((h_implicit.data[i] - h_explicit.data[i]).abs() < 1.0e-12)
+    assert_true((c_implicit.data[i] - c_explicit.data[i]).abs() < 1.0e-12)
+  }
+  let bad_state = try {
+    ignore(
+      cell.apply(x, state=Some((@tensor.ones([3, 4]), @tensor.ones([2, 4])))),
+    )
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(bad_state)
+  let bad_input = try {
+    ignore(cell.apply(@tensor.ones([2, 5])))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(bad_input)
+}
