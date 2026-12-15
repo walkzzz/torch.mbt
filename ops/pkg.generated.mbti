@@ -107,9 +107,15 @@ pub fn sum_dim(@tensor.Tensor, Int32, keepdim? : Bool) -> @tensor.Tensor raise @
 
 pub fn tanh(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
+pub fn topk(@tensor.Tensor, Int32, largest? : Bool) -> TopKResult raise @core.TorchError
+
 // Errors
 
 // Types and methods
+pub struct TopKResult {
+  values : @tensor.Tensor
+  indices : Array[Int32]
+}
 
 // Type aliases
 

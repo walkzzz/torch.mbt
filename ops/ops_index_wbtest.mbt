@@ -450,3 +450,50 @@ test "pad honours the per-axis amounts and its rejections" {
   }
   assert_true(too_many)
 }
+
+///|
+test "topk picks the largest and smallest entries per line" {
+  let t = @tensor.Tensor::from_data([1.0, 5.0, 3.0, 4.0, 0.0, 2.0], [2, 3])
+  let big = topk(t, 2)
+  assert_eq(big.values.shape, [2, 2])
+  assert_eq(big.values.data, [5.0, 3.0, 4.0, 2.0])
+  assert_eq(big.indices, [1, 2, 0, 2])
+  let small = topk(t, 2, largest=false)
+  assert_eq(small.values.data, [1.0, 3.0, 0.0, 2.0])
+  assert_eq(small.indices, [0, 2, 1, 2])
+}
+
+///|
+test "topk routes the gradient to the selected positions" {
+  let t = @tensor.Tensor::from_data(
+    [1.0, 5.0, 3.0, 4.0, 0.0, 2.0],
+    [2, 3],
+    requires_grad=true,
+  )
+  let picked = topk(t, 2)
+  let loss = sum(picked.values)
+  loss.backward()
+  // Line 0 keeps 5.0 and 3.0, line 1 keeps 4.0 and 2.0.
+  assert_eq(t.grad.unwrap(), [0.0, 1.0, 1.0, 1.0, 0.0, 1.0])
+}
+
+///|
+test "topk rejects a k outside the axis size" {
+  let t = @tensor.ones([2, 3])
+  let too_large = try {
+    ignore(topk(t, 4))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(too_large)
+  let zero = try {
+    ignore(topk(t, 0))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(zero)
+}
