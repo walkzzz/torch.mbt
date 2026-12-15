@@ -16,6 +16,8 @@ pub fn graph_from_json(@json.Json) -> Graph raise @core.TorchError
 
 pub fn graph_from_json_string(String) -> Graph raise @core.TorchError
 
+pub fn model_from_json_string(String) -> Model raise @core.TorchError
+
 pub fn plan(Graph, Array[&Backend]) -> ExecPlan raise @core.TorchError
 
 pub fn plan_with(Graph, Array[&Backend], switch_cost? : Double) -> ExecPlan raise @core.TorchError
@@ -67,6 +69,20 @@ pub fn Graph::to_json(Self, input_shapes~ : Array[Array[Int32]]) -> @json.Json r
 pub fn Graph::to_json_string(Self, input_shapes~ : Array[Array[Int32]]) -> String raise @core.TorchError
 pub fn Graph::topological_order(Self) -> Array[Int32]
 pub fn Graph::verify(Self, Array[Array[Int32]]) -> Array[Array[Int32]] raise @core.TorchError
+
+pub struct Model {
+  graph : Graph
+  input_shapes : Array[Array[Int32]]
+  weight_slots : Array[Int32]
+  weights : Array[@tensor.Tensor]
+}
+pub fn Model::data_input_count(Self) -> Int32
+pub fn Model::forward(Self, Array[@tensor.Tensor]) -> Array[@tensor.Tensor] raise @core.TorchError
+pub fn Model::graph(Self) -> Graph
+pub fn Model::new(Graph, input_shapes~ : Array[Array[Int32]], weight_slots~ : Array[Int32], weights~ : Array[@tensor.Tensor]) -> Self raise @core.TorchError
+pub fn Model::to_json_string(Self) -> String raise @core.TorchError
+pub fn Model::weight_count(Self) -> Int32
+pub fn Model::weights(Self) -> Array[@tensor.Tensor]
 
 pub struct Node {
   id : Int32

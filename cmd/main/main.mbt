@@ -16,6 +16,7 @@ fn main {
   run_demo("interrupted training run", () => demo_resume())
   run_demo("shaping ops in the IR", () => demo_ir_ops())
   run_demo("graph export and reload", () => demo_export())
+  run_demo("self-contained model bundle", () => demo_bundle())
 }
 
 ///|
@@ -286,4 +287,38 @@ fn demo_export() -> Unit raise {
   }
   println("  original -> \{left.to_string()}")
   println("  reloaded -> \{right.to_string()} (identical=\{same})")
+}
+
+///|
+fn demo_bundle() -> Unit raise {
+  // One document carrying structure and weights: the runtime that reads it needs
+  // no knowledge of how the model was built.
+  let shapes = @examples.mlp_graph_input_shapes(2, 4, 8, 2)
+  let g = @examples.mlp_graph(2, 4, 8, 2)
+  let w1 = @tensor.randn([4, 8], seed=21)
+  let b1 = @tensor.zeros([8])
+  let w2 = @tensor.randn([8, 2], seed=22)
+  let b2 = @tensor.zeros([2])
+  let model = @ir.Model::new(
+    g,
+    input_shapes=shapes,
+    weight_slots=[1, 2, 3, 4],
+    weights=[w1, b1, w2, b2],
+  )
+  let text = model.to_json_string()
+  let loaded = @ir.model_from_json_string(text)
+  let x = @tensor.randn([2, 4], seed=20)
+  let a = model.forward([x])[0]
+  let b = loaded.forward([x])[0]
+  let mut same = true
+  for i, v in a.data {
+    if v != b.data[i] {
+      same = false
+    }
+  }
+  println(
+    "  bundle \{text.length()} bytes, \{loaded.weight_count()} weights, \{loaded.data_input_count()} data input(s)",
+  )
+  println("  before -> \{a.to_string()}")
+  println("  after  -> \{b.to_string()} (identical=\{same})")
 }
