@@ -321,6 +321,34 @@ pub fn OpKind::infer_shape(
       }
       out
     }
+    Pad => {
+      let shape = inputs[0]
+      if attrs.length() < 1 || (attrs.length() - 1) % 2 != 0 {
+        raise @core.InvalidArgument(
+          "pad expects an even number of amounts plus a fill value",
+        )
+      }
+      let pairs = (attrs.length() - 1) / 2
+      if pairs > shape.length() {
+        raise @core.InvalidArgument(
+          "pad names \{pairs} axes but the input has rank \{shape.length()}",
+        )
+      }
+      let out = shape.copy()
+      let mut axis = shape.length() - 1
+      let mut i = 0
+      while i < pairs {
+        let left = attrs[i * 2].to_int()
+        let right = attrs[i * 2 + 1].to_int()
+        if left < 0 || right < 0 {
+          raise @core.InvalidArgument("pad amounts must be non-negative")
+        }
+        out[axis] = out[axis] + left + right
+        axis = axis - 1
+        i = i + 1
+      }
+      out
+    }
     AvgPool2d => {
       let x = inputs[0]
       if x.length() != 4 {

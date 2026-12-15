@@ -147,6 +147,13 @@ fn eval_node(
     Stack => @ops.stack([args[0], args[1]], dim=attr(n.attrs, 0, 0.0).to_int())
     Silu => @ops.silu(args[0])
     Concat => @ops.concat(args[0], args[1], dim=attr(n.attrs, 0, 0.0).to_int())
+    Pad => {
+      let pads : Array[Int32] = []
+      for i in 0..<(n.attrs.length() - 1) {
+        pads.push(n.attrs[i].to_int())
+      }
+      @ops.pad(args[0], pads, value=attr(n.attrs, n.attrs.length() - 1, 0.0))
+    }
     AvgPool2d =>
       @ops.avg_pool2d(
         args[0],

@@ -320,4 +320,4 @@ assignment = argmin_b best[N-1][b]
 | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt` | 13 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 192/192 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 193/193 通过，`--release` 复测通过。

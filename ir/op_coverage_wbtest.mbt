@@ -222,3 +222,40 @@ test "silu and concat execute in the graph" {
   }
   assert_true(rejected)
 }
+
+///|
+test "pad executes in the IR and rejects a malformed pad list" {
+  let x = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2])
+  // [left, right, top, bottom] then the fill value.
+  let p = run_single(Pad, x, [2, 4], attrs=[1.0, 1.0, 0.0, 0.0, 7.0])
+  assert_eq(p.shape, [2, 4])
+  assert_eq(p.data[0], 7.0)
+  assert_eq(p.data[1], 1.0)
+  assert_eq(p.data[3], 7.0)
+  // Two amounts and no fill value: the attribute count is not (even + 1).
+  let g = Graph::new(1)
+  let id = g.add_node(Pad, [0], [2, 4], attrs=[1.0, 1.0])
+  g.set_outputs([id])
+  let rejected = try {
+    ignore(g.verify([[2, 2]]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+  // Naming more axes than the input has is rejected too.
+  let wide = Graph::new(1)
+  let wid = wide.add_node(Pad, [0], [2, 2], attrs=[
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+  ])
+  wide.set_outputs([wid])
+  let too_wide = try {
+    ignore(wide.verify([[2, 2]]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(too_wide)
+}

@@ -40,6 +40,7 @@ pub(all) enum OpKind {
   Stack
   AvgPool2d
   Silu
+  Pad
   Concat
 }
 
@@ -78,6 +79,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     AvgPool2d => "avg_pool2d"
     Silu => "silu"
     Concat => "concat"
+    Pad => "pad"
   }
 }
 
@@ -112,7 +114,8 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Permute
     | Narrow
     | AvgPool2d
-    | Silu => 1
+    | Silu
+    | Pad => 1
     Conv2d | BatchNorm | Linear | LayerNorm => 3
   }
 }
