@@ -62,7 +62,9 @@ pub struct Embedding {
   dim : Int32
 }
 pub fn Embedding::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn Embedding::load_table(Self, @tensor.Tensor) -> Unit raise @core.TorchError
 pub fn Embedding::new(Int32, Int32, seed? : Int32) -> Self raise @core.TorchError
+pub fn Embedding::table(Self) -> @tensor.Tensor
 pub impl Module for Embedding
 
 pub struct Flatten {

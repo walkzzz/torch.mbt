@@ -609,3 +609,69 @@ test "lstm cell defaults to zero states and rejects bad shapes" {
   }
   assert_true(bad_input)
 }
+
+///|
+test "embedding maps indices and keeps every leading axis" {
+  let table = Embedding::new(5, 3, seed=11)
+  let indices = @tensor.Tensor::from_data([0.0, 2.0, 2.0, 4.0], [2, 2])
+  let out = table.apply(indices)
+  assert_eq(out.shape, [2, 2, 3])
+  // Row 2 appears twice, so both positions must repeat the same vector.
+  for d in 0..<3 {
+    assert_eq(out.data[3 + d], table.weight.data[6 + d])
+    assert_eq(out.data[6 + d], table.weight.data[6 + d])
+  }
+  let params = (table : &Module).parameters()
+  assert_eq(params.length(), 1)
+  assert_eq(params[0].numel(), 15)
+}
+
+///|
+test "embedding gradients accumulate on repeated rows" {
+  let table = Embedding::new(4, 2, seed=12)
+  let indices = @tensor.Tensor::from_data([1.0, 1.0, 3.0], [3])
+  let out = table.apply(indices)
+  let loss = @ops.sum(out)
+  loss.backward()
+  let g = table.weight.grad.unwrap()
+  // Row 1 is written twice, so it collects 2 per column; row 3 once.
+  assert_eq(g, [0.0, 0.0, 2.0, 2.0, 0.0, 0.0, 1.0, 1.0])
+  // Loading a table of the wrong shape is rejected instead of silently resized.
+  let bad = try {
+    table.load_table(@tensor.zeros([4, 3]))
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(bad)
+}
+
+///|
+test "embedding rejects an out-of-range index and an empty batch" {
+  let table = Embedding::new(3, 2, seed=13)
+  let out_of_range = try {
+    ignore(table.apply(@tensor.Tensor::from_data([0.0, 3.0], [2])))
+    false
+  } catch {
+    @core.IndexOutOfBounds(_) => true
+    _ => false
+  }
+  assert_true(out_of_range)
+  let empty = try {
+    ignore(table.apply(@tensor.zeros([0])))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(empty)
+  let zero_rows = try {
+    ignore(Embedding::new(0, 4))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(zero_rows)
+}

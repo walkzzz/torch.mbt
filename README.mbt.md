@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.21`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 200/200 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.22`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 203/203 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.21`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.22`）：
 
 ```
-moon add walkzzz/torch@0.1.21
+moon add walkzzz/torch@0.1.22
 ```
 
 
@@ -162,14 +162,14 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 200/200（native）
-moon test --target all     # 200/200 × native / wasm / wasm-gc / js
+moon test                  # 203/203（native）
+moon test --target all     # 203/203 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
 覆盖面：算子前向/反向与有限差分梯度校验（含 conv2d、avg_pool2d、max_pool2d、batch_norm、layer_norm、softmax、mean_dim、cross_entropy）、`clamp`/`permute`/`narrow`/`stack` 的切片与梯度路由、
 卷积窗口越界的拒绝路径、序列化往返、`no_grad`、
-模块形状与参数计数、Dropout train/eval 差异、Embedding gather/scatter 梯度、
+模块形状与参数计数、Dropout train/eval 差异、Embedding gather/scatter 梯度、`load_table` 形状校验与重复行累加、
 BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 eager 对拍、
 后端切段、F32/F16 精度一致性、非法图拒绝。
 
