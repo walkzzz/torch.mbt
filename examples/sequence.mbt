@@ -128,10 +128,7 @@ pub fn train_sequence_classifier(
 }
 
 ///|
-fn accuracy(
-  logits : @tensor.Tensor,
-  labels : @tensor.Tensor,
-) -> Double {
+fn accuracy(logits : @tensor.Tensor, labels : @tensor.Tensor) -> Double {
   let rows = logits.shape[0]
   let cols = logits.shape[1]
   let mut correct = 0
