@@ -46,6 +46,7 @@ pub(all) enum OpKind {
   Select
   Sdpa
   TopKIndex
+  Einsum
 }
 
 ///|
@@ -88,6 +89,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Select => "select"
     Sdpa => "scaled_dot_product_attention"
     TopKIndex => "topk_indices"
+    Einsum => "einsum"
   }
 }
 
@@ -103,7 +105,8 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | CrossEntropy
     | Embedding
     | Stack
-    | Concat => 2
+    | Concat
+    | Einsum => 2
     Neg
     | Relu
     | Sigmoid

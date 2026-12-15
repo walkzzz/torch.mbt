@@ -8,6 +8,12 @@ import {
 }
 
 // Values
+pub fn einsum_attrs(String) -> Array[Double] raise @core.TorchError
+
+pub fn einsum_infer_shape(Array[Double], Array[Int32], Array[Int32]) -> Array[Int32] raise @core.TorchError
+
+pub fn einsum_spec(Array[Double]) -> String raise @core.TorchError
+
 pub fn execute(Graph, Array[@tensor.Tensor], dtype? : @core.DType) -> Array[@tensor.Tensor] raise @core.TorchError
 
 pub fn execute_with_plan(Graph, Array[@tensor.Tensor], ExecPlan, dtype? : @core.DType, segment_dtypes? : Array[@core.DType], timed? : Bool, strict? : Bool, backends? : Array[&Backend]) -> PlannedRun raise @core.TorchError
@@ -131,6 +137,7 @@ pub(all) enum OpKind {
   Select
   Sdpa
   TopKIndex
+  Einsum
 }
 pub fn OpKind::arity(Self) -> Int32
 pub fn OpKind::infer_shape(Self, Array[Array[Int32]], Array[Double]) -> Array[Int32] raise @core.TorchError

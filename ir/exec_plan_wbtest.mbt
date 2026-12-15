@@ -547,3 +547,37 @@ test "topk indices survive every backend unchanged" {
   assert_true(same_values(cpu_out.data, wasm_out.data))
   assert_eq(cpu_out.data, [1.0, 3.0, 0.0, 2.0])
 }
+
+///|
+/// `einsum` is deliberately outside the wasm subset: a real WASM kernel would
+/// need the whole general contraction, so the planner has to send it to the
+/// reference backend and keep the surrounding elementwise work where it is.
+test "einsum is routed to the reference backend" {
+  let g = Graph::new(2)
+  let product = g.add_node(
+    Einsum,
+    [0, 1],
+    [2, 4],
+    attrs=einsum_attrs("ij,jk->ik"),
+  )
+  let scaled = g.add_node(Silu, [product], [2, 4])
+  g.set_outputs([scaled])
+  let cpu : &Backend = CpuRefBackend::new()
+  let wasm : &Backend = WasmBackend::new()
+  let wasm_only = try {
+    ignore(plan(g, [wasm]))
+    false
+  } catch {
+    @core.BackendUnsupported(_) => true
+    _ => false
+  }
+  assert_true(wasm_only)
+  let mixed = plan(g, [cpu, wasm])
+  assert_eq(mixed.segments().length(), 2)
+  assert_eq(mixed.boundary_copies(), 1)
+  let a = @tensor.randn([2, 3], seed=61)
+  let b = @tensor.randn([3, 4], seed=62)
+  let cpu_out = execute_with_plan(g, [a, b], plan(g, [cpu])).outputs()[0]
+  let mixed_out = execute_with_plan(g, [a, b], mixed).outputs()[0]
+  assert_true(same_values(cpu_out.data, mixed_out.data))
+}

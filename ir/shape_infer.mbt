@@ -108,6 +108,7 @@ pub fn OpKind::infer_shape(
     }
     Neg | Relu | Sigmoid | Tanh => inputs[0]
     Softmax => inputs[0]
+    Einsum => einsum_infer_shape(attrs, inputs[0], inputs[1])
     MatMul => {
       let a = inputs[0]
       let b = inputs[1]
