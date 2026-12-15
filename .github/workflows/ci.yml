@@ -10,7 +10,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A shared group on main lets a newer push displace a run that is still
+  # waiting for a runner, and GitHub records the displaced run as `cancelled`.
+  # Keying by commit keeps every push's verdict independent; pull requests
+  # keep the shared ref group so superseded ones stay cheap.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   # Superseded pull-request runs are worth cancelling, but a commit on a long-lived
   # branch has to keep its own verdict: a newer commit must not turn the previous
   # run into a "cancelled" job that reads like a failure in the branch history.

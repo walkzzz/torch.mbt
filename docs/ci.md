@@ -29,6 +29,10 @@ macOS 只在 PR 与手动触发时进入矩阵。原因是 macOS runner 是这�
 `cancelled` 收尾——历史里看着像失败，实际只是被挤掉。`main` 因此跑 ubuntu + windows
 两个 OS 立即出结论，三 OS 的完整证据由 PR/手动触发与发布门禁提供。
 
+同理，`main` 上的并发组按 commit 而不是按 ref 取值：按 ref 分组时新推送会让仍在
+等 runner 的旧运行被挤掉，同样记成 `cancelled`。按 commit 分组后每次推送各自独立，
+慢一点但一定有结论。
+
 工具链安装统一走本地复合 action `.github/actions/setup-moonbit`：非 Windows 直接用
 `moonbit-community/setup-moonbit`；Windows 上重试官方安装脚本最多三次并清理暂存目录。
 原因是 Windows 安装器偶发在替换 `%USERPROFILE%\.moon\bin` 时报 `Access is denied`
@@ -104,6 +108,7 @@ git tag v0.1.2 && git push origin main --tags
 | CI（commit `eb8ac03`、`fda037c`、`a1cd3c3`） | 49261735625、49263808106、49265093550 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release |
 | Release（tag `v0.1.1`） | 49262993694 | `verify` / `GitHub Release` / `Publish` 三作业成功（当时未配置凭据，publish 只打 notice） |
 | Release（tag `v0.1.2`） | 49265093207 | 三作业成功且**真的发布**：registry `walkzzz/torch@0.1.2`、`build_status = success` |
+| CI（手动触发，run `49519402516`） | 49519402516 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release（含 `macos-latest` 两条） |
 
 仓库 secret `MOONCAKES_CREDENTIALS` 已配置（内容即 `~/.moon/credentials.json`）。换账号或吊销 token 时
 重新 `gh secret set MOONCAKES_CREDENTIALS < ~/.moon/credentials.json`，`moon login` 本身只支持交互式 OAuth，
