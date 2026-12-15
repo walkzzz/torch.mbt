@@ -12,6 +12,7 @@ fn main {
   run_demo("sequence classifier", () => demo_sequence())
   run_demo("backend planning", () => demo_backend_plan())
   run_demo("graph optimization", () => demo_graph_optimize())
+  run_demo("interrupted training run", () => demo_resume())
   run_demo("shaping ops in the IR", () => demo_ir_ops())
 }
 
@@ -234,4 +235,15 @@ fn demo_ir_ops() -> Unit raise {
   // Shape inference walks pad -> topk -> reduce and has to land on [2, 1].
   let shapes = slim.verify([[2, 2], [2, 2]])
   println("  verified tail = " + @core.shape_to_str(shapes[slim.outputs()[0]]))
+}
+
+///|
+fn demo_resume() -> Unit raise {
+  // The second half of this run happens in freshly built objects that only
+  // received two JSON documents, so a zero gap means the restart was invisible.
+  let report = @examples.resume_training(steps=24, resumed_at=12)
+  println("  restarted at step \{report.resumed_at()} of \{report.steps()}")
+  println("  straight loss = \{report.straight_loss()}")
+  println("  resumed loss  = \{report.resumed_loss()}")
+  println("  parameter gap = \{report.parameter_gap()}")
 }

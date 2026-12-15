@@ -124,7 +124,12 @@ pub struct Graph { nodes : Array[Node]; input_count : Int; outputs : Array[Int] 
 `add_node` 里的 `shape` 是调用方的**声明**，不是推断结果，所以另有一套
 `OpKind::infer_shape(input_shapes, attrs)` 按算子语义重算输出形状，
 `Graph::infer_shapes(input_shapes)` 从头到尾推一遍，`Graph::verify(input_shapes)`
-把推断值与声明值逐节点比对，不一致时报出节点号、算子、声明与推断两个形状。\n\n`Graph::retarget(input_shapes)` 复用同一条计算链换批次：它以新输入形状跑一遍推断，\n再用推断值作为新图的声明形状，算子/操作数/`attrs` 原样复制。因此「同一权重图服务多个\nbatch」只需重定向一次，不必重建图；而带固定目标的 `reshape` 会把元素数矛盾暴露在\n推断阶段，不会静默拷贝错数量的数据。
+把推断值与声明值逐节点比对，不一致时报出节点号、算子、声明与推断两个形状。
+
+`Graph::retarget(input_shapes)` 复用同一条计算链换批次：它以新输入形状跑一遍推断，
+再用推断值作为新图的声明形状，算子/操作数/`attrs` 原样复制。因此「同一权重图服务多个
+batch」只需重定向一次，不必重建图；而带固定目标的 `reshape` 会把元素数矛盾暴露在
+推断阶段，不会静默拷贝错数量的数据。
 
 规则与 `ops` 对齐，包括容易被忽略的几处：`sum`/`max`/`min`/`argmax`/`cross_entropy` 产出 rank-0（`argmax` 报的是扁平下标，并列取首次出现）；`sum_dim`/`mean_dim` 共用同一条降维规则（`keepdim` 时该轴置 1，`dim` 可为负）；
 `linear` 的 IR 权重是 `[in, out]`（`ops.linear` 就是 `matmul(x, w)`，与
@@ -259,7 +264,7 @@ assignment = argmin_b best[N-1][b]
 | F16 | 1e-2 | 1e-3 | 低精度推理路径 |
 | BF16 | 5e-2 | 5e-3 | 极低精度推理路径 |
 
-容差矩阵的唯一实现在 `core/tolerance.mbt`：`DType::tolerance()` 返回该精度档的 `Tolerance{rtol, atol}`，`Tolerance::allows(expected, actual)` 用 `|Δ| ≤ atol + rtol·|expected|` 判定，整数/布尔档的 `rtol` 与 `atol` 均为 0（要求精确相等）。测试里不再各自写死 1e-2/1e-3，`ir/ir_wbtest.mbt` 的 F16 对拍已改为从 `@core.DType::F16.tolerance()` 取值，基准与文档共用同一组数字。
+容差矩阵的唯一实现在 `core/tolerance.mbt`：`DT`DType::tolerance()` 返回该精度档的 `Tolerance{rtol, atol}`，`Tolerance::allows(expected, actual)` 用 `|Δ| ≤ atol + rtol·|expected|` 判定，整数/布尔档的 `rtol` 与 `atol` 均为 0（要求精确相等）。测试里不再各自写死 1e-2/1e-3，`ir/ir_wbtest.mbt` 的 F16 对拍已改为从 `@core.DType::F16.tolerance()` 取值，基准与文档共用同一组数字。
 `max_relative_error(expected, actual)` 给出两个等长缓冲区的最坏相对误差（以 `max(|e|, 1)` 为尺度），用于把「差多少」写进断言消息而不是只给布尔结果。
 
 一致性测试分两类：
@@ -277,7 +282,9 @@ assignment = argmin_b best[N-1][b]
 - `SGD` 支持 momentum/weight decay/Nesterov，`Adam` 维护一阶二阶矩并按
   `1-β^t` 做偏差修正，`AdamW` 复用 `Adam` 结构并以 `decoupled_decay` 开关
   区分解耦衰减与 L2 正则。
-- `clip_grad_norm` 先求全局 L2 范数，再原地缩放；`clip_grad_norm_per_param` 逐个参数裁剪后返回\n  `sqrt(Σ min(norm_i, max_norm)²)`（与 PyTorch 的逐参数语义一致，避免一个爆炸层拖小其余层的学习步长）；\n  `clip_grad_value` 逐元素截断。
+- `clip_grad_norm` 先求全局 L2 范数，再原地缩放；`clip_grad_norm_per_param` 逐个参数裁剪后返回
+  `sqrt(Σ min(norm_i, max_norm)²)`（与 PyTorch 的逐参数语义一致，避免一个爆炸层拖小其余层的学习步长）；
+  `clip_grad_value` 逐元素截断。
 - 学习率调度（`StepLR` / `ExponentialLR` / `CosineAnnealingLR`）是与优化器解耦的纯 `epoch -> lr` 对象：只读遍历不改变训练状态，可用同一对象分别驱动 `SGD` 与 `Adam`，每轮由调用方 `opt.set_learning_rate(sched.lr(epoch))` 推入。`CosineAnnealingLR` 单周期在 `t_max` 后钳在 `min_lr`，不回升。
 
 ## 8. 关键取舍
@@ -317,7 +324,7 @@ assignment = argmin_b best[N-1][b]
 | `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt`、`retarget_wbtest.mbt`、`prune_wbtest.mbt`、`audit_wbtest.mbt` | 75 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 35 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错、`retarget` 按新 batch 重推声明形状且原图不变、新输入不匹配时报形状错、`reshape` 固定目标下元素数变化被拒、重定向后的图按计划执行结果与 eager 一致、不计时的耗时字段全为 0 且描述里无耗时列、定时运行与不计时逐位一致且整轮耗时不少于各段之和、单段 `matmul` 定时运行耗时非负且被整轮覆盖、剪枝删掉无输出依赖的节点并保持 id 连续/剪枝前后 `execute` 逐位一致/剪枝后计划仍可执行/隐式末节点输出形式下剪枝正确/原图不变且剪枝幂等/输出即输入时剪成零节点图、计划审计对规划器产物无问题/未知后端名与不支持算子各自报错/严格执行拒绝非法计划而宽松执行仍能跑/边界计数不一致被审计/严格执行缺后端列表被拒、BF16 执行落在 5e-2/5e-3 档内且相对误差不小于同图 F16（证明低精度确实生效）、同一张图分别规划到 `cpu-ref`、`wasm` 与两者混排时输出逐位相同（跨后端一致性、`select` 的三操作数广播与不可广播拒绝、`silu → select → dim-sum` 在图上的跨后端一致且无边界搬运） |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
-| `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt` | 13 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒 |
+| `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt`、`resume.mbt` | 15 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 200/200 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 223/223 通过，`--release` 复测通过。

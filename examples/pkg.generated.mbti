@@ -15,6 +15,8 @@ pub fn mlp_graph(Int32, Int32, Int32, Int32) -> @ir.Graph raise @core.TorchError
 
 pub fn mlp_graph_input_shapes(Int32, Int32, Int32, Int32) -> Array[Array[Int32]]
 
+pub fn resume_training(steps? : Int32, resumed_at? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> ResumeReport raise @core.TorchError
+
 pub fn train_mlp(steps? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainReport raise @core.TorchError
 
 pub fn train_mlp_cosine(steps? : Int32, batch_size? : Int32, lr? : Double, min_lr? : Double, seed? : Int32) -> ScheduleReport raise @core.TorchError
@@ -26,6 +28,19 @@ pub fn train_sequence_classifier(steps? : Int32, report? : Bool) -> (Double, Dou
 // Errors
 
 // Types and methods
+pub struct ResumeReport {
+  straight_loss : Double
+  resumed_loss : Double
+  parameter_gap : Double
+  steps : Int32
+  resumed_at : Int32
+}
+pub fn ResumeReport::parameter_gap(Self) -> Double
+pub fn ResumeReport::resumed_at(Self) -> Int32
+pub fn ResumeReport::resumed_loss(Self) -> Double
+pub fn ResumeReport::steps(Self) -> Int32
+pub fn ResumeReport::straight_loss(Self) -> Double
+
 pub struct ScheduleReport {
   run : TrainReport
   first_lr : Double
