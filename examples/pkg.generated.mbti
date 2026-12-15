@@ -21,6 +21,8 @@ pub fn train_mlp_cosine(steps? : Int32, batch_size? : Int32, lr? : Double, min_l
 
 pub fn train_mlp_mnist(steps? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainReport raise @core.TorchError
 
+pub fn train_sequence_classifier(steps? : Int32, report? : Bool) -> (Double, Double) raise @core.TorchError
+
 // Errors
 
 // Types and methods
@@ -43,6 +45,16 @@ pub struct SelfAttention {
 pub fn SelfAttention::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn SelfAttention::new(Int32, seed? : Int32) -> Self raise @core.TorchError
 pub fn SelfAttention::parameters(Self) -> Array[@tensor.Tensor]
+
+pub struct SequenceClassifier {
+  cell : @nn.GRUCell
+  head : @nn.Linear
+  steps : Int32
+}
+pub fn SequenceClassifier::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn SequenceClassifier::name(Self) -> String
+pub fn SequenceClassifier::new(Int32, Int32, Int32, Int32, seed? : Int32) -> Self raise @core.TorchError
+pub fn SequenceClassifier::parameters(Self) -> Array[@tensor.Tensor]
 
 pub struct TrainReport {
   initial_loss : Double
