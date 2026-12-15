@@ -63,6 +63,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS runners are the scarce resource here. A burst of main pushes
+        # would queue them behind each other and turn earlier runs into
+        # "cancelled" instead of a verdict, so macOS only joins on pull
+        # requests and manual dispatches, where the queue is not contended.
+        exclude:
+          - os: ${{ github.event_name == 'push' && 'macos-latest' || 'none' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -83,6 +89,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS runners are the scarce resource here. A burst of main pushes
+        # would queue them behind each other and turn earlier runs into
+        # "cancelled" instead of a verdict, so macOS only joins on pull
+        # requests and manual dispatches, where the queue is not contended.
+        exclude:
+          - os: ${{ github.event_name == 'push' && 'macos-latest' || 'none' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

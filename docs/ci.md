@@ -4,16 +4,16 @@
 
 | 文件 | 触发 | 作用 |
 | --- | --- | --- |
-| `ci.yml` | push 到 `main`、任意 PR、手动 | 质量门 + 三 OS 测试矩阵 + 覆盖率门 + 基准/内存探针 |
+| `ci.yml` | push 到 `main`、任意 PR、手动 | 质量门 + 三 OS 测试矩阵（macOS 见下文）+ 覆盖率门 + 基准/内存探针 |
 | `release.yml` | 推送 `v*` tag、手动 | 发布校验 → GitHub Release（附基准/内存证据）→ mooncakes.io |
 
 ## 1. CI 作业图
 
 ```
 quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布元数据
-   ├── test          ubuntu + macos + windows, debug   moon test --target all
-   ├── test-release  ubuntu + macos + windows, release moon test --target all --release
-   ├── coverage      ubuntu, native    覆盖率门槛 60%（基线 61.96%）
+   ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
+   ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
+   ├── coverage      ubuntu, native    覆盖率门槛 60%（当前基线 68.70%）
    └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
 ```
 
@@ -23,6 +23,11 @@ quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布
 并发策略按事件类型区分：PR 上 `cancel-in-progress: true`，被新提交取代的旧运行直接取消，
 省掉重复的 macOS 队列时间；`main` 上不取消，因为一次取消会以 `cancelled` 记进分支历史，
 读起来像失败，而它其实只是一次被覆盖的推送。
+
+macOS 只在 PR 与手动触发时进入矩阵。原因是 macOS runner 是这里最稀缺的资源：
+连续 push `main` 时它们会排在彼此后面，GitHub 只保留一个待运行实例，前面那个以
+`cancelled` 收尾——历史里看着像失败，实际只是被挤掉。`main` 因此跑 ubuntu + windows
+两个 OS 立即出结论，三 OS 的完整证据由 PR/手动触发与发布门禁提供。
 
 工具链安装统一走本地复合 action `.github/actions/setup-moonbit`：非 Windows 直接用
 `moonbit-community/setup-moonbit`；Windows 上重试官方安装脚本最多三次并清理暂存目录。
