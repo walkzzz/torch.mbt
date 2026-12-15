@@ -19,6 +19,8 @@ pub fn avg_pool2d(@tensor.Tensor, Int32, stride? : Int32) -> @tensor.Tensor rais
 
 pub fn batch_norm(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
 
+pub fn bmm(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
 pub fn broadcast_index_map(Array[Int32], Array[Int32]) -> Array[Int32]
 
 pub fn clamp(@tensor.Tensor, min~ : Double, max~ : Double) -> @tensor.Tensor raise @core.TorchError
