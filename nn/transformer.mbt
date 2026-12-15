@@ -1,0 +1,97 @@
+///|
+/// A pre-norm transformer encoder block over `[1, T, D]`.
+///
+/// `x = x + attn(norm1(x))` then `x = x + ff(norm2(x))`, where `ff` is the
+/// two-layer `Linear -> ReLU -> Linear` feed-forward network. Both residual
+/// branches reuse the ordinary ops, so the backward pass needs no special
+/// case.
+pub struct TransformerBlock {
+  embed_dim : Int32
+  ffn_dim : Int32
+  norm1 : LayerNorm
+  attn : MultiheadAttention
+  norm2 : LayerNorm
+  fc1 : Linear
+  fc2 : Linear
+}
+
+///|
+pub fn TransformerBlock::new(
+  embed_dim : Int32,
+  heads : Int32,
+  ffn_dim~ : Int32 = 0,
+  seed~ : Int32 = -1,
+) -> TransformerBlock raise @core.TorchError {
+  let inner = if ffn_dim == 0 { 4 * embed_dim } else { ffn_dim }
+  if inner < 1 {
+    raise @core.InvalidArgument("TransformerBlock needs a positive ffn width")
+  }
+  let base = if seed < 0 { 307 } else { seed }
+  {
+    embed_dim,
+    ffn_dim: inner,
+    norm1: LayerNorm::new(embed_dim),
+    attn: MultiheadAttention::new(embed_dim, heads, seed=base),
+    norm2: LayerNorm::new(embed_dim),
+    fc1: Linear::new(embed_dim, inner, seed=base + 8),
+    fc2: Linear::new(inner, embed_dim, seed=base + 10),
+  }
+}
+
+///|
+/// `[1, T, D]` in, `[1, T, D]` out.
+pub fn TransformerBlock::apply(
+  self : TransformerBlock,
+  x : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  if x.rank() != 3 || x.shape[2] != self.embed_dim {
+    raise @core.InvalidArgument(
+      "TransformerBlock expects [1, T, \{self.embed_dim}], got \{@core.shape_to_str(x.shape)}",
+    )
+  }
+  let attended = self.attn.apply(self.norm1.apply(x))
+  let after_attn = @ops.add(x, attended)
+  let t_len = x.shape[1]
+  let flat = self.norm2.apply(after_attn).reshape([t_len, self.embed_dim])
+  let hidden = self.fc1.apply(flat)
+  let projected = self.fc2.apply(@ops.relu(hidden))
+  let restored = projected.reshape([1, t_len, self.embed_dim])
+  @ops.add(after_attn, restored)
+}
+
+///|
+pub impl Module for TransformerBlock with fn forward(self, x) {
+  self.apply(x)
+}
+
+///|
+pub impl Module for TransformerBlock with fn parameters(self) {
+  let out : Array[@tensor.Tensor] = []
+  for p in (self.norm1 : &Module).parameters() {
+    out.push(p)
+  }
+  for p in (self.attn : &Module).parameters() {
+    out.push(p)
+  }
+  for p in (self.norm2 : &Module).parameters() {
+    out.push(p)
+  }
+  for p in (self.fc1 : &Module).parameters() {
+    out.push(p)
+  }
+  for p in (self.fc2 : &Module).parameters() {
+    out.push(p)
+  }
+  out
+}
+
+///|
+pub impl Module for TransformerBlock with fn set_training(self, flag) {
+  ignore(self)
+  ignore(flag)
+}
+
+///|
+pub impl Module for TransformerBlock with fn name(self) {
+  "TransformerBlock(d=\{self.embed_dim}, ffn=\{self.ffn_dim})"
+}

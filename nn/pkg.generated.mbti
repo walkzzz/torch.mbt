@@ -158,6 +158,19 @@ pub struct Tanh {
 pub fn Tanh::new() -> Self
 pub impl Module for Tanh
 
+pub struct TransformerBlock {
+  embed_dim : Int32
+  ffn_dim : Int32
+  norm1 : LayerNorm
+  attn : MultiheadAttention
+  norm2 : LayerNorm
+  fc1 : Linear
+  fc2 : Linear
+}
+pub fn TransformerBlock::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn TransformerBlock::new(Int32, Int32, ffn_dim? : Int32, seed? : Int32) -> Self raise @core.TorchError
+pub impl Module for TransformerBlock
+
 // Type aliases
 
 // Traits

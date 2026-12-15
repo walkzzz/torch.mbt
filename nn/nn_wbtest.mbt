@@ -380,3 +380,82 @@ test "group norm rejects bad group counts and shapes" {
   }
   assert_true(wrong_rank)
 }
+
+///|
+test "transformer block keeps the shape and reaches every parameter" {
+  let block = TransformerBlock::new(8, 2, seed=81)
+  let x = @tensor.randn([1, 3, 8], seed=82, requires_grad=true)
+  let y = block.apply(x)
+  assert_eq(y.shape, [1, 3, 8])
+  let loss = @ops.sum(@ops.mul(y, y))
+  loss.backward()
+  assert_true(x.grad is Some(_))
+  let params = (block : &Module).parameters()
+  // 2 norms x (gamma + beta), 4 attention projections x (w + b), 2 ffn x (w + b)
+  assert_eq(params.length(), 4 + 8 + 4)
+  let mut with_grad = 0
+  for p in params {
+    match p.grad {
+      Some(g) => {
+        let mut total = 0.0
+        for v in g {
+          total = total + v.abs()
+        }
+        if total > 0.0 {
+          with_grad = with_grad + 1
+        }
+      }
+      None => ()
+    }
+  }
+  assert_eq(with_grad, params.length())
+  assert_true((block : &Module).name() == "TransformerBlock(d=8, ffn=32)")
+}
+
+///|
+test "transformer block trains down a quadratic loss" {
+  let block = TransformerBlock::new(4, 2, ffn_dim=8, seed=83)
+  let x = @tensor.randn([1, 2, 4], seed=84)
+  let params = (block : &Module).parameters()
+  let target = @tensor.zeros([1, 2, 4])
+  let mut first = 0.0
+  let mut last = 0.0
+  let mut step = 0
+  while step < 6 {
+    let y = block.apply(x)
+    let loss = @ops.mse_loss(y, target)
+    if step == 0 {
+      first = loss.data[0]
+    }
+    last = loss.data[0]
+    loss.backward()
+    for p in params {
+      match p.grad {
+        Some(g) =>
+          for i in 0..<p.numel() {
+            p.data[i] = p.data[i] - 0.05 * g[i]
+          }
+        None => ()
+      }
+    }
+    for p in params {
+      p.zero_grad()
+    }
+    step = step + 1
+  }
+  assert_true(first > last)
+  assert_true(last < first * 0.9)
+}
+
+///|
+test "transformer block rejects a wrong embedding width" {
+  let block = TransformerBlock::new(4, 2, seed=85)
+  let rejected = try {
+    ignore(block.apply(@tensor.ones([1, 2, 6])))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}
