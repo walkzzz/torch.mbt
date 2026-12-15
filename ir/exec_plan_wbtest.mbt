@@ -376,3 +376,55 @@ fn max_abs_diff(a : Array[Double], b : Array[Double]) -> Double {
   }
   m
 }
+
+///|
+/// The same idea as `cross_backend_graph`, but over the operators added later
+/// (pad, silu, clamp, topk, dim-sum), so the consistency claim covers the
+/// current wasm subset rather than the subset it was first written against.
+fn shaping_cross_backend_graph() -> Graph raise @core.TorchError {
+  let g = Graph::new(2)
+  let mm = g.add_node(MatMul, [0, 1], [2, 4])
+  // Pad one column on each side of the last axis, filling with zero.
+  let padded = g.add_node(Pad, [mm], [2, 6], attrs=[1.0, 1.0, 0.0, 0.0, 0.0])
+  let act = g.add_node(Silu, [padded], [2, 6])
+  let clamped = g.add_node(Clamp, [act], [2, 6], attrs=[-0.5, 0.5])
+  let top = g.add_node(TopK, [clamped], [2, 2], attrs=[2.0, 1.0])
+  let reduced = g.add_node(DimSum, [top], [2], attrs=[1.0])
+  g.set_outputs([reduced])
+  g
+}
+
+///|
+test "cpu-ref and wasm agree on pad, silu, clamp, topk and dim-sum" {
+  let g = shaping_cross_backend_graph()
+  let inputs : Array[@tensor.Tensor] = [
+    @tensor.Tensor::from_data([0.25, -0.5, 1.5, -2.0, 0.75, 0.5, -1.25, 2.5], [
+      2, 4,
+    ]),
+    @tensor.Tensor::from_data(
+      [0.5, -0.25, 1.0, 0.75, 0.5, -1.0, -0.5, 0.25, 1.25, 1.0, -1.5, 0.5],
+      [4, 3],
+    ),
+  ]
+  let cpu : &Backend = CpuRefBackend::new()
+  let wasm : &Backend = WasmBackend::new()
+  let cpu_plan = plan(g, [cpu])
+  let wasm_plan = plan(g, [wasm])
+  // Both backends claim the whole chain, so neither plan needs a boundary copy.
+  assert_eq(cpu_plan.segments().length(), 1)
+  assert_eq(wasm_plan.segments().length(), 1)
+  assert_eq(wasm_plan.boundary_copies(), 0)
+  assert_eq(wasm_plan.backend_of(5), "wasm")
+  let cpu_out = execute_with_plan(g, inputs, cpu_plan).outputs()[0]
+  let wasm_out = execute_with_plan(g, inputs, wasm_plan).outputs()[0]
+  assert_eq(cpu_out.shape, [2])
+  // Reference interpreters: the numbers are expected to match exactly, and the
+  // ordering work inside topk is where a divergence would show up first.
+  assert_true(same_values(cpu_out.data, wasm_out.data))
+  assert_eq(max_abs_diff(cpu_out.data, wasm_out.data), 0.0)
+  // Sanity: clamping to [-0.5, 0.5] means each surviving value is bounded, so a
+  // two-element sum cannot exceed 1.
+  for v in cpu_out.data {
+    assert_true(v.abs() <= 1.0)
+  }
+}
