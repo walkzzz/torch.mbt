@@ -160,5 +160,11 @@ fn eval_node(
         attr(n.attrs, 0, 2.0).to_int(),
         stride=attr(n.attrs, 1, 0.0).to_int(),
       )
+    TopK =>
+      @ops.topk(
+        args[0],
+        attr(n.attrs, 0, 1.0).to_int(),
+        largest=attr(n.attrs, 1, 1.0) > 0.5,
+      ).values
   }
 }

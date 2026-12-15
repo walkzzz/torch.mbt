@@ -259,3 +259,27 @@ test "pad executes in the IR and rejects a malformed pad list" {
   }
   assert_true(too_wide)
 }
+
+///|
+test "topk executes in the IR and rejects an out-of-range k" {
+  let x = @tensor.Tensor::from_data([1.0, 5.0, 3.0, 4.0, 2.0, 6.0], [2, 3])
+  // k = 2, largest first.
+  let top = run_single(TopK, x, [2, 2], attrs=[2.0, 1.0])
+  assert_eq(top.shape, [2, 2])
+  assert_eq(top.data, [5.0, 3.0, 6.0, 4.0])
+  // The same k with largest = 0 gives the two smallest.
+  let bottom = run_single(TopK, x, [2, 2], attrs=[2.0, 0.0])
+  assert_eq(bottom.data, [1.0, 3.0, 2.0, 4.0])
+  // k beyond the last axis cannot be inferred.
+  let g = Graph::new(1)
+  let id = g.add_node(TopK, [0], [2, 4], attrs=[4.0, 1.0])
+  g.set_outputs([id])
+  let rejected = try {
+    ignore(g.verify([[2, 3]]))
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(rejected)
+}

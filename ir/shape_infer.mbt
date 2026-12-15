@@ -370,6 +370,20 @@ pub fn OpKind::infer_shape(
       }
       [x[0], x[1], oh, ow]
     }
+    TopK => {
+      let shape = inputs[0]
+      if shape.length() < 1 {
+        raise @core.InvalidArgument("topk needs at least one axis")
+      }
+      let k = attr(attrs, 0, 1.0).to_int()
+      let last = shape[shape.length() - 1]
+      if k < 1 || k > last {
+        raise @core.InvalidArgument("topk k=\{k} outside [1, \{last}]")
+      }
+      let out = shape.copy()
+      out[shape.length() - 1] = k
+      out
+    }
   }
 }
 
