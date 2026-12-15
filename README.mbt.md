@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.35`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 234/234 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.36`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 240/240 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.35`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.36`）：
 
 ```
-moon add walkzzz/torch@0.1.35
+moon add walkzzz/torch@0.1.36
 ```
 
 
@@ -85,7 +85,7 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 | `ops` | 25 个 MVP 算子 + `exp/log/abs/sqrt`、`gelu`、`sum_dim/mean_dim/argmax`、`mse_loss/nll_loss/bce_loss/bce_with_logits_loss`、`clamp/permute/narrow/stack/concat`、`avg_pool2d`、`pad`、`topk`、`scatter_add`、`select`/`masked_fill`（按掩码选支/填充，梯度按掩码分流；两者都已进图 IR，`select` 是 IR 里第一个三操作数算子）、`bmm`（批量矩阵乘，复用 2-D `matmul` 与 `stack` 组合，梯度由自动微分给出）、`einsum`、`topk`（`TopK` 取前 k 值）、`silu`、`scaled_dot_product_attention` |
 | `nn` | `Module` trait、`Linear`、`Conv2d`、`MaxPool2d`/`AvgPool2d`（无参数层）、`ReLU/Sigmoid/Tanh`、`Softmax`、`Flatten`、`BatchNorm2d`（`update_running` 公开，供推理后手动累计统计）、`LayerNorm`、`GroupNorm`（按通道分组归一化，`[N, C, H, W]`）、`Dropout`、`Embedding`（`apply` 委托 `ops.embedding_gather`，`load_table` 装载预训练向量）、`save_parameters`/`load_parameters`（整模型检查点，JSON、就地覆盖、形状与格式校验）、`MultiheadAttention`（四路 `Linear` 投影 + 逐头 SDPA + 拼接 + 输出投影，输入 `[1, T, D]`）、`TransformerBlock`（pre-norm：LayerNorm + 多头注意力 + FFN 两条残差）、`GRUCell`（单步 GRU，输入/状态各一次投影到三门）、`LSTMCell`（单步 LSTM，返回 `(h, c)` 双状态）、`Sequential`、`freeze`/`unfreeze`（冻结整层参数，用于微调）、`count_trainable_parameters` |
 | `optim` | `SGD`（momentum/weight_decay/nesterov）、`Adam`、`AdamW`（解耦衰减）、`StepLR`/`ExponentialLR`/`CosineAnnealingLR` 学习率调度、`clip_grad_norm`（全局）、`clip_grad_norm_per_param`（逐参数）、`grad_norms`、`clip_grad_value`、`state_json`/`load_state_json`（SGD 与 Adam/AdamW 的动量/速度缓冲、步数与学习率进 JSON，用于真正中断续训） |
-| `ir` | `Graph/Node/OpKind`、`OpKind::infer_shape`/`Graph::verify`（静态形状推断与校验）、`Backend` trait、`CpuRefBackend`、`WasmBackend`、`plan`/`plan_with`（含切换代价的 DP 规划）、`execute`、`execute_with_plan`（按计划分段执行、按段指定精度、搬运边界值并给出段级统计，可选 `timed` 段级耗时）、`Graph::retarget`（按新输入形状重推声明形状，供多 batch 复用同一图）、`Graph::prune`/`Graph::dead_node_count`（死节点消除）、`ExecPlan::audit`/`is_executable`（计划可执行性审计，`execute_with_plan` 的 `strict` 模式据此拒绝非法计划） |
+| `ir` | `Graph/Node/OpKind`、`OpKind::infer_shape`/`Graph::verify`（静态形状推断与校验）、`Backend` trait、`CpuRefBackend`、`WasmBackend`、`plan`/`plan_with`（含切换代价的 DP 规划）、`execute`、`execute_with_plan`（按计划分段执行、按段指定精度、搬运边界值并给出段级统计，可选 `timed` 段级耗时）、`Graph::retarget`（按新输入形状重推声明形状，供多 batch 复用同一图）、`Graph::prune`/`Graph::dead_node_count`（死节点消除）、`ExecPlan::audit`/`is_executable`（计划可执行性审计，`execute_with_plan` 的 `strict` 模式据此拒绝非法计划）、`Graph::to_json`/`to_json_string`（导出带 `mtorch-graph/1` 标签的图文档，输入形状与节点声明形状一并写入）、`graph_from_json`/`graph_from_json_string`（重载时重跑形状推断并自校验，损坏文档直接拒绝）、`OpKind::parse`（文档算子名反解） |
 | `numerics` | `fast_ln`、`fast_exp`/`approx_exp`、`fast_tanh`、`fast_pow`、`sin_turns`/`cos_turns`（快速超越函数；`ops` 按目标挑选 `exp`/`tanh`/`pow` 核，`pow` 另折 `x^2`/`x^3`/`x^0.5`） |
 | `sysinfo` | `current_rss_bytes`、`peak_rss_bytes`、`format_bytes`（仅 native，经 C stub 读 OS 工作集） |
 | `examples` | `train_mlp`（回归，损失下降 >75%）、`train_mlp_mnist`（784-128-10 + 交叉熵，MNIST 形态收敛示例）、`train_mlp_cosine`（余弦退火学习率端到端）、`cnn_logits`（Conv2d + pool + Linear 推理）、`train_binary`（逻辑回归口径的二分类，BCE-with-logits 训练到 100% 准确率）、`resume_training`（Adam 跑到一半把参数与优化器状态序列化、在新对象上恢复，两条轨迹参数差为 0）、`mlp_graph`（同一 MLP 的 IR 图，权重作为图输入）、`SequenceClassifier`（GRU 逐步编码序列 + Linear 分类头，Adam 端到端训练）、`SelfAttention`（Q/K/V 投影 + `scaled_dot_product_attention` + 残差，含单步训练） |
@@ -151,7 +151,7 @@ pub(open) trait Backend {
 | --- | --- |
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs` |
 | `test` / `test-release` | ubuntu / macOS / Windows 三 OS × debug、release，`moon test --target all` |
-| `coverage` | native 覆盖率门槛 60%（当前 61.96%，1710/2760） |
+| `coverage` | native 覆盖率门槛 60%（当前 69.21%，2916/4213） |
 | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + native 内存探针 |
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
@@ -162,15 +162,15 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 234/234（native）
-moon test --target all     # 234/234 × native / wasm / wasm-gc / js
+moon test                  # 240/240（native）
+moon test --target all     # 240/240 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
 覆盖面：算子前向/反向与有限差分梯度校验（含 conv2d、avg_pool2d、max_pool2d、batch_norm、layer_norm、softmax、mean_dim、cross_entropy）、`clamp`/`permute`/`narrow`/`stack` 的切片与梯度路由、
 卷积窗口越界的拒绝路径、序列化往返、`no_grad`、
 模块形状与参数计数、Dropout train/eval 差异、Embedding gather/scatter 梯度、`load_table` 形状校验与重复行累加、
-BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 eager 对拍、
+BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 eager 对拍、图文档往返后逐位一致与损坏文档的四类拒绝、
 后端切段、F32/F16 精度一致性、非法图拒绝。
 
 首期验收项与证据（命令、文件、实测数据）逐条对照见 `docs/acceptance.md`。
@@ -181,6 +181,7 @@ BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 ea
   （V0.1 的显式取舍，见 `docs/architecture.md`）。
 - `ir.execute` 是解释器，`WasmBackend` 目前以“按 dtype 逐节点舍入”的方式模拟
   低精度路径，尚未生成独立 WASM kernel。
+- 图文档只带结构与形状，权重仍需调用方以 `Tensor` / 优化器状态 JSON 单独提供（两者刻意分开：结构稳定、权重每步都在变）。
 - 尚未接入 CUDA / 昇腾 CANN；`Backend` trait 已为其预留扩展点。
 - `Softmax`、`Conv2d` 等重量级算子仍是标量循环实现，未做向量化与阻塞优化。
 - 内存峰值经 `sysinfo`（C stub + OS 工作集）采集，仅 native 目标可用；

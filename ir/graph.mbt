@@ -42,11 +42,15 @@ pub fn Graph::nodes(self : Graph) -> Array[Node] {
 }
 
 ///|
+/// Looks a node up by its value id. Node ids start after the graph inputs, so a
+/// graph with `k` inputs has its first node at `k` — indexing `nodes` by the raw
+/// id would read the wrong entry for every graph with more than one input.
 pub fn Graph::node(self : Graph, id : Int32) -> Node raise @core.TorchError {
-  if id < 0 || id >= self.nodes.length() {
+  let offset = id - self.input_count
+  if offset < 0 || offset >= self.nodes.length() {
     raise @core.IndexOutOfBounds("graph node \{id} does not exist")
   }
-  self.nodes[id]
+  self.nodes[offset]
 }
 
 ///|

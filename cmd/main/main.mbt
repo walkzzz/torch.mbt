@@ -15,6 +15,7 @@ fn main {
   run_demo("binary classification", () => demo_binary())
   run_demo("interrupted training run", () => demo_resume())
   run_demo("shaping ops in the IR", () => demo_ir_ops())
+  run_demo("graph export and reload", () => demo_export())
 }
 
 ///|
@@ -258,4 +259,31 @@ fn demo_binary() -> Unit raise {
   println(
     "  accuracy \{report.initial_accuracy()} -> \{report.final_accuracy()}",
   )
+}
+
+///|
+fn demo_export() -> Unit raise {
+  // A graph is the deployable half of a model: small, readable, and the only
+  // thing a runtime has to agree on. Export it, reload it in a fresh object, and
+  // check the two copies compute the same tensor.
+  let shapes = @examples.mlp_graph_input_shapes(2, 4, 8, 2)
+  let g = @examples.mlp_graph(2, 4, 8, 2)
+  let text = g.to_json_string(input_shapes=shapes)
+  let back = @ir.graph_from_json_string(text)
+  println("  document \{text.length()} bytes over \{back.size()} nodes")
+  let x = @tensor.randn([2, 4], seed=20)
+  let w1 = @tensor.randn([4, 8], seed=21)
+  let b1 = @tensor.zeros([8])
+  let w2 = @tensor.randn([8, 2], seed=22)
+  let b2 = @tensor.zeros([2])
+  let left = @ir.execute(g, [x, w1, b1, w2, b2])[0]
+  let right = @ir.execute(back, [x, w1, b1, w2, b2])[0]
+  let mut same = true
+  for i, v in left.data {
+    if v != right.data[i] {
+      same = false
+    }
+  }
+  println("  original -> \{left.to_string()}")
+  println("  reloaded -> \{right.to_string()} (identical=\{same})")
 }

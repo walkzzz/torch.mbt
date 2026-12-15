@@ -259,6 +259,31 @@ assignment = argmin_b best[N-1][b]
 `execute` 输出逐位相同（`prune_wbtest` 断言）。它也不修复「输出指向输入」之外的
 形状问题——那是 `infer_shapes`/`verify` 的职责。
 
+### 5.8 图持久化
+
+`Graph::to_json(input_shapes~)` 把图写成带 `mtorch-graph/1` 标签的文档，
+`graph_from_json` 读回。文档里带输入形状、每个节点的算子名/操作数/声明形状/属性
+与输出列表，因此读者不需要知道图是怎么搭出来的。
+
+两个约束让它不只是「存一遍再读回来」：
+
+1. **写之前校验**。`to_json` 先跑一次 `verify(input_shapes)`，声明形状与算子语义
+   矛盾的图不会被写成文件——否则错误会从建图期推迟到某个下游读者的执行期。
+2. **读时再校验**。`graph_from_json` 建完图后用文档自带的输入形状重跑
+   `verify`，并且拒绝四种损坏：格式标签不是 `mtorch-graph/1`、算子名不认识、
+   元数不符（`add` 只给一个操作数）、缺字段（无 `nodes`/`inputs`）。手改过的
+   形状会在这里被形状推断抓住，而不是变成一个长度正确、数值错误的张量。
+
+算子名用 `OpKind::parse` 反解，与 `OpKind::to_str` 成对维护：新增算子两处都要改，
+否则文档里的名字会被拒绝（`serialize_wbtest` 的未知算子用例钉住这条）。
+
+权重刻意不进图文档。结构稳定、权重每步都在变，混在一起会让每次保存都重写一遍
+结构，也让「换一组权重跑同一张图」变成解析成本；权重走 `Tensor::serialize`、
+训练状态走优化器的 `mtorch-optimizer/1`，三者各自独立。
+
+`Graph::node(id)` 按值 id 查节点，而节点 id 从 `input_count` 起编号——早期实现
+直接用 id 下标 `nodes` 数组，任何多输入图都会读到相邻节点或越界；该函数此前没有
+调用方，所以缺陷一直没暴露。序列化测试是第一个调用方，现在由它钉住偏移语义。
 ## 6. 数值一致性策略
 
 | dtype | rtol | atol | 用途 |
@@ -324,10 +349,10 @@ assignment = argmin_b best[N-1][b]
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt`、`ops_index_wbtest.mbt`、`attention_wbtest.mbt`、`einsum_wbtest.mbt`、`bmm_wbtest.mbt`、`select_wbtest.mbt` | 67 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 + `clamp`/`permute`/`narrow`/`stack`/`avg_pool2d` 的值、梯度路由与越界拒绝（含 `max_pool2d`/`conv2d` 窗口大于输入的回归）、`pad` 的逐轴填充值与反向裁剪、奇数长度/负值/轴数超限拒绝、`topk` 的逐行取值与下标顺序（含取最小）、梯度只落在被选位置、k 越界拒绝、`scatter_add` 的重复下标累加与 `t`/`src` 梯度分流、越界与长度/形状拒绝、`einsum` 与 `matmul` 的一致性、批量收缩、外积、两个操作数的梯度回填与 spec 拒绝、`bmm` 与逐批 `matmul` 的一致性、矩形批、两个操作数的梯度与秩/批/内维拒绝、`select` 的分支梯度与列广播、`masked_fill` 的按掩码填充与梯度分流、dtype 拒绝、`bce_loss` 的手算值与梯度符号、饱和预测下损失与梯度仍有界、数值梯度对拍、`bce_with_logits_loss` 的闭式梯度与稳定形式、两种形式在非饱和区间一致、尺寸不符与目标越界拒绝 |
 | `nn` | `nn_wbtest.mbt`、`freeze_wbtest.mbt` | 32 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度（含重复行累加、`load_table` 与越界/空批/零行拒绝）、检查点往返（两个不同种子模型装载后逐元素一致）与截断/异形/异格式/坏 JSON 拒绝）、BatchNorm 切换、LayerNorm、运行统计与通道主序参考值逐通道对齐（含 momentum=1 的均值/方差定值）、momentum=0 冻结统计、eval 态按累计统计归一化、统计更新不改动输入批次、多头注意力形状/参数梯度/头数整除与批维校验、分组归一化的分组均值/方差与参数梯度、组数不能整除通道/通道数或 rank 不符的拒绝、Transformer 块形状/参数梯度覆盖/手写 SGD 降低 MSE/嵌入宽度不符拒绝、GRU 单步的状态更新与四参数梯度覆盖、隐式零状态与显式零状态逐位一致、输入/状态形状不符拒绝、LSTM 双状态更新与四参数梯度覆盖（含单元状态回传）、隐式零状态与显式零状态逐位一致、状态/输入形状不符拒绝、冻结层的权重在训练后逐位不变而其余层确实移动、可训练参数计数随冻结/解冻变化（差值与首层参数量相等）、冻结的操作数在受追踪算子下不写梯度而相邻操作数照常拿到梯度 |
 | `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt`、`state_wbtest.mbt` | 21 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、全局裁剪、逐参数裁剪（各自封顶/小梯度不动/非正上限被拒）、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量、优化器状态 JSON 往返（Adam 六步与 3+3 步恢复逐位相同、SGD 动量缓冲往返逐位相同、跨优化器种类拒绝、参数个数不符拒绝、坏 JSON 与错 tag 拒绝、学习率随笔记录恢复） |
-| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt`、`retarget_wbtest.mbt`、`prune_wbtest.mbt`、`audit_wbtest.mbt` | 75 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 35 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错、`retarget` 按新 batch 重推声明形状且原图不变、新输入不匹配时报形状错、`reshape` 固定目标下元素数变化被拒、重定向后的图按计划执行结果与 eager 一致、不计时的耗时字段全为 0 且描述里无耗时列、定时运行与不计时逐位一致且整轮耗时不少于各段之和、单段 `matmul` 定时运行耗时非负且被整轮覆盖、剪枝删掉无输出依赖的节点并保持 id 连续/剪枝前后 `execute` 逐位一致/剪枝后计划仍可执行/隐式末节点输出形式下剪枝正确/原图不变且剪枝幂等/输出即输入时剪成零节点图、计划审计对规划器产物无问题/未知后端名与不支持算子各自报错/严格执行拒绝非法计划而宽松执行仍能跑/边界计数不一致被审计/严格执行缺后端列表被拒、BF16 执行落在 5e-2/5e-3 档内且相对误差不小于同图 F16（证明低精度确实生效）、同一张图分别规划到 `cpu-ref`、`wasm` 与两者混排时输出逐位相同（跨后端一致性、`select` 的三操作数广播与不可广播拒绝、`silu → select → dim-sum` 在图上的跨后端一致且无边界搬运） |
+| `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt`、`retarget_wbtest.mbt`、`prune_wbtest.mbt`、`audit_wbtest.mbt`、`serialize_wbtest.mbt` | 81 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 35 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错、`retarget` 按新 batch 重推声明形状且原图不变、新输入不匹配时报形状错、`reshape` 固定目标下元素数变化被拒、重定向后的图按计划执行结果与 eager 一致、不计时的耗时字段全为 0 且描述里无耗时列、定时运行与不计时逐位一致且整轮耗时不少于各段之和、单段 `matmul` 定时运行耗时非负且被整轮覆盖、剪枝删掉无输出依赖的节点并保持 id 连续/剪枝前后 `execute` 逐位一致/剪枝后计划仍可执行/隐式末节点输出形式下剪枝正确/原图不变且剪枝幂等/输出即输入时剪成零节点图、计划审计对规划器产物无问题/未知后端名与不支持算子各自报错/严格执行拒绝非法计划而宽松执行仍能跑/边界计数不一致被审计/严格执行缺后端列表被拒、BF16 执行落在 5e-2/5e-3 档内且相对误差不小于同图 F16（证明低精度确实生效）、同一张图分别规划到 `cpu-ref`、`wasm` 与两者混排时输出逐位相同（跨后端一致性、`select` 的三操作数广播与不可广播拒绝、`silu → select → dim-sum` 在图上的跨后端一致且无边界搬运）、图文档往返后 `describe()` 与执行结果逐位一致、文档带标签且自描述输入形状、属性往返后生效、声明形状与算子语义矛盾被拒、未知算子与错格式标签被拒、元数不足与缺字段被拒、`Graph::node` 对输入槽 id 报错 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
 | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt`、`resume.mbt`、`binary.mbt` | 17 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒、二分类在可分的教师投影上从 ≤75% 训练到 ≥95% 且损失减半（断言真正下降而不只是数值一致）、更长的训练不会比更短的差 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 223/223 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 240/240 通过，`--release` 复测通过。

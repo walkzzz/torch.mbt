@@ -1,0 +1,139 @@
+///|
+/// Persistence tests.
+///
+/// A round trip is only worth anything if the reloaded graph still computes the
+/// same tensor, so every happy-path test here executes both copies and compares
+/// bit for bit. The rejection tests matter just as much: a document that no
+/// longer matches the operator set must fail to load instead of loading into a
+/// graph that runs with the wrong meaning.
+
+///|
+fn values_equal(a : @tensor.Tensor, b : @tensor.Tensor) -> Bool {
+  if a.shape.length() != b.shape.length() {
+    return false
+  }
+  for i, d in a.shape {
+    if d != b.shape[i] {
+      return false
+    }
+  }
+  let da = a.data
+  let db = b.data
+  if da.length() != db.length() {
+    return false
+  }
+  for i, v in da {
+    if v != db[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn two_layer_graph() -> Graph raise @core.TorchError {
+  // relu(x @ w1) @ w2: three external inputs, shapes pinned so verification has
+  // something to check.
+  let g = Graph::new(3)
+  let h = g.add_node(MatMul, [0, 1], [2, 3])
+  let r = g.add_node(Relu, [h], [2, 3])
+  let o = g.add_node(MatMul, [r, 2], [2, 1])
+  g.set_outputs([o])
+  g
+}
+
+///|
+test "graph round trip executes bit for bit" {
+  let g = two_layer_graph()
+  let shapes : Array[Array[Int32]] = [[2, 4], [4, 3], [3, 1]]
+  let text = g.to_json_string(input_shapes=shapes)
+  let back = graph_from_json_string(text)
+  inspect(back.describe() == g.describe(), content="true")
+  inspect(back.size(), content="3")
+  let x = @tensor.Tensor::from_data(
+    [1.0, -2.0, 0.5, 3.0, -0.25, 0.75, 1.5, -1.0],
+    [2, 4],
+  )
+  let w1 = @tensor.Tensor::from_data(
+    [0.1, -0.2, 0.3, 0.4, 0.5, -0.6, -0.7, 0.8, 0.9, -1.0, 0.2, 0.3],
+    [4, 3],
+  )
+  let w2 = @tensor.Tensor::from_data([0.5, -0.25, 0.75], [3, 1])
+  let left = execute(g, [x, w1, w2])
+  let right = execute(back, [x, w1, w2])
+  inspect(values_equal(left[0], right[0]), content="true")
+}
+
+///|
+test "serialised document is tagged and self describing" {
+  let g = two_layer_graph()
+  let text = g.to_json_string(input_shapes=[[2, 4], [4, 3], [3, 1]])
+  inspect(text.contains("mtorch-graph/1"), content="true")
+  inspect(text.contains("\"inputs\""), content="true")
+  inspect(text.contains("\"relu\""), content="true")
+}
+
+///|
+test "shape inference rejects a document whose shapes drifted" {
+  // A relu cannot widen 3 columns to 4; the document is internally inconsistent
+  // even though every field is well typed.
+  let text = "{\"format\":\"mtorch-graph/1\",\"inputs\":[[2,3]],\"nodes\":[{\"op\":\"relu\",\"inputs\":[0],\"shape\":[2,4],\"attrs\":[]}],\"outputs\":[1]}"
+  let mut failed = false
+  ignore(graph_from_json_string(text)) catch {
+    _ => failed = true
+  }
+  inspect(failed, content="true")
+}
+
+///|
+test "unknown operator and bad tag are refused" {
+  let unknown = "{\"format\":\"mtorch-graph/1\",\"inputs\":[[2,3]],\"nodes\":[{\"op\":\"frobnicate\",\"inputs\":[0],\"shape\":[2,3],\"attrs\":[]}],\"outputs\":[1]}"
+  let mut caught_unknown = false
+  ignore(graph_from_json_string(unknown)) catch {
+    _ => caught_unknown = true
+  }
+  inspect(caught_unknown, content="true")
+  let old = "{\"format\":\"mtorch-graph/0\",\"inputs\":[[2,3]],\"nodes\":[],\"outputs\":[]}"
+  let mut caught_tag = false
+  ignore(graph_from_json_string(old)) catch {
+    _ => caught_tag = true
+  }
+  inspect(caught_tag, content="true")
+}
+
+///|
+test "arity mismatch and missing fields are refused" {
+  // Binary operator with one operand: the load path must not build a node that
+  // `execute` would later index past.
+  let short = "{\"format\":\"mtorch-graph/1\",\"inputs\":[[2,3]],\"nodes\":[{\"op\":\"add\",\"inputs\":[0],\"shape\":[2,3],\"attrs\":[]}],\"outputs\":[1]}"
+  let mut caught_arity = false
+  ignore(graph_from_json_string(short)) catch {
+    _ => caught_arity = true
+  }
+  inspect(caught_arity, content="true")
+  let no_nodes = "{\"format\":\"mtorch-graph/1\",\"inputs\":[[2,3]]}"
+  let mut caught_missing = false
+  ignore(graph_from_json_string(no_nodes)) catch {
+    _ => caught_missing = true
+  }
+  inspect(caught_missing, content="true")
+}
+
+///|
+test "attrs survive the round trip" {
+  let g = Graph::new(1)
+  let id = g.add_node(Clamp, [0], [4], attrs=[-0.5, 0.5])
+  g.set_outputs([id])
+  let back = graph_from_json_string(g.to_json_string(input_shapes=[[4]]))
+  let x = @tensor.Tensor::from_data([-1.0, -0.2, 0.3, 2.0], [4])
+  let a = execute(g, [x])
+  let clamped = execute(back, [x])
+  inspect(values_equal(a[0], clamped[0]), content="true")
+  inspect(back.node(1).attrs.length(), content="2")
+  // Ids below the input count name graph inputs, not nodes.
+  let mut caught = false
+  ignore(back.node(0)) catch {
+    _ => caught = true
+  }
+  inspect(caught, content="true")
+}

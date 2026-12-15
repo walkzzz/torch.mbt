@@ -2,6 +2,7 @@
 package "walkzzz/torch/ir"
 
 import {
+  "moonbitlang/core/json",
   "walkzzz/torch/core",
   "walkzzz/torch/tensor",
 }
@@ -10,6 +11,10 @@ import {
 pub fn execute(Graph, Array[@tensor.Tensor], dtype? : @core.DType) -> Array[@tensor.Tensor] raise @core.TorchError
 
 pub fn execute_with_plan(Graph, Array[@tensor.Tensor], ExecPlan, dtype? : @core.DType, segment_dtypes? : Array[@core.DType], timed? : Bool, strict? : Bool, backends? : Array[&Backend]) -> PlannedRun raise @core.TorchError
+
+pub fn graph_from_json(@json.Json) -> Graph raise @core.TorchError
+
+pub fn graph_from_json_string(String) -> Graph raise @core.TorchError
 
 pub fn plan(Graph, Array[&Backend]) -> ExecPlan raise @core.TorchError
 
@@ -58,6 +63,8 @@ pub fn Graph::prune(Self) -> Self raise @core.TorchError
 pub fn Graph::retarget(Self, Array[Array[Int32]]) -> Self raise @core.TorchError
 pub fn Graph::set_outputs(Self, Array[Int32]) -> Unit raise @core.TorchError
 pub fn Graph::size(Self) -> Int32
+pub fn Graph::to_json(Self, input_shapes~ : Array[Array[Int32]]) -> @json.Json raise @core.TorchError
+pub fn Graph::to_json_string(Self, input_shapes~ : Array[Array[Int32]]) -> String raise @core.TorchError
 pub fn Graph::topological_order(Self) -> Array[Int32]
 pub fn Graph::verify(Self, Array[Array[Int32]]) -> Array[Array[Int32]] raise @core.TorchError
 
@@ -111,6 +118,7 @@ pub fn OpKind::arity(Self) -> Int32
 pub fn OpKind::infer_shape(Self, Array[Array[Int32]], Array[Double]) -> Array[Int32] raise @core.TorchError
 pub fn OpKind::is_compute_heavy(Self) -> Bool
 pub fn OpKind::is_elementwise(Self) -> Bool
+pub fn OpKind::parse(String) -> Self raise @core.TorchError
 pub fn OpKind::to_str(Self) -> String
 
 pub struct PlannedRun {
