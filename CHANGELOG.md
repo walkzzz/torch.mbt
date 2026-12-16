@@ -14,6 +14,32 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.95]
+
+### 新增
+
+- `train.anchor(params)` / `ParameterAnchor`：把一组参数的当前值拍成扁平快照，`restore` 写回前先校验
+  形状（与 `BestWeights` 同一条形状红线），`matches` / `numel` 供调用方自查。训练是原地改参数、从不
+  回卷，任何「同一批权重上跑两次」的需求都得自己握住初值。
+- `train.sweep_rate(model, inputs, targets, rates, epochs~, ...)` / `RateSweep`：按给定顺序对每个学习率
+  跑一次 `fit_validated`，逐行记 `rate / epochs_run / train_loss / val_loss / val_accuracy`，并提供
+  `length` / `trial_at` / `best_index` / `best` / `best_rate` / `to_csv`。每次试跑开头都把初值写回，
+  所以行间的差别只有学习率这一个变量；全部跑完再把参数复原，模型交回时仍是起点的样子、且处于推理模式。
+  判优依据是验证损失（并列时保留先列出的学习率）。只对 SGD 扫速率的限制写进了文档：换 Adam 的扫描要
+  自己用 `anchor` + `restore` 组合。
+
+### 文档
+
+- `cmd/main` 新增 `pick the rate by trial` 演示：`[0.02, 0.2, 0.8, 2.0]` 各跑 40 轮（验证占比 1/4、
+  `patience=6`），实测 0.02 慢爬（val 0.540 / 40 轮）、0.2 最优（val 0.420 / 24 轮）、0.8 略差并提前停
+  （val 0.426 / 10 轮）、2.0 已经发散（val 0.533 / 准确率 0.75 / 9 轮），结论「最低验证损失在 0.2」。
+
+### 测试
+
+- 新增 3 条：两次扫描从同一初值出发结果逐位相同（证明复原生效）、胜者确为验证损失最低者且 CSV 保留
+  调用方顺序（`rate,epochs_run,train_loss,val_loss,val_accuracy` 表头 + 4 行）、空速率表被拒而单速率
+  仍是合法扫描（`best_index == 0`、`best_rate == 0.2`）。
+
 ## [0.1.94]
 
 ### 新增

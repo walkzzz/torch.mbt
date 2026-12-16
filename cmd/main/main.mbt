@@ -37,6 +37,7 @@ fn main {
   run_demo("held-out split", () => demo_heldout())
   run_demo("a budget that stops itself", () => demo_fit_early())
   run_demo("validation decides when to stop", () => demo_fit_validated())
+  run_demo("pick the rate by trial", () => demo_sweep_rate())
 }
 
 ///|
@@ -827,4 +828,54 @@ fn demo_fit_schedule() -> Unit raise {
   println(
     "  rows \{curve.length()}, loss \{curve.loss_at(0)} -> \{curve.loss_at(39)}",
   )
+}
+
+///|
+fn demo_sweep_rate() -> Unit raise {
+  let samples : Int32 = 96
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 7).to_double() / 8.0 - 0.375
+    let b = (i % 5).to_double() / 9.0 - 0.222
+    xs.push(a)
+    xs.push(b)
+    let mut label = if a + b > 0.0 { 1.0 } else { 0.0 }
+    if i % 11 == 0 {
+      label = 1.0 - label
+    }
+    ys.push(label)
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 16, seed=790),
+    @nn.ReLU::new(),
+    @nn.Linear::new(16, 2, seed=791),
+  ])
+  let rates : Array[Double] = [0.02, 0.2, 0.8, 2.0]
+  let sweep = @train.sweep_rate(
+    model,
+    inputs,
+    targets,
+    rates,
+    epochs=40,
+    every=4,
+    patience=6,
+    batch_size=8,
+    seed=1,
+  )
+  let rows = sweep
+    .to_csv()
+    .split("\n")
+    .map(fn(line) { line.to_owned() })
+    .collect()
+  println("  trial rows \{rows.length() - 1}: \{rows[0]}")
+  for i in 1..<rows.length() {
+    println("  \{rows[i]}")
+  }
+  match sweep.best_rate() {
+    Some(rate) => println("  lowest validation loss at rate \{rate}")
+    None => println("  no trial completed")
+  }
 }
