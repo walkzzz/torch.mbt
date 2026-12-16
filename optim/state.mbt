@@ -14,6 +14,70 @@
 let optimizer_format : String = "mtorch-optimizer/1"
 
 ///|
+/// Writes the per-parameter scales, omitting the field when every scale is one.
+///
+/// Omitting keeps an unscaled optimizer's payload byte-identical to what earlier
+/// versions wrote, so an old state file still loads; a scaled run, whose ratios
+/// are not recoverable from anywhere else, always carries them.
+fn set_lr_scale(obj : Map[String, @json.Json], scales : Array[Double]) -> Unit {
+  let mut scaled = false
+  for s in scales {
+    if s != 1.0 {
+      scaled = true
+    }
+  }
+  if !scaled {
+    return
+  }
+  let items : Array[@json.Json] = []
+  for s in scales {
+    items.push(@json.Json::number(s))
+  }
+  obj.set("lr_scale", @json.Json::array(items))
+}
+
+///|
+/// Checks a restored scale list against the live one, and refuses a payload that
+/// predates scales when the optimizer actually uses them.
+fn require_lr_scale(
+  obj : Map[String, @json.Json],
+  current : Array[Double],
+) -> Unit raise @core.TorchError {
+  match obj.get("lr_scale") {
+    None =>
+      // A payload without the field was written by a run where every scale was
+      // one; restoring it into a scaled optimizer would silently drop the
+      // ratios, which is exactly the state a resume must not lose.
+      for i, s in current {
+        if s != 1.0 {
+          raise @core.InvalidArgument(
+            "optimizer state predates lr_scale but this optimizer uses \{s} at index \{i}",
+          )
+        }
+      }
+    Some(@json.Json::Array(cells)) => {
+      if cells.length() != current.length() {
+        raise @core.InvalidArgument(
+          "optimizer state has \{cells.length()} lr_scale entries for \{current.length()} parameters",
+        )
+      }
+      for i, cell in cells {
+        if cell is Number(n, ..) {
+          if n != current[i] {
+            raise @core.InvalidArgument(
+              "optimizer state lr_scale[\{i}]=\{n} does not match this optimizer's \{current[i]}",
+            )
+          }
+        } else {
+          raise @core.IoError("optimizer state lr_scale holds a non-number")
+        }
+      }
+    }
+    Some(_) => raise @core.IoError("optimizer state lr_scale must be an array")
+  }
+}
+
+///|
 fn optimizer_object(
   kind : String,
   steps : Int32,
@@ -182,6 +246,7 @@ pub fn Adam::state_json(self : Adam) -> String {
   obj.set("eps", @json.Json::number(self.eps))
   obj.set("weight_decay", @json.Json::number(self.weight_decay))
   obj.set("m", buffers_json(self.m))
+  set_lr_scale(obj, self.lr_scale)
   obj.set("v", buffers_json(self.v))
   @json.Json::object(obj).stringify()
 }
@@ -198,6 +263,7 @@ pub fn Adam::load_state_json(
   require_kinds(state_string(obj, "kind"), kind)
   require_close(state_number(obj, "beta1"), self.beta1, "beta1")
   require_close(state_number(obj, "beta2"), self.beta2, "beta2")
+  require_lr_scale(obj, self.lr_scale)
   require_close(state_number(obj, "eps"), self.eps, "eps")
   require_close(
     state_number(obj, "weight_decay"),
@@ -233,6 +299,7 @@ pub fn SGD::state_json(self : SGD) -> String {
     @json.Json::string(if self.nesterov { "true" } else { "false" }),
   )
   obj.set("velocity", buffers_json(self.velocity))
+  set_lr_scale(obj, self.lr_scale)
   @json.Json::object(obj).stringify()
 }
 
@@ -245,6 +312,7 @@ pub fn SGD::load_state_json(
   let obj = state_object(payload)
   require_kinds(state_string(obj, "kind"), "sgd")
   require_close(state_number(obj, "momentum"), self.momentum, "momentum")
+  require_lr_scale(obj, self.lr_scale)
   require_close(
     state_number(obj, "weight_decay"),
     self.weight_decay,
@@ -260,6 +328,7 @@ pub fn SGD::load_state_json(
       "optimizer state was taken with nesterov=\{nesterov}",
     )
   }
+  require_lr_scale(obj, self.lr_scale)
   let velocity = state_buffers(obj, "velocity")
   check_buffer_layout(velocity, self.params, "velocity")
   let steps = state_number(obj, "steps")
@@ -290,6 +359,7 @@ pub fn RMSprop::state_json(self : RMSprop) -> String {
   obj.set("momentum", @json.Json::number(self.momentum))
   obj.set("square_avg", buffers_json(self.square_avg))
   obj.set("momentum_buffer", buffers_json(self.momentum_buffer))
+  set_lr_scale(obj, self.lr_scale)
   @json.Json::object(obj).stringify()
 }
 
