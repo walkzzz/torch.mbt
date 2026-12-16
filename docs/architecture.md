@@ -316,6 +316,22 @@ assignment = argmin_b best[N-1][b]
 权重用 `Tensor::to_json` 内嵌，因而继承校验和：手改数值会在 `deserialize` 阶段
 被拒，不会得到一个「能跑但算错」的模型。文档大小是结构加权重的总量（示例 MLP
 为 1.6 KB），换权重不必重写结构，反之亦然。
+
+### 5.10 训练产物如何离开模块
+
+`nn` 的层与 `Model` 的权重槽对参数布局的约定相反：`nn.Linear` 存 `[out, in]`
+（前向做 `x @ wᵀ`），IR 的 `Linear` 节点沿用 `ops.linear` 的口径存 `[in, out]`
+（前向做 `matmul(x, w)`）。两条路径各自内部自洽，边界只有一处，就在导出时：
+`examples/export.mbt` 用 `weight().transpose(0, 1)` 完成这一次转换，此后模块对象
+与它的参数都不再参与。
+
+这一步是导出唯一可能静默出错的地方——漏掉转置，形状在方阵下仍能相乘，包也能
+正常装载、正常返回，只是答案错了。因此验收不看损失曲线，只看两件事：重载后的
+`forward` 与训练时的模块输出逐位相同，且换一组训练步数（即换一组权重）后仍然
+逐位相同。前者覆盖布局，后者覆盖「包确实带着当次的权重」而不是某个缓存值。
+
+导出闭环也是首期验收里「CPU reference 后端 + 可交付产物」的最小证明：训练用
+eager 路径，服务用图上路径，两者之间的全部契约就是这份文档。
 ## 6. 数值一致性策略
 
 | dtype | rtol | atol | 用途 |
@@ -384,7 +400,7 @@ assignment = argmin_b best[N-1][b]
 | `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt`、`retarget_wbtest.mbt`、`prune_wbtest.mbt`、`audit_wbtest.mbt`、`serialize_wbtest.mbt`、`model_wbtest.mbt`、`einsum_wbtest.mbt` | 99 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 35 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错、`retarget` 按新 batch 重推声明形状且原图不变、新输入不匹配时报形状错、`reshape` 固定目标下元素数变化被拒、重定向后的图按计划执行结果与 eager 一致、不计时的耗时字段全为 0 且描述里无耗时列、定时运行与不计时逐位一致且整轮耗时不少于各段之和、单段 `matmul` 定时运行耗时非负且被整轮覆盖、剪枝删掉无输出依赖的节点并保持 id 连续/剪枝前后 `execute` 逐位一致/剪枝后计划仍可执行/隐式末节点输出形式下剪枝正确/原图不变且剪枝幂等/输出即输入时剪成零节点图、计划审计对规划器产物无问题/未知后端名与不支持算子各自报错/严格执行拒绝非法计划而宽松执行仍能跑/边界计数不一致被审计/严格执行缺后端列表被拒、BF16 执行落在 5e-2/5e-3 档内且相对误差不小于同图 F16（证明低精度确实生效）、同一张图分别规划到 `cpu-ref`、`wasm` 与两者混排时输出逐位相同（跨后端一致性、`select` 的三操作数广播与不可广播拒绝、`silu → select → dim-sum` 在图上的跨后端一致且无边界搬运）、图文档往返后 `describe()` 与执行结果逐位一致、文档带标签且自描述输入形状、属性往返后生效、声明形状与算子语义矛盾被拒、未知算子与错格式标签被拒、元数不足与缺字段被拒、`Graph::node` 对输入槽 id 报错、模型包往返后 `forward` 逐位一致、权重按槽位绑定（权重占 0 号槽、数据占 1 号槽时乘积仍正确）、权重形状与槽位不符被拒、重复槽位与错格式标签被拒、数据输入个数不符被拒、`Sdpa` 在 IR 里与 eager 核逐位一致（输出取 query 的 `[B,T,D]`）、特征宽度不符与 rank 不符被拒、`cpu-ref`/`wasm`/混排三种计划下注意力输出逐位一致且落在值行的凸组合区间内、注意力图文档往返后仍逐位一致（算子名反解覆盖新算子）、`TopKIndex` 与 eager `topk` 的下标逐项一致（含取最小）、输出保持 `i32` 不被精度舍入改写、k 越界被拒、`cpu-ref`/`wasm` 两种计划下下标逐位相同且 dtype 不变、`Einsum` 的 spec 编解码往返（含标量输出 `ij,ij->`）、五种畸形 spec 在编码期被拒、图上的收缩与 `einsum`/`matmul` 逐位一致、批量与外积/单侧归约的形状推断、共享标签维不一致与输出命名不存在的标签被拒、收缩图文档往返后逐位一致、`einsum` 在只有 `wasm` 时无后端可用、混排计划下被切到 `cpu-ref` 且结果与纯 `cpu-ref` 逐位相同 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
 | 内存 | `sysinfo`、`cmd/memcheck` | 无单测（平台 API 直读，native-only）；作为 13.3 内存峰值的数据来源 |
-| `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt`、`resume.mbt`、`binary.mbt` | 17 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒、二分类在可分的教师投影上从 ≤75% 训练到 ≥95% 且损失减半（断言真正下降而不只是数值一致）、更长的训练不会比更短的差 |
+| `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt`、`resume.mbt`、`binary.mbt`、`export.mbt` | 19 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒、二分类在可分的教师投影上从 ≤75% 训练到 ≥95% 且损失减半（断言真正下降而不只是数值一致）、更长的训练不会比更短的差、训练后的模型经模型包往返仍给出逐位相同的预测（布局跨 `[out,in]` / `[in,out]` 由导出端一次性对齐）、不同训练步数导出的是各自的权重 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 258/258 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 260/260 通过，`--release` 复测通过。

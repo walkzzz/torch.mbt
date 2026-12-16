@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 258/258 × native / wasm / wasm-gc / js
+moon test --target all            # 260/260 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -66,6 +66,15 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 - 三种规划的输出形状一致、数据**逐位相同**（最大绝对差为 0，不是"落在容差内"）。
 
 补充证据：`examples/graph_wbtest.mbt` 让同一 MLP 图在 3 段混排计划下执行，与 eager 结果差 < 1e-12。
+
+### 4.1 eager 训练与图上服务的等价性
+
+`examples/export_wbtest.mbt` 覆盖首期验收里「训练产物可交付」这一条：`Linear(4→8)→ReLU→Linear(8→2)`
+用 Adam 训练 60 步后，参数按 IR 的 `[in, out]` 布局导出为 `mtorch-model/1` 文档，重新装载再
+`forward`，与训练时模块自身的输出**逐位相同**（最大绝对差为 0）。
+
+同一测试再用 5 步与 40 步两组训练各导出一次，两次都逐位一致而权重不同，用以排除
+「包读的是缓存而不是当次参数」这一情形。
 
 ## 5. 发布
 
@@ -120,7 +129,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 258/258 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 260/260 × 4 目标 × debug/release |
 | 覆盖率 | `node scripts/check_coverage.mjs coverage-summary.txt --min=60` | 1710/2760 = 61.96%，`ok=true` |
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 29 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |

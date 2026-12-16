@@ -17,6 +17,7 @@ fn main {
   run_demo("shaping ops in the IR", () => demo_ir_ops())
   run_demo("graph export and reload", () => demo_export())
   run_demo("self-contained model bundle", () => demo_bundle())
+  run_demo("train, ship, serve", () => demo_train_export())
 }
 
 ///|
@@ -321,4 +322,16 @@ fn demo_bundle() -> Unit raise {
   )
   println("  before -> \{a.to_string()}")
   println("  after  -> \{b.to_string()} (identical=\{same})")
+}
+
+///|
+fn demo_train_export() -> Unit raise @core.TorchError {
+  let report = @examples.train_and_export(steps=60)
+  println(
+    "  loss \{report.initial_loss} -> \{report.final_loss} over 60 Adam steps",
+  )
+  let same = report.max_abs_diff == 0.0
+  println(
+    "  bundle \{report.bundle_length} bytes, \{report.weights} weights, predictions identical=\{same}",
+  )
 }
