@@ -8,16 +8,44 @@
 /// third. Shape inference cannot catch it either: the graph is well formed, the
 /// failure is at execution. So the rule is: adding an `OpKind` means adding a
 /// case here.
+/// Shape inference, the declared shape and the shape a kernel actually produces
+/// are three separate statements about the same node, and only agreement makes
+/// them right. Every case below goes through this check, so a case whose
+/// hand-written shape has drifted from the operator's rule fails here instead of
+/// asserting on an output that merely has the right rank.
+fn agree(
+  op : OpKind,
+  declared : Array[Int32],
+  inferred : Array[Int32],
+  produced : @tensor.Tensor,
+) -> Unit raise {
+  let tag = op.to_str()
+  let derived = @core.shape_to_str(inferred)
+  // Asserted through `assert_eq` so the failure message names both sides.
+  assert_eq("\{tag} \{derived}", "\{tag} \{@core.shape_to_str(declared)}")
+  assert_eq("\{tag} \{derived}", "\{tag} \{@core.shape_to_str(produced.shape)}")
+  let mut expected = 1
+  for d in inferred {
+    expected = expected * d
+  }
+  assert_eq("\{tag} \{expected}", "\{tag} \{produced.numel()}")
+}
+
+///|
 fn run_single(
   op : OpKind,
   x : @tensor.Tensor,
   shape : Array[Int32],
   attrs~ : Array[Double] = [],
-) -> @tensor.Tensor raise @core.TorchError {
+) -> @tensor.Tensor raise {
+  let inferred = op.infer_shape([x.shape], attrs)
   let g = Graph::new(1)
   let id = g.add_node(op, [0], shape, attrs~)
   g.set_outputs([id])
+  // The graph must also survive the same verification a loaded document does.
+  ignore(g.verify([x.shape]))
   let out = execute(g, [x])
+  agree(op, shape, inferred, out[0])
   out[0]
 }
 
@@ -28,7 +56,12 @@ fn run_multi(
   inputs : Array[@tensor.Tensor],
   shape : Array[Int32],
   attrs~ : Array[Double] = [],
-) -> @tensor.Tensor raise @core.TorchError {
+) -> @tensor.Tensor raise {
+  let shapes : Array[Array[Int32]] = []
+  for t in inputs {
+    shapes.push(t.shape)
+  }
+  let inferred = op.infer_shape(shapes, attrs)
   let g = Graph::new(inputs.length())
   let ids : Array[Int32] = []
   for i in 0..<inputs.length() {
@@ -36,7 +69,9 @@ fn run_multi(
   }
   let id = g.add_node(op, ids, shape, attrs~)
   g.set_outputs([id])
+  ignore(g.verify(shapes))
   let out = execute(g, inputs)
+  agree(op, shape, inferred, out[0])
   out[0]
 }
 
