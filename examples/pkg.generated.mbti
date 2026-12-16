@@ -17,6 +17,8 @@ pub fn cnn_training(epochs? : Int32) -> CnnTrainReport raise @core.TorchError
 
 pub fn finetune_lr_scale(steps? : Int32) -> FinetuneReport raise @core.TorchError
 
+pub fn heldout_split(epochs? : Int32) -> HeldOutReport raise @core.TorchError
+
 pub fn minibatch_training(epochs? : Int32, samples? : Int32, batch_size? : Int32) -> MinibatchReport raise @core.TorchError
 
 pub fn mlp_graph(Int32, Int32, Int32, Int32) -> @ir.Graph raise @core.TorchError
@@ -131,6 +133,21 @@ pub fn FinetuneReport::scaled_head_delta(Self) -> Double
 pub fn FinetuneReport::scaled_trunk_delta(Self) -> Double
 pub fn FinetuneReport::steps(Self) -> Int32
 pub fn FinetuneReport::uniform_trunk_delta(Self) -> Double
+
+pub struct HeldOutReport {
+  train_accuracy : Double
+  heldout_accuracy : Double
+  train_loss : Double
+  heldout_loss : Double
+  train_samples : Int32
+  heldout_samples : Int32
+}
+pub fn HeldOutReport::heldout_accuracy(Self) -> Double
+pub fn HeldOutReport::heldout_loss(Self) -> Double
+pub fn HeldOutReport::heldout_samples(Self) -> Int32
+pub fn HeldOutReport::train_accuracy(Self) -> Double
+pub fn HeldOutReport::train_loss(Self) -> Double
+pub fn HeldOutReport::train_samples(Self) -> Int32
 
 pub struct MinibatchReport {
   epochs : Int32

@@ -33,6 +33,7 @@ fn main {
   run_demo("one-call epoch loop", () => demo_train_epoch())
   run_demo("fit a curve in one call", () => demo_fit())
   run_demo("measure in eval mode", () => demo_evaluate())
+  run_demo("held-out split", () => demo_heldout())
 }
 
 ///|
@@ -668,4 +669,16 @@ fn demo_evaluate() -> Unit raise {
   println(
     "  eval mode: loss \{report.loss()}, accuracy \{report.accuracy()} over \{report.samples()} samples in \{report.batches()} batches",
   )
+}
+
+///|
+fn demo_heldout() -> Unit raise {
+  let r = @examples.heldout_split()
+  println(
+    "  \{r.train_samples()} train / \{r.heldout_samples()} held out, 12% labels flipped",
+  )
+  println(
+    "  accuracy: train \{r.train_accuracy()} vs held out \{r.heldout_accuracy()}",
+  )
+  println("  loss: train \{r.train_loss()} vs held out \{r.heldout_loss()}")
 }
