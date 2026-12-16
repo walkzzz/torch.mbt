@@ -25,6 +25,8 @@ pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epoch
 
 pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History, schedule? : &@optim.LrSchedule) -> EarlyFitReport raise @core.TorchError
 
+pub fn fit_plateau(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, base_rate~ : Double, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32, batch_size? : Int32, drop_last? : Bool, seed? : Int32) -> PlateauFitReport raise @core.TorchError
+
 pub fn fit_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, restore_best? : Bool, schedule? : &@optim.LrSchedule) -> ValidatedFitReport raise @core.TorchError
 
 pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
@@ -157,6 +159,23 @@ pub struct ParameterAnchor {
 pub fn ParameterAnchor::matches(Self, Array[@tensor.Tensor]) -> Bool
 pub fn ParameterAnchor::numel(Self) -> Int32
 pub fn ParameterAnchor::restore(Self, Array[@tensor.Tensor]) -> Unit raise @core.TorchError
+
+pub struct PlateauFitReport {
+  history : History
+  rates : Array[Double]
+  epochs_run : Int32
+  reductions : Int32
+  final_rate : Double
+  best_loss : Double
+}
+pub fn PlateauFitReport::best_loss(Self) -> Double
+pub fn PlateauFitReport::epochs_run(Self) -> Int32
+pub fn PlateauFitReport::final_rate(Self) -> Double
+pub fn PlateauFitReport::history(Self) -> History
+pub fn PlateauFitReport::rate_at(Self, Int32) -> Double raise @core.TorchError
+pub fn PlateauFitReport::rates(Self) -> Int32
+pub fn PlateauFitReport::reductions(Self) -> Int32
+pub fn PlateauFitReport::to_csv(Self) -> String raise @core.TorchError
 
 pub struct RateSweep {
   trials : Array[RateTrial]

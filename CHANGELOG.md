@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.96]
+
+### 新增
+
+- `train.fit_plateau(...)` / `PlateauFitReport`：由损失曲线决定学习率的训练驱动。`LrSchedule` 回答
+  「第 12 步该用多大速率」，前提是总步数已知；总步数未知时这个前提不成立——余弦曲线铺在 40 轮上会
+  截断 12 轮就收敛的跑法，也会拖长本该跑 80 轮的跑法。`fit_plateau` 用 `ReduceLROnPlateau` 盯训练损失，
+  一旦不再改进就降速，是把两半接起来的那个循环，指标驱动不必再手写。参数：`base_rate~`（覆盖优化器
+  当前速率，保证报表里的速率就是真正跑的速率）、`factor~`、`patience~`、`min_lr~`、`cooldown~`、
+  `drop_last~`、`seed?`。
+- `PlateauFitReport`：`history` / `epochs_run` / `reductions` / `final_rate` / `best_loss` /
+  `rates` / `rate_at` / `to_csv`（表头 `epoch,loss,accuracy,rate`——速率紧挨它反应的那个损失）。
+  语义上「第 k 轮产生证据、第 k+1 轮才换速率」，所以 `final_rate` 可能是还没生效的下一次降速。
+
+### 文档
+
+- `cmd/main` 新增 `a plateau that lowers the rate` 演示：`base_rate=0.8`、`factor=0.5`、`patience=1`
+  跑 40 轮，速率阶梯 0.8 → 0.4 → 0.2 → … → 0.0015625（10 次降速），准确率 0.90625，最好损失 0.3659。
+
+### 测试
+
+- 新增 3 条：用「零权重 + 每行同值 + 标签均衡」制造梯度精确为零的停摆（损失恒为 `ln 2`），断言第 2 轮
+  的证据让第 3 轮改用 0.2、第 4 轮的降速仍待生效（`final_rate=0.1`）、优化器最终持有 0.1；表格 4 列
+  5 行且速率列随轮次下降；0 轮是合法空报表，负轮数与 `base_rate=0.0` 被拒。
+
 ## [0.1.95]
 
 ### 新增

@@ -38,6 +38,7 @@ fn main {
   run_demo("a budget that stops itself", () => demo_fit_early())
   run_demo("validation decides when to stop", () => demo_fit_validated())
   run_demo("pick the rate by trial", () => demo_sweep_rate())
+  run_demo("a plateau that lowers the rate", () => demo_fit_plateau())
 }
 
 ///|
@@ -878,4 +879,54 @@ fn demo_sweep_rate() -> Unit raise {
     Some(rate) => println("  lowest validation loss at rate \{rate}")
     None => println("  no trial completed")
   }
+}
+
+///|
+fn demo_fit_plateau() -> Unit raise {
+  let samples : Int32 = 96
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 7).to_double() / 8.0 - 0.375
+    let b = (i % 5).to_double() / 9.0 - 0.222
+    xs.push(a)
+    xs.push(b)
+    let mut label = if a + b > 0.0 { 1.0 } else { 0.0 }
+    if i % 11 == 0 {
+      label = 1.0 - label
+    }
+    ys.push(label)
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 16, seed=795),
+    @nn.ReLU::new(),
+    @nn.Linear::new(16, 2, seed=796),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.8)
+  let report = @train.fit_plateau(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    epochs=40,
+    base_rate=0.8,
+    factor=0.5,
+    patience=1,
+    batch_size=8,
+    seed=1,
+  )
+  let rows = report
+    .to_csv()
+    .split("\n")
+    .map(fn(line) { line.to_owned() })
+    .collect()
+  println("  \{rows[0]}")
+  for i in 1..<rows.length() {
+    println("  \{rows[i]}")
+  }
+  println(
+    "  rate reductions \{report.reductions()}, next rate \{report.final_rate()}, best loss \{report.best_loss()}",
+  )
 }
