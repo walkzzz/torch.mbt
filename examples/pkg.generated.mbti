@@ -13,6 +13,8 @@ pub fn cnn_backend_parity(seed? : Int32) -> ParityReport raise @core.TorchError
 
 pub fn cnn_logits(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
+pub fn cnn_training(epochs? : Int32) -> CnnTrainReport raise @core.TorchError
+
 pub fn minibatch_training(epochs? : Int32, samples? : Int32, batch_size? : Int32) -> MinibatchReport raise @core.TorchError
 
 pub fn mlp_graph(Int32, Int32, Int32, Int32) -> @ir.Graph raise @core.TorchError
@@ -56,6 +58,21 @@ pub fn BinaryReport::final_loss(Self) -> Double
 pub fn BinaryReport::initial_accuracy(Self) -> Double
 pub fn BinaryReport::initial_loss(Self) -> Double
 pub fn BinaryReport::steps(Self) -> Int32
+
+pub struct CnnTrainReport {
+  epochs : Int32
+  samples : Int32
+  loss_start : Double
+  loss_end : Double
+  accuracy_start : Double
+  accuracy_end : Double
+}
+pub fn CnnTrainReport::accuracy_end(Self) -> Double
+pub fn CnnTrainReport::accuracy_start(Self) -> Double
+pub fn CnnTrainReport::epochs(Self) -> Int32
+pub fn CnnTrainReport::loss_end(Self) -> Double
+pub fn CnnTrainReport::loss_start(Self) -> Double
+pub fn CnnTrainReport::samples(Self) -> Int32
 
 pub struct ExportReport {
   initial_loss : Double

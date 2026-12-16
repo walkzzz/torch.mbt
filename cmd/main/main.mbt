@@ -25,6 +25,7 @@ fn main {
   run_demo("quickstart", () => demo_quickstart())
   run_demo("epoch batching", () => demo_batching())
   run_demo("shuffled minibatch training", () => demo_minibatch())
+  run_demo("cnn training", () => demo_cnn_train())
   run_demo("gradient check", () => demo_gradcheck())
 }
 
@@ -446,4 +447,12 @@ fn demo_minibatch() -> Unit raise {
     "  loss \{r.loss_start()} -> \{r.loss_end()}, accuracy \{r.accuracy_start()} -> \{r.accuracy_end()}",
   )
   println("  epochs with a different first batch: \{r.order_advances()}")
+}
+
+///|
+fn demo_cnn_train() -> Unit raise {
+  let r = @examples.cnn_training()
+  println(
+    "  64 images, \{r.epochs()} epochs: loss \{r.loss_start()} -> \{r.loss_end()}, accuracy \{r.accuracy_start()} -> \{r.accuracy_end()}",
+  )
 }
