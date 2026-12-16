@@ -21,6 +21,8 @@ pub fn evaluate(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32
 
 pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History) -> History raise @core.TorchError
 
+pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History) -> EarlyFitReport raise @core.TorchError
+
 pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
 
 pub fn load_history(String) -> History raise @core.TorchError
@@ -57,6 +59,21 @@ pub fn BestWeights::new() -> Self
 pub fn BestWeights::restore(Self, Array[@tensor.Tensor]) -> Unit raise @core.TorchError
 pub fn BestWeights::seen(Self) -> Int32
 pub fn BestWeights::update(Self, Double, Array[@tensor.Tensor]) -> Bool
+
+pub struct EarlyFitReport {
+  history : History
+  epochs_run : Int32
+  stopped : Bool
+  best_loss : Double
+  best_epoch : Int32
+  restored : Bool
+}
+pub fn EarlyFitReport::best_epoch(Self) -> Int32
+pub fn EarlyFitReport::best_loss(Self) -> Double
+pub fn EarlyFitReport::epochs_run(Self) -> Int32
+pub fn EarlyFitReport::history(Self) -> History
+pub fn EarlyFitReport::restored(Self) -> Bool
+pub fn EarlyFitReport::stopped(Self) -> Bool
 
 pub struct EarlyStopping {
   patience : Int32

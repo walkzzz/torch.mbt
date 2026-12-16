@@ -14,6 +14,29 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.90]
+
+### 新增
+
+- `train.fit_early(model, optimizer, inputs, targets, epochs~, patience~, min_delta~,
+  batch_size~, seed?, drop_last~, restore_best~, history?)`：带预算的 fit。跑满 `epochs` 或连续
+  `patience` 轮没有超过 `min_delta` 的改进即停，返回 `EarlyFitReport`（曲线 / 实际轮数 / 是否早停 /
+  最优 loss / 最优轮 / 是否回滚）。默认把最优快照写回参数——跑过最优点之后继续下去只会让模型变差；
+  想要「末轮权重 + 只是想早点停」的调用方传 `restore_best=false`，用 `restored()` 判断是否发生回滚。
+- 一个刻意的分工：`EarlyStopping` 判停（受 `min_delta` 约束），`BestWeights` 留最优（不受约束）。
+  于是「停」和「取哪一轮」是两个独立决定，测试里用巨大的 `min_delta` 把两者分开验证。
+
+### 文档
+
+- `cmd/main` 新增 `a budget that stops itself` 演示：64 样本、批 8、`patience=6`、`min_delta=1e-4`，
+  实测 109/200 轮停住、最优轮 102（loss 0.404）、loss 0.741 → 0.404、权重已回滚。
+
+### 测试
+
+- 新增 4 条：`min_delta` 大到无人能改进时恰好在 `patience+1` 轮停住且曲线只有这些行、最优轮仍取真实最低点；
+  预算未用完时跑满 12 轮且 `stopped=false`；`restore_best=false` 时不回滚并如实报告；
+  `epochs=0` 为空跑、`patience=0` 报错。
+
 ## [0.1.89]
 
 ### 新增

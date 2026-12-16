@@ -34,6 +34,7 @@ fn main {
   run_demo("fit a curve in one call", () => demo_fit())
   run_demo("measure in eval mode", () => demo_evaluate())
   run_demo("held-out split", () => demo_heldout())
+  run_demo("a budget that stops itself", () => demo_fit_early())
 }
 
 ///|
@@ -681,4 +682,49 @@ fn demo_heldout() -> Unit raise {
     "  accuracy: train \{r.train_accuracy()} vs held out \{r.heldout_accuracy()}",
   )
   println("  loss: train \{r.train_loss()} vs held out \{r.heldout_loss()}")
+}
+
+///|
+fn demo_fit_early() -> Unit raise {
+  let samples : Int32 = 64
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 7).to_double() / 8.0 - 0.375
+    let b = (i % 5).to_double() / 9.0 - 0.222
+    xs.push(a)
+    xs.push(b)
+    let mut label = if a + b > 0.0 { 1.0 } else { 0.0 }
+    if i % 11 == 0 {
+      label = 1.0 - label
+    }
+    ys.push(label)
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 8, seed=760),
+    @nn.ReLU::new(),
+    @nn.Linear::new(8, 2, seed=761),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.05)
+  let report = @train.fit_early(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    epochs=200,
+    patience=6,
+    min_delta=1.0e-4,
+    batch_size=8,
+    seed=5,
+  )
+  println(
+    "  ran \{report.epochs_run()}/200 epochs, stopped early: \{report.stopped()}",
+  )
+  println(
+    "  best epoch \{report.best_epoch()} at loss \{report.best_loss()}, weights restored: \{report.restored()}",
+  )
+  let first = report.history().loss_at(0)
+  println("  loss \{first} -> best \{report.best_loss()}")
 }
