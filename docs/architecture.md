@@ -493,4 +493,4 @@ optimizer is sgd`），而不是模糊的形状错误。`optim.OptimizerState` t
 | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt`、`resume.mbt`、`binary.mbt`、`export.mbt` | 19 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒、二分类在可分的教师投影上从 ≤75% 训练到 ≥95% 且损失减半（断言真正下降而不只是数值一致）、更长的训练不会比更短的差、训练后的模型经模型包往返仍给出逐位相同的预测（布局跨 `[out,in]` / `[in,out]` 由导出端一次性对齐）、不同训练步数导出的是各自的权重 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 515/515 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 517/517 通过，`--release` 复测通过。
