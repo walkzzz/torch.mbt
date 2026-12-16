@@ -98,6 +98,29 @@ pub fn RMSprop::step(Self) -> Unit
 pub fn RMSprop::zero_grad(Self) -> Unit
 pub impl OptimizerState for RMSprop
 
+pub struct ReduceLROnPlateau {
+  base : Double
+  factor : Double
+  patience : Int32
+  min_lr : Double
+  cooldown : Int32
+  mut current : Double
+  mut best : Double
+  mut bad : Int32
+  mut cooldown_left : Int32
+  mut seen : Int32
+  mut reductions : Int32
+}
+pub fn ReduceLROnPlateau::bad_epochs(Self) -> Int32
+pub fn ReduceLROnPlateau::base_lr(Self) -> Double
+pub fn ReduceLROnPlateau::best_metric(Self) -> Double
+pub fn ReduceLROnPlateau::lr(Self) -> Double
+pub fn ReduceLROnPlateau::new(Double, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32) -> Self raise @core.TorchError
+pub fn ReduceLROnPlateau::observe(Self, Double) -> Double
+pub fn ReduceLROnPlateau::reductions(Self) -> Int32
+pub fn ReduceLROnPlateau::reset(Self) -> Unit
+pub fn ReduceLROnPlateau::seen(Self) -> Int32
+
 pub struct SGD {
   params : Array[@tensor.Tensor]
   mut lr : Double
