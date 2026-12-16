@@ -125,6 +125,7 @@ pub fn fit_validated(
   min_delta~ : Double = 0.0,
   batch_size~ : Int32 = 32,
   seed? : Int32,
+  drop_last~ : Bool = false,
   restore_best~ : Bool = true,
   schedule? : &@optim.LrSchedule,
   clip_norm~ : Double = 0.0,
@@ -189,6 +190,7 @@ pub fn fit_validated(
         train_y,
         batch_size~,
         seed=base + index,
+        drop_last~,
         epoch=index,
         clip_norm~,
       )
@@ -199,13 +201,14 @@ pub fn fit_validated(
         train_x,
         train_y,
         batch_size~,
+        drop_last~,
         epoch=index,
         clip_norm~,
       )
     }
     ignore(curve.append(loss=report.loss(), metric=report.accuracy()))
     model.set_training(false)
-    let val = evaluate(model, val_x, val_y, batch_size~)
+    let val = evaluate(model, val_x, val_y, batch_size~, drop_last~)
     model.set_training(true)
     val_losses.push(val.loss())
     ignore(keeper.update(val.loss(), params))
@@ -222,8 +225,8 @@ pub fn fit_validated(
     false
   }
   model.set_training(false)
-  let train = evaluate(model, train_x, train_y, batch_size~)
-  let val = evaluate(model, val_x, val_y, batch_size~)
+  let train = evaluate(model, train_x, train_y, batch_size~, drop_last~)
+  let val = evaluate(model, val_x, val_y, batch_size~, drop_last~)
   {
     history: curve,
     val_losses,

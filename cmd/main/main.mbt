@@ -43,6 +43,7 @@ fn main {
   run_demo("clipping inside the loop", () => demo_clip())
   run_demo("what the model confuses", () => demo_confusion())
   run_demo("a line fitted by regression", () => demo_regression())
+  run_demo("top-5 next to top-1", () => demo_topk())
 }
 
 ///|
@@ -1154,5 +1155,53 @@ fn demo_regression() -> Unit raise {
   // cannot beat "always predict the mean" lands at or below 0 rather than at 0.5.
   println(
     "  r2 of 1 would mean the residuals are gone; 0 means the mean was as good",
+  )
+}
+
+///|
+/// A ten-class model is never judged by top-1 alone: putting the right class second
+/// out of ten is a different failure from putting it last, and top-5 is the number
+/// that separates the two.
+fn demo_topk() -> Unit raise {
+  let samples : Int32 = 200
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let label = i % 10
+    // The features encode only the label's parity, so five classes share every
+    // input pattern: top-1 cannot beat one in five, while top-5 can be perfect.
+    for f in 0..<4 {
+      let hot = if f == label % 2 { 1.0 } else { 0.0 }
+      xs.push(hot)
+    }
+    ys.push(label.to_double())
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 4])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(4, 32, seed=980),
+    @nn.ReLU::new(),
+    @nn.Linear::new(32, 10, seed=981),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.3)
+  ignore(
+    @train.fit(
+      model,
+      optimizer,
+      inputs,
+      targets,
+      epochs=30,
+      batch_size=32,
+      seed=5,
+    ),
+  )
+  model.set_training(false)
+  let logits = model.forward(inputs)
+  let top1 = @train.top_k_accuracy_of_logits(logits, targets, k=1)
+  let top5 = @train.top_k_accuracy_of_logits(logits, targets, k=5)
+  println("  top-1 \{top1}, top-5 \{top5}")
+  let ranked = @train.row_topk(logits, k=3)
+  println(
+    "  first row ranks \{ranked[0][0]}, \{ranked[0][1]}, \{ranked[0][2]}; target \{targets.data[0].to_int()}",
   )
 }

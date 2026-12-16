@@ -33,7 +33,7 @@ pub fn fit_plateau(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tenso
 
 pub fn fit_regression(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
 
-pub fn fit_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> ValidatedFitReport raise @core.TorchError
+pub fn fit_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> ValidatedFitReport raise @core.TorchError
 
 pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
 
@@ -47,11 +47,17 @@ pub fn resume_run(&@nn.Module, &@optim.OptimizerState, String, schedule? : @opti
 
 pub fn row_argmax(@tensor.Tensor) -> Array[Int32] raise @core.TorchError
 
+pub fn row_topk(@tensor.Tensor, k~ : Int32) -> Array[Array[Int32]] raise @core.TorchError
+
 pub fn save(&@nn.Module, &@optim.OptimizerState, step~ : Int32, epoch~ : Int32, lr~ : Double, history? : History, plateau? : @optim.ReduceLROnPlateau) -> String raise @core.TorchError
 
 pub fn shuffled_indices(Int32, seed? : Int32) -> Array[Int32] raise @core.TorchError
 
 pub fn sweep_rate(&@nn.Module, @tensor.Tensor, @tensor.Tensor, Array[Double], epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32) -> RateSweep raise @core.TorchError
+
+pub fn top_k_accuracy(Array[Array[Int32]], @tensor.Tensor) -> Double raise @core.TorchError
+
+pub fn top_k_accuracy_of_logits(@tensor.Tensor, @tensor.Tensor, k? : Int32) -> Double raise @core.TorchError
 
 pub fn train_epoch(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> EpochReport raise @core.TorchError
 
