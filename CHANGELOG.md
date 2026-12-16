@@ -14,6 +14,21 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.71]
+
+### 新增
+
+- 示例 `examples.training_curve`（`CurveReport` + `cmd/main` 的 `training curve and best weights`
+  demo）：把 `History`、`BestWeights`、`EarlyStopping` 放进同一个循环，余弦退火到 0 使曲线
+  在尾段必然变平。实测 40 轮里第 35 轮早停、最优轮 34、回滚后 loss 与 `best_loss` 逐位相等、
+  CSV 行为 35+1。
+
+### 修复
+
+- 快照必须取在「测到该 loss 的那一刻」：示例初版把 `BestWeights.update` 放在 `step()` 之后，
+  记下的是下一步的权重，回滚后复算与 `best_loss` 不等。测试以「回滚后 loss 必须逐位等于
+  `best_loss`」锁住这个顺序。
+
 ## [0.1.70]
 
 ### 新增

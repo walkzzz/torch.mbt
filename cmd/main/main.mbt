@@ -16,6 +16,7 @@ fn main {
   run_demo("backend planning", () => demo_backend_plan())
   run_demo("cnn backend parity", () => demo_parity())
   run_demo("fine-tune with a slower trunk", () => demo_finetune())
+  run_demo("training curve and best weights", () => demo_curve())
   run_demo("graph optimization", () => demo_graph_optimize())
   run_demo("binary classification", () => demo_binary())
   run_demo("interrupted training run", () => demo_resume())
@@ -455,6 +456,20 @@ fn demo_cnn_train() -> Unit raise {
   let r = @examples.cnn_training()
   println(
     "  64 images, \{r.epochs()} epochs: loss \{r.loss_start()} -> \{r.loss_end()}, accuracy \{r.accuracy_start()} -> \{r.accuracy_end()}",
+  )
+}
+
+///|
+fn demo_curve() -> Unit raise {
+  let r = @examples.training_curve()
+  println(
+    "  \{r.epochs_run()}/\{r.planned_epochs()} epochs, stopped early: \{r.stopped_early()}",
+  )
+  println(
+    "  loss \{r.initial_loss()} -> \{r.final_loss()}, best \{r.best_loss()} at epoch \{r.best_epoch()}",
+  )
+  println(
+    "  restored loss \{r.restored_loss()}, accuracy \{r.accuracy_restored()}, csv rows \{r.csv_rows()}",
   )
 }
 

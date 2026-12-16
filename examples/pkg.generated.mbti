@@ -43,6 +43,8 @@ pub fn train_mlp_warmup(steps? : Int32, warmup? : Int32, batch_size? : Int32, lr
 
 pub fn train_sequence_classifier(steps? : Int32, report? : Bool) -> (Double, Double) raise @core.TorchError
 
+pub fn training_curve(epochs? : Int32, patience? : Int32, lr? : Double) -> CurveReport raise @core.TorchError
+
 pub fn training_state_roundtrip(steps? : Int32, resumed_at? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainingStateReport raise @core.TorchError
 
 // Errors
@@ -75,6 +77,33 @@ pub fn CnnTrainReport::epochs(Self) -> Int32
 pub fn CnnTrainReport::loss_end(Self) -> Double
 pub fn CnnTrainReport::loss_start(Self) -> Double
 pub fn CnnTrainReport::samples(Self) -> Int32
+
+pub struct CurveReport {
+  planned_epochs : Int32
+  epochs_run : Int32
+  initial_loss : Double
+  final_loss : Double
+  best_loss : Double
+  best_epoch : Int32
+  restored_loss : Double
+  improvements : Int32
+  tail_mean : Double
+  csv_rows : Int32
+  accuracy_restored : Double
+  stopped_early : Bool
+}
+pub fn CurveReport::accuracy_restored(Self) -> Double
+pub fn CurveReport::best_epoch(Self) -> Int32
+pub fn CurveReport::best_loss(Self) -> Double
+pub fn CurveReport::csv_rows(Self) -> Int32
+pub fn CurveReport::epochs_run(Self) -> Int32
+pub fn CurveReport::final_loss(Self) -> Double
+pub fn CurveReport::improvements(Self) -> Int32
+pub fn CurveReport::initial_loss(Self) -> Double
+pub fn CurveReport::planned_epochs(Self) -> Int32
+pub fn CurveReport::restored_loss(Self) -> Double
+pub fn CurveReport::stopped_early(Self) -> Bool
+pub fn CurveReport::tail_mean(Self) -> Double
 
 pub struct ExportReport {
   initial_loss : Double
