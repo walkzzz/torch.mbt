@@ -12,7 +12,7 @@ pub fn is_grad_enabled() -> Bool
 
 pub fn max_relative_error(Array[Double], Array[Double]) -> Double raise TorchError
 
-pub fn[T] no_grad(() -> T raise) -> T raise
+pub fn[T, E : Error] no_grad(() -> T raise E) -> T raise E
 
 pub fn numel(Array[Int32]) -> Int32 raise TorchError
 

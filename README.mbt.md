@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.87`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 466/466 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.88`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 470/470 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.87`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.88`）：
 
 ```
-moon add walkzzz/torch@0.1.87
+moon add walkzzz/torch@0.1.88
 ```
 
 
@@ -88,7 +88,7 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 | `ir` | `Graph/Node/OpKind`、`OpKind::infer_shape`/`Graph::verify`（静态形状推断与校验）、`Backend` trait、`CpuRefBackend`、`WasmBackend`、`plan`/`plan_with`（含切换代价的 DP 规划）、`execute`、`execute_with_plan`（按计划分段执行、按段指定精度、搬运边界值并给出段级统计，可选 `timed` 段级耗时）、`Graph::retarget`（按新输入形状重推声明形状，供多 batch 复用同一图）、`Graph::prune`/`Graph::dead_node_count`（死节点消除）、`ExecPlan::audit`/`is_executable`（计划可执行性审计，`execute_with_plan` 的 `strict` 模式据此拒绝非法计划）、`Graph::to_json`/`to_json_string`（导出带 `mtorch-graph/2` 标签的图文档，节点可带 `text` 符号属性，输入形状与节点声明形状一并写入）、`graph_from_json`/`graph_from_json_string`（重载时重跑形状推断并自校验，兼容读入 `mtorch-graph/1`，损坏文档直接拒绝）、`OpKind::parse`（文档算子名反解）、`Model::new`/`Model::forward`/`Model::to_json_string`/`model_from_json_string`（把图与权重打成单个 `mtorch-model/1` 文档：权重按输入槽绑定、`forward` 只收数据输入，装载时校验槽位唯一、权重形状与槽位一致） |
 | `numerics` | `fast_ln`、`fast_exp`/`approx_exp`、`fast_tanh`、`fast_pow`、`sin_turns`/`cos_turns`（快速超越函数；`ops` 按目标挑选 `exp`/`tanh`/`pow` 核，`pow` 另折 `x^2`/`x^3`/`x^0.5`） |
 | `gradcheck` | `check`（解析梯度 vs 中心差分，返回 `GradCheckReport{checked, max_abs_error, max_rel_error, ok}`）、`assert_ok`（失败即抛）、`numerical_grad`、`self_check`（对 tanh/sigmoid/silu/mul/mse 一组定点样本逐算子出报告，可对任一目标自检）、`check_vjp`（张量输出算子用调用方给的余切做全收缩校验，形状不符即报错）、`check_module` / `assert_module_check`（对已建模块逐参数张量做中心差分：每个元素 ±eps 重算 loss，与 `backward` 累积值比较，行名带张量下标与形状；要求 loss 标量、参数 `requires_grad`，退出时清空 `grad`）、`ops_check` / `assert_ops_check`（另 20 个算子：matmul/linear/conv2d/relu/leaky_relu/gelu/softmax/log_softmax/layer_norm/batch_norm/mean_dim/exp/log/sqrt/pow/div/cross_entropy/bce_with_logits/attention/embedding，逐行返回 `OpCheck{name, report, note}`，某行抛错只让该行失败） |
-| `train` | `save`（模块参数 + 优化器状态 + `step`/`epoch`/`lr` 打成单个 `mtorch-training/1` 文档，可选一并嵌入 `History` 曲线与 `ReduceLROnPlateau` 状态）、`load`（就地恢复参数与优化器状态，参数个数不符先拒）、`peek`（只读元数据，用来决定要不要续训）、`resume_run`（一次调用完成 `load` + 调度器 + 曲线的恢复，缺段即报错；曲线先清空再逐行写回）、`load_history`（从同一文档取回曲线；文档没记曲线即报错，而不是给空记录）、`load_plateau`（就地恢复调度器，文档没记调度器即报错且不改对象）、`row_argmax`/`accuracy`/`accuracy_of_logits`、`EarlyStopping`（`patience`/`min_delta`，首轮作基线、新最优清零计数、已停则持续返回停）、`BestWeights`（按最优损失快照参数并可回滚，`best_epoch` 可追溯；快照与参数数量/元素数不符即拒绝）（按行分类指标，`ops.argmax` 是全局归约，batch 上不可用）、`shuffled_indices`/`epoch_batches`/`batches_per_epoch`（按种子的 Fisher-Yates 置换与分桶，`drop_last` 可控；整数 LCG，四个后端结果逐位相同）、`fit`（一次调用跑完 N 轮并把每轮 loss/准确率写进 `History`，种子随行号推进、行号恒等于 epoch）、`train_epoch`（一个 epoch 的完整训练循环：按批切数据、清梯度、前向、交叉熵、反向、优化器走一步，返回 `EpochReport` 的批数/样本数/加权 loss/行准确率）、`TrainingState`、`History`（逐轮 loss/metric 追加记录，行号即 epoch；给出最优轮、改进次数、尾窗均值与 CSV 导出，非有限值在入口即拒）、`History::to_json_string`/`from_json_string`（`mtorch-history/1`，每行带自身 epoch，装载时行号必须对齐）；`optim.OptimizerState` trait 让 `save`/`load` 不关心具体是 SGD/Adam/RMSprop |
+| `train` | `save`（模块参数 + 优化器状态 + `step`/`epoch`/`lr` 打成单个 `mtorch-training/1` 文档，可选一并嵌入 `History` 曲线与 `ReduceLROnPlateau` 状态）、`load`（就地恢复参数与优化器状态，参数个数不符先拒）、`peek`（只读元数据，用来决定要不要续训）、`resume_run`（一次调用完成 `load` + 调度器 + 曲线的恢复，缺段即报错；曲线先清空再逐行写回）、`load_history`（从同一文档取回曲线；文档没记曲线即报错，而不是给空记录）、`load_plateau`（就地恢复调度器，文档没记调度器即报错且不改对象）、`row_argmax`/`accuracy`/`accuracy_of_logits`、`EarlyStopping`（`patience`/`min_delta`，首轮作基线、新最优清零计数、已停则持续返回停）、`BestWeights`（按最优损失快照参数并可回滚，`best_epoch` 可追溯；快照与参数数量/元素数不符即拒绝）（按行分类指标，`ops.argmax` 是全局归约，batch 上不可用）、`shuffled_indices`/`epoch_batches`/`batches_per_epoch`（按种子的 Fisher-Yates 置换与分桶，`drop_last` 可控；整数 LCG，四个后端结果逐位相同）、`evaluate`（全量测一遍：不打乱、不建图、不走优化器，返回加权交叉熵与行准确率；模式由调用方决定，不偷偷改）、`fit`（一次调用跑完 N 轮并把每轮 loss/准确率写进 `History`，种子随行号推进、行号恒等于 epoch）、`train_epoch`（一个 epoch 的完整训练循环：按批切数据、清梯度、前向、交叉熵、反向、优化器走一步，返回 `EpochReport` 的批数/样本数/加权 loss/行准确率）、`TrainingState`、`History`（逐轮 loss/metric 追加记录，行号即 epoch；给出最优轮、改进次数、尾窗均值与 CSV 导出，非有限值在入口即拒）、`History::to_json_string`/`from_json_string`（`mtorch-history/1`，每行带自身 epoch，装载时行号必须对齐）；`optim.OptimizerState` trait 让 `save`/`load` 不关心具体是 SGD/Adam/RMSprop |
 | `sysinfo` | `current_rss_bytes`、`peak_rss_bytes`、`format_bytes`（仅 native，经 C stub 读 OS 工作集） |
 | `examples` | `train_mlp`（回归，损失下降 >75%）、`train_mlp_mnist`（784-128-10 + 交叉熵，MNIST 形态收敛示例）、`train_mlp_cosine`（余弦退火学习率端到端）、`train_mlp_rmsprop`（RMSprop 端到端）、`cnn_logits`（Conv2d + pool + Linear 推理）、`cnn_training`（同一 CNN 端到端训练：conv2d→relu→max_pool2d→flatten→linear，25 轮全量批，交叉熵，实测损失 0.76→0.12、准确率 45%→97%，并验证两次运行逐位一致）、`train_binary`（逻辑回归口径的二分类，BCE-with-logits 训练到 100% 准确率）、`resume_training`（Adam 跑到一半把参数与优化器状态序列化、在新对象上恢复，两条轨迹参数差为 0）、`mlp_graph`（同一 MLP 的 IR 图，权重作为图输入）、`SequenceClassifier`（GRU 逐步编码序列 + Linear 分类头，Adam 端到端训练）、`SelfAttention`（Q/K/V 投影 + `scaled_dot_product_attention` + 残差，含单步训练）、`minibatch_training`（192 样本三分类：打乱分批 + `take_rows` 切批 + AdamW（`exempt_rank=1`），每轮在全量数据上测损失与准确率，实测 1.01→0.27、49%→95%）、`finetune_lr_scale`（同一批权重分别按「主干冻结 / 主干 0.1 倍 / 统一速率」微调，断言冻结位移为 0、0.1 倍位移不足统一速率的 35%、头部照常全速；实测 frozen=0、scaled=0.958、uniform=5.64、head=2.83，准确率 0.771→0.802）、`train_and_export`（Adam 训练 `Linear→ReLU→Linear`，把参数按 IR 的 `[in,out]` 布局导出为自包含模型包，重载后预测逐位一致）、`training_curve`（`History` + `BestWeights` + `EarlyStopping` 同环：余弦退火到 0 使尾段变平，40 轮计划里第 35 轮早停、最优轮 34，回滚后复算 loss 与 `best_loss` 逐位相等，CSV 35+1 行）、`plateau_resume`（`ReduceLROnPlateau` + 动量 SGD：跑到一半存文档、重建对象后接着跑，末轮 loss 与不中断跑逐位相等、降速次数与当前速率一致、曲线行数为 12） |
 | `cmd/bench` | 第一阶段基准：逐元素、matmul、Linear、MLP 训练步、conv2d、pool、`exp`/`log`/`tanh`/`pow`、IR 执行；延迟分位数、冷启动，以及 20 节点图上的「形状推断 + 校验 + DP 规划」「按计划执行」，还有 MLP 图的校验/重定向/执行与 eager 前向的对照 |
@@ -155,7 +155,7 @@ pub(open) trait Backend {
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs` |
 | `test` / `test-release` | ubuntu / macOS / Windows 三 OS × debug、release，`moon test --target all` |
 | `consumer` | 发布后在空模块里按注册表版本装一次并跑通最小程序（`6` / `1`），验证「别人装得上、算得对」 |
-| `coverage` | native 覆盖率门槛 60%（当前 76.01%，4891/6435） |
+| `coverage` | native 覆盖率门槛 60%（当前 75.75%，4919/6494） |
 | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + native 内存探针 |
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
@@ -166,8 +166,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 466/466（native）
-moon test --target all     # 466/466 × native / wasm / wasm-gc / js
+moon test                  # 470/470（native）
+moon test --target all     # 470/470 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 

@@ -32,6 +32,7 @@ fn main {
   run_demo("gradient check", () => demo_gradcheck())
   run_demo("one-call epoch loop", () => demo_train_epoch())
   run_demo("fit a curve in one call", () => demo_fit())
+  run_demo("measure in eval mode", () => demo_evaluate())
 }
 
 ///|
@@ -622,4 +623,49 @@ fn demo_fit() -> Unit raise {
     Some(value) => println("  last row accuracy \{value}")
     None => println("  last row has no metric")
   }
+}
+
+///|
+fn demo_evaluate() -> Unit raise {
+  let samples : Int32 = 24
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 5).to_double() / 6.0 - 0.4
+    let b = (i % 3).to_double() / 7.0 - 0.2
+    xs.push(a)
+    xs.push(b)
+    ys.push(if a + b > 0.0 { 1.0 } else { 0.0 })
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 8, seed=750),
+    @nn.ReLU::new(),
+    @nn.Dropout::new(0.2),
+    @nn.Linear::new(8, 2, seed=751),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.5)
+  let curve = @train.fit(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    epochs=80,
+    batch_size=6,
+    seed=4,
+  )
+  model.set_training(false)
+  let report = @train.evaluate(model, inputs, targets, batch_size=6)
+  let last = curve.length() - 1
+  let last_accuracy = match curve.metric_at(last) {
+    Some(value) => "\{value}"
+    None => "n/a"
+  }
+  println(
+    "  last training row: loss \{curve.loss_at(last)}, accuracy \{last_accuracy}",
+  )
+  println(
+    "  eval mode: loss \{report.loss()}, accuracy \{report.accuracy()} over \{report.samples()} samples in \{report.batches()} batches",
+  )
 }

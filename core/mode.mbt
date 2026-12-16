@@ -15,7 +15,7 @@ pub fn set_grad_enabled(flag : Bool) -> Unit {
 ///|
 /// Run `f` with autograd recording disabled, restoring the previous mode even
 /// if `f` raises.
-pub fn[T] no_grad(f : () -> T raise) -> T raise {
+pub fn[T, E : Error] no_grad(f : () -> T raise E) -> T raise E {
   let previous = grad_enabled.val
   grad_enabled.val = false
   errdefer set_grad_enabled(previous)
