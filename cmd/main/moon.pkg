@@ -7,6 +7,7 @@ import {
   "walkzzz/torch/nn",
   "walkzzz/torch/ops",
   "walkzzz/torch/tensor",
+  "walkzzz/torch/train",
 }
 
 pkgtype(kind: "executable")

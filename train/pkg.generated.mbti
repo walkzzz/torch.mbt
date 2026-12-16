@@ -8,11 +8,17 @@ import {
 }
 
 // Values
+pub fn batches_per_epoch(Int32, batch_size~ : Int32, drop_last? : Bool) -> Int32 raise @core.TorchError
+
+pub fn epoch_batches(Int32, batch_size~ : Int32, seed? : Int32, drop_last? : Bool) -> Array[Array[Int32]] raise @core.TorchError
+
 pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
 
 pub fn peek(String) -> TrainingState raise @core.TorchError
 
 pub fn save(&@nn.Module, &@optim.OptimizerState, step~ : Int32, epoch~ : Int32, lr~ : Double) -> String raise @core.TorchError
+
+pub fn shuffled_indices(Int32, seed? : Int32) -> Array[Int32] raise @core.TorchError
 
 // Errors
 

@@ -23,6 +23,7 @@ fn main {
   run_demo("self-contained model bundle", () => demo_bundle())
   run_demo("train, ship, serve", () => demo_train_export())
   run_demo("quickstart", () => demo_quickstart())
+  run_demo("epoch batching", () => demo_batching())
   run_demo("gradient check", () => demo_gradcheck())
 }
 
@@ -419,4 +420,17 @@ fn demo_gradcheck() -> Unit raise @core.TorchError {
     "  5 ops checked: silu max_abs=\{r.max_abs_error} max_rel=\{r.max_rel_error} over \{r.checked} entries",
   )
   println("  every op agrees with its central difference: \{all_ok}")
+}
+
+///|
+fn demo_batching() -> Unit raise {
+  println("  12 samples, batch 5, seed 4")
+  let batches = @train.epoch_batches(12, batch_size=5, seed=4)
+  println("  batches = \{batches.length()}")
+  for i, batch in batches {
+    println("    #\{i}: \{batch.map(fn(v) { v.to_string() }).join(",")}")
+  }
+  println(
+    "  drop_last -> \{@train.batches_per_epoch(12, batch_size=5, drop_last=true)} batches of 5",
+  )
 }
