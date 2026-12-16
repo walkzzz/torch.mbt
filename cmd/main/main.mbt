@@ -41,6 +41,7 @@ fn main {
   run_demo("a plateau that lowers the rate", () => demo_fit_plateau())
   run_demo("cnn training in one call", () => demo_cnn_fit())
   run_demo("clipping inside the loop", () => demo_clip())
+  run_demo("what the model confuses", () => demo_confusion())
 }
 
 ///|
@@ -1057,4 +1058,54 @@ fn param_distance(
     total = total + d * d
   }
   total.sqrt()
+}
+
+///|
+fn demo_confusion() -> Unit raise {
+  let samples : Int32 = 96
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 7).to_double() / 8.0 - 0.375
+    let b = (i % 5).to_double() / 9.0 - 0.222
+    xs.push(a)
+    xs.push(b)
+    let mut label = if a + b > 0.0 { 1.0 } else { 0.0 }
+    if i % 11 == 0 {
+      label = 1.0 - label
+    }
+    ys.push(label)
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 16, seed=870),
+    @nn.ReLU::new(),
+    @nn.Linear::new(16, 2, seed=871),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.5)
+  ignore(
+    @train.fit(
+      model,
+      optimizer,
+      inputs,
+      targets,
+      epochs=40,
+      batch_size=8,
+      seed=1,
+    ),
+  )
+  model.set_training(false)
+  let table = @train.confusion_matrix(model, inputs, targets, batch_size=8)
+  let rows = table
+    .to_csv()
+    .split("\n")
+    .map(fn(line) { line.to_owned() })
+    .collect()
+  for row in rows {
+    println("  \{row}")
+  }
+  println(
+    "  accuracy \{table.accuracy()}, macro F1 \{table.macro_f1()}, recall \{table.recall(0)} / \{table.recall(1)}",
+  )
 }

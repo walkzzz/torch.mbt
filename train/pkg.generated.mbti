@@ -17,6 +17,8 @@ pub fn anchor(Array[@tensor.Tensor]) -> ParameterAnchor
 
 pub fn batches_per_epoch(Int32, batch_size~ : Int32, drop_last? : Bool) -> Int32 raise @core.TorchError
 
+pub fn confusion_matrix(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, drop_last? : Bool) -> Confusion raise @core.TorchError
+
 pub fn epoch_batches(Int32, batch_size~ : Int32, seed? : Int32, drop_last? : Bool) -> Array[Array[Int32]] raise @core.TorchError
 
 pub fn evaluate(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, drop_last? : Bool) -> EvalReport raise @core.TorchError
@@ -67,6 +69,20 @@ pub fn BestWeights::new() -> Self
 pub fn BestWeights::restore(Self, Array[@tensor.Tensor]) -> Unit raise @core.TorchError
 pub fn BestWeights::seen(Self) -> Int32
 pub fn BestWeights::update(Self, Double, Array[@tensor.Tensor]) -> Bool
+
+pub struct Confusion {
+  classes : Int32
+  cells : Array[Int32]
+}
+pub fn Confusion::accuracy(Self) -> Double
+pub fn Confusion::classes(Self) -> Int32
+pub fn Confusion::count(Self, Int32, Int32) -> Int32
+pub fn Confusion::f1(Self, Int32) -> Double
+pub fn Confusion::macro_f1(Self) -> Double
+pub fn Confusion::precision(Self, Int32) -> Double
+pub fn Confusion::recall(Self, Int32) -> Double
+pub fn Confusion::to_csv(Self) -> String
+pub fn Confusion::total(Self) -> Int32
 
 pub struct EarlyFitReport {
   history : History
