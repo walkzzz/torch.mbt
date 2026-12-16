@@ -2,6 +2,7 @@
 // difference of its forward pass.
 import {
   "walkzzz/torch/core",
+  "walkzzz/torch/nn",
   "walkzzz/torch/ops",
   "walkzzz/torch/tensor",
 }

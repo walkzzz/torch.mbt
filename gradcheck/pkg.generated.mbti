@@ -3,15 +3,20 @@ package "walkzzz/torch/gradcheck"
 
 import {
   "walkzzz/torch/core",
+  "walkzzz/torch/nn",
   "walkzzz/torch/tensor",
 }
 
 // Values
+pub fn assert_module_check(&@nn.Module, () -> @tensor.Tensor raise @core.TorchError, eps? : Double, atol? : Double, rtol? : Double) -> Int32 raise @core.TorchError
+
 pub fn assert_ok((@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError, @tensor.Tensor, eps? : Double, atol? : Double, rtol? : Double) -> GradCheckReport raise @core.TorchError
 
 pub fn assert_ops_check() -> Int32 raise @core.TorchError
 
 pub fn check((@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError, @tensor.Tensor, eps? : Double, atol? : Double, rtol? : Double) -> GradCheckReport raise @core.TorchError
+
+pub fn check_module(&@nn.Module, () -> @tensor.Tensor raise @core.TorchError, eps? : Double, atol? : Double, rtol? : Double) -> Array[OpCheck] raise @core.TorchError
 
 pub fn check_vjp((@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError, @tensor.Tensor, @tensor.Tensor, eps? : Double, atol? : Double, rtol? : Double) -> GradCheckReport raise @core.TorchError
 

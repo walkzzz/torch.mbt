@@ -436,6 +436,24 @@ fn demo_gradcheck() -> Unit raise @core.TorchError {
   println(
     "  \{@gradcheck.assert_ops_check()} op(s) in the wider catalogue agree; worst rel \{worst} on \{worst_name}",
   )
+  let model = @nn.Sequential::new([
+    @nn.Linear::new(3, 4, seed=720),
+    @nn.ReLU::new(),
+    @nn.Linear::new(4, 2, seed=721),
+  ])
+  let net : &@nn.Module = model
+  let xb = @tensor.randn([6, 3], seed=722)
+  let yb = @tensor.Tensor::from_data(
+    [0.0, 1.0, 0.0, 1.0, 1.0, 0.0],
+    [6],
+    dtype=@core.DType::I32,
+  )
+  let tensors = @gradcheck.assert_module_check(net, () => {
+    @ops.cross_entropy(net.forward(xb), yb)
+  })
+  println(
+    "  \{tensors} parameter tensor(s) of a 3-4-2 MLP match their finite differences",
+  )
 }
 
 ///|
