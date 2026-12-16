@@ -14,6 +14,7 @@ fn main {
   run_demo("self-attention", () => demo_attention())
   run_demo("sequence classifier", () => demo_sequence())
   run_demo("backend planning", () => demo_backend_plan())
+  run_demo("cnn backend parity", () => demo_parity())
   run_demo("graph optimization", () => demo_graph_optimize())
   run_demo("binary classification", () => demo_binary())
   run_demo("interrupted training run", () => demo_resume())
@@ -122,6 +123,21 @@ fn demo_warmup() -> Unit raise @core.TorchError {
   println(
     "  worst loss after step 0 = \{r.worst_loss}, last lr = \{r.final_lr}",
   )
+}
+
+///|
+/// The cross-backend claim, printed: one CNN, a mixed plan that must split
+/// because `conv2d` and `max_pool2d` sit outside the wasm claim, and the same
+/// graph on cpu-ref alone. The two runs are compared value by value.
+fn demo_parity() -> Unit raise {
+  let report = @examples.cnn_backend_parity()
+  println("  backends per node = " + report.backends())
+  println(
+    "  segments=\{report.segments()}, boundary_copies=\{report.boundary_copies()}",
+  )
+  println("  output = " + @core.shape_to_str(report.output_shape()))
+  println("  wasm alone refused = " + report.wasm_only_rejected().to_string())
+  println("  max |mixed - cpu-ref| = " + report.max_abs_diff().to_string())
 }
 
 ///|

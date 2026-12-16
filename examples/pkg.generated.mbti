@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub fn cnn_backend_parity(seed? : Int32) -> ParityReport raise @core.TorchError
+
 pub fn cnn_logits(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn mlp_graph(Int32, Int32, Int32, Int32) -> @ir.Graph raise @core.TorchError
@@ -60,6 +62,21 @@ pub struct ExportReport {
   bundle_length : Int32
   weights : Int32
 }
+
+pub struct ParityReport {
+  segments : Int32
+  boundary_copies : Int32
+  backends : String
+  max_abs_diff : Double
+  wasm_only_rejected : Bool
+  output_shape : Array[Int32]
+}
+pub fn ParityReport::backends(Self) -> String
+pub fn ParityReport::boundary_copies(Self) -> Int32
+pub fn ParityReport::max_abs_diff(Self) -> Double
+pub fn ParityReport::output_shape(Self) -> Array[Int32]
+pub fn ParityReport::segments(Self) -> Int32
+pub fn ParityReport::wasm_only_rejected(Self) -> Bool
 
 pub struct QuickstartReport {
   tensor_sum : Double

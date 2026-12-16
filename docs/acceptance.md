@@ -15,7 +15,7 @@
 | 6 | CPU reference 后端 + WASM f32 推理 | `ir/backend.mbt`、`ir/exec.mbt` | 规划/执行对拍；`preferred_target="wasm"` | 通过 |
 | 7 | 示例：MLP 784-128-10 收敛 | `examples/mlp.mbt::train_mlp_mnist` | 见 §3 实测曲线 | 通过 |
 | 8 | 示例：小 CNN 推理 | `examples/cnn.mbt::cnn_logits` | `examples` 包测试 + `cmd/main` 演示 | 通过 |
-| 9 | CPU ↔ WASM 跨后端一致性测试 | `ir/exec_plan_wbtest.mbt` | 同一张图三种规划输出逐位相同 | 通过 |
+| 9 | CPU ↔ WASM 跨后端一致性测试 | `ir/exec_plan_wbtest.mbt`、`examples/parity.mbt` | 同一张图三种规划输出逐位相同；含 `conv2d`/`max_pool2d` 的 CNN 在混排与单后端下逐位相同（§4.2） | 通过 |
 | 10 | 三 OS CI + CD | `.github/workflows/ci.yml`、`.github/workflows/release.yml`、`docs/ci.md` | 5 作业（quality / test / test-release / coverage / bench），三 OS × debug+release；tag 触发发布 | 通过 |
 | 11 | README 与使用文档 | `README.mbt.md`、`docs/architecture.md`、`docs/benchmarks.md` | 与本文件互相引用 | 通过 |
 | 12 | 发布 mooncakes.io | `moon.mod` | `moon publish`；registry 侧 `build_status=success` | 通过 |
@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 320/320 × native / wasm / wasm-gc / js
+moon test --target all            # 322/322 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -76,6 +76,18 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 同一测试再用 5 步与 40 步两组训练各导出一次，两次都逐位一致而权重不同，用以排除
 「包读的是缓存而不是当次参数」这一情形。
 
+### 4.2 含被排除算子的混排计划
+
+上面那张图全在 wasm 子集内，因此「切段」这一步没有被真正检验。`examples/parity.mbt`
+用一张含 `conv2d`、`max_pool2d` 的小 CNN（`conv → relu → max_pool → reshape → linear → softmax`）
+把两件事同时钉住：
+
+- `plan(g, [wasm])` 必须抛 `BackendUnsupported`——排除表不是装饰；
+- `[wasm, cpu-ref]` 的混排计划确实切段（实测 6 段、5 次边界搬运，DP 逐节点权衡切换代价），
+  其输出与 `[cpu-ref]` 单后端运行**逐位相同**（最大绝对差 0），两个随机种子各跑一遍。
+
+`cmd/main` 的 `cnn backend parity` 演示把它打印出来：每节点后端序列、段数、边界搬运数、
+输出形状与最大绝对差。
 ## 5. 发布
 
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
@@ -129,7 +141,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 320/320 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 322/322 × 4 目标 × debug/release |
 | 覆盖率 | `node scripts/check_coverage.mjs coverage-summary.txt --min=60` | 1710/2760 = 61.96%，`ok=true` |
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 29 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
