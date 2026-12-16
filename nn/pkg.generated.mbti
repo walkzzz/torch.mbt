@@ -112,6 +112,13 @@ pub fn GroupNorm::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.Torc
 pub fn GroupNorm::new(Int32, Int32, eps? : Double) -> Self raise @core.TorchError
 pub impl Module for GroupNorm
 
+pub struct Identity {
+  mut training : Bool
+}
+pub fn Identity::apply(Self, @tensor.Tensor) -> @tensor.Tensor
+pub fn Identity::new() -> Self
+pub impl Module for Identity
+
 pub enum Init {
   Default
   XavierUniform
@@ -178,6 +185,20 @@ pub struct MaxPool2d {
 pub fn MaxPool2d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn MaxPool2d::new(Int32, stride? : Int32) -> Self raise @core.TorchError
 pub impl Module for MaxPool2d
+
+pub struct ModuleList {
+  modules : Array[&Module]
+}
+pub fn ModuleList::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn ModuleList::apply_at(Self, Int32, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn ModuleList::describe(Self) -> String
+pub fn ModuleList::get(Self, Int32) -> &Module raise @core.TorchError
+pub fn ModuleList::length(Self) -> Int32
+pub fn ModuleList::new(Array[&Module]) -> Self
+pub fn ModuleList::params(Self) -> Array[@tensor.Tensor]
+pub fn ModuleList::push(Self, &Module) -> Unit
+pub fn ModuleList::set_at(Self, Int32, &Module) -> Unit raise @core.TorchError
+pub impl Module for ModuleList
 
 pub struct MultiheadAttention {
   heads : Int32
