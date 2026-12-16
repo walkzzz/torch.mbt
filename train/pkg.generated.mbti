@@ -176,6 +176,7 @@ pub fn ValidatedFitReport::epochs_run(Self) -> Int32
 pub fn ValidatedFitReport::history(Self) -> History
 pub fn ValidatedFitReport::restored(Self) -> Bool
 pub fn ValidatedFitReport::stopped(Self) -> Bool
+pub fn ValidatedFitReport::to_csv(Self) -> String raise @core.TorchError
 pub fn ValidatedFitReport::train_accuracy(Self) -> Double
 pub fn ValidatedFitReport::val_accuracy(Self) -> Double
 pub fn ValidatedFitReport::val_loss_at(Self, Int32) -> Double raise @core.TorchError

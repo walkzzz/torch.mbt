@@ -72,6 +72,29 @@ pub fn ValidatedFitReport::val_accuracy(self : ValidatedFitReport) -> Double {
 }
 
 ///|
+/// Both curves as CSV: `epoch,train_loss,val_loss,train_accuracy`.
+///
+/// `History::to_csv` cannot express this on its own -- it pairs one loss with one
+/// metric, and here the second number of interest is another loss. Reporting a
+/// validation-driven run means printing the two side by side, which is what this
+/// is for.
+pub fn ValidatedFitReport::to_csv(
+  self : ValidatedFitReport,
+) -> String raise @core.TorchError {
+  let lines : Array[String] = ["epoch,train_loss,val_loss,train_accuracy"]
+  for i in 0..<self.val_losses.length() {
+    let accuracy = match self.history.metric_at(i) {
+      Some(value) => value.to_string()
+      None => ""
+    }
+    lines.push(
+      "\{i},\{self.history.loss_at(i).to_string()},\{self.val_losses[i].to_string()},\{accuracy}",
+    )
+  }
+  lines.join("\n")
+}
+
+///|
 pub fn ValidatedFitReport::restored(self : ValidatedFitReport) -> Bool {
   self.restored
 }

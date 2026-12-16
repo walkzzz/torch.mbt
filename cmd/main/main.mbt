@@ -775,6 +775,13 @@ fn demo_fit_validated() -> Unit raise {
   println(
     "  accuracy: train \{report.train_accuracy()} vs validation \{report.val_accuracy()}",
   )
+  let table = report
+    .to_csv()
+    .split("\n")
+    .map(fn(line) { line.to_owned() })
+    .collect()
+  println("  table rows \{table.length() - 1}: \{table[0]}")
+  println("  last row: \{table[table.length() - 1]}")
   let rows = report.history().length() - 1
   println(
     "  train loss \{report.history().loss_at(0)} -> \{report.history().loss_at(rows)}, validation loss \{report.val_loss_at(0)} -> \{report.val_loss_at(rows)}",

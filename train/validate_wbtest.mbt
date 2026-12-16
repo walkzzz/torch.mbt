@@ -120,3 +120,34 @@ test "split arguments are validated" {
   }
   assert_true(raised3)
 }
+
+///|
+/// The exported table has one header plus one row per measured epoch, and every
+/// row carries both losses in the columns its header names.
+test "the two-column report exports cleanly" {
+  let (inputs, targets) = val_dataset(48)
+  let model = val_model(773)
+  let m : &@nn.Module = model
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(m.parameters(), 0.5)
+  let report = fit_validated(
+    m,
+    optimizer,
+    inputs,
+    targets,
+    epochs=6,
+    every=4,
+    patience=50,
+    batch_size=8,
+    seed=2,
+  )
+  let lines = report.to_csv().split("\n").collect()
+  assert_eq(lines.length(), 7)
+  assert_true(lines[0] == "epoch,train_loss,val_loss,train_accuracy")
+  let fields = lines[5].split(",").collect()
+  assert_eq(fields.length(), 4)
+  // The header occupies line 0, so line 5 is epoch 4.
+  assert_true(fields[0].to_owned() == "4")
+  assert_true(fields[1].to_owned() == report.history().loss_at(4).to_string())
+  assert_true(fields[2].to_owned() == report.val_loss_at(4).to_string())
+  assert_true(fields[3].to_owned() != "")
+}
