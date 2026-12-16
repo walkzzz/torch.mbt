@@ -119,6 +119,7 @@ pub fn save(
   step~ : Int32,
   epoch~ : Int32,
   lr~ : Double,
+  history? : History,
 ) -> String raise @core.TorchError {
   if step < 0 {
     raise @core.InvalidArgument("training step must not be negative")
@@ -141,7 +142,31 @@ pub fn save(
   obj.set("lr", @json.Json::number(lr))
   obj.set("tensors", @json.Json::array(tensors))
   obj.set("optimizer", @json.Json::string(optimizer.dump_state()))
+  // The curve is optional and sits inside the same document: a run's numbers are
+  // part of what the run produced, and a second file is a second thing to lose.
+  if history is Some(curve) {
+    let parsed = @json.parse(curve.to_json_string()) catch {
+      e => raise @core.IoError("cannot embed history: \{e.to_string()}")
+    }
+    obj.set("history", parsed)
+  }
   @json.Json::object(obj).stringify()
+}
+
+///|
+/// Reads the curve out of a training document.
+///
+/// Separate from `load` on purpose: restoring weights must not depend on whether
+/// the run happened to record a curve, and a caller that wants the curve should be
+/// told when there is none rather than silently getting an empty one.
+pub fn load_history(payload : String) -> History raise @core.TorchError {
+  let obj = document_object(payload)
+  let section = if obj.get("history") is Some(value) {
+    value
+  } else {
+    raise @core.IoError("training state has no history section")
+  }
+  History::from_json_string(section.stringify())
 }
 
 ///|
