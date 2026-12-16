@@ -275,3 +275,135 @@ test "accumulation rejects impossible slices" {
   }
   assert_true(flat)
 }
+
+///|
+/// A two-in, two-out linear target: small enough to step in a millisecond, shaped
+/// so mean squared error has more than one column to average over.
+fn accum_regression_data() -> (@tensor.Tensor, @tensor.Tensor) raise @core.TorchError {
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<10 {
+    let a = (i % 5).to_double() / 5.0 - 0.4
+    let b = (i % 3).to_double() / 3.0 - 0.3
+    xs.push(a)
+    xs.push(b)
+    ys.push(2.0 * a - 1.5 * b + 0.25)
+    ys.push(-a + 0.5 * b - 0.1)
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [10, 2])
+  let targets = @tensor.Tensor::from_data(ys, [10, 2])
+  (inputs, targets)
+}
+
+///|
+/// The regression driver accumulates the same way: 10 rows as 4 + 4 + 2 lands on
+/// the parameters a single mean-squared-error step over 10 rows lands on.
+test "mse accumulation matches one forward pass" {
+  let (inputs, targets) = accum_regression_data()
+  let once = @nn.Linear::new(2, 2, seed=5100)
+  let sliced = @nn.Linear::new(2, 2, seed=5100)
+  let m_once : &@nn.Module = once
+  let m_sliced : &@nn.Module = sliced
+  let opt_once : &@optim.Optimizer = @optim.SGD::new(m_once.parameters(), 0.5)
+  let opt_sliced : &@optim.Optimizer = @optim.SGD::new(
+    m_sliced.parameters(),
+    0.5,
+  )
+  let whole = train_epoch_mse(
+    m_once,
+    opt_once,
+    inputs,
+    targets,
+    batch_size=10,
+    seed=3,
+  )
+  let split = train_epoch_mse_accum(
+    m_sliced,
+    opt_sliced,
+    inputs,
+    targets,
+    batch_size=10,
+    micro_batch=4,
+    seed=3,
+  )
+  assert_eq(whole.batches(), 1)
+  assert_eq(split.batches(), 1)
+  assert_eq(split.slices(), 3)
+  assert_true((whole.loss() - split.loss()).abs() < 1.0e-6)
+  assert_true((whole.grad_norm() - split.grad_norm()).abs() < 1.0e-6)
+  let gap = accum_param_gap(m_once.parameters(), m_sliced.parameters())
+  assert_true(gap < 1.0e-6)
+  // And the shim back to the unsliced report really is the same numbers.
+  let as_epoch = split.to_regression_epoch()
+  assert_eq(as_epoch.loss(), split.loss())
+  assert_eq(as_epoch.samples(), 10)
+}
+
+///|
+/// The whole-batch slice size is the same computation, so the MSE path has to
+/// agree exactly rather than closely.
+test "whole-size mse slices are exact" {
+  let (inputs, targets) = accum_regression_data()
+  let once = @nn.Linear::new(2, 2, seed=5200)
+  let sliced = @nn.Linear::new(2, 2, seed=5200)
+  let m_once : &@nn.Module = once
+  let m_sliced : &@nn.Module = sliced
+  let opt_once : &@optim.Optimizer = @optim.SGD::new(m_once.parameters(), 0.2)
+  let opt_sliced : &@optim.Optimizer = @optim.SGD::new(
+    m_sliced.parameters(),
+    0.2,
+  )
+  let whole = train_epoch_mse(m_once, opt_once, inputs, targets, batch_size=5)
+  let split = train_epoch_mse_accum(
+    m_sliced,
+    opt_sliced,
+    inputs,
+    targets,
+    batch_size=5,
+    micro_batch=5,
+  )
+  assert_eq(whole.loss(), split.loss())
+  assert_eq(split.slices(), 2)
+  assert_eq(accum_param_gap(m_once.parameters(), m_sliced.parameters()), 0.0)
+}
+
+///|
+/// Five epochs through the sliced regression driver draw the same curve as five
+/// through the plain one, which is what makes it safe to swap in.
+test "fit_regression_accum draws the same curve" {
+  let (inputs, targets) = accum_regression_data()
+  let plain = @nn.Linear::new(2, 2, seed=5300)
+  let sliced = @nn.Linear::new(2, 2, seed=5300)
+  let m_plain : &@nn.Module = plain
+  let m_sliced : &@nn.Module = sliced
+  let opt_plain : &@optim.Optimizer = @optim.SGD::new(m_plain.parameters(), 0.3)
+  let opt_sliced : &@optim.Optimizer = @optim.SGD::new(
+    m_sliced.parameters(),
+    0.3,
+  )
+  let a = fit_regression(
+    m_plain,
+    opt_plain,
+    inputs,
+    targets,
+    epochs=5,
+    batch_size=4,
+    seed=13,
+  )
+  let b = fit_regression_accum(
+    m_sliced,
+    opt_sliced,
+    inputs,
+    targets,
+    epochs=5,
+    batch_size=4,
+    micro_batch=3,
+    seed=13,
+  )
+  assert_eq(a.length(), 5)
+  assert_eq(b.length(), 5)
+  for i in 0..<5 {
+    assert_true((a.loss_at(i) - b.loss_at(i)).abs() < 1.0e-6)
+  }
+  assert_true(b.loss_at(4) < b.loss_at(0))
+}

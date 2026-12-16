@@ -293,3 +293,231 @@ pub fn fit_accum(
   }
   curve
 }
+
+///|
+/// The regression twin of `AccumEpochReport`, and for the same reason: a mean over
+/// a sliced batch has to be reconstructed from means over slices, so the count of
+/// slices is part of the report rather than an implementation detail.
+pub struct RegressionAccumEpoch {
+  loss : Double
+  grad_norm : Double
+  batches : Int32
+  slices : Int32
+  samples : Int32
+  epoch : Int32
+}
+
+///|
+pub fn RegressionAccumEpoch::loss(self : RegressionAccumEpoch) -> Double {
+  self.loss
+}
+
+///|
+pub fn RegressionAccumEpoch::grad_norm(self : RegressionAccumEpoch) -> Double {
+  self.grad_norm
+}
+
+///|
+pub fn RegressionAccumEpoch::batches(self : RegressionAccumEpoch) -> Int32 {
+  self.batches
+}
+
+///|
+pub fn RegressionAccumEpoch::slices(self : RegressionAccumEpoch) -> Int32 {
+  self.slices
+}
+
+///|
+pub fn RegressionAccumEpoch::samples(self : RegressionAccumEpoch) -> Int32 {
+  self.samples
+}
+
+///|
+pub fn RegressionAccumEpoch::epoch(self : RegressionAccumEpoch) -> Int32 {
+  self.epoch
+}
+
+///|
+/// The same numbers in the shape `train_epoch_mse` returns.
+pub fn RegressionAccumEpoch::to_regression_epoch(
+  self : RegressionAccumEpoch,
+) -> RegressionEpoch {
+  {
+    loss: self.loss,
+    grad_norm: self.grad_norm,
+    batches: self.batches,
+    samples: self.samples,
+    epoch: self.epoch,
+  }
+}
+
+///|
+/// One epoch of mean-squared-error training with accumulate-then-step.
+///
+/// Mean squared error over a slice is already a mean, so the same `slice / batch`
+/// scaling that fixes cross-entropy fixes this: the accumulated gradient is the
+/// gradient of the loss over the logical batch, whichever slice sizes produced it.
+pub fn train_epoch_mse_accum(
+  model : &@nn.Module,
+  optimizer : &@optim.Optimizer,
+  inputs : @tensor.Tensor,
+  targets : @tensor.Tensor,
+  batch_size~ : Int32 = 32,
+  micro_batch~ : Int32 = 8,
+  seed? : Int32,
+  drop_last~ : Bool = false,
+  epoch~ : Int32 = 0,
+  clip_norm~ : Double = 0.0,
+) -> RegressionAccumEpoch raise @core.TorchError {
+  if inputs.rank() < 2 {
+    raise @core.InvalidArgument(
+      "train_epoch_mse_accum expects [samples, ...] inputs",
+    )
+  }
+  if micro_batch <= 0 {
+    raise @core.InvalidArgument(
+      "micro_batch must be positive, got \{micro_batch}",
+    )
+  }
+  if micro_batch > batch_size {
+    raise @core.InvalidArgument(
+      "micro_batch \{micro_batch} exceeds batch_size \{batch_size}",
+    )
+  }
+  let samples = inputs.shape[0]
+  if targets.shape[0] != samples {
+    raise @core.ShapeMismatch(
+      "train_epoch_mse_accum has \{samples} inputs and \{targets.shape[0]} target rows",
+    )
+  }
+  let batches = if seed is Some(value) {
+    epoch_batches(samples, batch_size~, seed=value, drop_last~)
+  } else {
+    epoch_batches(samples, batch_size~, drop_last~)
+  }
+  let params = model.parameters()
+  let mut sum_loss = 0.0
+  let mut sum_norm = 0.0
+  let mut visited = 0
+  let mut slices = 0
+  let mut steps = 0
+  for batch in batches {
+    let count = batch.length()
+    if count == 0 {
+      continue
+    }
+    @tensor.zero_grads(params)
+    let mut start = 0
+    while start < count {
+      let stop = if start + micro_batch < count {
+        start + micro_batch
+      } else {
+        count
+      }
+      let size = stop - start
+      let sub : Array[Int32] = []
+      let mut k = start
+      while k < stop {
+        sub.push(batch[k])
+        k = k + 1
+      }
+      let xs = @ops.take_rows(inputs, sub)
+      let ys = @ops.take_rows(targets, sub)
+      let predicted = model.forward(xs)
+      let loss = @ops.mse_loss(predicted, ys)
+      let weighted = @ops.mul_scalar(loss, size.to_double() / count.to_double())
+      weighted.backward()
+      sum_loss = sum_loss + loss.data[0] * size.to_double()
+      slices = slices + 1
+      start = stop
+    }
+    let norm = total_grad_norm(params)
+    if clip_norm > 0.0 {
+      ignore(@optim.clip_grad_norm(params, clip_norm))
+    }
+    optimizer.step()
+    sum_norm = sum_norm + norm * count.to_double()
+    visited = visited + count
+    steps = steps + 1
+  }
+  let total = visited.to_double()
+  {
+    loss: if visited == 0 {
+      0.0
+    } else {
+      sum_loss / total
+    },
+    grad_norm: if visited == 0 {
+      0.0
+    } else {
+      sum_norm / total
+    },
+    batches: steps,
+    slices,
+    samples: visited,
+    epoch,
+  }
+}
+
+///|
+/// `fit_regression`, with the forward pass sliced. The curve keeps only the MSE
+/// column, exactly as the unsliced driver does -- accuracy has no meaning here.
+pub fn fit_regression_accum(
+  model : &@nn.Module,
+  optimizer : &@optim.Optimizer,
+  inputs : @tensor.Tensor,
+  targets : @tensor.Tensor,
+  epochs~ : Int32,
+  batch_size~ : Int32 = 32,
+  micro_batch~ : Int32 = 8,
+  seed? : Int32,
+  drop_last~ : Bool = false,
+  history? : History,
+  schedule? : &@optim.LrSchedule,
+  clip_norm~ : Double = 0.0,
+) -> History raise @core.TorchError {
+  if epochs < 0 {
+    raise @core.InvalidArgument(
+      "fit_regression_accum epochs must be non-negative, got \{epochs}",
+    )
+  }
+  let curve = match history {
+    Some(existing) => existing
+    None => History::new()
+  }
+  for _ in 0..<epochs {
+    let index = curve.length()
+    match schedule {
+      Some(plan) => optimizer.set_learning_rate(plan.rate_at(index))
+      None => ()
+    }
+    let report = if seed is Some(base) {
+      train_epoch_mse_accum(
+        model,
+        optimizer,
+        inputs,
+        targets,
+        batch_size~,
+        micro_batch~,
+        seed=base + index,
+        drop_last~,
+        epoch=index,
+        clip_norm~,
+      )
+    } else {
+      train_epoch_mse_accum(
+        model,
+        optimizer,
+        inputs,
+        targets,
+        batch_size~,
+        micro_batch~,
+        drop_last~,
+        epoch=index,
+        clip_norm~,
+      )
+    }
+    ignore(curve.append(loss=report.loss()))
+  }
+  curve
+}

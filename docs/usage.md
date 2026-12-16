@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.107`。模块名 `walkzzz/torch`。
+版本：`0.1.108`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.107
+moon add walkzzz/torch@0.1.108
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -281,6 +281,7 @@ println("recall 0=\{table.recall(0)} recall 1=\{table.recall(1)} macroF1=\{table
 | `fit_regression_validated` | 盯验证 MSE，判停与留最优都读它 | `RegressionValidatedReport`（两条曲线 + `r2`） |
 | `evaluate_regression` | 量一遍：`mse`/`rmse`/`mae`/`r2` | `RegressionEval` |
 | `train_epoch_mse` | 只要一个 epoch 的循环 | `RegressionEpoch` |
+| `train_epoch_mse_accum` / `fit_regression_accum` | 同上，但逻辑批要切几次前向 | `RegressionAccumEpoch`（多一个 `slices`）/ `History` |
 
 ```
 let reg : &@nn.Module = @nn.Linear::new(2, 2, seed=3)

@@ -14,6 +14,24 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.108]
+
+### 新增
+
+- `train.train_epoch_mse_accum` / `train.fit_regression_accum` / `RegressionAccumEpoch`：
+  回归路径的梯度累积。均方误差本身也是「按元素平均」，所以同一套 `切片行数/逻辑批行数`
+  缩放就能把累积梯度还原成整批的梯度；`to_regression_epoch()` 供现有报告路径复用。
+
+### 测试
+
+- `train_accum_wbtest.mbt` 再加三条：两进两出的线性目标上，10 行拆 4+4+2 与整批一步的
+  参数差与 mse 差都在 1e-6 内、`slices` 为 3；`micro_batch == batch_size` 时 mse 与参数逐位相同；
+  `fit_regression_accum` 五轮曲线与 `fit_regression` 逐轮一致且仍在下降。
+- 演示 `a regression step in slices`：整批 mse 0.5855973362922668、切片 0.585597338527441，
+  参数差 0；再 40 轮 0.5181377929635346 → 0.000859296429916867、r2 0.9978128660119331。
+
+527 测试，覆盖率 73.1%（5639/7714）。
+
 ## [0.1.107]
 
 ### 新增

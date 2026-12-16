@@ -48,6 +48,7 @@ fn main {
   run_demo("two outputs at once", () => demo_multi_output())
   run_demo("one batch, several forward passes", () => demo_accum())
   run_demo("an effective batch, assembled", () => demo_accum_mlp())
+  run_demo("a regression step in slices", () => demo_regress_accum())
 }
 
 ///|
@@ -1343,5 +1344,77 @@ fn demo_accum_mlp() -> Unit raise {
   println("  largest parameter gap \{run.gap()}")
   println(
     "  \{run.epochs()} epochs: loss \{run.first_loss()} -> \{run.last_loss()}, accuracy \{run.accuracy()}",
+  )
+}
+
+///|
+/// The same slicing on the regression driver, where the loss is already a mean of
+/// squared errors over both output columns: one step on ten rows against the same
+/// step taken 4 + 4 + 2.
+fn demo_regress_accum() -> Unit raise {
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<10 {
+    let a = (i % 5).to_double() / 5.0 - 0.4
+    let b = (i % 3).to_double() / 3.0 - 0.3
+    xs.push(a)
+    xs.push(b)
+    ys.push(2.0 * a - 1.5 * b + 0.25)
+    ys.push(-a + 0.5 * b - 0.1)
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [10, 2])
+  let targets = @tensor.Tensor::from_data(ys, [10, 2])
+  let whole_model = @nn.Linear::new(2, 2, seed=1600)
+  let sliced_model = @nn.Linear::new(2, 2, seed=1600)
+  let whole : &@nn.Module = whole_model
+  let sliced : &@nn.Module = sliced_model
+  let opt_whole : &@optim.Optimizer = @optim.SGD::new(whole.parameters(), 0.3)
+  let opt_sliced : &@optim.Optimizer = @optim.SGD::new(sliced.parameters(), 0.3)
+  let once = @train.train_epoch_mse(
+    whole,
+    opt_whole,
+    inputs,
+    targets,
+    batch_size=10,
+    seed=3,
+  )
+  let split = @train.train_epoch_mse_accum(
+    sliced,
+    opt_sliced,
+    inputs,
+    targets,
+    batch_size=10,
+    micro_batch=4,
+    seed=3,
+  )
+  println("  one pass: mse \{once.loss()} in \{once.batches()} step")
+  println(
+    "  slices:   mse \{split.loss()} in \{split.batches()} step, \{split.slices()} forwards",
+  )
+  let a = whole.parameters()
+  let b = sliced.parameters()
+  let mut gap = 0.0
+  for i, p in a {
+    for j, v in p.data {
+      let d = (v - b[i].data[j]).abs()
+      if d > gap {
+        gap = d
+      }
+    }
+  }
+  println("  largest parameter gap \{gap}")
+  let curve = @train.fit_regression_accum(
+    sliced,
+    opt_sliced,
+    inputs,
+    targets,
+    epochs=40,
+    batch_size=4,
+    micro_batch=3,
+    seed=3,
+  )
+  let eval = @train.evaluate_regression(sliced, inputs, targets, batch_size=4)
+  println(
+    "  40 more epochs: mse \{curve.loss_at(0)} -> \{curve.loss_at(39)}, r2 \{eval.r2()}",
   )
 }
