@@ -14,6 +14,30 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.91]
+
+### 新增
+
+- `train.fit_validated(model, optimizer, inputs, targets, epochs~, every~, patience~,
+  min_delta~, batch_size~, seed?, restore_best~)`：按行号划出验证集（`i % every == 0`），
+  **用验证损失**判停和选最优轮，返回 `ValidatedFitReport`：训练曲线（`History`）、逐轮验证损失
+  （`val_loss_at`/`val_losses`）、实际轮数、是否早停、最优轮与最优验证损失、回滚后的训练/验证准确率。
+- 与 `fit_early` 的差别是方法学上的：`fit_early` 盯训练损失——那正是模型被优化的目标，通常会在泛化
+  停止后继续下降；`fit_validated` 盯留出损失，训练损失只作为对照曲线记录下来。验证一律走
+  `evaluate` + `no_grad` + 推理模式，否则测的是另一个函数。返回时模型留在推理模式。
+
+### 文档
+
+- `cmd/main` 新增 `validation decides when to stop` 演示：96 样本、`every=4`、`patience=5`，
+  实测 17/120 轮停住、保留第 11 轮（验证 loss 0.460），训练准确率 0.847 对验证 0.875，
+  训练 loss 0.631→0.359、验证 loss 0.722→0.540。
+
+### 测试
+
+- 新增 3 条：40 轮全跑时验证损失逐轮记录、保留轮恰为验证曲线最低点、两侧准确率下限（0.8/0.7）；
+  不可达的 `min_delta` 在验证曲线上 3 轮停住且只记录 3 行；`every=1` 与标签数不符被拒，
+  `epochs=0` 为空跑且越界取验证行报错。
+
 ## [0.1.90]
 
 ### 新增

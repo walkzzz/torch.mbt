@@ -35,6 +35,7 @@ fn main {
   run_demo("measure in eval mode", () => demo_evaluate())
   run_demo("held-out split", () => demo_heldout())
   run_demo("a budget that stops itself", () => demo_fit_early())
+  run_demo("validation decides when to stop", () => demo_fit_validated())
 }
 
 ///|
@@ -727,4 +728,55 @@ fn demo_fit_early() -> Unit raise {
   )
   let first = report.history().loss_at(0)
   println("  loss \{first} -> best \{report.best_loss()}")
+}
+
+///|
+fn demo_fit_validated() -> Unit raise {
+  let samples : Int32 = 96
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 7).to_double() / 8.0 - 0.375
+    let b = (i % 5).to_double() / 9.0 - 0.222
+    xs.push(a)
+    xs.push(b)
+    let mut label = if a + b > 0.0 { 1.0 } else { 0.0 }
+    if i % 11 == 0 {
+      label = 1.0 - label
+    }
+    ys.push(label)
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 16, seed=770),
+    @nn.ReLU::new(),
+    @nn.Linear::new(16, 2, seed=771),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.5)
+  let report = @train.fit_validated(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    epochs=120,
+    every=4,
+    patience=5,
+    min_delta=1.0e-4,
+    batch_size=8,
+    seed=1,
+  )
+  println(
+    "  ran \{report.epochs_run()}/120 epochs, stopped early: \{report.stopped()}",
+  )
+  println(
+    "  kept epoch \{report.best_epoch()} at validation loss \{report.best_val_loss()}, restored: \{report.restored()}",
+  )
+  println(
+    "  accuracy: train \{report.train_accuracy()} vs validation \{report.val_accuracy()}",
+  )
+  let rows = report.history().length() - 1
+  println(
+    "  train loss \{report.history().loss_at(0)} -> \{report.history().loss_at(rows)}, validation loss \{report.val_loss_at(0)} -> \{report.val_loss_at(rows)}",
+  )
 }
