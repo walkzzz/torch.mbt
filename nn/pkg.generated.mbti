@@ -85,6 +85,12 @@ pub struct Flatten {
 pub fn Flatten::new(start_dim? : Int32) -> Self
 pub impl Module for Flatten
 
+pub struct GELU {
+  placeholder : Unit
+}
+pub fn GELU::new() -> Self
+pub impl Module for GELU
+
 pub struct GRUCell {
   input_size : Int32
   hidden_size : Int32
@@ -146,6 +152,13 @@ pub fn LayerNorm::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.Torc
 pub fn LayerNorm::new(Int32, eps? : Double) -> Self raise @core.TorchError
 pub impl Module for LayerNorm
 
+pub struct LeakyReLU {
+  slope : Double
+}
+pub fn LeakyReLU::new(slope? : Double) -> Self
+pub fn LeakyReLU::slope(Self) -> Double
+pub impl Module for LeakyReLU
+
 pub struct Linear {
   weight : @tensor.Tensor
   bias : @tensor.Tensor?
@@ -194,6 +207,12 @@ pub fn Sequential::new(Array[&Module]) -> Self
 pub fn Sequential::params(Self) -> Array[@tensor.Tensor]
 pub fn Sequential::push(Self, &Module) -> Unit
 pub impl Module for Sequential
+
+pub struct SiLU {
+  placeholder : Unit
+}
+pub fn SiLU::new() -> Self
+pub impl Module for SiLU
 
 pub struct Sigmoid {
   placeholder : Unit

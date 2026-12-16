@@ -133,6 +133,115 @@ pub impl Module for SoftmaxLayer with fn name(self) {
 }
 
 ///|
+/// GELU (tanh approximation), the default activation of most transformer stacks.
+pub struct GELU {
+  placeholder : Unit
+}
+
+///|
+pub fn GELU::new() -> GELU {
+  { placeholder: (), }
+}
+
+///|
+/// SiLU / Swish: `x * sigmoid(x)`.
+pub struct SiLU {
+  placeholder : Unit
+}
+
+///|
+pub fn SiLU::new() -> SiLU {
+  { placeholder: (), }
+}
+
+///|
+/// Leaky ReLU, with the negative slope carried on the module so it can be read
+/// back out of a saved description.
+pub struct LeakyReLU {
+  slope : Double
+}
+
+///|
+pub fn LeakyReLU::new(slope~ : Double = 0.01) -> LeakyReLU {
+  { slope, }
+}
+
+///|
+pub fn LeakyReLU::slope(self : LeakyReLU) -> Double {
+  self.slope
+}
+
+///|
+pub impl Module for GELU with fn forward(self, x) {
+  ignore(self)
+  @ops.gelu(x)
+}
+
+///|
+pub impl Module for GELU with fn parameters(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for GELU with fn set_training(self, flag) {
+  ignore(self)
+  ignore(flag)
+}
+
+///|
+pub impl Module for GELU with fn name(self) {
+  ignore(self)
+  "GELU"
+}
+
+///|
+pub impl Module for SiLU with fn forward(self, x) {
+  ignore(self)
+  @ops.silu(x)
+}
+
+///|
+pub impl Module for SiLU with fn parameters(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for SiLU with fn set_training(self, flag) {
+  ignore(self)
+  ignore(flag)
+}
+
+///|
+pub impl Module for SiLU with fn name(self) {
+  ignore(self)
+  "SiLU"
+}
+
+///|
+pub impl Module for LeakyReLU with fn forward(self, x) {
+  @ops.leaky_relu(x, slope=self.slope)
+}
+
+///|
+pub impl Module for LeakyReLU with fn parameters(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for LeakyReLU with fn set_training(self, flag) {
+  ignore(self)
+  ignore(flag)
+}
+
+///|
+pub impl Module for LeakyReLU with fn name(self) {
+  "LeakyReLU(slope=\{self.slope})"
+}
+
+///|
 /// Flattens every dimension except the batch dimension.
 pub struct Flatten {
   start_dim : Int32

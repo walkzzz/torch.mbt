@@ -10,6 +10,29 @@ pub fn relu(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
 }
 
 ///|
+/// Leaky ReLU: `x` where positive, `slope * x` otherwise.
+///
+/// The negative branch exists to keep a gradient flowing through a unit that
+/// would otherwise be dead, so the slope must be strictly positive; `slope = 0`
+/// is plain `relu` spelled another way and is accepted, but the zero-derivative
+/// case is what the caller is trying to avoid.
+pub fn leaky_relu(
+  t : @tensor.Tensor,
+  slope~ : Double = 0.01,
+) -> @tensor.Tensor raise @core.TorchError {
+  if slope < 0.0 {
+    raise @core.InvalidArgument("leaky_relu slope must be non-negative")
+  }
+  unary_op(t, fn(x) { if x > 0.0 { x } else { slope * x } }, fn(x, _) {
+    if x > 0.0 {
+      1.0
+    } else {
+      slope
+    }
+  })
+}
+
+///|
 pub fn sigmoid(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
   unary_op(t, fn(x) { 1.0 / (1.0 + exp_kernel(-x)) }, fn(_, y) { y * (1.0 - y) })
 }

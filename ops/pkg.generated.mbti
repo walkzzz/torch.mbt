@@ -55,6 +55,8 @@ pub fn gelu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn layer_norm(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
 
+pub fn leaky_relu(@tensor.Tensor, slope? : Double) -> @tensor.Tensor raise @core.TorchError
+
 pub fn linear(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?) -> @tensor.Tensor raise @core.TorchError
 
 pub fn log(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
