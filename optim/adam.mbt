@@ -10,6 +10,7 @@ pub struct Adam {
   weight_decay : Double
   decoupled_decay : Bool
   decay_skip : Array[Bool]
+  lr_scale : Array[Double]
   m : Array[Array[Double]]
   v : Array[Array[Double]]
   mut steps : Int32
@@ -24,6 +25,7 @@ pub fn Adam::new(
   eps~ : Double = 1.0e-8,
   weight_decay~ : Double = 0.0,
   exempt_rank~ : Int32 = -1,
+  lr_scale~ : Array[Double] = [],
 ) -> Adam raise @core.TorchError {
   if lr <= 0.0 {
     raise @core.InvalidArgument("Adam learning rate must be positive")
@@ -40,6 +42,7 @@ pub fn Adam::new(
     weight_decay,
     decoupled_decay: false,
     decay_skip: decay_skip_mask(params, exempt_rank~),
+    lr_scale: lr_scale_or_ones(params, lr_scale),
     m: zeros_like_params(params),
     v: zeros_like_params(params),
     steps: 0,
@@ -56,6 +59,7 @@ pub fn adamw(
   eps~ : Double = 1.0e-8,
   weight_decay~ : Double = 1.0e-2,
   exempt_rank~ : Int32 = -1,
+  lr_scale~ : Array[Double] = [],
 ) -> Adam raise @core.TorchError {
   if lr <= 0.0 {
     raise @core.InvalidArgument("AdamW learning rate must be positive")
@@ -69,6 +73,7 @@ pub fn adamw(
     weight_decay,
     decoupled_decay: true,
     decay_skip: decay_skip_mask(params, exempt_rank~),
+    lr_scale: lr_scale_or_ones(params, lr_scale),
     m: zeros_like_params(params),
     v: zeros_like_params(params),
     steps: 0,
@@ -120,6 +125,7 @@ pub fn Adam::step(self : Adam) -> Unit {
       Some(g) => {
         let m = self.m[pi]
         let v = self.v[pi]
+        let lr = self.lr * self.lr_scale[pi]
         for i in 0..<p.numel() {
           let grad = g[i]
           m[i] = self.beta1 * m[i] + (1.0 - self.beta1) * grad
@@ -127,14 +133,14 @@ pub fn Adam::step(self : Adam) -> Unit {
           let m_hat = m[i] / bias1
           let v_hat = v[i] / bias2
           let denom = v_hat.sqrt() + self.eps
-          let mut update = self.lr * m_hat / denom
+          let mut update = lr * m_hat / denom
           if self.weight_decay != 0.0 && !self.decay_skip[pi] {
             update = if self.decoupled_decay {
               // Decoupled decay shrinks the weights independently of the moments.
-              update + self.lr * self.weight_decay * p.data[i]
+              update + lr * self.weight_decay * p.data[i]
             } else {
               // L2 regularization folds into the (bias-corrected) gradient.
-              self.lr * (m_hat + self.weight_decay * p.data[i]) / denom
+              lr * (m_hat + self.weight_decay * p.data[i]) / denom
             }
           }
           p.data[i] = p.dtype.cast_value(p.data[i] - update)

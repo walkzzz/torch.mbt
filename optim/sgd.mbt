@@ -7,6 +7,7 @@ pub struct SGD {
   weight_decay : Double
   nesterov : Bool
   decay_skip : Array[Bool]
+  lr_scale : Array[Double]
   velocity : Array[Array[Double]]
   mut steps : Int32
 }
@@ -19,6 +20,7 @@ pub fn SGD::new(
   weight_decay~ : Double = 0.0,
   nesterov~ : Bool = false,
   exempt_rank~ : Int32 = -1,
+  lr_scale~ : Array[Double] = [],
 ) -> SGD raise @core.TorchError {
   if lr <= 0.0 {
     raise @core.InvalidArgument("SGD learning rate must be positive")
@@ -31,6 +33,7 @@ pub fn SGD::new(
       "Nesterov momentum requires a non-zero momentum",
     )
   }
+  let lr_scale = lr_scale_or_ones(params, lr_scale)
   let velocity : Array[Array[Double]] = []
   for p in params {
     velocity.push(Array::make(p.numel(), 0.0))
@@ -42,6 +45,7 @@ pub fn SGD::new(
     weight_decay,
     nesterov,
     decay_skip: decay_skip_mask(params, exempt_rank~),
+    lr_scale,
     velocity,
     steps: 0,
   }
@@ -79,6 +83,7 @@ pub fn SGD::step(self : SGD) -> Unit {
       None => ()
       Some(g) => {
         let vel = self.velocity[pi]
+        let lr = self.lr * self.lr_scale[pi]
         for i in 0..<p.numel() {
           let mut grad = g[i]
           if self.weight_decay != 0.0 && !self.decay_skip[pi] {
@@ -92,7 +97,7 @@ pub fn SGD::step(self : SGD) -> Unit {
               vel[i]
             }
           }
-          p.data[i] = p.dtype.cast_value(p.data[i] - self.lr * grad)
+          p.data[i] = p.dtype.cast_value(p.data[i] - lr * grad)
         }
       }
     }

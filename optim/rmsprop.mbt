@@ -19,6 +19,7 @@ pub struct RMSprop {
   weight_decay : Double
   momentum : Double
   decay_skip : Array[Bool]
+  lr_scale : Array[Double]
   square_avg : Array[Array[Double]]
   momentum_buffer : Array[Array[Double]]
   mut steps : Int32
@@ -33,6 +34,7 @@ pub fn RMSprop::new(
   weight_decay~ : Double = 0.0,
   momentum~ : Double = 0.0,
   exempt_rank~ : Int32 = -1,
+  lr_scale~ : Array[Double] = [],
 ) -> RMSprop raise @core.TorchError {
   if lr <= 0.0 {
     raise @core.InvalidArgument("RMSprop learning rate must be positive")
@@ -63,6 +65,7 @@ pub fn RMSprop::new(
     weight_decay,
     momentum,
     decay_skip: decay_skip_mask(params, exempt_rank~),
+    lr_scale: lr_scale_or_ones(params, lr_scale),
     square_avg,
     momentum_buffer,
     steps: 0,
@@ -107,6 +110,7 @@ pub fn RMSprop::step(self : RMSprop) -> Unit {
       Some(g) => {
         let avg = self.square_avg[pi]
         let buf = self.momentum_buffer[pi]
+        let lr = self.lr * self.lr_scale[pi]
         for i in 0..<p.numel() {
           // L2 regularization enters the gradient, so it is normalised along with
           // it; there is no decoupled variant here because that is AdamW's job.
@@ -119,9 +123,9 @@ pub fn RMSprop::step(self : RMSprop) -> Unit {
           let update = grad / (avg[i].sqrt() + self.eps)
           if self.momentum != 0.0 {
             buf[i] = self.momentum * buf[i] + update
-            p.data[i] = p.dtype.cast_value(p.data[i] - self.lr * buf[i])
+            p.data[i] = p.dtype.cast_value(p.data[i] - lr * buf[i])
           } else {
-            p.data[i] = p.dtype.cast_value(p.data[i] - self.lr * update)
+            p.data[i] = p.dtype.cast_value(p.data[i] - lr * update)
           }
         }
       }
