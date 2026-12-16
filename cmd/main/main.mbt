@@ -32,6 +32,7 @@ fn main {
   run_demo("gradient check", () => demo_gradcheck())
   run_demo("one-call epoch loop", () => demo_train_epoch())
   run_demo("fit a curve in one call", () => demo_fit())
+  run_demo("fit with a cosine schedule", () => demo_fit_schedule())
   run_demo("measure in eval mode", () => demo_evaluate())
   run_demo("held-out split", () => demo_heldout())
   run_demo("a budget that stops itself", () => demo_fit_early())
@@ -785,5 +786,45 @@ fn demo_fit_validated() -> Unit raise {
   let rows = report.history().length() - 1
   println(
     "  train loss \{report.history().loss_at(0)} -> \{report.history().loss_at(rows)}, validation loss \{report.val_loss_at(0)} -> \{report.val_loss_at(rows)}",
+  )
+}
+
+///|
+fn demo_fit_schedule() -> Unit raise {
+  let samples : Int32 = 24
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 5).to_double() / 6.0 - 0.4
+    let b = (i % 3).to_double() / 7.0 - 0.2
+    xs.push(a)
+    xs.push(b)
+    ys.push(if a + b > 0.0 { 1.0 } else { 0.0 })
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 8, seed=780),
+    @nn.ReLU::new(),
+    @nn.Linear::new(8, 2, seed=781),
+  ])
+  let optimizer = @optim.SGD::new(model.parameters(), 0.6)
+  let o : &@optim.Optimizer = optimizer
+  let plan = @optim.CosineAnnealingLR::new(0.6, t_max=40, min_lr=0.01)
+  let curve = @train.fit(
+    model,
+    o,
+    inputs,
+    targets,
+    epochs=40,
+    batch_size=6,
+    seed=6,
+    schedule=(plan : &@optim.LrSchedule),
+  )
+  println(
+    "  rate \{plan.lr(0)} -> \{plan.lr(39)} (min \{plan.lr(39) < plan.lr(0)}), last applied \{o.learning_rate()}",
+  )
+  println(
+    "  rows \{curve.length()}, loss \{curve.loss_at(0)} -> \{curve.loss_at(39)}",
   )
 }

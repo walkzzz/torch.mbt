@@ -61,6 +61,7 @@ pub struct CosineAnnealingLR {
 }
 pub fn CosineAnnealingLR::lr(Self, Int32) -> Double
 pub fn CosineAnnealingLR::new(Double, t_max~ : Int32, min_lr? : Double) -> Self raise @core.TorchError
+pub impl LrSchedule for CosineAnnealingLR
 
 pub struct ExponentialLR {
   base : Double
@@ -68,6 +69,7 @@ pub struct ExponentialLR {
 }
 pub fn ExponentialLR::lr(Self, Int32) -> Double
 pub fn ExponentialLR::new(Double, gamma~ : Double) -> Self raise @core.TorchError
+pub impl LrSchedule for ExponentialLR
 
 pub struct LinearWarmup {
   base : Double
@@ -75,6 +77,7 @@ pub struct LinearWarmup {
 }
 pub fn LinearWarmup::lr(Self, Int32) -> Double
 pub fn LinearWarmup::new(Double, warmup~ : Int32) -> Self raise @core.TorchError
+pub impl LrSchedule for LinearWarmup
 
 pub struct RMSprop {
   params : Array[@tensor.Tensor]
@@ -153,6 +156,7 @@ pub struct StepLR {
 }
 pub fn StepLR::lr(Self, Int32) -> Double
 pub fn StepLR::new(Double, step_size~ : Int32, gamma? : Double) -> Self raise @core.TorchError
+pub impl LrSchedule for StepLR
 
 pub struct WarmupCosineLR {
   base : Double
@@ -162,12 +166,19 @@ pub struct WarmupCosineLR {
 }
 pub fn WarmupCosineLR::lr(Self, Int32) -> Double
 pub fn WarmupCosineLR::new(Double, warmup~ : Int32, t_max~ : Int32, min_lr? : Double) -> Self raise @core.TorchError
+pub impl LrSchedule for WarmupCosineLR
 
 // Type aliases
 
 // Traits
+pub trait LrSchedule {
+  fn rate_at(Self, Int32) -> Double
+}
+
 pub trait Optimizer {
   fn step(Self) -> Unit
+  fn learning_rate(Self) -> Double
+  fn set_learning_rate(Self, Double) -> Unit
 }
 
 pub trait OptimizerState {

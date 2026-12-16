@@ -10,6 +10,11 @@
 /// Passing `history` continues an existing curve (for example one restored with
 /// `resume_run`); the epochs appended continue its numbering rather than
 /// restarting at zero.
+///
+/// Passing `schedule` advances a learning-rate schedule in lockstep with those row
+/// numbers: before epoch `i` the optimizer's rate is set to `schedule.rate_at(i)`.
+/// The schedule is a pure function of the step, so a fit that continues at row 12
+/// gets epoch 12's rate instead of starting the schedule over.
 pub fn fit(
   model : &@nn.Module,
   optimizer : &@optim.Optimizer,
@@ -20,6 +25,7 @@ pub fn fit(
   seed? : Int32,
   drop_last~ : Bool = false,
   history? : History,
+  schedule? : &@optim.LrSchedule,
 ) -> History raise @core.TorchError {
   if epochs < 0 {
     raise @core.InvalidArgument(
@@ -32,6 +38,10 @@ pub fn fit(
   }
   for _ in 0..<epochs {
     let index = curve.length()
+    match schedule {
+      Some(plan) => optimizer.set_learning_rate(plan.rate_at(index))
+      None => ()
+    }
     let report = if seed is Some(base) {
       train_epoch(
         model,

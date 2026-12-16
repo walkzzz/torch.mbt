@@ -19,7 +19,7 @@ pub fn epoch_batches(Int32, batch_size~ : Int32, seed? : Int32, drop_last? : Boo
 
 pub fn evaluate(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, drop_last? : Bool) -> EvalReport raise @core.TorchError
 
-pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History) -> History raise @core.TorchError
+pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule) -> History raise @core.TorchError
 
 pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History) -> EarlyFitReport raise @core.TorchError
 

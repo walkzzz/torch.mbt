@@ -116,3 +116,66 @@ test "epoch counts are validated" {
   }
   assert_true(raised)
 }
+
+///|
+/// A scheduled fit writes the schedule's own rate into the optimizer before each
+/// epoch, so the rate after the run is the rate of the last epoch index.
+test "a schedule drives the learning rate" {
+  let (inputs, targets) = fit_dataset(20)
+  let model = fit_model(704)
+  let m : &@nn.Module = model
+  let optimizer = @optim.SGD::new(m.parameters(), 0.5)
+  let o : &@optim.Optimizer = optimizer
+  let plan = @optim.CosineAnnealingLR::new(0.5, t_max=10, min_lr=0.0)
+  let curve = fit(
+    m,
+    o,
+    inputs,
+    targets,
+    epochs=12,
+    batch_size=5,
+    seed=4,
+    schedule=(plan : &@optim.LrSchedule),
+  )
+  assert_eq(curve.length(), 12)
+  assert_true(o.learning_rate() == plan.lr(11))
+  assert_true(o.learning_rate() != 0.5)
+  // Without a schedule the rate is the one the optimizer was built with.
+  let plain = fit(m, o, inputs, targets, epochs=3, batch_size=5)
+  assert_eq(plain.length(), 3)
+  assert_true(o.learning_rate() == plan.lr(11))
+}
+
+///|
+/// A warmup schedule spent on the first rows is what a continued fit must not
+/// repeat: the second call starts at the row index the first one stopped at.
+test "a continued fit resumes the schedule where it stopped" {
+  let (inputs, targets) = fit_dataset(16)
+  let model = fit_model(705)
+  let m : &@nn.Module = model
+  let optimizer = @optim.SGD::new(m.parameters(), 0.4)
+  let o : &@optim.Optimizer = optimizer
+  let plan = @optim.LinearWarmup::new(0.4, warmup=4)
+  let first = fit(
+    m,
+    o,
+    inputs,
+    targets,
+    epochs=4,
+    batch_size=4,
+    schedule=(plan : &@optim.LrSchedule),
+  )
+  assert_true(o.learning_rate() == plan.lr(3))
+  let second = fit(
+    m,
+    o,
+    inputs,
+    targets,
+    epochs=2,
+    batch_size=4,
+    history=first,
+    schedule=(plan : &@optim.LrSchedule),
+  )
+  assert_eq(second.length(), 6)
+  assert_true(o.learning_rate() == plan.lr(5))
+}

@@ -14,6 +14,27 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.93]
+
+### 新增
+
+- `optim.LrSchedule` trait（`rate_at(step)`），`StepLR`/`ExponentialLR`/`CosineAnnealingLR`/
+  `LinearWarmup`/`WarmupCosineLR` 全部实现；`optim.Optimizer` trait 增加 `learning_rate` 与
+  `set_learning_rate`（SGD/Adam/RMSprop 直接读写 `lr`）。
+- `train.fit(..., schedule~)`：逐轮把 `schedule.rate_at(行号)` 写进优化器再跑该轮。调度是 step 的
+  纯函数，所以「行号」天然等于「epoch 序号」：续跑从第 12 行接着走，拿到的就是第 12 步的速率，
+  而不是把 warmup 重放一遍。此前想用余弦退火就只能回到手写循环。
+
+### 文档
+
+- `cmd/main` 新增 `fit with a cosine schedule` 演示：`t_max=40`、`min_lr=0.01`，实测速率
+  0.6 → 0.0109（末轮实际写入值一致），loss 0.690 → 0.132。
+
+### 测试
+
+- 新增 2 条：12 轮余弦调度后优化器速率为 `plan.lr(11)` 且不再是初值、不传调度时速率保持不变；
+  前 4 轮 warmup 后速率等于 `plan.lr(3)`，续跑 2 轮后等于 `plan.lr(5)`（不复放 warmup）。
+
 ## [0.1.92]
 
 ### 新增
