@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.43`。模块名 `walkzzz/torch`。
+版本：`0.1.104`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.43
+moon add walkzzz/torch@0.1.104
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -237,6 +237,66 @@ moon coverage report -f summary > coverage-summary.txt
 node scripts/check_coverage.mjs coverage-summary.txt --min=60
 node scripts/check_release_ready.mjs
 ```
+
+## 12. 训练驱动（分类与回归）
+
+手写 epoch 循环是最容易写错的一步：零梯度、按批平均、每个批走一步，三件事漏一件就会得到
+一条「在降但不对」的曲线。`train` 包把这些固定下来，按用途分成两组——分类看交叉熵与准确率，
+回归看均方误差与 `r2`，区别只在监督量，不在循环形状。
+
+分类：
+
+| 函数 | 何时用 | 返回 |
+| --- | --- | --- |
+| `fit` | 定时长跑完，只想要曲线 | `History`（`loss` + `metric` 两列） |
+| `fit_early` | 训练损失不再改善就停 | `EarlyFitReport`（实际轮数、最优轮，默认回滚到最优） |
+| `fit_validated` | 按行号划训练/验证，判停读验证损失 | `ValidatedFitReport`（两侧曲线 + 两侧准确率） |
+| `fit_plateau` | 损失停涨就降学习率 | `PlateauFitReport`（逐轮速率、降速次数） |
+| `sweep_rate` | 用几个学习率各试跑一次再选 | `RateSweep`（胜者与 `to_csv`） |
+| `evaluate` | 训练之外量一遍，不建图不改模式 | `EvalReport`（加权损失 + 行准确率） |
+
+```
+let model : &@nn.Module = @nn.Sequential::new([
+  @nn.Linear::new(2, 16, seed=1), @nn.ReLU::new(), @nn.Linear::new(16, 2, seed=2),
+])
+let opt : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.5)
+let history = @train.fit(model, opt, inputs, labels, epochs=40, batch_size=8, seed=1)
+let early = @train.fit_early(model, opt, inputs, labels, epochs=100, patience=3)
+let val = @train.fit_validated(model, opt, inputs, labels, epochs=100, every=4)
+```
+
+分类的判据是「对了几成」，十类问题里这个数会把错得离谱与错得接近记成一样；三件补充：
+
+```
+let top5 = @train.top_k_accuracy_of_logits(logits, labels, k=5)   // 正确答案在前 5 之内
+let table = @train.confusion_matrix(model, inputs, labels, batch_size=8)
+println("recall 0=\{table.recall(0)} recall 1=\{table.recall(1)} macroF1=\{table.macro_f1()}")
+```
+
+回归的目标是实数（可以是 `[N, out]`），没有类号可 argmax，因此换一组驱动：
+
+| 函数 | 何时用 | 返回 |
+| --- | --- | --- |
+| `fit_regression` | 定时长跑完 | `History`（每轮 MSE，`metric` 列留空） |
+| `fit_regression_validated` | 盯验证 MSE，判停与留最优都读它 | `RegressionValidatedReport`（两条曲线 + `r2`） |
+| `evaluate_regression` | 量一遍：`mse`/`rmse`/`mae`/`r2` | `RegressionEval` |
+| `train_epoch_mse` | 只要一个 epoch 的循环 | `RegressionEpoch` |
+
+```
+let reg : &@nn.Module = @nn.Linear::new(2, 2, seed=3)
+let adam : &@optim.Optimizer = @optim.Adam::new(reg.parameters(), lr=0.05)
+let run = @train.fit_regression_validated(reg, adam, xs, ys, epochs=200, every=4, patience=20)
+println("val mse=\{run.val_mse()} r2=\{run.val_r2()} epochs=\{run.epochs_run()}")
+```
+
+几条与数字有关的约定，写进报告时可以照抄：
+
+- `r2` 不裁剪：低于 0 表示还不如一直预测均值；目标为常量时 `r2_defined` 为假、`r2` 记 0。
+- 回归导出的 CSV 只有 `epoch,train_mse,val_mse`，没有准确率列——留空列会被误填。
+- `fit_*` 系列都接受 `schedule?`（逐轮写入学习率）与 `clip_norm~`（每批按全局梯度范数裁剪一次）。
+- `cmd/main` 里对应的段落是 `[a line fitted by regression]`（mse 9.571→7.1e-15、r2 0.9999999999999987）、
+  `[a regression that stops itself]`（18 轮自停、最优 9）、`[two outputs at once]`（两列同时拟合，
+  val mse 5.6e-14、r2 0.9999999999999835）。
 
 判据与流水线一一对应，见 [ci.md](ci.md)；三 OS 矩阵、发布流程与实测结论见
 [acceptance.md](acceptance.md)；设计取舍与约束见 [architecture.md](architecture.md)。

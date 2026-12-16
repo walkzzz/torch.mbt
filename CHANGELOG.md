@@ -14,6 +14,26 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.104]
+
+### 文档
+
+- `docs/usage.md` 补到 12 节：新增「训练驱动（分类与回归）」，把 `fit`/`fit_early`/`fit_validated`/
+  `fit_plateau`/`sweep_rate`/`evaluate` 与 `fit_regression`/`fit_regression_validated`/
+  `evaluate_regression`/`train_epoch_mse` 两组按「何时用／返回什么」列成表，附最小代码与三条数字约定
+  （`r2` 不裁剪、回归 CSV 无准确率列、`fit_*` 都吃 `schedule?` 与 `clip_norm~`），并指向 `cmd/main`
+  里对应的三段实测输出。
+- `docs/usage.md` 的版本号从 `0.1.43` 更到当前版本（此前一路停在 0.1.43，读者按文档装到的版本与
+  文档描述的 API 不是同一份）；`docs/acceptance.md` 的「已发布」一行同步到当前版本，并把 0.1.0/0.1.1/
+  0.1.2 的由来改成版本演进说明而非当下状态。
+
+### 工具
+
+- `scripts/check_release_ready.mjs` 新增文档版本一致性检查：`docs/*.md` 里任何「版本：`x.y.z`」都必须
+  等于 `moon.mod` 的版本，否则发布门直接失败（`docVersions` 字段给出各处实际标注）。此前只有 README
+  被检查，因此 usage.md 陈旧了两百多个版本都没被发现。校验方式：把 usage.md 改成 `0.1.42` 时门失败并
+  报 `docs/usage.md 标注版本 0.1.42 与 moon.mod 0.1.103 不一致`。
+
 ## [0.1.103]
 
 ### 新增

@@ -156,9 +156,23 @@ async function main() {
   else if (!changelog.includes('## [' + mod.version + ']')) {
     problems.push('CHANGELOG.md 未记录当前版本 ' + mod.version);
   }
-  for (const rel of ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md']) {
+  const DOCS = ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md'];
+  for (const rel of DOCS) {
     if (!(await exists(rel))) problems.push(`文档 ${rel} 缺失`);
   }
+  // 文档里若写了「版本：`x.y.z`」，同样必须与 moon.mod 一致。usage.md 曾一路停在 0.1.43
+  // 而 README 已经到 0.1.10x，读者按文档装到的版本和文档描述的 API 不是同一份。
+  const docVersions = [];
+  for (const rel of DOCS) {
+    const text = await read(rel).catch(() => '');
+    const m = text.match(/版本：`(\d+\.\d+\.\d+)`/);
+    if (!m) continue;
+    docVersions.push({ file: rel, version: m[1] });
+    if (m[1] !== mod.version) {
+      problems.push(`${rel} 标注版本 ${m[1]} 与 moon.mod ${mod.version} 不一致`);
+    }
+  }
+  facts.docVersions = docVersions;
 
   // 仓库卫生：源码树里不允许带二进制素材（这类文件曾被误打进发布包）。
   const stray = [];

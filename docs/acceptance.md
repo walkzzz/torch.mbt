@@ -93,11 +93,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.2`**（由 CI 发布，registry `build_status = success`、`license = Apache-2.0`。
-`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完自动化发布链路的版本）。
+**已发布：`walkzzz/torch@0.1.104`**（由 CI 发布，registry `latest_version` 逐版推进、
+`build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
+
+版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
+自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.2   # 消费者侧
+moon add walkzzz/torch@0.1.104   # 消费者侧
 ```
 
 发布流程与复核：
