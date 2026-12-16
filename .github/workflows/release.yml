@@ -134,3 +134,70 @@ jobs:
       - name: Skip notice
         if: env.MOONCAKES_CREDENTIALS == ''
         run: echo "::notice::未配置 MOONCAKES_CREDENTIALS，跳过 mooncakes.io 发布"
+  # 发布后自检：在一个全新模块里按注册表版本依赖 walkzzz/torch，编译并运行。
+  # 仓库内构建验证不了「别人拿到能不能用」——moon.mod 字段、随包文件、依赖声明
+  # 缺一项都只会在外部复现，而这类问题恰好是评审最容易先碰到的。
+  consumer:
+    name: Install the published module
+    needs: publish
+    runs-on: ubuntu-latest
+    env:
+      MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: ./.github/actions/setup-moonbit
+
+      - name: Resolve version
+        if: env.MOONCAKES_CREDENTIALS != ''
+        run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Build a fresh consumer
+        if: env.MOONCAKES_CREDENTIALS != ''
+        run: |
+          set -eu
+          rm -rf "$RUNNER_TEMP/consumer"
+          mkdir -p "$RUNNER_TEMP/consumer/main"
+          cd "$RUNNER_TEMP/consumer"
+          cat > moon.mod <<EOF
+          name = "example/consumer"
+
+          version = "0.0.1"
+
+          import {
+            "walkzzz/torch@${VERSION}",
+          }
+          EOF
+          cat > main/moon.pkg <<'EOF'
+          import {
+            "walkzzz/torch/nn",
+            "walkzzz/torch/tensor",
+          }
+
+          pkgtype(kind: "executable")
+          EOF
+          cat > main/main.mbt <<'EOF'
+          fn main {
+            let v = @tensor.Tensor::from_data([1.0, 2.0, 3.0], [3])
+            println(v.sum_all())
+            let lin = @nn.Linear::new(2, 1, seed=1)
+            println(lin.apply(@tensor.ones([1, 2])).numel())
+          }
+          EOF
+          moon update
+          moon run main --target native | tee run.txt
+
+      # 数值写死在断言里：依赖装上了但算错了，同样不能算通过。
+      - name: Assert the published build computes
+        if: env.MOONCAKES_CREDENTIALS != ''
+        run: |
+          set -eu
+          out=$(cat "$RUNNER_TEMP/consumer/run.txt" | tr -d '\r')
+          echo "$out"
+          test "$(echo "$out" | sed -n 1p)" = "6"
+          test "$(echo "$out" | sed -n 2p)" = "1"
+
+      - name: Skip notice
+        if: env.MOONCAKES_CREDENTIALS == ''
+        run: echo "::notice::未配置 MOONCAKES_CREDENTIALS，跳过注册表消费者自检"

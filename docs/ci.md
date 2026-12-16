@@ -88,6 +88,9 @@ git tag v0.1.2 && git push origin main --tags
 3. `publish`：若仓库配置了 secret `MOONCAKES_CREDENTIALS`（内容即 `~/.moon/credentials.json`），
    写入后执行 `moon publish`；未配置时只打 notice，不阻断。`409 Conflict` 表示该版本已发布，
    按幂等处理。
+4. `consumer`：发布完成后在 `$RUNNER_TEMP` 新建一个空模块，按注册表版本 `import { "walkzzz/torch@<版本>" }`，
+   写一个只调用 `tensor` / `nn` 的最小程序，`moon update` + `moon run` 跑通后断言输出为 `6` 与 `1`。
+   仓库内构建证明不了「别人装得上、算得对」——`moon.mod` 字段、随包文件、依赖声明缺一项都只会在外部复现。
 
 ## 5. 脚本
 
