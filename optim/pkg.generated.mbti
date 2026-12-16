@@ -114,12 +114,14 @@ pub struct ReduceLROnPlateau {
 pub fn ReduceLROnPlateau::bad_epochs(Self) -> Int32
 pub fn ReduceLROnPlateau::base_lr(Self) -> Double
 pub fn ReduceLROnPlateau::best_metric(Self) -> Double
+pub fn ReduceLROnPlateau::load_state_json(Self, String) -> Unit raise @core.TorchError
 pub fn ReduceLROnPlateau::lr(Self) -> Double
 pub fn ReduceLROnPlateau::new(Double, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32) -> Self raise @core.TorchError
 pub fn ReduceLROnPlateau::observe(Self, Double) -> Double
 pub fn ReduceLROnPlateau::reductions(Self) -> Int32
 pub fn ReduceLROnPlateau::reset(Self) -> Unit
 pub fn ReduceLROnPlateau::seen(Self) -> Int32
+pub fn ReduceLROnPlateau::state_json(Self) -> String
 
 pub struct SGD {
   params : Array[@tensor.Tensor]
