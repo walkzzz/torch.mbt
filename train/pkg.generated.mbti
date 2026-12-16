@@ -30,6 +30,22 @@ pub fn shuffled_indices(Int32, seed? : Int32) -> Array[Int32] raise @core.TorchE
 // Errors
 
 // Types and methods
+pub struct EarlyStopping {
+  patience : Int32
+  min_delta : Double
+  mut best : Double
+  mut bad_epochs : Int32
+  mut stopped : Bool
+  mut seen : Int32
+}
+pub fn EarlyStopping::bad_epochs(Self) -> Int32
+pub fn EarlyStopping::best(Self) -> Double
+pub fn EarlyStopping::new(patience? : Int32, min_delta? : Double) -> Self raise @core.TorchError
+pub fn EarlyStopping::reset(Self) -> Unit
+pub fn EarlyStopping::seen(Self) -> Int32
+pub fn EarlyStopping::stopped(Self) -> Bool
+pub fn EarlyStopping::update(Self, Double) -> Bool
+
 pub struct TrainingState {
   step : Int32
   epoch : Int32
