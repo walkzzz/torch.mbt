@@ -138,6 +138,24 @@ pub fn OpKind::infer_shape(
       }
       index
     }
+    TakeRows => {
+      let data = inputs[0]
+      let index = inputs[1]
+      if data.length() == 0 {
+        raise @core.InvalidArgument("take_rows needs at least one axis")
+      }
+      if index.length() != 1 {
+        raise @core.InvalidArgument(
+          "take_rows expects a rank-1 index tensor, got rank \{index.length()}",
+        )
+      }
+      // The row list replaces the leading axis; everything behind it is kept.
+      let out : Array[Int32] = [index[0]]
+      for k in 1..<data.length() {
+        out.push(data[k])
+      }
+      out
+    }
     Sum | Max | Min | ArgMax => []
     DimMean | DimSum => {
       let shape = inputs[0]

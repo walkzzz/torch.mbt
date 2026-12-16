@@ -69,6 +69,7 @@ pub fn OpKind::parse(name : String) -> OpKind raise @core.TorchError {
     "topk_indices" => TopKIndex
     "einsum" => Einsum
     "gather" => Gather
+    "take_rows" => TakeRows
     other => raise @core.InvalidArgument("unknown op \{other}")
   }
 }

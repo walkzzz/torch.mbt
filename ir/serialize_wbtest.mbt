@@ -206,3 +206,24 @@ test "a malformed text field is refused" {
   }
   inspect(caught, content="true")
 }
+
+///|
+test "take_rows round trips through the document format" {
+  // The row list is a graph *input*, not an attribute, so the round trip has to
+  // keep two operands in order; swapping them would index the index.
+  let g = Graph::new(2)
+  let node = g.add_node(TakeRows, [0, 1], [2, 3])
+  g.set_outputs([node])
+  let text = g.to_json_string(input_shapes=[[4, 3], [2]])
+  inspect(text.contains("take_rows"), content="true")
+  let back = graph_from_json_string(text)
+  let table = @tensor.Tensor::from_data(
+    [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
+    [4, 3],
+  )
+  let rows = @tensor.Tensor::from_data([3.0, 1.0], [2], dtype=@core.I32)
+  let left = execute(g, [table, rows])[0]
+  let right = execute(back, [table, rows])[0]
+  inspect(values_equal(left, right), content="true")
+  inspect(right.get2(0, 0) == 10.0, content="true")
+}

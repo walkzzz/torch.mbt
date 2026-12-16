@@ -48,6 +48,7 @@ pub(all) enum OpKind {
   TopKIndex
   Einsum
   Gather
+  TakeRows
 }
 
 ///|
@@ -92,6 +93,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     TopKIndex => "topk_indices"
     Einsum => "einsum"
     Gather => "gather"
+    TakeRows => "take_rows"
   }
 }
 
@@ -109,7 +111,8 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Stack
     | Concat
     | Einsum
-    | Gather => 2
+    | Gather
+    | TakeRows => 2
     Neg
     | Relu
     | Sigmoid

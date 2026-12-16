@@ -118,6 +118,58 @@ test "gather reads by index and takes the index shape" {
 }
 
 ///|
+/// `take_rows` is the rank-1 sibling of `gather`: the row list replaces the
+/// leading axis, so rows taken from a `[4, 3]` table come back with the trailing
+/// axis intact and in the requested order.
+test "take_rows replaces the leading axis" {
+  let table = @tensor.Tensor::from_data(
+    [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
+    [4, 3],
+  )
+  let rows = @tensor.Tensor::from_data([2.0, 0.0], [2], dtype=@core.I32)
+  let out = run_multi(TakeRows, [table, rows], [2, 3])
+  assert_true(out.shape == [2, 3])
+  assert_true(out.get2(0, 0) == 7.0)
+  assert_true(out.get2(0, 2) == 9.0)
+  assert_true(out.get2(1, 0) == 1.0)
+  // Repeated rows are legal and come back in the requested order.
+  let twice = run_multi(
+    TakeRows,
+    [table, @tensor.Tensor::from_data([1.0, 1.0, 3.0], [3], dtype=@core.I32)],
+    [3, 3],
+  )
+  assert_true(twice.get2(1, 1) == 5.0)
+  assert_true(twice.get2(2, 2) == 12.0)
+  // A rank-2 index tensor is rejected by the shape rule, not by the kernel.
+  let bad_rank = try {
+    ignore(
+      run_multi(
+        TakeRows,
+        [table, @tensor.Tensor::from_data([0.0, 1.0], [1, 2], dtype=@core.I32)],
+        [1, 3],
+      ),
+    )
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(bad_rank)
+  // A fractional index would silently truncate if it reached the kernel, so the
+  // interpreter has to refuse it before any row is read.
+  let fractional = try {
+    ignore(
+      run_multi(TakeRows, [table, @tensor.Tensor::from_data([1.5], [1])], [1, 3]),
+    )
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(fractional)
+}
+
+///|
 test "unary operators execute" {
   let x = @tensor.Tensor::from_data([-1.0, 0.5, 2.0, -3.0, 1.0, 0.25], [2, 3])
   assert_true(run_single(Neg, x, [2, 3]).shape[1] == 3)

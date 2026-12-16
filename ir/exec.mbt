@@ -176,6 +176,7 @@ fn eval_node(
       ).values
     Einsum => @ops.einsum(n.spec(), args[0], args[1])
     Gather => @ops.gather(args[0], attr(n.attrs, 0, 0.0).to_int(), args[1])
+    TakeRows => @ops.take_rows(args[0], int_values(args[1]))
     TopKIndex => {
       let picked = @ops.topk(
         args[0],
@@ -197,4 +198,22 @@ fn is_float_dtype(dtype : @core.DType) -> Bool {
     @core.F32 | @core.F16 | @core.BF16 => true
     _ => false
   }
+}
+
+///|
+/// Reads a tensor as integer indices, rejecting any value that is not whole.
+///
+/// Indices travel through the graph as ordinary tensors, so a graph built by hand
+/// can carry `1.5` where a row number belongs; silently truncating it would make
+/// the graph mean something the builder did not write.
+fn int_values(t : @tensor.Tensor) -> Array[Int32] raise @core.TorchError {
+  let out : Array[Int32] = []
+  for i in 0..<t.numel() {
+    let v = t.data[i]
+    if v != v.floor() {
+      raise @core.InvalidArgument("take_rows index \{v} is not an integer")
+    }
+    out.push(v.to_int())
+  }
+  out
 }
