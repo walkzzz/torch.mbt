@@ -44,6 +44,7 @@ fn main {
   run_demo("what the model confuses", () => demo_confusion())
   run_demo("a line fitted by regression", () => demo_regression())
   run_demo("top-5 next to top-1", () => demo_topk())
+  run_demo("a regression that stops itself", () => demo_regress_validated())
 }
 
 ///|
@@ -1204,4 +1205,44 @@ fn demo_topk() -> Unit raise {
   println(
     "  first row ranks \{ranked[0][0]}, \{ranked[0][1]}, \{ranked[0][2]}; target \{targets.data[0].to_int()}",
   )
+}
+
+///|
+/// A regression fit that watches a held-out split can stop itself. The training
+/// curve keeps falling on noisy data while the held-out error bottoms out, and the
+/// only honest stopping signal is the second of the two.
+fn demo_regress_validated() -> Unit raise {
+  let samples : Int32 = 96
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let x = i.to_double() / 12.0 - 4.0
+    xs.push(x)
+    // A rippled target: a linear model can follow the trend but not the ripple, so
+    // the held-out error bottoms out instead of reaching zero.
+    ys.push(2.0 * x - 1.0 + 0.6 * ((i % 5).to_double() / 5.0 - 0.4))
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 1])
+  let targets = @tensor.Tensor::from_data(ys, [samples, 1])
+  let model : &@nn.Module = @nn.Linear::new(1, 1, seed=995)
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.05)
+  let report = @train.fit_regression_validated(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    epochs=200,
+    every=4,
+    patience=8,
+    batch_size=8,
+    seed=4,
+  )
+  println(
+    "  ran \{report.epochs_run()} epochs (stopped \{report.stopped()}), best at \{report.best_epoch()}",
+  )
+  println(
+    "  train mse \{report.train_mse()}, val mse \{report.val_mse()}, val r2 \{report.val_r2()}",
+  )
+  let rows = report.to_csv().split("\n").collect()
+  println("  table has \{rows.length()} lines, header \{rows[0]}")
 }

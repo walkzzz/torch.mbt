@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 509/509 × native / wasm / wasm-gc / js
+moon test --target all            # 513/513 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -112,7 +112,7 @@ moon publish                   # 正式发布（CI 里由 release.yml 的 publis
 无二进制素材；`matmul` + `sum` 求 `x^T·J + J·x`，`x=[[1,2],[3,4]]` 得到梯度 `[7, 11, 9, 13]`
 （解析值一致），`@nn.Linear::new(4, 3)` 前向输出形状 `[2, 3]`。
 
-Git tag `v0.1.2` 触发的 `release.yml` 三个作业全部成功（run 50965093207）：`verify` 校验
+Git tag `v0.1.2` 触发的 `release.yml` 三个作业全部成功（run 51365133207）：`verify` 校验
 tag 与 `moon.mod` 版本一致并跑完整测试，`release` 产出
 [v0.1.2 发布页](https://github.com/walkzzz/torch.mbt/releases/tag/v0.1.2)（附件为 wasm / native
 基准与内存快照），`publish` 用仓库 secret `MOONCAKES_CREDENTIALS` 在 runner 上完成 `moon publish`。
@@ -141,7 +141,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 509/509 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 513/513 × 4 目标 × debug/release |
 | 覆盖率 | `node scripts/check_coverage.mjs coverage-summary.txt --min=60` | 1710/2760 = 61.96%，`ok=true` |
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 29 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
@@ -150,7 +150,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
 
-远端实测：commit `eb8ac03` 的 CI（run 50961735625）9/9 作业成功——quality、coverage、bench，
+远端实测：commit `eb8ac03` 的 CI（run 51361735625）9/9 作业成功——quality、coverage、bench，
 以及 ubuntu / macOS / Windows 的 debug 与 release 矩阵全部绿色。
 
 发布链路：`bump_version.mjs` 改版本 → 提交 → 打 `v*` tag → `release.yml` 校验 tag 与 `moon.mod` 一致、

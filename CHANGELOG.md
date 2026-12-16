@@ -14,6 +14,29 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.102]
+
+### 新增
+
+- `train.fit_regression_validated(...)` / `RegressionValidatedReport`：回归版的验证驱动。`fit_regression`
+  只会把曲线记下来，没有意见说这个拟合对训练行以外的人是否也在变好——而这正是验证集存在的理由。
+  划分规则与 `fit_validated` 逐行一致（`i % every == 0` 为验证），所以两个驱动可以在同一份数据上对比；
+  判停与留最优都读验证 MSE，训练曲线只作记录。报表给出两条曲线、最优轮、收尾的 train/val MSE 与
+  验证侧 `r2`（含 `val_r2_defined`），`to_csv()` 只导出 `epoch,train_mse,val_mse` 两列——分类报告里
+  的准确率列在这里没有意义，留个空列只会邀请人去填。
+
+### 文档
+
+- `cmd/main` 新增 `a regression that stops itself` 演示：96 行带纹波的线性目标，`lr=0.05`、`patience=8`，
+  18 轮自停（最优在 9 轮），train MSE 0.0290 / val MSE 0.0293 / 验证 `r2` 0.9986，导出表 19 行。
+
+### 测试
+
+- 新增 4 条：40 轮无早停的线性拟合里两条曲线各 40 行、最优轮早于末轮、收尾 `val_mse` 等于
+  `best_val_mse` 且 `< 1e-6`、`r2 > 0.999`；把 `min_delta` 设成不可能的 1e9 时 3 轮即停且曲线确实
+  在下降（说明停的是判停规则，不是没在训练）；导出表头与行数为 `epoch,train_mse,val_mse` + N；
+  `every=1` 与目标行数不符两处均拒。
+
 ## [0.1.101]
 
 ### 新增
