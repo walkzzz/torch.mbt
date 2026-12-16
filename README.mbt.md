@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.42`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 269/269 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.43`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 271/271 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.42`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.43`）：
 
 ```
-moon add walkzzz/torch@0.1.42
+moon add walkzzz/torch@0.1.43
 ```
 
 
@@ -151,7 +151,7 @@ pub(open) trait Backend {
 | --- | --- |
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs` |
 | `test` / `test-release` | ubuntu / macOS / Windows 三 OS × debug、release，`moon test --target all` |
-| `coverage` | native 覆盖率门槛 60%（当前 70.30%，3228/4592） |
+| `coverage` | native 覆盖率门槛 60%（当前 70.40%，3275/4652） |
 | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + native 内存探针 |
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
@@ -162,8 +162,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 269/269（native）
-moon test --target all     # 269/269 × native / wasm / wasm-gc / js
+moon test                  # 271/271（native）
+moon test --target all     # 271/271 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
@@ -173,7 +173,7 @@ moon test --target all --release
 BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 eager 对拍、图文档往返后逐位一致与损坏文档的四类拒绝、模型包往返后 `forward` 逐位一致、权重按槽位绑定而非按位置（权重在前、数据在后也能算对）、权重形状与槽位不符被拒、重复槽位与错格式被拒、数据输入个数不符被拒、
 后端切段、F32/F16 精度一致性、非法图拒绝。
 
-首期验收项与证据（命令、文件、实测数据）逐条对照见 `docs/acceptance.md`。
+上手路径与各 API 的最小例子见 [docs/usage.md](docs/usage.md)（其中的数字由 `examples/quickstart_wbtest.mbt` 断言）。首期验收项与证据（命令、文件、实测数据）逐条对照见 `docs/acceptance.md`。
 
 ## 已知限制
 

@@ -150,7 +150,7 @@ async function main() {
   if (readme && !readme.includes('.github/workflows/ci.yml')) {
     problems.push('README 未提及 CI 工作流（docs/ci.md 与 ci.yml 应可被读者发现）');
   }
-  for (const rel of ['docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md']) {
+  for (const rel of ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md']) {
     if (!(await exists(rel))) problems.push(`文档 ${rel} 缺失`);
   }
 

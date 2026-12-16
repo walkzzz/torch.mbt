@@ -18,6 +18,7 @@ fn main {
   run_demo("graph export and reload", () => demo_export())
   run_demo("self-contained model bundle", () => demo_bundle())
   run_demo("train, ship, serve", () => demo_train_export())
+  run_demo("quickstart", () => demo_quickstart())
 }
 
 ///|
@@ -333,5 +334,16 @@ fn demo_train_export() -> Unit raise @core.TorchError {
   let same = report.max_abs_diff == 0.0
   println(
     "  bundle \{report.bundle_length} bytes, \{report.weights} weights, predictions identical=\{same}",
+  )
+}
+
+///|
+fn demo_quickstart() -> Unit raise @core.TorchError {
+  let r = @examples.quickstart()
+  println("  sum of [1,2,3,4] = \{r.tensor_sum}")
+  println("  d(x*x)/dx at x=3 = \{r.dz_dx}")
+  println("  one SGD step: loss \{r.loss_before} -> \{r.loss_after}")
+  println(
+    "  graph path matches eager=\{r.graph_matches_eager}, bundle \{r.bundle_length} bytes, reload identical=\{r.bundle_identical}",
   )
 }

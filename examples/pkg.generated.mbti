@@ -15,6 +15,8 @@ pub fn mlp_graph(Int32, Int32, Int32, Int32) -> @ir.Graph raise @core.TorchError
 
 pub fn mlp_graph_input_shapes(Int32, Int32, Int32, Int32) -> Array[Array[Int32]]
 
+pub fn quickstart() -> QuickstartReport raise @core.TorchError
+
 pub fn resume_training(steps? : Int32, resumed_at? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> ResumeReport raise @core.TorchError
 
 pub fn train_and_export(steps? : Int32, lr? : Double, seed? : Int32) -> ExportReport raise @core.TorchError
@@ -51,6 +53,16 @@ pub struct ExportReport {
   max_abs_diff : Double
   bundle_length : Int32
   weights : Int32
+}
+
+pub struct QuickstartReport {
+  tensor_sum : Double
+  dz_dx : Double
+  loss_before : Double
+  loss_after : Double
+  graph_matches_eager : Bool
+  bundle_identical : Bool
+  bundle_length : Int32
 }
 
 pub struct ResumeReport {

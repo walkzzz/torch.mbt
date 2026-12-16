@@ -1,0 +1,202 @@
+# 使用指南
+
+从零到可部署模型的最短路径。文中每个阶段都对应 `examples/quickstart.mbt` 里的同名步骤，
+括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
+`[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
+
+版本：`0.1.43`。模块名 `walkzzz/torch`。
+
+## 1. 安装与接入
+
+```
+moon add walkzzz/torch@0.1.43
+```
+
+包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
+`nn` 与 `optim` 互不依赖，`ir` 只依赖 `ops` 与 `tensor`，因此可以只用张量层而不引入
+整个框架。在 `moon.pkg` 里按需引入：
+
+```
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/tensor",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/nn",
+  "walkzzz/torch/optim",
+  "walkzzz/torch/ir",
+}
+```
+
+`mooncakes.io` 上还会发布每个包自动生成的 `.mbti` 接口文件，签名以它为准。
+
+## 2. 张量
+
+张量是「数据 + 形状 + dtype + device + requires_grad」。构造函数都是包级函数，
+只有从既有数组构造是方法：
+
+```
+let a = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2])
+let zeros = @tensor.zeros([3, 4])          // 全零
+let noise = @tensor.randn([2, 3], seed=7)  // 标准正态，seed 固定后可复现
+let x = @tensor.scalar(3.0, requires_grad=true)
+let total = @ops.sum(a)                    // 标量张量，total.data[0] == 10
+```
+
+- `shape`、`data`、`dtype`、`device`、`requires_grad` 都是公开字段，直接读，不是方法。
+- 用 `to_string()` 观察：`Tensor<f32>[2, 2] cpu data=[1, 2, 3, 4]`。
+- 默认 dtype 是 `F32`，默认 device 是 `CPU`。dtype 在构造时给（`dtype=@core.F64`），
+  `Tensor::to(device)` 只换设备、不改 dtype，需要换精度就重建一次。
+- `strides` 目前是**声明的**连续布局，不是可变的物理视图：`transpose`/`reshape`
+  会产出连续副本。对自动微分与推理没有影响，对「零拷贝视图」有影响的场景需要注意。
+
+## 3. 自动微分
+
+前向过程中每个参与运算且 `requires_grad` 的张量都会记住反向闭包，`backward` 从输出
+逆拓扑遍历，把梯度**累加**到 `.grad`（不是覆盖）：
+
+```
+let x = @tensor.scalar(3.0, requires_grad=true)
+let y = @ops.mul(x, x)
+y.backward()
+match x.grad_tensor() {
+  Some(g) => println(g.data[0].to_string())   // 6
+  None => println("no grad")
+}
+```
+
+- 同一张量被多次使用会正确累加（`x` 出现在两处，梯度是 `2x` 而不是 `x`）。
+- 推理或只想看前向时，用 `@core.no_grad(() => { ... })` 关掉记录：闭包内产出的张量
+  不再挂反向节点，也不会写梯度。
+- `backward` 只能从需要梯度的张量调用，否则抛 `TorchError`；标量输出不是必需的，
+  非标量输出调用 `backward` 时用全 1 作为上游梯度。
+
+## 4. 层与优化器
+
+```
+let first = @nn.Linear::new(2, 2, seed=1)
+let second = @nn.Linear::new(2, 1, seed=2)
+let stack = @nn.Sequential::new([
+  (first : &@nn.Module),
+  (@nn.ReLU::new() : &@nn.Module),
+  (second : &@nn.Module),
+])
+let opt = @optim.SGD::new(stack.params(), 0.1)
+let loss = @ops.mse_loss(stack.apply(input), target)
+opt.zero_grad()
+loss.backward()
+opt.step()
+```
+
+`moon run cmd/main` 的输出（一步 SGD，`lr=0.1`）：
+
+```
+one SGD step: loss 0.24483291804790497 -> 0.22196342051029205
+```
+
+要点：
+
+- `Linear::new(in, out, bias~, seed~, init~)`。`nn.Linear` 的权重是 `[out, in]`，
+  前向是 `x @ wᵀ + b`；`seed` 固定则初始化可复现，`seed = -1`（默认）走随机源。
+- 训练循环永远是四行：前向、`zero_grad`、`backward`、`step`。`zero_grad` 必须在
+  `backward` 之前——梯度是累加的，漏掉就会跨步累加。
+- 优化器：`SGD`（momentum / weight_decay / nesterov）、`Adam`、`AdamW`；
+  学习率调度 `StepLR` / `ExponentialLR` / `CosineAnnealingLR` 是纯对象，每步手动推进。
+- 梯度裁剪：`clip_grad_norm`（全局）、`clip_grad_norm_per_param`、`clip_grad_value`。
+- 训练/推理切换：`set_training(false)`，影响 `Dropout` 与 `BatchNorm2d` 的统计更新。
+- 参数保存：`save_parameters` / `load_parameters`（`mtorch-checkpoint/1`）；
+  优化器状态 `state_json` / `load_state_json`（`mtorch-optimizer/1`），用于断点续训。
+
+## 5. 图：显式表达同一计算
+
+`ir` 把前向写成可检查、可序列化、可跨后端规划的数据结构。节点按拓扑序添加，
+参数作为**图的输入**而不是常量，因此每步训练后不需要重建图：
+
+```
+let g = @ir.Graph::new(5)                  // 5 个输入槽
+let first = g.add_node(@ir.Linear, [0, 1, 2], [2, 2])
+let act = g.add_node(@ir.Relu, [first], [2, 2])
+let out = g.add_node(@ir.Linear, [act, 3, 4], [2, 1])
+ignore(g.set_outputs([out]))
+let cpu : &@ir.Backend = @ir.CpuRefBackend::new()
+let plan = @ir.plan(g, [cpu])              // 规划：哪些段用哪个后端
+let run = @ir.execute_with_plan(g, [x, w1, b1, w2, b2], plan)
+```
+
+- `Graph::verify` 会按 `infer_shape` 逐节点校验声明形状，不一致即拒绝。
+- `plan` 按后端能力切段；`WasmBackend.supports_op` 是白名单，不在其中的算子会落到
+  `cpu-ref`，段边界自动搬运。混排结果与纯 `cpu-ref` **逐位相同**。
+- `ir` 的 `Linear` 权重是 `[in, out]`（`matmul(x, w) + b`），与 `nn.Linear` 的
+  `[out, in]` 相反，跨过去时用 `weight().transpose(0, 1)` 对齐一次。
+- 图文档格式是 `mtorch-graph/1`：`to_json_string()` 与 `graph_from_json_string()` 往返，
+  读端用文档自带的 `inputs` 重跑 `verify`，未知算子、未知 tag、缺字段、元数不足都会拒绝。
+
+## 6. 导出与部署
+
+图只有结构，`Model` 才是发出去的产物：结构 + 按槽绑定的权重，一个 `mtorch-model/1` 文档。
+
+```
+let model = @ir.Model::new(graph, input_shapes=shapes,
+  weight_slots=[1, 2, 3, 4], weights=[w1, b1, w2, b2])
+let text = model.to_json_string()          // 890 字节（quickstart 的两层小网络）
+let served = @ir.model_from_json_string(text)
+let y = served.forward([input])[0]         // 只传数据输入，权重从包里来
+```
+
+装载时逐槽检查：槽号在图范围内、不重复、每个权重形状与槽位输入形状一致，最后再
+`graph.verify`。权重用 `Tensor::to_json` 内嵌，继承校验和，手改数值会在反序列化时被拒。
+
+`examples/export.mbt` 是完整的闭环：Adam 训练 → 导出 → 重载 → 预测与训练时模块
+**逐位相同**（最大绝对差 0）。布局差异只在这一个位置处理，模块对象此后不再参与。
+
+## 7. 参数初始化
+
+`Linear` 与 `Conv2d` 接受 `init~`，默认是 PyTorch 同款 `U(-1/√fan_in, 1/√fan_in)`：
+
+```
+let l1 = @nn.Linear::new(512, 512, seed=1)                          // Default
+let l2 = @nn.Linear::new(512, 512, seed=1, init=@nn.Init::xavier_uniform())
+let l3 = @nn.Linear::new(512, 512, seed=1, init=@nn.Init::kaiming_normal())
+let l4 = @nn.Linear::new(512, 512, seed=1, init=@nn.Init::normal(mean=0.0, std=0.02))
+```
+
+| 变体 | 标准差 | 均匀半宽 |
+| --- | --- | --- |
+| `Default` | `1/√(3·fan_in)` | `1/√fan_in` |
+| `XavierUniform` / `XavierNormal` | `√(2/(fan_in+fan_out))` | `√(6/(fan_in+fan_out))` |
+| `KaimingUniform(g)` / `KaimingNormal(g)` | `g·√(2/fan_in)` | `g·√(6/fan_in)` |
+| `Normal(μ, σ)` | `σ` | — |
+| `Zeros` | 0 | — |
+
+`Init::fans(shape)` 给出 `(fan_in, fan_out)`；带 `groups` 的卷积需要真实扇入时，
+用 `Init::tensor(shape, fan_in=..., fan_out=...)` 自己传。
+
+## 8. 常见错误
+
+| 现象 | 原因 |
+| --- | --- |
+| `ShapeMismatch: Linear expects last dim N` | 输入最后一维不是 `in_features` |
+| `ShapeMismatch: ...` 出现在 `Graph::verify` | 声明的节点输出形状与推导结果不一致 |
+| `BackendUnsupported` | 该算子不在所选后端的白名单内，且没有可回落的 `cpu-ref` 段 |
+| `backward() called on a tensor that does not require grad` | 上游张量没开 `requires_grad`，或在 `no_grad` 内构造 |
+| 损失不下降 | 先查 `zero_grad` 的位置，再查 `lr`；梯度累加会让第一步的更新量翻倍 |
+| 参数形状对不上 `weight_slots` | `nn` 与 `ir` 的 `Linear` 权重布局相反，需要转置一次 |
+
+## 9. 本地复现 CI
+
+```
+moon fmt --check
+moon check --deny-warn --target all
+moon info && git diff --exit-code -- '*.mbti'
+moon test --target all
+moon test --target all --release
+moon coverage clean
+moon test --enable-coverage --target native
+moon coverage report -f summary > coverage-summary.txt
+node scripts/check_coverage.mjs coverage-summary.txt --min=60
+node scripts/check_release_ready.mjs
+```
+
+判据与流水线一一对应，见 [ci.md](ci.md)；三 OS 矩阵、发布流程与实测结论见
+[acceptance.md](acceptance.md)；设计取舍与约束见 [architecture.md](architecture.md)。
+完整示例都在 `examples/`（收敛训练、CNN 推理、注意力、断点续训、二分类、导出闭环），
+`cmd/main` 把它们逐个跑一遍。
