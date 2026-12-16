@@ -47,6 +47,7 @@ fn main {
   run_demo("a regression that stops itself", () => demo_regress_validated())
   run_demo("two outputs at once", () => demo_multi_output())
   run_demo("one batch, several forward passes", () => demo_accum())
+  run_demo("an effective batch, assembled", () => demo_accum_mlp())
 }
 
 ///|
@@ -1324,4 +1325,23 @@ fn demo_accum() -> Unit raise {
     }
   }
   println("  largest parameter gap \{gap}")
+}
+
+///|
+/// The case accumulation exists for: a hidden layer wide enough that batch 32 is
+/// what fits, while the run wants the gradient of batch 32 taken in slices of 8.
+/// Three numbers decide whether it worked -- the gap against a whole-batch step,
+/// the loss curve, and an eval-mode accuracy.
+fn demo_accum_mlp() -> Unit raise {
+  let run = @examples.train_accumulated_mlp(samples=96, epochs=12)
+  println(
+    "  \{run.samples()} rows, \{run.features()} in, \{run.classes()} classes",
+  )
+  println(
+    "  steps of \{run.batch_size()} taken \{run.batch_size() / run.micro_batch()} at a time: whole \{run.whole_loss()} vs sliced \{run.split_loss()}",
+  )
+  println("  largest parameter gap \{run.gap()}")
+  println(
+    "  \{run.epochs()} epochs: loss \{run.first_loss()} -> \{run.last_loss()}, accuracy \{run.accuracy()}",
+  )
 }

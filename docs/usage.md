@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.106`。模块名 `walkzzz/torch`。
+版本：`0.1.107`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.106
+moon add walkzzz/torch@0.1.107
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -313,6 +313,10 @@ println("steps=\{report.batches()} forwards=\{report.slices()} loss=\{report.los
 每个切片按「切片行数 / 逻辑批行数」缩放后再反传，所以 10 行拆成 4+4+2 时尾巴不会被当成整片；
 `micro_batch == batch_size` 与 `train_epoch` 逐位一致，其余情况参数落到同一处、损失差在 1e-8 量级
 （f32 存储下三个均值相加与一个均值相加的最后一位差异）。
+
+整批太大时的完整示例在 `examples/accum.mbt`：16 维输入、32 行逻辑批拆成 4 次前向，一步之后
+与整批的损失差 1e-8、参数差 0；十二轮后 loss 1.3576 → 0.5865、eval 模式准确率 1.0，
+对应 `cmd/main` 的 `[an effective batch, assembled]`。
 
 判据与流水线一一对应，见 [ci.md](ci.md)；三 OS 矩阵、发布流程与实测结论见
 [acceptance.md](acceptance.md)；设计取舍与约束见 [architecture.md](architecture.md)。

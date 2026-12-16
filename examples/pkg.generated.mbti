@@ -31,6 +31,8 @@ pub fn quickstart() -> QuickstartReport raise @core.TorchError
 
 pub fn resume_training(steps? : Int32, resumed_at? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> ResumeReport raise @core.TorchError
 
+pub fn train_accumulated_mlp(samples? : Int32, features? : Int32, classes? : Int32, hidden? : Int32, epochs? : Int32, batch_size? : Int32, micro_batch? : Int32) -> AccumRun raise @core.TorchError
+
 pub fn train_and_export(steps? : Int32, lr? : Double, seed? : Int32) -> ExportReport raise @core.TorchError
 
 pub fn train_binary(steps? : Int32, samples? : Int32, features? : Int32, lr? : Double, seed? : Int32) -> BinaryReport raise @core.TorchError
@@ -56,6 +58,33 @@ pub fn training_state_roundtrip(steps? : Int32, resumed_at? : Int32, batch_size?
 // Errors
 
 // Types and methods
+pub struct AccumRun {
+  samples : Int32
+  features : Int32
+  classes : Int32
+  epochs : Int32
+  batch_size : Int32
+  micro_batch : Int32
+  whole_loss : Double
+  split_loss : Double
+  gap : Double
+  first_loss : Double
+  last_loss : Double
+  accuracy : Double
+}
+pub fn AccumRun::accuracy(Self) -> Double
+pub fn AccumRun::batch_size(Self) -> Int32
+pub fn AccumRun::classes(Self) -> Int32
+pub fn AccumRun::epochs(Self) -> Int32
+pub fn AccumRun::features(Self) -> Int32
+pub fn AccumRun::first_loss(Self) -> Double
+pub fn AccumRun::gap(Self) -> Double
+pub fn AccumRun::last_loss(Self) -> Double
+pub fn AccumRun::micro_batch(Self) -> Int32
+pub fn AccumRun::samples(Self) -> Int32
+pub fn AccumRun::split_loss(Self) -> Double
+pub fn AccumRun::whole_loss(Self) -> Double
+
 pub struct BinaryReport {
   initial_loss : Double
   final_loss : Double
