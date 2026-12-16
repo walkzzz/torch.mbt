@@ -26,6 +26,7 @@ pub fn fit(
   drop_last~ : Bool = false,
   history? : History,
   schedule? : &@optim.LrSchedule,
+  clip_norm~ : Double = 0.0,
 ) -> History raise @core.TorchError {
   if epochs < 0 {
     raise @core.InvalidArgument(
@@ -52,6 +53,7 @@ pub fn fit(
         seed=base + index,
         drop_last~,
         epoch=index,
+        clip_norm~,
       )
     } else {
       train_epoch(
@@ -62,6 +64,7 @@ pub fn fit(
         batch_size~,
         drop_last~,
         epoch=index,
+        clip_norm~,
       )
     }
     ignore(curve.append(loss=report.loss(), metric=report.accuracy()))

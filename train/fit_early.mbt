@@ -71,6 +71,7 @@ pub fn fit_early(
   restore_best~ : Bool = true,
   history? : History,
   schedule? : &@optim.LrSchedule,
+  clip_norm~ : Double = 0.0,
 ) -> EarlyFitReport raise @core.TorchError {
   if epochs < 0 {
     raise @core.InvalidArgument(
@@ -102,6 +103,7 @@ pub fn fit_early(
         seed=base + index,
         drop_last~,
         epoch=index,
+        clip_norm~,
       )
     } else {
       train_epoch(
@@ -112,6 +114,7 @@ pub fn fit_early(
         batch_size~,
         drop_last~,
         epoch=index,
+        clip_norm~,
       )
     }
     ignore(curve.append(loss=report.loss(), metric=report.accuracy()))

@@ -127,6 +127,7 @@ pub fn fit_validated(
   seed? : Int32,
   restore_best~ : Bool = true,
   schedule? : &@optim.LrSchedule,
+  clip_norm~ : Double = 0.0,
 ) -> ValidatedFitReport raise @core.TorchError {
   if inputs.rank() < 2 {
     raise @core.InvalidArgument(
@@ -189,9 +190,18 @@ pub fn fit_validated(
         batch_size~,
         seed=base + index,
         epoch=index,
+        clip_norm~,
       )
     } else {
-      train_epoch(model, optimizer, train_x, train_y, batch_size~, epoch=index)
+      train_epoch(
+        model,
+        optimizer,
+        train_x,
+        train_y,
+        batch_size~,
+        epoch=index,
+        clip_norm~,
+      )
     }
     ignore(curve.append(loss=report.loss(), metric=report.accuracy()))
     model.set_training(false)

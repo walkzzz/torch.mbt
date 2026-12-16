@@ -27,6 +27,9 @@ pub struct EpochReport {
   samples : Int32
   /// Epoch number echoed back from the call.
   epoch : Int32
+  /// Mean of the gradient norms measured before any clipping, so a caller can see
+  /// how close a run came to needing it.
+  grad_norm : Double
 }
 
 ///|
@@ -55,6 +58,14 @@ pub fn EpochReport::epoch(self : EpochReport) -> Int32 {
 }
 
 ///|
+/// The gradient norm averaged over the batches of the epoch, taken *before* any
+/// clipping. A run whose norm climbs epoch after epoch is diverging well before the
+/// loss shows it.
+pub fn EpochReport::grad_norm(self : EpochReport) -> Double {
+  self.grad_norm
+}
+
+///|
 /// Trains for one epoch over `inputs`/`targets` and returns what it measured.
 ///
 /// `inputs` is `[samples, ...]`: anything from `[N, features]` to `[N, C, H, W]`,
@@ -71,6 +82,7 @@ pub fn train_epoch(
   seed? : Int32,
   drop_last~ : Bool = false,
   epoch~ : Int32 = 0,
+  clip_norm~ : Double = 0.0,
 ) -> EpochReport raise @core.TorchError {
   if inputs.rank() < 2 {
     raise @core.InvalidArgument(
@@ -91,6 +103,7 @@ pub fn train_epoch(
   let params = model.parameters()
   let mut sum_loss = 0.0
   let mut sum_correct = 0.0
+  let mut sum_norm = 0.0
   let mut visited = 0
   for batch in batches {
     let count = batch.length()
@@ -103,6 +116,12 @@ pub fn train_epoch(
     let logits = model.forward(xs)
     let loss = @ops.cross_entropy(logits, ys)
     loss.backward()
+    // Measured before clipping: the caller wants to know how big the gradient was,
+    // not how big it was allowed to be.
+    let norm = total_grad_norm(params)
+    if clip_norm > 0.0 {
+      ignore(@optim.clip_grad_norm(params, clip_norm))
+    }
     optimizer.step()
     sum_loss = sum_loss + loss.data[0] * count.to_double()
     let predicted = row_argmax(logits)
@@ -113,6 +132,7 @@ pub fn train_epoch(
       }
     }
     sum_correct = sum_correct + hits.to_double()
+    sum_norm = sum_norm + norm * count.to_double()
     visited = visited + count
   }
   let total = visited.to_double()
@@ -130,7 +150,28 @@ pub fn train_epoch(
     batches: batches.length(),
     samples: visited,
     epoch,
+    grad_norm: if visited == 0 {
+      0.0
+    } else {
+      sum_norm / total
+    },
   }
+}
+
+///|
+/// The norm of the whole gradient vector, taken over every parameter that has one.
+fn total_grad_norm(params : Array[@tensor.Tensor]) -> Double {
+  let mut total = 0.0
+  for p in params {
+    match p.grad {
+      Some(values) =>
+        for v in values {
+          total = total + v * v
+        }
+      None => ()
+    }
+  }
+  total.sqrt()
 }
 
 ///|

@@ -32,7 +32,14 @@ test "an epoch trains the model it is given" {
   let optimizer = @optim.SGD::new(m.parameters(), 0.5)
   let o : &@optim.Optimizer = optimizer
   let mut first_loss = 0.0
-  let mut last = { loss: 0.0, accuracy: 0.0, batches: 0, samples: 0, epoch: 0, }
+  let mut last = {
+    loss: 0.0,
+    accuracy: 0.0,
+    batches: 0,
+    samples: 0,
+    epoch: 0,
+    grad_norm: 0.0,
+  }
   for epoch in 0..<80 {
     last = train_epoch(m, o, inputs, targets, batch_size=5, seed=epoch, epoch~)
     if epoch == 0 {

@@ -107,6 +107,7 @@ pub fn fit_plateau(
   cooldown~ : Int32 = 0,
   batch_size~ : Int32 = 32,
   drop_last~ : Bool = false,
+  clip_norm~ : Double = 0.0,
   seed? : Int32,
 ) -> PlateauFitReport raise @core.TorchError {
   if epochs < 0 {
@@ -137,6 +138,7 @@ pub fn fit_plateau(
         seed=base + index,
         drop_last~,
         epoch=index,
+        clip_norm~,
       )
     } else {
       train_epoch(
@@ -147,6 +149,7 @@ pub fn fit_plateau(
         batch_size~,
         drop_last~,
         epoch=index,
+        clip_norm~,
       )
     }
     ignore(curve.append(loss=report.loss(), metric=report.accuracy()))

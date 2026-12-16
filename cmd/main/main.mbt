@@ -40,6 +40,7 @@ fn main {
   run_demo("pick the rate by trial", () => demo_sweep_rate())
   run_demo("a plateau that lowers the rate", () => demo_fit_plateau())
   run_demo("cnn training in one call", () => demo_cnn_fit())
+  run_demo("clipping inside the loop", () => demo_clip())
 }
 
 ///|
@@ -970,4 +971,90 @@ fn demo_cnn_fit() -> Unit raise {
   println("  loss \{history.loss_at(0)} -> \{history.loss_at(29)}")
   let report = @train.evaluate(model, inputs, targets, batch_size=4)
   println("  evaluation: loss \{report.loss()}, accuracy \{report.accuracy()}")
+}
+
+///|
+fn demo_clip() -> Unit raise {
+  let samples : Int32 = 96
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 7).to_double() / 8.0 - 0.375
+    let b = (i % 5).to_double() / 9.0 - 0.222
+    xs.push(a)
+    xs.push(b)
+    let mut label = if a + b > 0.0 { 1.0 } else { 0.0 }
+    if i % 11 == 0 {
+      label = 1.0 - label
+    }
+    ys.push(label)
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let loose : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 16, seed=850),
+    @nn.ReLU::new(),
+    @nn.Linear::new(16, 2, seed=851),
+  ])
+  let tight : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 16, seed=850),
+    @nn.ReLU::new(),
+    @nn.Linear::new(16, 2, seed=851),
+  ])
+  let loose_opt : &@optim.Optimizer = @optim.SGD::new(loose.parameters(), 0.8)
+  let tight_opt : &@optim.Optimizer = @optim.SGD::new(tight.parameters(), 0.8)
+  println("  epoch  no-clip: loss / grad / step   clipped: loss / grad / step")
+  for epoch in 0..<6 {
+    let loose_before = flatten_params(loose.parameters())
+    let a = @train.train_epoch(
+      loose,
+      loose_opt,
+      inputs,
+      targets,
+      batch_size=8,
+      seed=epoch,
+      epoch~,
+    )
+    let loose_step = param_distance(loose_before, loose.parameters())
+    let tight_before = flatten_params(tight.parameters())
+    let b = @train.train_epoch(
+      tight,
+      tight_opt,
+      inputs,
+      targets,
+      batch_size=8,
+      seed=epoch,
+      epoch~,
+      clip_norm=0.05,
+    )
+    let tight_step = param_distance(tight_before, tight.parameters())
+    println(
+      "  \{epoch}   \{a.loss()} / \{a.grad_norm()} / \{loose_step}   \{b.loss()} / \{b.grad_norm()} / \{tight_step}",
+    )
+  }
+}
+
+///|
+fn flatten_params(params : Array[@tensor.Tensor]) -> Array[Double] {
+  let out : Array[Double] = []
+  for p in params {
+    for v in p.data {
+      out.push(v)
+    }
+  }
+  out
+}
+
+///|
+fn param_distance(
+  before : Array[Double],
+  params : Array[@tensor.Tensor],
+) -> Double {
+  let now = flatten_params(params)
+  let mut total = 0.0
+  for i, v in now {
+    let d = v - before[i]
+    total = total + d * d
+  }
+  total.sqrt()
 }
