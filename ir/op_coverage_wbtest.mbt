@@ -76,6 +76,48 @@ fn run_multi(
 }
 
 ///|
+/// `gather` is the second operator whose output shape is the *index* tensor's
+/// shape rather than the data's, which is exactly the kind of rule that drifts.
+test "gather reads by index and takes the index shape" {
+  let data = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+  let idx = @tensor.Tensor::from_data(
+    [0.0, 1.0, 1.0, 0.0],
+    [2, 2],
+    dtype=@core.I32,
+  )
+  let out = run_multi(Gather, [data, idx], [2, 2], attrs=[0.0])
+  assert_true(out.get2(0, 0) == 1.0)
+  assert_true(out.get2(0, 1) == 5.0)
+  assert_true(out.get2(1, 0) == 4.0)
+  assert_true(out.get2(1, 1) == 2.0)
+  // A wider index along the gathered axis is legal; a wider index elsewhere is not.
+  let narrow_out = run_multi(Gather, [data, idx], [2, 2], attrs=[1.0])
+  assert_true(narrow_out.get2(0, 0) == 1.0)
+  let too_wide = try {
+    ignore(
+      run_multi(
+        Gather,
+        [
+          data,
+          @tensor.Tensor::from_data(
+            [0.0, 1.0, 0.0, 1.0, 0.0, 1.0],
+            [3, 2],
+            dtype=@core.I32,
+          ),
+        ],
+        [3, 2],
+        attrs=[1.0],
+      ),
+    )
+    false
+  } catch {
+    @core.ShapeMismatch(_) => true
+    _ => false
+  }
+  assert_true(too_wide)
+}
+
+///|
 test "unary operators execute" {
   let x = @tensor.Tensor::from_data([-1.0, 0.5, 2.0, -3.0, 1.0, 0.25], [2, 3])
   assert_true(run_single(Neg, x, [2, 3]).shape[1] == 3)

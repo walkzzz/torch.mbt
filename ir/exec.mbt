@@ -175,6 +175,7 @@ fn eval_node(
         largest=attr(n.attrs, 1, 1.0) > 0.5,
       ).values
     Einsum => @ops.einsum(n.spec(), args[0], args[1])
+    Gather => @ops.gather(args[0], attr(n.attrs, 0, 0.0).to_int(), args[1])
     TopKIndex => {
       let picked = @ops.topk(
         args[0],

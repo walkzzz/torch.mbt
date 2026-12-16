@@ -68,6 +68,7 @@ pub fn OpKind::parse(name : String) -> OpKind raise @core.TorchError {
     "scaled_dot_product_attention" => Sdpa
     "topk_indices" => TopKIndex
     "einsum" => Einsum
+    "gather" => Gather
     other => raise @core.InvalidArgument("unknown op \{other}")
   }
 }

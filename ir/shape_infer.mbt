@@ -120,6 +120,24 @@ pub fn OpKind::infer_shape(
       }
       [a[0], b[1]]
     }
+    Gather => {
+      let data = inputs[0]
+      let index = inputs[1]
+      if data.length() != index.length() {
+        raise @core.InvalidArgument(
+          "gather index rank \{index.length()} must equal data rank \{data.length()}",
+        )
+      }
+      let d = dim_of(attrs, 0, 0, data.length())
+      for k in 0..<data.length() {
+        if k != d && index[k] > data[k] {
+          raise @core.ShapeMismatch(
+            "gather index axis \{k} is \{index[k]}, wider than the data's \{data[k]}",
+          )
+        }
+      }
+      index
+    }
     Sum | Max | Min | ArgMax => []
     DimMean | DimSum => {
       let shape = inputs[0]

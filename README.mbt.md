@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.51`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 319/319 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.52`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 320/320 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.51`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.52`）：
 
 ```
-moon add walkzzz/torch@0.1.51
+moon add walkzzz/torch@0.1.52
 ```
 
 
@@ -131,7 +131,7 @@ pub(open) trait Backend {
 
 `plan(graph, backends)` 做贪心分配：每个节点选择“支持该算子且代价最低”的后端，
 连续同后端节点合并成 segment，后端切换处计入 `boundary_copies`（未来的跨设备拷贝）。
-`CpuRefBackend` 声称支持全部算子作为正确性基准；`WasmBackend` 声明 30 个算子的子集
+`CpuRefBackend` 声称支持全部算子作为正确性基准；`WasmBackend` 声明 31 个算子的子集
 （逐元素、矩阵乘、归约，以及 `transpose`/`narrow`/`concat`/`stack`/`embedding`/`softmax`
 这类无需新 kernel 的算子），其余 8 个连同理由一起登记在 `unsupported_reason` 里，
 因此含 `conv2d`、`batch_norm` 的图仍会被切开，用来验证 fallback 与切段逻辑。
@@ -154,7 +154,7 @@ pub(open) trait Backend {
 | --- | --- |
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs` |
 | `test` / `test-release` | ubuntu / macOS / Windows 三 OS × debug、release，`moon test --target all` |
-| `coverage` | native 覆盖率门槛 60%（当前 72.71%，3693/5079） |
+| `coverage` | native 覆盖率门槛 60%（当前 72.75%，3705/5093） |
 | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + native 内存探针 |
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
@@ -165,8 +165,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 319/319（native）
-moon test --target all     # 319/319 × native / wasm / wasm-gc / js
+moon test                  # 320/320（native）
+moon test --target all     # 320/320 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 

@@ -50,6 +50,7 @@ fn every_op() -> Array[OpKind] {
     Sdpa,
     TopKIndex,
     Einsum,
+    Gather,
   ]
 }
 
@@ -72,7 +73,7 @@ test "every operator is either claimed or carries a reason" {
     }
   }
   assert_eq(claimed + excluded, every_op().length())
-  assert_eq(claimed, 30)
+  assert_eq(claimed, 31)
   assert_eq(excluded, 8)
 }
 
@@ -81,7 +82,7 @@ test "the operators that only move data are claimed" {
   // These do no arithmetic, so simulating them in f32 is exact; leaving them out
   // forced needless segment boundaries in any graph that reshaped its tensors.
   let wasm = WasmBackend::new()
-  for op in [Transpose, Narrow, Concat, Stack, Embedding, Softmax] {
+  for op in [Transpose, Narrow, Concat, Stack, Embedding, Gather, Softmax] {
     assert_true((wasm : &Backend).supports_op(op))
   }
 }
