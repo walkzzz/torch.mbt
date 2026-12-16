@@ -24,6 +24,7 @@ fn main {
   run_demo("train, ship, serve", () => demo_train_export())
   run_demo("quickstart", () => demo_quickstart())
   run_demo("epoch batching", () => demo_batching())
+  run_demo("shuffled minibatch training", () => demo_minibatch())
   run_demo("gradient check", () => demo_gradcheck())
 }
 
@@ -433,4 +434,16 @@ fn demo_batching() -> Unit raise {
   println(
     "  drop_last -> \{@train.batches_per_epoch(12, batch_size=5, drop_last=true)} batches of 5",
   )
+}
+
+///|
+fn demo_minibatch() -> Unit raise {
+  let r = @examples.minibatch_training()
+  println(
+    "  samples=\{r.samples()} epochs=\{r.epochs()} batches/epoch=\{r.batches_per_epoch()}",
+  )
+  println(
+    "  loss \{r.loss_start()} -> \{r.loss_end()}, accuracy \{r.accuracy_start()} -> \{r.accuracy_end()}",
+  )
+  println("  epochs with a different first batch: \{r.order_advances()}")
 }

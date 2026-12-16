@@ -13,6 +13,8 @@ pub fn cnn_backend_parity(seed? : Int32) -> ParityReport raise @core.TorchError
 
 pub fn cnn_logits(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
+pub fn minibatch_training(epochs? : Int32, samples? : Int32, batch_size? : Int32) -> MinibatchReport raise @core.TorchError
+
 pub fn mlp_graph(Int32, Int32, Int32, Int32) -> @ir.Graph raise @core.TorchError
 
 pub fn mlp_graph_input_shapes(Int32, Int32, Int32, Int32) -> Array[Array[Int32]]
@@ -62,6 +64,25 @@ pub struct ExportReport {
   bundle_length : Int32
   weights : Int32
 }
+
+pub struct MinibatchReport {
+  epochs : Int32
+  samples : Int32
+  batches_per_epoch : Int32
+  loss_start : Double
+  loss_end : Double
+  accuracy_start : Double
+  accuracy_end : Double
+  order_advances : Int32
+}
+pub fn MinibatchReport::accuracy_end(Self) -> Double
+pub fn MinibatchReport::accuracy_start(Self) -> Double
+pub fn MinibatchReport::batches_per_epoch(Self) -> Int32
+pub fn MinibatchReport::epochs(Self) -> Int32
+pub fn MinibatchReport::loss_end(Self) -> Double
+pub fn MinibatchReport::loss_start(Self) -> Double
+pub fn MinibatchReport::order_advances(Self) -> Int32
+pub fn MinibatchReport::samples(Self) -> Int32
 
 pub struct ParityReport {
   segments : Int32

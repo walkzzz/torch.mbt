@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.57`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 352/352 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.58`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 354/354 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.57`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.58`）：
 
 ```
-moon add walkzzz/torch@0.1.57
+moon add walkzzz/torch@0.1.58
 ```
 
 
@@ -90,7 +90,7 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 | `gradcheck` | `check`（解析梯度 vs 中心差分，返回 `GradCheckReport{checked, max_abs_error, max_rel_error, ok}`）、`assert_ok`（失败即抛）、`numerical_grad`、`self_check`（对 tanh/sigmoid/silu/mul/mse 一组定点样本逐算子出报告，可对任一目标自检） |
 | `train` | `save`（模块参数 + 优化器状态 + `step`/`epoch`/`lr` 打成单个 `mtorch-training/1` 文档）、`load`（就地恢复参数与优化器状态，参数个数不符先拒）、`peek`（只读元数据，用来决定要不要续训）、`shuffled_indices`/`epoch_batches`/`batches_per_epoch`（按种子的 Fisher-Yates 置换与分桶，`drop_last` 可控；整数 LCG，四个后端结果逐位相同）、`TrainingState`；`optim.OptimizerState` trait 让 `save`/`load` 不关心具体是 SGD/Adam/RMSprop |
 | `sysinfo` | `current_rss_bytes`、`peak_rss_bytes`、`format_bytes`（仅 native，经 C stub 读 OS 工作集） |
-| `examples` | `train_mlp`（回归，损失下降 >75%）、`train_mlp_mnist`（784-128-10 + 交叉熵，MNIST 形态收敛示例）、`train_mlp_cosine`（余弦退火学习率端到端）、`train_mlp_rmsprop`（RMSprop 端到端）、`cnn_logits`（Conv2d + pool + Linear 推理）、`train_binary`（逻辑回归口径的二分类，BCE-with-logits 训练到 100% 准确率）、`resume_training`（Adam 跑到一半把参数与优化器状态序列化、在新对象上恢复，两条轨迹参数差为 0）、`mlp_graph`（同一 MLP 的 IR 图，权重作为图输入）、`SequenceClassifier`（GRU 逐步编码序列 + Linear 分类头，Adam 端到端训练）、`SelfAttention`（Q/K/V 投影 + `scaled_dot_product_attention` + 残差，含单步训练）、`train_and_export`（Adam 训练 `Linear→ReLU→Linear`，把参数按 IR 的 `[in,out]` 布局导出为自包含模型包，重载后预测逐位一致） |
+| `examples` | `train_mlp`（回归，损失下降 >75%）、`train_mlp_mnist`（784-128-10 + 交叉熵，MNIST 形态收敛示例）、`train_mlp_cosine`（余弦退火学习率端到端）、`train_mlp_rmsprop`（RMSprop 端到端）、`cnn_logits`（Conv2d + pool + Linear 推理）、`train_binary`（逻辑回归口径的二分类，BCE-with-logits 训练到 100% 准确率）、`resume_training`（Adam 跑到一半把参数与优化器状态序列化、在新对象上恢复，两条轨迹参数差为 0）、`mlp_graph`（同一 MLP 的 IR 图，权重作为图输入）、`SequenceClassifier`（GRU 逐步编码序列 + Linear 分类头，Adam 端到端训练）、`SelfAttention`（Q/K/V 投影 + `scaled_dot_product_attention` + 残差，含单步训练）、`minibatch_training`（192 样本三分类：打乱分批 + `take_rows` 切批 + AdamW（`exempt_rank=1`），每轮在全量数据上测损失与准确率，实测 1.01→0.27、49%→95%）、`train_and_export`（Adam 训练 `Linear→ReLU→Linear`，把参数按 IR 的 `[in,out]` 布局导出为自包含模型包，重载后预测逐位一致） |
 | `cmd/bench` | 第一阶段基准：逐元素、matmul、Linear、MLP 训练步、conv2d、pool、`exp`/`log`/`tanh`/`pow`、IR 执行；延迟分位数、冷启动，以及 20 节点图上的「形状推断 + 校验 + DP 规划」「按计划执行」，还有 MLP 图的校验/重定向/执行与 eager 前向的对照 |
 | `cmd/memcheck` | 两段内存峰值（仅 native）：200 节点 IR 的建图/校验/规划与一次计划执行，以及训练步的 baseline / 稳态 / OS 峰值工作集 |
 
@@ -154,7 +154,7 @@ pub(open) trait Backend {
 | --- | --- |
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs` |
 | `test` / `test-release` | ubuntu / macOS / Windows 三 OS × debug、release，`moon test --target all` |
-| `coverage` | native 覆盖率门槛 60%（当前 73.13%，3841/5252） |
+| `coverage` | native 覆盖率门槛 60%（当前 73.33%，3902/5321） |
 | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + native 内存探针 |
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
@@ -165,8 +165,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 352/352（native）
-moon test --target all     # 352/352 × native / wasm / wasm-gc / js
+moon test                  # 354/354（native）
+moon test --target all     # 354/354 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
