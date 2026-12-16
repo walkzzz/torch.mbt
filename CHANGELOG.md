@@ -1,0 +1,126 @@
+# 变更日志
+
+本文件记录 `walkzzz/torch`（MTorch）已发布版本的用户可见变更。格式沿用
+Keep a Changelog 的条目结构，版本号遵循语义化版本。
+
+## 版本与兼容性
+
+- **版本号**：`0.x` 期间以 `PATCH` 递增发布，不预留破坏性变更的窗口期；任何
+  `MINOR` 跳跃都意味着需要重新阅读本文件。
+- **图文档**：`mtorch-graph/2` 为当前格式，仍可读入 `mtorch-graph/1`。新增算子只
+  追加名字，旧文档因此保持可加载；删除或改名算子才会破坏兼容。
+- **模型文档**：`mtorch-model/1`（图 + 权重）与 `mtorch-checkpoint/1`（整模型参数）、
+  `mtorch-training/1`（可续训状态）各自带标签，装载时校验槽位、形状与标签。
+- **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
+  为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
+
+## [0.1.64]
+
+### 新增
+
+- `CHANGELOG.md`：按版本记录用户可见变更，并说明图、模型、检查点三种文档格式的
+  兼容策略。
+- `scripts/check_release_ready.mjs` 增加变更日志门槛：`CHANGELOG.md` 缺少当前版本
+  章节时发布预检直接失败，避免版本发出去而日志停在旧版本。
+
+## [0.1.63]
+
+### 新增
+
+- `nn.Identity`：零参数、值直通的占位模块，让「可选分支关闭」与「真的接一个空层」
+  在描述、参数计数与检查点上等价。
+- `nn.ModuleList`：保留下标的模块栈，`apply_at` 只跑一块，`get`/`set_at` 在构造后仍可
+  定位与替换；越界下标抛 `InvalidArgument`，参数、训练态与冻结广播到子模块。
+
+## [0.1.62]
+
+### 新增
+
+- IR 算子 `take_rows`：按行号列表整行取行，行列表替换首轴、尾部形状保留，与要求
+  索引同秩的 `gather` 互补。解释器从张量操作数读取索引并拒绝非整数值，避免手写图
+  悄悄读到别的行；该算子不做算术，wasm 后端精确声明它（声称 32 / 排除 8）。
+
+## [0.1.61]
+
+### 变更
+
+- 行级指标下沉到 `train`：`row_argmax`、`accuracy`、`accuracy_of_logits`；两个训练
+  示例删除各自的本地实现，改为共用同一份语义。
+
+## [0.1.60]
+
+### 新增
+
+- `release.yml` 增加 `consumer` 作业：发布完成后在 `$RUNNER_TEMP` 建一个空模块，
+  `moon add walkzzz/torch@<版本>` 后跑张量求和与 `Linear`，断言输出。注册表可安装性
+  由流水线自己证明，缺凭据时只打 notice。
+
+## [0.1.59]
+
+### 新增
+
+- 示例 `cnn_training`：`conv2d → relu → max_pool2d → reshape → linear` 的端到端训练，
+  AdamW 收敛（loss 0.76 → 0.12，准确率 45% → 97%），并校验同参数两次运行逐位一致。
+
+## [0.1.58]
+
+### 新增
+
+- 示例 `minibatch_training`：打乱 + 分批的训练循环，实测 loss 1.01 → 0.27、准确率
+  49% → 95%，并断言相邻轮次首批样本不同。
+
+## [0.1.57]
+
+### 新增
+
+- `ops.take_rows`：按行号列表取行，支持重复索引（反向 scatter-add 累加）、空索引得
+  空批，越界/负索引/标量索引抛 `InvalidArgument`。
+
+## [0.1.56]
+
+### 新增
+
+- `optim.decay_skip_mask` 与四个优化器的 `exempt_rank~` 参数：让 weight decay 跳过
+  不应被衰减的参数（如秩不超过给定值的偏置），不再需要在外部手工拆分参数组。
+
+## [0.1.55]
+
+### 新增
+
+- `train.shuffled_indices` / `epoch_batches` / `batches_per_epoch`：整数 LCG 加
+  Fisher-Yates 的分批工具，四后端逐位一致，同种子可复现。
+
+## [0.1.54]
+
+### 新增
+
+- `ops.leaky_relu` 与 `nn.GELU` / `nn.SiLU` / `nn.LeakyReLU`：激活层族补齐，负斜率
+  参数拒绝非法值。
+
+## [0.1.53]
+
+### 新增
+
+- 示例 `cnn_backend_parity`：在规划器**必须**切段的图上验证 CPU 参考后端与 WASM 的
+  逐位一致，并断言 6 段、5 次边界搬运与仅 wasm 侧的 `BackendUnsupported`。
+
+## [0.1.52] 及更早
+
+按主线能力归纳（每条都对应当时的独立提交，完整历史见 `git log`）：
+
+- **张量与自动微分**：`Tensor`（shape/dtype/strides/device/requires_grad）、25 个 MVP
+  算子与扩展算子（`gather`/`scatter_add`/`einsum`/`topk`/`select`/`pad`/`concat`/
+  `silu`/`batched matmul`/`scaled_dot_product_attention`）、前向记录、`backward`、
+  梯度累加、`no_grad`、`gradcheck` 数值校验。
+- **nn**：`Linear`/`Conv2d`/池化/归一化/`Dropout`/`Embedding`/`MultiheadAttention`/
+  `TransformerBlock`/`GRUCell`/`LSTMCell`/`Sequential`，参数初始化策略（`Init`）、
+  整模型检查点与冻结/解冻。
+- **optim**：`SGD`（momentum/Nesterov）、`Adam`、`AdamW`、`RMSprop`、四种学习率
+  调度与 warmup、梯度裁剪三式、优化器状态 JSON 往返。
+- **IR 与多后端**：`OpKind` 词汇表、静态形状推断与校验、`Backend` trait 与
+  CPU 参考/WASM 两个后端、带切换代价的动态规划分段、`execute_with_plan`、图文档
+  （含符号属性文本字段）、图 + 权重的模型文档、死节点消除与计划审计。
+- **训练支撑**：可续训状态文档、打乱分批、行级指标、二分类交叉熵。
+- **工程与交付**：三 OS CI（quality/test/test-release/coverage/bench）、发布流水线
+  （verify → release → publish）、覆盖率门槛、基准结构门槛、使用文档与验收对照表、
+  Apache-2.0 许可证与 NOTICE。
