@@ -23,11 +23,15 @@ pub fn epoch_batches(Int32, batch_size~ : Int32, seed? : Int32, drop_last? : Boo
 
 pub fn evaluate(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, drop_last? : Bool) -> EvalReport raise @core.TorchError
 
+pub fn evaluate_regression(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, drop_last? : Bool) -> RegressionEval raise @core.TorchError
+
 pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
 
 pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> EarlyFitReport raise @core.TorchError
 
 pub fn fit_plateau(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, base_rate~ : Double, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32, batch_size? : Int32, drop_last? : Bool, clip_norm? : Double, seed? : Int32) -> PlateauFitReport raise @core.TorchError
+
+pub fn fit_regression(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
 
 pub fn fit_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> ValidatedFitReport raise @core.TorchError
 
@@ -50,6 +54,8 @@ pub fn shuffled_indices(Int32, seed? : Int32) -> Array[Int32] raise @core.TorchE
 pub fn sweep_rate(&@nn.Module, @tensor.Tensor, @tensor.Tensor, Array[Double], epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32) -> RateSweep raise @core.TorchError
 
 pub fn train_epoch(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> EpochReport raise @core.TorchError
+
+pub fn train_epoch_mse(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> RegressionEpoch raise @core.TorchError
 
 // Errors
 
@@ -217,6 +223,37 @@ pub fn RateTrial::rate(Self) -> Double
 pub fn RateTrial::train_loss(Self) -> Double
 pub fn RateTrial::val_accuracy(Self) -> Double
 pub fn RateTrial::val_loss(Self) -> Double
+
+pub struct RegressionEpoch {
+  loss : Double
+  grad_norm : Double
+  batches : Int32
+  samples : Int32
+  epoch : Int32
+}
+pub fn RegressionEpoch::batches(Self) -> Int32
+pub fn RegressionEpoch::epoch(Self) -> Int32
+pub fn RegressionEpoch::grad_norm(Self) -> Double
+pub fn RegressionEpoch::loss(Self) -> Double
+pub fn RegressionEpoch::samples(Self) -> Int32
+
+pub struct RegressionEval {
+  mse : Double
+  mae : Double
+  r2 : Double
+  r2_defined : Bool
+  samples : Int32
+  elements : Int32
+  batches : Int32
+}
+pub fn RegressionEval::batches(Self) -> Int32
+pub fn RegressionEval::elements(Self) -> Int32
+pub fn RegressionEval::mae(Self) -> Double
+pub fn RegressionEval::mse(Self) -> Double
+pub fn RegressionEval::r2(Self) -> Double
+pub fn RegressionEval::r2_defined(Self) -> Bool
+pub fn RegressionEval::rmse(Self) -> Double
+pub fn RegressionEval::samples(Self) -> Int32
 
 pub struct TrainingState {
   step : Int32

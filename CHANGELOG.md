@@ -14,6 +14,33 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.100]
+
+### 新增
+
+- `train.evaluate_regression(...)` / `RegressionEval`：实数目标的度量。`mse` 是训练真正最小化的量，
+  `rmse`/`mae` 回到目标自身量纲所以读得出来，`r2` 是 1 减残差方差占总方差的比例——不裁剪，
+  小于 0 就照实说「还不如直接预测均值」。常量目标上没有方差可解释，`r2_defined` 为假、`r2` 记 0，
+  而不是编一个满分或放一个 NaN 让它污染后续算术。
+- `train.train_epoch_mse(...)` / `RegressionEpoch`：回归版的一个 epoch，前向 + 均方误差 + 反向 +
+  可选 `clip_norm~` + 走一步，loss 按批大小加权，与 `train_epoch` 同一约定。
+- `train.fit_regression(...)`：一次跑完 N 轮，逐轮 MSE 写进 `History` 的 `loss` 列，`metric` 列留空。
+  准确率对实数目标没有意义，借一个数字过来只会让两类运行在 CSV 里长得一样。可选 `schedule~` 与
+  `fit` 完全一致：索引取历史长度，续跑接着走调度。
+- 形状不等即拒：`[N, 1]` 的预测对 `[N, 3]` 的目标会抛错，而不是让广播把同一个数按三份记分。
+
+### 文档
+
+- `cmd/main` 新增 `a line fitted by regression` 演示：64 点、`y = 2x - 1`，训练前 mse 9.571 / mae 2.672 /
+  r2 -0.795（比均值差），60 轮后 mse 7.1e-15 / mae 5.96e-8 / r2 0.9999999999999987。
+
+### 测试
+
+- 新增 5 条：常量 0 模型对目标 1/2/3 给出 mse 14/3、mae 2、r2 -6（手算可核）；常量目标上 `r2_defined`
+  为假而 mse/mae 照常给出；一条直线 60 轮后 mse < 0.02、r2 > 0.98 且 `History` 的 metric 列保持空；
+  `[N, 1]` 对 `[N, 2]` 在 `evaluate_regression` 与 `fit_regression` 两处都抛错；`StepLR` 经
+  `fit_regression` 生效后 `learning_rate()` 等于 `plan.lr(4)`。
+
 ## [0.1.99]
 
 ### 新增

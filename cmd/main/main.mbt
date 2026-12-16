@@ -42,6 +42,7 @@ fn main {
   run_demo("cnn training in one call", () => demo_cnn_fit())
   run_demo("clipping inside the loop", () => demo_clip())
   run_demo("what the model confuses", () => demo_confusion())
+  run_demo("a line fitted by regression", () => demo_regression())
 }
 
 ///|
@@ -1107,5 +1108,51 @@ fn demo_confusion() -> Unit raise {
   }
   println(
     "  accuracy \{table.accuracy()}, macro F1 \{table.macro_f1()}, recall \{table.recall(0)} / \{table.recall(1)}",
+  )
+}
+
+///|
+/// A regression target is a number, not a class, so the summary has to be an error
+/// in the target's own units and a variance-explained ratio instead of an accuracy.
+/// The same model is measured before and after training so the two numbers can be
+/// read as a change rather than as an absolute.
+fn demo_regression() -> Unit raise {
+  let samples : Int32 = 64
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let x = i.to_double() / 16.0 - 2.0
+    xs.push(x)
+    ys.push(2.0 * x - 1.0)
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 1])
+  let targets = @tensor.Tensor::from_data(ys, [samples, 1])
+  let model : &@nn.Module = @nn.Linear::new(1, 1, seed=950)
+  let before = @train.evaluate_regression(model, inputs, targets, batch_size=16)
+  println(
+    "  before: mse \{before.mse()}, mae \{before.mae()}, r2 \{before.r2()}",
+  )
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.1)
+  let history = @train.fit_regression(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    epochs=60,
+    batch_size=16,
+    seed=3,
+  )
+  model.set_training(false)
+  let after = @train.evaluate_regression(model, inputs, targets, batch_size=16)
+  println(
+    "  after \{history.length()} epochs: mse \{after.mse()}, mae \{after.mae()}, r2 \{after.r2()}",
+  )
+  println(
+    "  loss \{history.loss_at(0)} -> \{history.loss_at(history.length() - 1)}",
+  )
+  // r2 is 1 minus the residual variance over the total variance, so a model that
+  // cannot beat "always predict the mean" lands at or below 0 rather than at 0.5.
+  println(
+    "  r2 of 1 would mean the residuals are gone; 0 means the mean was as good",
   )
 }
