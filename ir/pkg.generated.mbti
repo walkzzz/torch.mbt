@@ -190,6 +190,7 @@ pub struct WasmBackend {
   placeholder : Unit
 }
 pub fn WasmBackend::new() -> Self
+pub fn WasmBackend::unsupported_reason(Self, OpKind) -> String
 pub impl Backend for WasmBackend
 
 // Type aliases

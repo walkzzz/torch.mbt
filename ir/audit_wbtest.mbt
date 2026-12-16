@@ -30,11 +30,12 @@ fn make_plan(graph : Graph, assignment : Array[String]) -> ExecPlan {
 }
 
 ///|
-/// weight [2, 3] x indices [2] -> embedding [2, 3]; `wasm` does not claim it.
-fn embed_graph() -> Graph raise @core.TorchError {
-  let g = Graph::new(2)
-  let e = g.add_node(Embedding, [0, 1], [2, 3])
-  g.set_outputs([e])
+/// x [2, 3] -> argmax []; `wasm` leaves argmax to the reference backend, so this
+/// is the standing example of a node that must be pinned elsewhere.
+fn argmax_graph() -> Graph raise @core.TorchError {
+  let g = Graph::new(1)
+  let a = g.add_node(ArgMax, [0], [])
+  g.set_outputs([a])
   g
 }
 
@@ -64,10 +65,10 @@ test "an assignment to an unknown backend is reported" {
 
 ///|
 test "an unsupported op on the assigned backend is reported" {
-  let g = embed_graph()
+  let g = argmax_graph()
   let wasm : &Backend = WasmBackend::new()
   let cpu : &Backend = CpuRefBackend::new()
-  // Planning pins the node to cpu-ref because wasm does not claim Embedding.
+  // Planning pins the node to cpu-ref because wasm does not claim ArgMax.
   let honest = plan(g, [wasm, cpu])
   assert_true(honest.backend_of(g.input_count()) == "cpu-ref")
   assert_true(honest.is_executable(g, [wasm, cpu]))
@@ -79,19 +80,17 @@ test "an unsupported op on the assigned backend is reported" {
 
 ///|
 test "strict execution refuses a plan its backend cannot honour" {
-  let g = embed_graph()
+  let g = argmax_graph()
   let wasm : &Backend = WasmBackend::new()
   let cpu : &Backend = CpuRefBackend::new()
   let forced = make_plan(g, ["wasm"])
   let w = @tensor.Tensor::from_data([0.5, -0.5, 1.5, 2.5, -1.5, 0.0], [2, 3])
-  let idx = @tensor.Tensor::from_data([1.0, 0.0], [2])
-  // Lazy execution interprets the same nodes regardless of the assignment.
-  let lax = execute_with_plan(g, [w, idx], forced)
-  assert_true(lax.outputs()[0].data[0] == 2.5)
+  // Lazy execution interprets the same nodes regardless of the assignment: the
+  // maximum sits at flat index 3.
+  let lax = execute_with_plan(g, [w], forced)
+  assert_true(lax.outputs()[0].data[0] == 3.0)
   let caught = try {
-    let _ = execute_with_plan(g, [w, idx], forced, strict=true, backends=[
-      wasm, cpu,
-    ])
+    let _ = execute_with_plan(g, [w], forced, strict=true, backends=[wasm, cpu])
     false
   } catch {
     @core.InvalidArgument(_) => true
@@ -100,9 +99,7 @@ test "strict execution refuses a plan its backend cannot honour" {
   assert_true(caught)
   // The honest plan passes the audit and runs.
   let good = plan(g, [wasm, cpu])
-  let run = execute_with_plan(g, [w, idx], good, strict=true, backends=[
-    wasm, cpu,
-  ])
+  let run = execute_with_plan(g, [w], good, strict=true, backends=[wasm, cpu])
   assert_true(same_values(run.outputs()[0].data, lax.outputs()[0].data))
 }
 

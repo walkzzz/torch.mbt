@@ -49,9 +49,12 @@ pub impl Backend for CpuRefBackend with fn lower(self, graph) {
 
 ///|
 /// WebAssembly subset backend used to exercise backend selection and fallback.
-/// It only claims the portable subset: elementwise math, matmul and reductions.
-/// `argmax` stays out on purpose: it is a serial scan with no portable SIMD form,
-/// so planning pins those nodes to the reference backend.
+///
+/// The claim is "what an f32 wasm build could lower without new machinery", and
+/// it is written as a reason table rather than a bare match on purpose: a
+/// missing operator and a deliberately excluded one look identical from outside,
+/// so every exclusion has to say why. `unsupported_reason` is that table, and
+/// `supports_op` is derived from it, which keeps the two from drifting.
 pub struct WasmBackend {
   placeholder : Unit
 }
@@ -68,34 +71,37 @@ pub impl Backend for WasmBackend with fn name(self) {
 }
 
 ///|
-pub impl Backend for WasmBackend with fn supports_op(self, op) {
+/// The operators this backend does not claim, and why.
+///
+/// Operators that only move or gather data (`transpose`, `permute`, `narrow`,
+/// `concat`, `stack`, `embedding`) belong to the subset even though they look
+/// heavy: they do no arithmetic, so an f32 simulation of them is exact. Softmax
+/// is exp/sum/div, all of which the subset already claims separately — leaving
+/// it out was an oversight rather than a decision. What stays out is what a real
+/// port would need a new kernel for.
+pub fn WasmBackend::unsupported_reason(
+  self : WasmBackend,
+  op : OpKind,
+) -> String {
   ignore(self)
   match op {
-    Add
-    | Sub
-    | Mul
-    | Div
-    | Neg
-    | Relu
-    | Sigmoid
-    | Tanh
-    | MatMul
-    | Sum
-    | Max
-    | Min
-    | DimMean
-    | DimSum
-    | Reshape
-    | Clamp
-    | Permute
-    | Silu
-    | Pad
-    | TopK
-    | Select
-    | Sdpa
-    | TopKIndex => true
-    _ => false
+    ArgMax =>
+      "argmax is a serial scan with no portable SIMD form; the planner pins it to cpu-ref"
+    Conv2d | MaxPool2d | AvgPool2d =>
+      "windowed loops are the expensive part of a real port: no lowered wasm kernel yet"
+    LayerNorm | BatchNorm =>
+      "two-pass normalisation, and BatchNorm carries running statistics; not lowered yet"
+    CrossEntropy =>
+      "the fused log-softmax + nll kernel does not exist; the composition is expressible as primitives"
+    Einsum =>
+      "a general contraction would need the whole einsum machinery inside the backend"
+    _ => ""
   }
+}
+
+///|
+pub impl Backend for WasmBackend with fn supports_op(self, op) {
+  self.unsupported_reason(op) == ""
 }
 
 ///|
