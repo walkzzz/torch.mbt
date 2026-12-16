@@ -18,6 +18,7 @@ pub struct RMSprop {
   eps : Double
   weight_decay : Double
   momentum : Double
+  decay_skip : Array[Bool]
   square_avg : Array[Array[Double]]
   momentum_buffer : Array[Array[Double]]
   mut steps : Int32
@@ -31,6 +32,7 @@ pub fn RMSprop::new(
   eps~ : Double = 1.0e-8,
   weight_decay~ : Double = 0.0,
   momentum~ : Double = 0.0,
+  exempt_rank~ : Int32 = -1,
 ) -> RMSprop raise @core.TorchError {
   if lr <= 0.0 {
     raise @core.InvalidArgument("RMSprop learning rate must be positive")
@@ -60,6 +62,7 @@ pub fn RMSprop::new(
     eps,
     weight_decay,
     momentum,
+    decay_skip: decay_skip_mask(params, exempt_rank~),
     square_avg,
     momentum_buffer,
     steps: 0,
@@ -107,7 +110,7 @@ pub fn RMSprop::step(self : RMSprop) -> Unit {
         for i in 0..<p.numel() {
           // L2 regularization enters the gradient, so it is normalised along with
           // it; there is no decoupled variant here because that is AdamW's job.
-          let grad = if self.weight_decay != 0.0 {
+          let grad = if self.weight_decay != 0.0 && !self.decay_skip[pi] {
             g[i] + self.weight_decay * p.data[i]
           } else {
             g[i]

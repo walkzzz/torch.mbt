@@ -6,6 +6,7 @@ pub struct SGD {
   momentum : Double
   weight_decay : Double
   nesterov : Bool
+  decay_skip : Array[Bool]
   velocity : Array[Array[Double]]
   mut steps : Int32
 }
@@ -17,6 +18,7 @@ pub fn SGD::new(
   momentum~ : Double = 0.0,
   weight_decay~ : Double = 0.0,
   nesterov~ : Bool = false,
+  exempt_rank~ : Int32 = -1,
 ) -> SGD raise @core.TorchError {
   if lr <= 0.0 {
     raise @core.InvalidArgument("SGD learning rate must be positive")
@@ -33,7 +35,16 @@ pub fn SGD::new(
   for p in params {
     velocity.push(Array::make(p.numel(), 0.0))
   }
-  { params, lr, momentum, weight_decay, nesterov, velocity, steps: 0, }
+  {
+    params,
+    lr,
+    momentum,
+    weight_decay,
+    nesterov,
+    decay_skip: decay_skip_mask(params, exempt_rank~),
+    velocity,
+    steps: 0,
+  }
 }
 
 ///|
@@ -70,7 +81,7 @@ pub fn SGD::step(self : SGD) -> Unit {
         let vel = self.velocity[pi]
         for i in 0..<p.numel() {
           let mut grad = g[i]
-          if self.weight_decay != 0.0 {
+          if self.weight_decay != 0.0 && !self.decay_skip[pi] {
             grad = grad + self.weight_decay * p.data[i]
           }
           if self.momentum != 0.0 {

@@ -7,13 +7,15 @@ import {
 }
 
 // Values
-pub fn adamw(Array[@tensor.Tensor], lr? : Double, beta1? : Double, beta2? : Double, eps? : Double, weight_decay? : Double) -> Adam raise @core.TorchError
+pub fn adamw(Array[@tensor.Tensor], lr? : Double, beta1? : Double, beta2? : Double, eps? : Double, weight_decay? : Double, exempt_rank? : Int32) -> Adam raise @core.TorchError
 
 pub fn clip_grad_norm(Array[@tensor.Tensor], Double) -> Double raise @core.TorchError
 
 pub fn clip_grad_norm_per_param(Array[@tensor.Tensor], Double) -> Double raise @core.TorchError
 
 pub fn clip_grad_value(Array[@tensor.Tensor], Double) -> Unit raise @core.TorchError
+
+pub fn decay_skip_mask(Array[@tensor.Tensor], exempt_rank? : Int32) -> Array[Bool]
 
 pub fn grad_norms(Array[@tensor.Tensor]) -> Array[Double]
 
@@ -30,13 +32,14 @@ pub struct Adam {
   eps : Double
   weight_decay : Double
   decoupled_decay : Bool
+  decay_skip : Array[Bool]
   m : Array[Array[Double]]
   v : Array[Array[Double]]
   mut steps : Int32
 }
 pub fn Adam::learning_rate(Self) -> Double
 pub fn Adam::load_state_json(Self, String) -> Unit raise @core.TorchError
-pub fn Adam::new(Array[@tensor.Tensor], lr? : Double, beta1? : Double, beta2? : Double, eps? : Double, weight_decay? : Double) -> Self raise @core.TorchError
+pub fn Adam::new(Array[@tensor.Tensor], lr? : Double, beta1? : Double, beta2? : Double, eps? : Double, weight_decay? : Double, exempt_rank? : Int32) -> Self raise @core.TorchError
 pub fn Adam::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
 pub fn Adam::state_json(Self) -> String
 pub fn Adam::step(Self) -> Unit
@@ -72,13 +75,14 @@ pub struct RMSprop {
   eps : Double
   weight_decay : Double
   momentum : Double
+  decay_skip : Array[Bool]
   square_avg : Array[Array[Double]]
   momentum_buffer : Array[Array[Double]]
   mut steps : Int32
 }
 pub fn RMSprop::learning_rate(Self) -> Double
 pub fn RMSprop::load_state_json(Self, String) -> Unit raise @core.TorchError
-pub fn RMSprop::new(Array[@tensor.Tensor], lr? : Double, alpha? : Double, eps? : Double, weight_decay? : Double, momentum? : Double) -> Self raise @core.TorchError
+pub fn RMSprop::new(Array[@tensor.Tensor], lr? : Double, alpha? : Double, eps? : Double, weight_decay? : Double, momentum? : Double, exempt_rank? : Int32) -> Self raise @core.TorchError
 pub fn RMSprop::params(Self) -> Array[@tensor.Tensor]
 pub fn RMSprop::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
 pub fn RMSprop::state_json(Self) -> String
@@ -92,12 +96,13 @@ pub struct SGD {
   momentum : Double
   weight_decay : Double
   nesterov : Bool
+  decay_skip : Array[Bool]
   velocity : Array[Array[Double]]
   mut steps : Int32
 }
 pub fn SGD::learning_rate(Self) -> Double
 pub fn SGD::load_state_json(Self, String) -> Unit raise @core.TorchError
-pub fn SGD::new(Array[@tensor.Tensor], Double, momentum? : Double, weight_decay? : Double, nesterov? : Bool) -> Self raise @core.TorchError
+pub fn SGD::new(Array[@tensor.Tensor], Double, momentum? : Double, weight_decay? : Double, nesterov? : Bool, exempt_rank? : Int32) -> Self raise @core.TorchError
 pub fn SGD::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
 pub fn SGD::state_json(Self) -> String
 pub fn SGD::step(Self) -> Unit

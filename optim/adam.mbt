@@ -9,6 +9,7 @@ pub struct Adam {
   eps : Double
   weight_decay : Double
   decoupled_decay : Bool
+  decay_skip : Array[Bool]
   m : Array[Array[Double]]
   v : Array[Array[Double]]
   mut steps : Int32
@@ -22,6 +23,7 @@ pub fn Adam::new(
   beta2~ : Double = 0.999,
   eps~ : Double = 1.0e-8,
   weight_decay~ : Double = 0.0,
+  exempt_rank~ : Int32 = -1,
 ) -> Adam raise @core.TorchError {
   if lr <= 0.0 {
     raise @core.InvalidArgument("Adam learning rate must be positive")
@@ -37,6 +39,7 @@ pub fn Adam::new(
     eps,
     weight_decay,
     decoupled_decay: false,
+    decay_skip: decay_skip_mask(params, exempt_rank~),
     m: zeros_like_params(params),
     v: zeros_like_params(params),
     steps: 0,
@@ -52,6 +55,7 @@ pub fn adamw(
   beta2~ : Double = 0.999,
   eps~ : Double = 1.0e-8,
   weight_decay~ : Double = 1.0e-2,
+  exempt_rank~ : Int32 = -1,
 ) -> Adam raise @core.TorchError {
   if lr <= 0.0 {
     raise @core.InvalidArgument("AdamW learning rate must be positive")
@@ -64,6 +68,7 @@ pub fn adamw(
     eps,
     weight_decay,
     decoupled_decay: true,
+    decay_skip: decay_skip_mask(params, exempt_rank~),
     m: zeros_like_params(params),
     v: zeros_like_params(params),
     steps: 0,
@@ -123,7 +128,7 @@ pub fn Adam::step(self : Adam) -> Unit {
           let v_hat = v[i] / bias2
           let denom = v_hat.sqrt() + self.eps
           let mut update = self.lr * m_hat / denom
-          if self.weight_decay != 0.0 {
+          if self.weight_decay != 0.0 && !self.decay_skip[pi] {
             update = if self.decoupled_decay {
               // Decoupled decay shrinks the weights independently of the moments.
               update + self.lr * self.weight_decay * p.data[i]
