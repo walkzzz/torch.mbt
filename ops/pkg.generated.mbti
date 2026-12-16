@@ -123,6 +123,8 @@ pub fn sum(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn sum_dim(@tensor.Tensor, Int32, keepdim? : Bool) -> @tensor.Tensor raise @core.TorchError
 
+pub fn take_rows(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.TorchError
+
 pub fn tanh(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn topk(@tensor.Tensor, Int32, largest? : Bool) -> TopKResult raise @core.TorchError
