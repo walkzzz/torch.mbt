@@ -277,3 +277,40 @@ fn _checkpoint_of(payload : String) -> String raise @core.TorchError {
   }
   @json.Json::object(inner).stringify()
 }
+
+///|
+/// Restores a whole run in one call: weights, optimizer state, and -- when the
+/// caller passes them -- the schedule and the curve.
+///
+/// The four restores were already available separately, and calling them in the
+/// right order with the right payload is four chances to pass the wrong document
+/// or forget one. A resume that forgets the schedule silently jumps back to the
+/// base learning rate; one that forgets the curve starts a second, shorter series
+/// next to the first. This is the call a training loop should need.
+///
+/// The optional arguments are written *into* the caller's objects, the same
+/// convention as `load_plateau`: the loop already holds them. Asking for one that
+/// the document does not contain is an error, not a silent no-op.
+pub fn resume_run(
+  model : &@nn.Module,
+  optimizer : &@optim.OptimizerState,
+  payload : String,
+  schedule? : @optim.ReduceLROnPlateau,
+  history? : History,
+) -> TrainingState raise @core.TorchError {
+  let state = load(model, optimizer, payload)
+  if schedule is Some(object) {
+    load_plateau(payload, object)
+  }
+  if history is Some(curve) {
+    let saved = load_history(payload)
+    curve.reset()
+    for i in 0..<saved.length() {
+      match saved.metric_at(i) {
+        Some(metric) => ignore(curve.append(loss=saved.loss_at(i), metric~))
+        None => ignore(curve.append(loss=saved.loss_at(i)))
+      }
+    }
+  }
+  state
+}

@@ -25,6 +25,8 @@ pub fn load_plateau(String, @optim.ReduceLROnPlateau) -> Unit raise @core.TorchE
 
 pub fn peek(String) -> TrainingState raise @core.TorchError
 
+pub fn resume_run(&@nn.Module, &@optim.OptimizerState, String, schedule? : @optim.ReduceLROnPlateau, history? : History) -> TrainingState raise @core.TorchError
+
 pub fn row_argmax(@tensor.Tensor) -> Array[Int32] raise @core.TorchError
 
 pub fn save(&@nn.Module, &@optim.OptimizerState, step~ : Int32, epoch~ : Int32, lr~ : Double, history? : History, plateau? : @optim.ReduceLROnPlateau) -> String raise @core.TorchError
