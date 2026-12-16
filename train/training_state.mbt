@@ -120,6 +120,7 @@ pub fn save(
   epoch~ : Int32,
   lr~ : Double,
   history? : History,
+  plateau? : @optim.ReduceLROnPlateau,
 ) -> String raise @core.TorchError {
   if step < 0 {
     raise @core.InvalidArgument("training step must not be negative")
@@ -150,6 +151,15 @@ pub fn save(
     }
     obj.set("history", parsed)
   }
+  // The plateau schedule is state, not configuration: restored from its base rate
+  // it would undo every reduction the first half of the run earned, so it travels
+  // in the same document as the weights it decided.
+  if plateau is Some(schedule) {
+    let parsed = @json.parse(schedule.state_json()) catch {
+      e => raise @core.IoError("cannot embed plateau state: \{e.to_string()}")
+    }
+    obj.set("plateau", parsed)
+  }
   @json.Json::object(obj).stringify()
 }
 
@@ -167,6 +177,29 @@ pub fn load_history(payload : String) -> History raise @core.TorchError {
     raise @core.IoError("training state has no history section")
   }
   History::from_json_string(section.stringify())
+}
+
+///|
+/// Restores a plateau schedule from the training document it was saved in.
+///
+/// The schedule is written into, not returned: it is the object the caller's loop
+/// already pushes into the optimizer, and replacing it with a fresh one would
+/// leave the old reference driving the next epoch.
+///
+/// A document without a schedule section is an error rather than a silent
+/// no-op: a caller that asked to restore a schedule and got nothing back would
+/// keep training at whatever rate the object happened to hold.
+pub fn load_plateau(
+  payload : String,
+  schedule : @optim.ReduceLROnPlateau,
+) -> Unit raise @core.TorchError {
+  let obj = document_object(payload)
+  let section = if obj.get("plateau") is Some(value) {
+    value
+  } else {
+    raise @core.IoError("training state has no plateau section")
+  }
+  schedule.load_state_json(section.stringify())
 }
 
 ///|
