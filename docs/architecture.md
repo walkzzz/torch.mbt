@@ -406,7 +406,7 @@ native 正确的导数可能在另一目标上漂移，而四个目标的测试�
 - `clip_grad_norm` 先求全局 L2 范数，再原地缩放；`clip_grad_norm_per_param` 逐个参数裁剪后返回
   `sqrt(Σ min(norm_i, max_norm)²)`（与 PyTorch 的逐参数语义一致，避免一个爆炸层拖小其余层的学习步长）；
   `clip_grad_value` 逐元素截断。
-- 学习率调度（`StepLR` / `ExponentialLR` / `CosineAnnealingLR`）是与优化器解耦的纯 `epoch -> lr` 对象：只读遍历不改变训练状态，可用同一对象分别驱动 `SGD` 与 `Adam`，每轮由调用方 `opt.set_learning_rate(sched.lr(epoch))` 推入。`CosineAnnealingLR` 单周期在 `t_max` 后钳在 `min_lr`，不回升。
+- 学习率调度（`StepLR` / `ExponentialLR` / `CosineAnnealingLR` / `LinearWarmup` / `WarmupCosineLR`）是与优化器解耦的纯 `epoch -> lr` 对象：只读遍历不改变训练状态，可用同一对象分别驱动 `SGD` 与 `Adam`，每轮由调用方 `opt.set_learning_rate(sched.lr(epoch))` 推入。`CosineAnnealingLR` 单周期在 `t_max` 后钳在 `min_lr`，不回升。
 
 ## 8. 关键取舍
 
@@ -449,4 +449,4 @@ native 正确的导数可能在另一目标上漂移，而四个目标的测试�
 | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt`、`resume.mbt`、`binary.mbt`、`export.mbt` | 19 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒、二分类在可分的教师投影上从 ≤75% 训练到 ≥95% 且损失减半（断言真正下降而不只是数值一致）、更长的训练不会比更短的差、训练后的模型经模型包往返仍给出逐位相同的预测（布局跨 `[out,in]` / `[in,out]` 由导出端一次性对齐）、不同训练步数导出的是各自的权重 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 277/277 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 286/286 通过，`--release` 复测通过。

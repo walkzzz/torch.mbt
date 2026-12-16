@@ -100,7 +100,10 @@ one SGD step: loss 0.24483291804790497 -> 0.22196342051029205
 - 训练循环永远是四行：前向、`zero_grad`、`backward`、`step`。`zero_grad` 必须在
   `backward` 之前——梯度是累加的，漏掉就会跨步累加。
 - 优化器：`SGD`（momentum / weight_decay / nesterov）、`Adam`、`AdamW`；
-  学习率调度 `StepLR` / `ExponentialLR` / `CosineAnnealingLR` 是纯对象，每步手动推进。
+  学习率调度 `StepLR` / `ExponentialLR` / `CosineAnnealingLR` / `LinearWarmup` /
+  `WarmupCosineLR` 是纯对象，每步手动推进：`opt.set_learning_rate(sched.lr(step))`。
+  `WarmupCosineLR::new(base, warmup~, t_max~, min_lr~)` 在 `warmup` 个 epoch 内从
+  `base/warmup` 线性升到 `base`，之后余弦退到 `min_lr`，接缝处连续。
 - 梯度裁剪：`clip_grad_norm`（全局）、`clip_grad_norm_per_param`、`clip_grad_value`。
 - 训练/推理切换：`set_training(false)`，影响 `Dropout` 与 `BatchNorm2d` 的统计更新。
 - 参数保存：`save_parameters` / `load_parameters`（`mtorch-checkpoint/1`）；

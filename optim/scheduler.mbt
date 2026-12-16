@@ -129,3 +129,102 @@ pub fn CosineAnnealingLR::lr(self : CosineAnnealingLR, epoch : Int32) -> Double 
   let phase = @math.PI * e.to_double() / self.t_max.to_double()
   self.min_lr + (self.base - self.min_lr) * (1.0 + @math.cos(phase)) / 2.0
 }
+
+///|
+/// Linear warmup: the rate climbs from `base / warmup` to `base` over the first
+/// `warmup` epochs and stays there.
+///
+/// Epoch `e` uses `base * (e + 1) / warmup`, so epoch 0 is not zero -- a zero
+/// first step wastes the batch and, with Adam, still populates the moment
+/// buffers from a rate the caller did not choose. The reason to warm up at all
+/// is that the first few updates are the ones with the least reliable gradient
+/// estimate; starting small keeps a large rate from amplifying that noise.
+pub struct LinearWarmup {
+  base : Double
+  warmup : Int32
+}
+
+///|
+/// `base` in `(0, inf)`, `warmup >= 1`.
+pub fn LinearWarmup::new(
+  base : Double,
+  warmup~ : Int32,
+) -> LinearWarmup raise @core.TorchError {
+  if base <= 0.0 {
+    raise @core.InvalidArgument(
+      "LinearWarmup base learning rate must be positive",
+    )
+  }
+  if warmup < 1 {
+    raise @core.InvalidArgument("LinearWarmup warmup must be at least 1")
+  }
+  { base, warmup, }
+}
+
+///|
+pub fn LinearWarmup::lr(self : LinearWarmup, epoch : Int32) -> Double {
+  if epoch >= self.warmup - 1 {
+    return self.base
+  }
+  let e = if epoch < 0 { 0 } else { epoch }
+  self.base * (e + 1).to_double() / self.warmup.to_double()
+}
+
+///|
+/// Linear warmup followed by cosine decay: the shape every transformer training
+/// recipe uses, and the one case the two existing schedules cannot express --
+/// `CosineAnnealingLR` starts at the maximum, `LinearWarmup` never decays.
+///
+/// `warmup` epochs climb to `base`, then `t_max - warmup` epochs decay from
+/// `base` to `min_lr`; past `t_max` the rate stays at `min_lr`.
+pub struct WarmupCosineLR {
+  base : Double
+  warmup : Int32
+  t_max : Int32
+  min_lr : Double
+}
+
+///|
+/// `base` in `(0, inf)`, `1 <= warmup < t_max`, `min_lr` in `[0, base)`.
+pub fn WarmupCosineLR::new(
+  base : Double,
+  warmup~ : Int32,
+  t_max~ : Int32,
+  min_lr~ : Double = 0.0,
+) -> WarmupCosineLR raise @core.TorchError {
+  if base <= 0.0 {
+    raise @core.InvalidArgument(
+      "WarmupCosineLR base learning rate must be positive",
+    )
+  }
+  if warmup < 1 {
+    raise @core.InvalidArgument("WarmupCosineLR warmup must be at least 1")
+  }
+  if t_max <= warmup {
+    raise @core.InvalidArgument(
+      "WarmupCosineLR t_max must exceed warmup, otherwise there is no decay phase",
+    )
+  }
+  if min_lr < 0.0 || min_lr >= base {
+    raise @core.InvalidArgument("WarmupCosineLR min_lr must be in [0, base)")
+  }
+  { base, warmup, t_max, min_lr, }
+}
+
+///|
+/// Piecewise, and continuous at the join: at `epoch == warmup - 1` the warmup
+/// branch returns `base` and the decay branch's phase is zero, so the rate does
+/// not jump. That continuity is asserted in the tests, because a schedule that
+/// jumps at the boundary is exactly the bug that looks like a training spike.
+pub fn WarmupCosineLR::lr(self : WarmupCosineLR, epoch : Int32) -> Double {
+  if epoch < self.warmup {
+    let e = if epoch < 0 { 0 } else { epoch }
+    return self.base * (e + 1).to_double() / self.warmup.to_double()
+  }
+  if epoch >= self.t_max {
+    return self.min_lr
+  }
+  let span = (self.t_max - self.warmup).to_double()
+  let phase = @math.PI * (epoch - self.warmup).to_double() / span
+  self.min_lr + (self.base - self.min_lr) * (1.0 + @math.cos(phase)) / 2.0
+}

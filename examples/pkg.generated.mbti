@@ -29,6 +29,8 @@ pub fn train_mlp_cosine(steps? : Int32, batch_size? : Int32, lr? : Double, min_l
 
 pub fn train_mlp_mnist(steps? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainReport raise @core.TorchError
 
+pub fn train_mlp_warmup(steps? : Int32, warmup? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> WarmupReport raise @core.TorchError
+
 pub fn train_sequence_classifier(steps? : Int32, report? : Bool) -> (Double, Double) raise @core.TorchError
 
 // Errors
@@ -116,6 +118,14 @@ pub struct TrainReport {
 pub fn TrainReport::final_loss(Self) -> Double
 pub fn TrainReport::initial_loss(Self) -> Double
 pub fn TrainReport::steps(Self) -> Int32
+
+pub struct WarmupReport {
+  initial_loss : Double
+  final_loss : Double
+  final_lr : Double
+  worst_loss : Double
+  steps : Int32
+}
 
 // Type aliases
 

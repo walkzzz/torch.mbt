@@ -57,6 +57,13 @@ pub struct ExponentialLR {
 pub fn ExponentialLR::lr(Self, Int32) -> Double
 pub fn ExponentialLR::new(Double, gamma~ : Double) -> Self raise @core.TorchError
 
+pub struct LinearWarmup {
+  base : Double
+  warmup : Int32
+}
+pub fn LinearWarmup::lr(Self, Int32) -> Double
+pub fn LinearWarmup::new(Double, warmup~ : Int32) -> Self raise @core.TorchError
+
 pub struct SGD {
   params : Array[@tensor.Tensor]
   mut lr : Double
@@ -81,6 +88,15 @@ pub struct StepLR {
 }
 pub fn StepLR::lr(Self, Int32) -> Double
 pub fn StepLR::new(Double, step_size~ : Int32, gamma? : Double) -> Self raise @core.TorchError
+
+pub struct WarmupCosineLR {
+  base : Double
+  warmup : Int32
+  t_max : Int32
+  min_lr : Double
+}
+pub fn WarmupCosineLR::lr(Self, Int32) -> Double
+pub fn WarmupCosineLR::new(Double, warmup~ : Int32, t_max~ : Int32, min_lr? : Double) -> Self raise @core.TorchError
 
 // Type aliases
 

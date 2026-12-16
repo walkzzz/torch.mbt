@@ -8,6 +8,7 @@ fn main {
   run_demo("MLP training", () => demo_training())
   run_demo("MNIST-shaped MLP (784-128-10)", () => demo_mnist())
   run_demo("cosine lr schedule", () => demo_schedule())
+  run_demo("warmup then cosine", () => demo_warmup())
   run_demo("self-attention", () => demo_attention())
   run_demo("sequence classifier", () => demo_sequence())
   run_demo("backend planning", () => demo_backend_plan())
@@ -82,6 +83,15 @@ fn demo_schedule() -> Unit raise {
   println("  lr first/last = \{report.first_lr()} -> \{report.last_lr()}")
   println("  initial loss  = \{report.initial_loss()}")
   println("  final loss    = \{report.final_loss()}")
+}
+
+///|
+fn demo_warmup() -> Unit raise @core.TorchError {
+  let r = @examples.train_mlp_warmup(steps=60, warmup=8, lr=0.1)
+  println("  loss \{r.initial_loss} -> \{r.final_loss} over \{r.steps} steps")
+  println(
+    "  worst loss after step 0 = \{r.worst_loss}, last lr = \{r.final_lr}",
+  )
 }
 
 ///|
