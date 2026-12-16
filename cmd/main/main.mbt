@@ -9,6 +9,7 @@ fn main {
   run_demo("MNIST-shaped MLP (784-128-10)", () => demo_mnist())
   run_demo("cosine lr schedule", () => demo_schedule())
   run_demo("warmup then cosine", () => demo_warmup())
+  run_demo("rmsprop", () => demo_rmsprop())
   run_demo("self-attention", () => demo_attention())
   run_demo("sequence classifier", () => demo_sequence())
   run_demo("backend planning", () => demo_backend_plan())
@@ -83,6 +84,23 @@ fn demo_schedule() -> Unit raise {
   println("  lr first/last = \{report.first_lr()} -> \{report.last_lr()}")
   println("  initial loss  = \{report.initial_loss()}")
   println("  final loss    = \{report.final_loss()}")
+}
+
+///|
+fn demo_rmsprop() -> Unit raise @core.TorchError {
+  let r = @examples.train_mlp_rmsprop(steps=100, lr=0.02)
+  println(
+    "  loss \{r.initial_loss} -> \{r.final_loss} over \{r.steps} RMSprop steps",
+  )
+  // The rate is a step size here, so the same run at a tenth of it still lands,
+  // while a rate large enough to overshoot the optimum ends worse.
+  let moderate = @examples.train_mlp_rmsprop(steps=40, lr=0.01)
+  let large = @examples.train_mlp_rmsprop(steps=40, lr=0.05)
+  println(
+    "  40 steps: lr=0.01 -> \{moderate.final_loss}, lr=0.05 -> \{large.final_loss}",
+  )
+  let mom = @examples.train_mlp_rmsprop(steps=100, lr=0.02, momentum=0.9)
+  println("  same run with momentum 0.9 -> \{mom.final_loss}")
 }
 
 ///|

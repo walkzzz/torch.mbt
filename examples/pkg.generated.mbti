@@ -29,6 +29,8 @@ pub fn train_mlp_cosine(steps? : Int32, batch_size? : Int32, lr? : Double, min_l
 
 pub fn train_mlp_mnist(steps? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainReport raise @core.TorchError
 
+pub fn train_mlp_rmsprop(steps? : Int32, lr? : Double, momentum? : Double, batch_size? : Int32, seed? : Int32) -> RMSpropReport raise @core.TorchError
+
 pub fn train_mlp_warmup(steps? : Int32, warmup? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> WarmupReport raise @core.TorchError
 
 pub fn train_sequence_classifier(steps? : Int32, report? : Bool) -> (Double, Double) raise @core.TorchError
@@ -65,6 +67,14 @@ pub struct QuickstartReport {
   graph_matches_eager : Bool
   bundle_identical : Bool
   bundle_length : Int32
+}
+
+pub struct RMSpropReport {
+  initial_loss : Double
+  final_loss : Double
+  first_weight_before : Double
+  first_weight_after : Double
+  steps : Int32
 }
 
 pub struct ResumeReport {

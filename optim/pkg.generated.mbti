@@ -64,6 +64,26 @@ pub struct LinearWarmup {
 pub fn LinearWarmup::lr(Self, Int32) -> Double
 pub fn LinearWarmup::new(Double, warmup~ : Int32) -> Self raise @core.TorchError
 
+pub struct RMSprop {
+  params : Array[@tensor.Tensor]
+  mut lr : Double
+  alpha : Double
+  eps : Double
+  weight_decay : Double
+  momentum : Double
+  square_avg : Array[Array[Double]]
+  momentum_buffer : Array[Array[Double]]
+  mut steps : Int32
+}
+pub fn RMSprop::learning_rate(Self) -> Double
+pub fn RMSprop::load_state_json(Self, String) -> Unit raise @core.TorchError
+pub fn RMSprop::new(Array[@tensor.Tensor], lr? : Double, alpha? : Double, eps? : Double, weight_decay? : Double, momentum? : Double) -> Self raise @core.TorchError
+pub fn RMSprop::params(Self) -> Array[@tensor.Tensor]
+pub fn RMSprop::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
+pub fn RMSprop::state_json(Self) -> String
+pub fn RMSprop::step(Self) -> Unit
+pub fn RMSprop::zero_grad(Self) -> Unit
+
 pub struct SGD {
   params : Array[@tensor.Tensor]
   mut lr : Double

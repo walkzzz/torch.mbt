@@ -11,7 +11,7 @@
 | 2 | 25 个 MVP 算子 | `ops/*.mbt`（58 个公开函数）、`nn/attention.mbt`（`MultiheadAttention`）、`ir/op.mbt`（38 个 `OpKind`） | `ir/op_coverage_wbtest.mbt` 逐个 `OpKind` 执行 | 通过 |
 | 3 | 反向自动微分（前向记录 / backward / 梯度累加 / no_grad） | `tensor/autograd.mbt`、`core/mode.mbt` | 有限差分对拍 + 梯度累加测试 | 通过 |
 | 4 | nn 模块（Linear / Conv2d / ReLU / Softmax / BatchNorm2d / LayerNorm / Sequential） | `nn/*.mbt` | `nn/nn_wbtest.mbt` 12 项 | 通过 |
-| 5 | 优化器 SGD / Adam / AdamW | `optim/sgd.mbt`、`optim/adam.mbt` | `optim/optim_wbtest.mbt` 15 项 | 通过 |
+| 5 | 优化器 SGD / Adam / AdamW / RMSprop | `optim/sgd.mbt`、`optim/adam.mbt`、`optim/rmsprop.mbt` | `optim/*_wbtest.mbt` 35 项 | 通过 |
 | 6 | CPU reference 后端 + WASM f32 推理 | `ir/backend.mbt`、`ir/exec.mbt` | 规划/执行对拍；`preferred_target="wasm"` | 通过 |
 | 7 | 示例：MLP 784-128-10 收敛 | `examples/mlp.mbt::train_mlp_mnist` | 见 §3 实测曲线 | 通过 |
 | 8 | 示例：小 CNN 推理 | `examples/cnn.mbt::cnn_logits` | `examples` 包测试 + `cmd/main` 演示 | 通过 |
@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 286/286 × native / wasm / wasm-gc / js
+moon test --target all            # 297/297 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -129,7 +129,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 286/286 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 297/297 × 4 目标 × debug/release |
 | 覆盖率 | `node scripts/check_coverage.mjs coverage-summary.txt --min=60` | 1710/2760 = 61.96%，`ok=true` |
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 29 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |

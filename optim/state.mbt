@@ -274,3 +274,63 @@ pub fn SGD::load_state_json(
   self.steps = steps.to_int()
   self.lr = state_number(obj, "lr")
 }
+
+///|
+/// Serializes the square average, the momentum buffer, the step count and the
+/// learning rate of RMSprop.
+///
+/// The buffer is written even when the optimizer runs without momentum, so one
+/// payload shape covers both configurations and a restore into a different
+/// `momentum` is caught by the hyperparameter check rather than by a missing key.
+pub fn RMSprop::state_json(self : RMSprop) -> String {
+  let obj = optimizer_object("rmsprop", self.steps, self.lr)
+  obj.set("alpha", @json.Json::number(self.alpha))
+  obj.set("eps", @json.Json::number(self.eps))
+  obj.set("weight_decay", @json.Json::number(self.weight_decay))
+  obj.set("momentum", @json.Json::number(self.momentum))
+  obj.set("square_avg", buffers_json(self.square_avg))
+  obj.set("momentum_buffer", buffers_json(self.momentum_buffer))
+  @json.Json::object(obj).stringify()
+}
+
+///|
+/// Restores RMSprop state in place.
+pub fn RMSprop::load_state_json(
+  self : RMSprop,
+  payload : String,
+) -> Unit raise @core.TorchError {
+  let obj = state_object(payload)
+  require_kinds(state_string(obj, "kind"), "rmsprop")
+  require_close(state_number(obj, "alpha"), self.alpha, "alpha")
+  require_close(state_number(obj, "eps"), self.eps, "eps")
+  require_close(
+    state_number(obj, "weight_decay"),
+    self.weight_decay,
+    "weight_decay",
+  )
+  require_close(state_number(obj, "momentum"), self.momentum, "momentum")
+  let square_avg = state_buffers(obj, "square_avg")
+  let momentum_buffer = state_buffers(obj, "momentum_buffer")
+  check_buffer_layout(square_avg, self.params, "square_avg")
+  check_buffer_layout(momentum_buffer, self.params, "momentum_buffer")
+  let steps = state_number(obj, "steps")
+  if steps < 0.0 {
+    raise @core.InvalidArgument("optimizer state records \{steps} steps")
+  }
+  for i in 0..<square_avg.length() {
+    for j in 0..<square_avg[i].length() {
+      // A negative square average is not reachable from `step`, so a payload
+      // holding one was edited or came from another tool: reject it instead of
+      // taking the square root of a negative number.
+      if square_avg[i][j] < 0.0 {
+        raise @core.InvalidArgument(
+          "optimizer state square_avg[\{i}][\{j}] is negative",
+        )
+      }
+      self.square_avg[i][j] = square_avg[i][j]
+      self.momentum_buffer[i][j] = momentum_buffer[i][j]
+    }
+  }
+  self.steps = steps.to_int()
+  self.lr = state_number(obj, "lr")
+}

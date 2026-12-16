@@ -62,6 +62,16 @@ pub fn acc_grad(t : Tensor, g : Array[Double]) -> Unit {
 }
 
 ///|
+/// Replaces the accumulated gradient buffer.
+///
+/// The field is mutable inside the package only, so code outside it goes through
+/// this setter: a test that wants a specific gradient, or a caller replaying a
+/// recorded gradient, should not have to fabricate a graph to get one.
+pub fn Tensor::set_grad(self : Tensor, g : Array[Double]) -> Unit {
+  self.grad = Some(g.copy())
+}
+
+///|
 pub fn Tensor::zero_grad(self : Tensor) -> Unit {
   self.grad = None
 }
