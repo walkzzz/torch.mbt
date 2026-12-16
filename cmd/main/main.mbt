@@ -420,11 +420,22 @@ fn demo_gradcheck() -> Unit raise @core.TorchError {
       all_ok = false
     }
   }
-  let r = reports[2]
   println(
-    "  5 ops checked: silu max_abs=\{r.max_abs_error} max_rel=\{r.max_rel_error} over \{r.checked} entries",
+    "  \{reports.length()} activation/loss op(s) checked, all agree: \{all_ok}",
   )
-  println("  every op agrees with its central difference: \{all_ok}")
+  let rows = @gradcheck.ops_check()
+  let mut worst = 0.0
+  let mut worst_name = ""
+  for row in rows {
+    let rel = row.report().max_rel_error
+    if rel > worst {
+      worst = rel
+      worst_name = row.name()
+    }
+  }
+  println(
+    "  \{@gradcheck.assert_ops_check()} op(s) in the wider catalogue agree; worst rel \{worst} on \{worst_name}",
+  )
 }
 
 ///|

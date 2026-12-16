@@ -9,9 +9,13 @@ import {
 // Values
 pub fn assert_ok((@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError, @tensor.Tensor, eps? : Double, atol? : Double, rtol? : Double) -> GradCheckReport raise @core.TorchError
 
+pub fn assert_ops_check() -> Int32 raise @core.TorchError
+
 pub fn check((@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError, @tensor.Tensor, eps? : Double, atol? : Double, rtol? : Double) -> GradCheckReport raise @core.TorchError
 
 pub fn numerical_grad((@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
+
+pub fn ops_check() -> Array[OpCheck] raise @core.TorchError
 
 pub fn self_check() -> Array[GradCheckReport] raise @core.TorchError
 
@@ -24,6 +28,16 @@ pub struct GradCheckReport {
   max_rel_error : Double
   ok : Bool
 }
+
+pub struct OpCheck {
+  name : String
+  report : GradCheckReport
+  note : String
+}
+pub fn OpCheck::name(Self) -> String
+pub fn OpCheck::note(Self) -> String
+pub fn OpCheck::ok(Self) -> Bool
+pub fn OpCheck::report(Self) -> GradCheckReport
 
 // Type aliases
 

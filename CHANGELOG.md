@@ -14,7 +14,26 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.78]
+
+### 新增
+
+- `gradcheck.ops_check` / `assert_ops_check`：把数值复核从 5 个激活/损失算子扩到 20 个，
+  覆盖 matmul、linear、conv2d（带 padding）、relu/leaky_relu/gelu、softmax/log_softmax、
+  layer_norm/batch_norm、mean_dim、exp/log/sqrt/pow/div、cross_entropy/bce_with_logits、
+  scaled_dot_product_attention、embedding_gather。每行是 `OpCheck{name, report, note}`。
+- `cmd/main` 的 `gradient check` demo 同时打印两组结果与最差相对误差（实测 20 行全过，
+  最差 5.6e-4，出现在 layer_norm）。
+
+### 设计说明
+
+- 加权探针而非 `sum`：`sum(softmax(x))` 是常数，任何返回零的反向都能通过；先乘一个固定
+  非均匀张量，输出才依赖每个输入元素。
+- 某一行抛错只把该行标记为失败（`note` 带错误串），不让整张表中断——重构把某个算子形状
+  写错时，后面几行正是需要看到的。
+
 ## [0.1.77]
+
 
 ### 新增
 
