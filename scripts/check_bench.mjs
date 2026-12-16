@@ -26,7 +26,7 @@ export const parseMetrics = (text) => {
   return { metrics, failed };
 };
 
-const REQUIRED = ['matmul', 'MLP 784-128-10 train step', 'conv2d', 'softmax', 'IR execute'];
+const REQUIRED = ['matmul', 'MLP 784-128-10 train step', 'conv2d', 'softmax', 'IR execute', 'epoch, batch 64'];
 
 async function main() {
   const args = process.argv.slice(2);

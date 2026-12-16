@@ -35,6 +35,8 @@ moon run --target native --release cmd/bench  # native CPU 口径
 | tanh / pow | `[256, 1024]` | 单目核；`pow` 分别测常数指数 2（折叠成乘法）与 1.5（通用路径） |
 | randn | `[256, 1024]` | 单独列出，作为 setup 成本参考 |
 | IR 执行 | matmul + relu，bs=32 | 解释器逐节点执行 |
+| 训练 epoch（整批） | MLP 784-128-10，64 行一批 | `train_epoch`：一次前向、一次反向、一步优化器 |
+| 训练 epoch（4 片） | 同上，16 行一片 | `train_epoch_accum`：四次前向、梯度累积后一步，用来量切片开销 |
 
 **所有张量都在计时区外创建**（`bench_all` 里一次性建好，闭包只包含被测算子）。
 早期版本把创建与 `randn` 也放进计时区，得到的数字主要反映随机数生成成本，
@@ -62,10 +64,16 @@ Windows x86_64，单线程；每个目标各取 3–5 次独立进程运行的�
 | pow^2 `[256, 1024]` | 2.45 | 1.31 | 0.53 |
 | pow^1.5 `[256, 1024]` | 15.28 | 23.23 | 1.52 |
 | IR 执行（6 节点） | 0.22 | 0.18 | 0.82 |
+| MLP epoch，batch 64 | 15.96 | 13.37 | 0.84 |
+| MLP epoch，batch 64 分 4 片 | 24.98 | 19.94 | 0.80 |
 
 单位 ms/iter。派生吞吐（native）：add ≈ 191 Melem/s、matmul ≈ 4.2 GFLOP/s、
 Linear ≈ 2.2 GFLOP/s、conv2d ≈ 0.68 GFLOP/s、softmax ≈ 63 Melem/s、
 log_softmax ≈ 67 Melem/s、exp ≈ 62 Melem/s、log ≈ 65 Melem/s、randn ≈ 29 Melem/s；新增项 tanh ≈ 41 Melem/s、pow^2 ≈ 200 Melem/s（已是纯带宽）、pow^1.5 ≈ 11 Melem/s。
+
+累积的一步在同一批 64 行上比整批一步贵 1.57 倍（wasm）/ 1.49 倍（native）：多出来的是三次
+额外的前向、反向与逐片损失，优化器步数不变。这个倍数就是「用更大有效批换步时」的价格，
+量级上等于切片数减一的部分重叠计算，而不是四倍。
 
 差距集中在逐元素访存与分支密集的项：`randn`、`max_pool2d`（wasm 侧每次访问
 都走边界检查与内存增长路径）、`log`（`ln` 在 wasm 上是纯 MoonBit 实现）。`matmul`

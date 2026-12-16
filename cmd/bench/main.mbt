@@ -60,6 +60,44 @@ fn bench_all() -> Unit raise {
     loss.backward()
     opt.step()
   })
+  // Accumulation is not free: the same logical batch costs one forward per slice.
+  // Measuring both sides says how much that overhead is on this target, which is the
+  // number a caller weighing "bigger effective batch" against "step time" needs.
+  let acc_model = mlp_inference_model()
+  let acc_opt = @optim.SGD::new(acc_model.params(), 0.01, momentum=0.9)
+  let acc_x = @tensor.randn([64, 784], seed=17)
+  // Class labels, not a second float tensor: the epoch driver scores cross-entropy
+  // against argmax targets.
+  let labels : Array[Double] = []
+  for i in 0..<64 {
+    labels.push((i % 10).to_double())
+  }
+  let acc_y = @tensor.Tensor::from_data(labels, [64], dtype=@core.I32)
+  run("MLP 784-128-10 epoch, batch 64", () => {
+    ignore(
+      @train.train_epoch(
+        acc_model,
+        acc_opt,
+        acc_x,
+        acc_y,
+        batch_size=64,
+        seed=1,
+      ),
+    )
+  })
+  run("MLP 784-128-10 epoch, batch 64 in 4 slices", () => {
+    ignore(
+      @train.train_epoch_accum(
+        acc_model,
+        acc_opt,
+        acc_x,
+        acc_y,
+        batch_size=64,
+        micro_batch=16,
+        seed=1,
+      ),
+    )
+  })
   let conv = @nn.Conv2d::new(3, 8, 3, padding=1, seed=9)
   let image = @tensor.randn([1, 3, 32, 32], seed=10)
   run("conv2d 3x32x32 -> 8x32x32 k3", () => ignore(conv.apply(image)))
