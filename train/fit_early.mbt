@@ -50,6 +50,10 @@ pub fn EarlyFitReport::restored(self : EarlyFitReport) -> Bool {
 /// back before returning, so the model you get is the best one the run saw rather
 /// than the last one.
 ///
+/// `schedule` behaves as in `fit`: the rate of epoch `i` is written into the
+/// optimizer before that epoch runs, so a run that stops early leaves the rate of the
+/// last epoch it actually ran, not of the epoch it would have run next.
+///
 /// `restored` reports whether a rollback happened, because a caller who wants the
 /// final epoch's weights (and only wanted the early stop) can ask for that with
 /// `restore_best=false` and check the flag.
@@ -66,6 +70,7 @@ pub fn fit_early(
   drop_last~ : Bool = false,
   restore_best~ : Bool = true,
   history? : History,
+  schedule? : &@optim.LrSchedule,
 ) -> EarlyFitReport raise @core.TorchError {
   if epochs < 0 {
     raise @core.InvalidArgument(
@@ -83,6 +88,10 @@ pub fn fit_early(
   let mut run = 0
   for _ in 0..<epochs {
     let index = curve.length()
+    match schedule {
+      Some(plan) => optimizer.set_learning_rate(plan.rate_at(index))
+      None => ()
+    }
     let report = if seed is Some(base) {
       train_epoch(
         model,

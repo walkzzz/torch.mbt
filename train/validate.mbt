@@ -126,6 +126,7 @@ pub fn fit_validated(
   batch_size~ : Int32 = 32,
   seed? : Int32,
   restore_best~ : Bool = true,
+  schedule? : &@optim.LrSchedule,
 ) -> ValidatedFitReport raise @core.TorchError {
   if inputs.rank() != 2 {
     raise @core.InvalidArgument(
@@ -175,6 +176,10 @@ pub fn fit_validated(
   let mut run = 0
   for _ in 0..<epochs {
     let index = curve.length()
+    match schedule {
+      Some(plan) => optimizer.set_learning_rate(plan.rate_at(index))
+      None => ()
+    }
     let report = if seed is Some(base) {
       train_epoch(
         model,

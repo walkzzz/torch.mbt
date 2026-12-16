@@ -21,9 +21,9 @@ pub fn evaluate(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32
 
 pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule) -> History raise @core.TorchError
 
-pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History) -> EarlyFitReport raise @core.TorchError
+pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History, schedule? : &@optim.LrSchedule) -> EarlyFitReport raise @core.TorchError
 
-pub fn fit_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, restore_best? : Bool) -> ValidatedFitReport raise @core.TorchError
+pub fn fit_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, restore_best? : Bool, schedule? : &@optim.LrSchedule) -> ValidatedFitReport raise @core.TorchError
 
 pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
 

@@ -151,3 +151,28 @@ test "the two-column report exports cleanly" {
   assert_true(fields[2].to_owned() == report.val_loss_at(4).to_string())
   assert_true(fields[3].to_owned() != "")
 }
+
+///|
+/// The validation driver advances the schedule in step with the epochs it runs.
+test "a validated run reads the schedule by epoch" {
+  let (inputs, targets) = val_dataset(48)
+  let model = val_model(774)
+  let m : &@nn.Module = model
+  let optimizer = @optim.SGD::new(m.parameters(), 0.5)
+  let o : &@optim.Optimizer = optimizer
+  let plan = @optim.StepLR::new(0.5, step_size=2, gamma=0.5)
+  let report = fit_validated(
+    m,
+    o,
+    inputs,
+    targets,
+    epochs=5,
+    every=4,
+    patience=50,
+    batch_size=8,
+    schedule=(plan : &@optim.LrSchedule),
+  )
+  assert_eq(report.epochs_run(), 5)
+  assert_true(o.learning_rate() == plan.lr(4))
+  assert_true(o.learning_rate() < 0.5)
+}

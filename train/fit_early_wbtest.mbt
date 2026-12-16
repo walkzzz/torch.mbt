@@ -119,3 +119,29 @@ test "budget arguments are validated" {
   }
   assert_true(raised)
 }
+
+///|
+/// The budget driver advances the schedule only for epochs it actually runs: an
+/// early stop leaves the rate of the last epoch, not the one it would have run.
+test "an early stop leaves the rate of the last epoch run" {
+  let (inputs, targets) = early_dataset(12)
+  let model = early_model(724)
+  let m : &@nn.Module = model
+  let optimizer = @optim.SGD::new(m.parameters(), 0.5)
+  let o : &@optim.Optimizer = optimizer
+  let plan = @optim.ExponentialLR::new(0.5, gamma=0.9)
+  let report = fit_early(
+    m,
+    o,
+    inputs,
+    targets,
+    epochs=30,
+    patience=2,
+    min_delta=1.0e9,
+    batch_size=4,
+    schedule=(plan : &@optim.LrSchedule),
+  )
+  assert_true(report.stopped())
+  assert_eq(report.epochs_run(), 3)
+  assert_true(o.learning_rate() == plan.lr(2))
+}
