@@ -30,6 +30,7 @@ fn main {
   run_demo("shuffled minibatch training", () => demo_minibatch())
   run_demo("cnn training", () => demo_cnn_train())
   run_demo("gradient check", () => demo_gradcheck())
+  run_demo("one-call epoch loop", () => demo_train_epoch())
 }
 
 ///|
@@ -525,4 +526,53 @@ fn demo_finetune() -> Unit raise {
     "  trunk move: frozen=\{r.frozen_trunk_delta()} scaled=\{r.scaled_trunk_delta()} uniform=\{r.uniform_trunk_delta()}",
   )
   println("  head move at full rate: \{r.scaled_head_delta()}")
+}
+
+///|
+fn demo_train_epoch() -> Unit raise {
+  let samples : Int32 = 24
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 5).to_double() / 6.0 - 0.4
+    let b = (i % 3).to_double() / 7.0 - 0.2
+    xs.push(a)
+    xs.push(b)
+    ys.push(if a + b > 0.0 { 1.0 } else { 0.0 })
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 8, seed=730),
+    @nn.ReLU::new(),
+    @nn.Linear::new(8, 2, seed=731),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.5)
+  let mut first = 0.0
+  let mut last = @train.train_epoch(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    batch_size=6,
+  )
+  for epoch in 0..<60 {
+    let report = @train.train_epoch(
+      model,
+      optimizer,
+      inputs,
+      targets,
+      batch_size=6,
+      seed=epoch,
+      epoch~,
+    )
+    if epoch == 0 {
+      first = report.loss()
+    }
+    last = report
+  }
+  println(
+    "  \{samples} samples, batch 6: \{last.batches()} batches, \{last.samples()} samples",
+  )
+  println("  loss \{first} -> \{last.loss()}, accuracy \{last.accuracy()}")
 }

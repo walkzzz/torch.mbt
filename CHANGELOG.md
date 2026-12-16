@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.86]
+
+### 新增
+
+- `train.train_epoch(model, optimizer, inputs, targets, batch_size~, seed?, drop_last~,
+  epoch~)`：一次调用跑完一个 epoch，返回 `EpochReport`（`loss` / `accuracy` / `batches` /
+  `samples` / `epoch`，各有同名访问器）。此前每个示例都手抄同一段训练循环，三处最容易写错：
+  `backward` 之前漏 `zero_grads`、loss 未按实际样本数加权、`step` 按样本而不是按批计数。
+  现在这三件事由同一份实现保证：每批 `take_rows` 切数据 → 清梯度 → 前向 → 交叉熵 →
+  反向 → 优化器走一步，loss 以样本数加权后求均值，准确率按行取 argmax 计命中。
+  `EpochReport` 里报的是真正访问过的批数与样本数，`drop_last~` 时两者都比入参少。
+- `optim.Optimizer` trait（`step`）：让只写一遍的训练循环能在不认识具体类型的情况下推进优化器，
+  SGD / Adam / RMSprop 都实现它。与 `OptimizerState` 刻意分开——能走一步和「有状态可存」是两件事。
+
+### 文档
+
+- `cmd/main` 新增 `one-call epoch loop` 演示：24 个样本、批 6，实测 loss
+  0.691 → 0.052、准确率 1.0。
+
+### 测试
+
+- 新增 4 条：可分离数据上 80 轮 loss 单调下降到 0.0266 且准确率到 1.0（批数 4、样本 20、
+  `epoch` 回传正确）；`drop_last` 与批大小对批数/样本数的影响（3/10、2/8、1/10）；
+  同种子两次 epoch 的 loss 与准确率逐位相同；输入不是二维或标签个数不符在动参数之前就报错。
+
 ## [0.1.85]
 
 ### 测试

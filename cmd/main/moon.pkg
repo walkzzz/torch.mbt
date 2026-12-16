@@ -5,6 +5,7 @@ import {
   "walkzzz/torch/gradcheck",
   "walkzzz/torch/ir",
   "walkzzz/torch/nn",
+  "walkzzz/torch/optim",
   "walkzzz/torch/ops",
   "walkzzz/torch/tensor",
   "walkzzz/torch/train",

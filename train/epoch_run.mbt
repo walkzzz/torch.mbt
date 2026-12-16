@@ -1,0 +1,138 @@
+///|
+/// One supervised epoch, end to end: shuffle, slice into batches, forward,
+/// backward, step, and report.
+///
+/// Every example in this repository writes the same twelve-line loop, and every
+/// one of them has to remember the same three things: zero the gradients before
+/// the backward, average the loss over the batch, and count `step` once per batch
+/// rather than once per sample. Getting the first one wrong gives a run that
+/// trains on accumulated gradients; getting the third wrong makes any schedule
+/// driven by `step` run at the wrong speed. That is a loop worth having once.
+///
+/// The caller keeps the epoch counter: this steps the optimizer
+/// `batches_per_epoch` times and reports what happened, but it does not decide
+/// when training ends. `epoch~` is accepted only so the report can say what it
+/// ran for.
+
+///|
+pub struct EpochReport {
+  /// Mean cross-entropy over the batches actually visited, weighted by batch size
+  /// so the last partial batch does not count as much as a full one.
+  loss : Double
+  /// Fraction of samples whose argmax matched the label.
+  accuracy : Double
+  /// Batches visited, which is the number of optimizer steps taken.
+  batches : Int32
+  /// Samples visited.
+  samples : Int32
+  /// Epoch number echoed back from the call.
+  epoch : Int32
+}
+
+///|
+pub fn EpochReport::loss(self : EpochReport) -> Double {
+  self.loss
+}
+
+///|
+pub fn EpochReport::accuracy(self : EpochReport) -> Double {
+  self.accuracy
+}
+
+///|
+pub fn EpochReport::batches(self : EpochReport) -> Int32 {
+  self.batches
+}
+
+///|
+pub fn EpochReport::samples(self : EpochReport) -> Int32 {
+  self.samples
+}
+
+///|
+pub fn EpochReport::epoch(self : EpochReport) -> Int32 {
+  self.epoch
+}
+
+///|
+/// Trains for one epoch over `inputs`/`targets` and returns what it measured.
+///
+/// `inputs` is `[samples, features]` and `targets` is `[samples]` of class
+/// indices: the shapes `cross_entropy` and the examples in this repository work
+/// in. `drop_last` forwards to `epoch_batches`, so a caller can keep every batch
+/// the same size at the cost of the remainder.
+pub fn train_epoch(
+  model : &@nn.Module,
+  optimizer : &@optim.Optimizer,
+  inputs : @tensor.Tensor,
+  targets : @tensor.Tensor,
+  batch_size~ : Int32 = 32,
+  seed? : Int32,
+  drop_last~ : Bool = false,
+  epoch~ : Int32 = 0,
+) -> EpochReport raise @core.TorchError {
+  if inputs.rank() != 2 {
+    raise @core.InvalidArgument(
+      "train_epoch expects [samples, features] inputs, got rank \{inputs.rank()}",
+    )
+  }
+  let samples = inputs.shape[0]
+  if targets.numel() != samples {
+    raise @core.ShapeMismatch(
+      "train_epoch has \{samples} inputs and \{targets.numel()} labels",
+    )
+  }
+  let batches = if seed is Some(value) {
+    epoch_batches(samples, batch_size~, seed=value, drop_last~)
+  } else {
+    epoch_batches(samples, batch_size~, drop_last~)
+  }
+  let params = model.parameters()
+  let mut sum_loss = 0.0
+  let mut sum_correct = 0.0
+  let mut visited = 0
+  for batch in batches {
+    let count = batch.length()
+    if count == 0 {
+      continue
+    }
+    let xs = @ops.take_rows(inputs, batch)
+    let ys = @ops.take_rows(targets, batch)
+    @tensor.zero_grads(params)
+    let logits = model.forward(xs)
+    let loss = @ops.cross_entropy(logits, ys)
+    loss.backward()
+    optimizer.step()
+    sum_loss = sum_loss + loss.data[0] * count.to_double()
+    let predicted = row_argmax(logits)
+    let mut hits = 0
+    for i, label in predicted {
+      if label == targets_i32(ys, i) {
+        hits = hits + 1
+      }
+    }
+    sum_correct = sum_correct + hits.to_double()
+    visited = visited + count
+  }
+  let total = visited.to_double()
+  {
+    loss: if visited == 0 {
+      0.0
+    } else {
+      sum_loss / total
+    },
+    accuracy: if visited == 0 {
+      0.0
+    } else {
+      sum_correct / total
+    },
+    batches: batches.length(),
+    samples: visited,
+    epoch,
+  }
+}
+
+///|
+fn targets_i32(targets : @tensor.Tensor, index : Int32) -> Int32 {
+  targets.data[index].to_int()
+}

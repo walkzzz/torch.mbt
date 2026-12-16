@@ -33,6 +33,8 @@ pub fn save(&@nn.Module, &@optim.OptimizerState, step~ : Int32, epoch~ : Int32, 
 
 pub fn shuffled_indices(Int32, seed? : Int32) -> Array[Int32] raise @core.TorchError
 
+pub fn train_epoch(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32) -> EpochReport raise @core.TorchError
+
 // Errors
 
 // Types and methods
@@ -67,6 +69,19 @@ pub fn EarlyStopping::reset(Self) -> Unit
 pub fn EarlyStopping::seen(Self) -> Int32
 pub fn EarlyStopping::stopped(Self) -> Bool
 pub fn EarlyStopping::update(Self, Double) -> Bool
+
+pub struct EpochReport {
+  loss : Double
+  accuracy : Double
+  batches : Int32
+  samples : Int32
+  epoch : Int32
+}
+pub fn EpochReport::accuracy(Self) -> Double
+pub fn EpochReport::batches(Self) -> Int32
+pub fn EpochReport::epoch(Self) -> Int32
+pub fn EpochReport::loss(Self) -> Double
+pub fn EpochReport::samples(Self) -> Int32
 
 pub struct EpochRow {
   epoch : Int32

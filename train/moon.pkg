@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/json",
   "walkzzz/torch/core",
   "walkzzz/torch/nn",
+  "walkzzz/torch/ops",
   "walkzzz/torch/optim",
   "walkzzz/torch/tensor",
 }

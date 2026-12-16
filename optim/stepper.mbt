@@ -1,0 +1,29 @@
+///|
+/// An optimizer that can take a step, as a trait.
+///
+/// The three optimizers already had `step()` as an inherent method, which is all
+/// a caller who names the type needs. Code that writes one training loop for any
+/// optimizer -- `train.train_epoch` is the first such caller -- needs a value it
+/// can step without knowing which one it is.
+///
+/// Kept separate from `OptimizerState` on purpose: a checkpoint and a step are
+/// different requirements, and a future optimizer that is stateless should be
+/// able to implement `step` without pretending to have state to dump.
+pub trait Optimizer {
+  fn step(Self) -> Unit
+}
+
+///|
+pub impl Optimizer for SGD with fn step(self) {
+  self.step()
+}
+
+///|
+pub impl Optimizer for Adam with fn step(self) {
+  self.step()
+}
+
+///|
+pub impl Optimizer for RMSprop with fn step(self) {
+  self.step()
+}
