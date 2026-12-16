@@ -45,6 +45,7 @@ fn main {
   run_demo("a line fitted by regression", () => demo_regression())
   run_demo("top-5 next to top-1", () => demo_topk())
   run_demo("a regression that stops itself", () => demo_regress_validated())
+  run_demo("two outputs at once", () => demo_multi_output())
 }
 
 ///|
@@ -1245,4 +1246,17 @@ fn demo_regress_validated() -> Unit raise {
   )
   let rows = report.to_csv().split("\n").collect()
   println("  table has \{rows.length()} lines, header \{rows[0]}")
+}
+
+///|
+/// Two outputs at once: the loss averages over both columns, so a model that fits
+/// one and misses the other is scored half wrong. There is no argmax to fall back
+/// on here, which is exactly why the regression path exists.
+fn demo_multi_output() -> Unit raise {
+  let run = @examples.train_linear_regression(samples=128, epochs=200)
+  println("  \{run.samples()} rows, \{run.features()} in, \{run.outputs()} out")
+  println("  before: mse \{run.mse_before()}, r2 \{run.r2_before()}")
+  println(
+    "  after \{run.epochs()} epochs (stopped \{run.stopped()}, best \{run.best_epoch()}): train mse \{run.train_mse()}, val mse \{run.val_mse()}, val r2 \{run.val_r2()}",
+  )
 }

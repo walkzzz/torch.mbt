@@ -35,6 +35,8 @@ pub fn train_and_export(steps? : Int32, lr? : Double, seed? : Int32) -> ExportRe
 
 pub fn train_binary(steps? : Int32, samples? : Int32, features? : Int32, lr? : Double, seed? : Int32) -> BinaryReport raise @core.TorchError
 
+pub fn train_linear_regression(samples? : Int32, epochs? : Int32) -> RegressionRun raise @core.TorchError
+
 pub fn train_mlp(steps? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainReport raise @core.TorchError
 
 pub fn train_mlp_cosine(steps? : Int32, batch_size? : Int32, lr? : Double, min_lr? : Double, seed? : Int32) -> ScheduleReport raise @core.TorchError
@@ -221,6 +223,31 @@ pub struct RMSpropReport {
   first_weight_after : Double
   steps : Int32
 }
+
+pub struct RegressionRun {
+  samples : Int32
+  features : Int32
+  outputs : Int32
+  epochs : Int32
+  stopped : Bool
+  best_epoch : Int32
+  mse_before : Double
+  r2_before : Double
+  train_mse : Double
+  val_mse : Double
+  val_r2 : Double
+}
+pub fn RegressionRun::best_epoch(Self) -> Int32
+pub fn RegressionRun::epochs(Self) -> Int32
+pub fn RegressionRun::features(Self) -> Int32
+pub fn RegressionRun::mse_before(Self) -> Double
+pub fn RegressionRun::outputs(Self) -> Int32
+pub fn RegressionRun::r2_before(Self) -> Double
+pub fn RegressionRun::samples(Self) -> Int32
+pub fn RegressionRun::stopped(Self) -> Bool
+pub fn RegressionRun::train_mse(Self) -> Double
+pub fn RegressionRun::val_mse(Self) -> Double
+pub fn RegressionRun::val_r2(Self) -> Double
 
 pub struct ResumeReport {
   straight_loss : Double
