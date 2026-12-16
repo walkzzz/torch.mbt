@@ -407,3 +407,96 @@ test "fit_regression_accum draws the same curve" {
   }
   assert_true(b.loss_at(4) < b.loss_at(0))
 }
+
+///|
+/// Four 3x4x4 images with two labels: small enough to batch in two slices of two,
+/// and shaped so a batch-norm layer sits between the input and the classifier.
+fn accum_bn_data() -> (@tensor.Tensor, @tensor.Tensor) raise @core.TorchError {
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for n in 0..<4 {
+    for c in 0..<3 {
+      for h in 0..<4 {
+        for w in 0..<4 {
+          let v = ((n * 7 + c * 5 + h * 3 + w * 2) % 9).to_double() / 9.0 - 0.5
+          xs.push(v)
+        }
+      }
+    }
+    ys.push(if n < 2 { 0.0 } else { 1.0 })
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [4, 3, 4, 4])
+  let targets = @tensor.Tensor::from_data(ys, [4], dtype=@core.DType::I32)
+  (inputs, targets)
+}
+
+///|
+/// Builds the norm-then-classify stack. `training` is what decides whether the
+/// normalisation reads the batch it is given or the statistics it has frozen.
+fn accum_bn_model(training : Bool) -> @nn.Sequential raise @core.TorchError {
+  let model = @nn.Sequential::new([
+    @nn.BatchNorm2d::new(3),
+    @nn.Flatten::new(),
+    @nn.Linear::new(48, 2, seed=7100),
+  ])
+  let as_module : &@nn.Module = model
+  as_module.set_training(training)
+  model
+}
+
+///|
+/// The caveat that makes accumulation conditional: a batch-norm layer normalises
+/// over the batch it is handed, so slicing changes what it normalises over. Two
+/// slices of two are not two halves of a batch of four as far as that layer is
+/// concerned, and the step therefore lands somewhere else. Asserting the *failure*
+/// is what keeps this from being a surprise in production.
+test "batch norm makes slicing inexact, and the test says so" {
+  let (inputs, targets) = accum_bn_data()
+  let whole_model = accum_bn_model(true)
+  let sliced_model = accum_bn_model(true)
+  let whole : &@nn.Module = whole_model
+  let sliced : &@nn.Module = sliced_model
+  let opt_whole : &@optim.Optimizer = @optim.SGD::new(whole.parameters(), 0.1)
+  let opt_sliced : &@optim.Optimizer = @optim.SGD::new(sliced.parameters(), 0.1)
+  ignore(train_epoch(whole, opt_whole, inputs, targets, batch_size=4, seed=1))
+  ignore(
+    train_epoch_accum(
+      sliced,
+      opt_sliced,
+      inputs,
+      targets,
+      batch_size=4,
+      micro_batch=2,
+      seed=1,
+    ),
+  )
+  let gap = accum_param_gap(whole.parameters(), sliced.parameters())
+  // Not "close": the two runs normalised with different means and variances.
+  assert_true(gap > 1.0e-4)
+}
+
+///|
+/// The same model with its running statistics frozen -- what inference does -- has
+/// no batch-wide reduction left, so slicing becomes exact again. This is the form in
+/// which a trained normalisation model can be fine-tuned under accumulation.
+test "frozen batch norm makes slicing exact again" {
+  let (inputs, targets) = accum_bn_data()
+  let whole_model = accum_bn_model(false)
+  let sliced_model = accum_bn_model(false)
+  let whole : &@nn.Module = whole_model
+  let sliced : &@nn.Module = sliced_model
+  let opt_whole : &@optim.Optimizer = @optim.SGD::new(whole.parameters(), 0.1)
+  let opt_sliced : &@optim.Optimizer = @optim.SGD::new(sliced.parameters(), 0.1)
+  let a = train_epoch(whole, opt_whole, inputs, targets, batch_size=4, seed=1)
+  let b = train_epoch_accum(
+    sliced,
+    opt_sliced,
+    inputs,
+    targets,
+    batch_size=4,
+    micro_batch=2,
+    seed=1,
+  )
+  assert_true((a.loss() - b.loss()).abs() < 1.0e-6)
+  assert_true(accum_param_gap(whole.parameters(), sliced.parameters()) < 1.0e-6)
+}

@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.111`。模块名 `walkzzz/torch`。
+版本：`0.1.112`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.111
+moon add walkzzz/torch@0.1.112
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -314,6 +314,8 @@ println("steps=\{report.batches()} forwards=\{report.slices()} loss=\{report.los
 
 每个切片按「切片行数 / 逻辑批行数」缩放后再反传，所以 10 行拆成 4+4+2 时尾巴不会被当成整片；
 `micro_batch == batch_size` 与 `train_epoch` 逐位一致，其余情况参数落到同一处、损失差在 1e-8 量级
+
+等价性有个前提：层必须逐样本作用。`BatchNorm2d` 在训练模式下对「喂进来的那一批」求均值方差，切片后每片按自己的两个样本归一，整批与切片的一步会差到 1e-4 以上（`train/accum_wbtest.mbt` 里就此断言）；把运行统计冻结（`set_training(false)`）后，同一模型的两条路径重新对齐到 1e-6。含归一化层的模型要在累积下训练，先冻结统计。
 （f32 存储下三个均值相加与一个均值相加的最后一位差异）。
 
 整批太大时的完整示例在 `examples/accum.mbt`：16 维输入、32 行逻辑批拆成 4 次前向，一步之后

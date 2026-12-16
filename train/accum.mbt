@@ -25,6 +25,16 @@
 /// rather than one mean over ten rows differ in the last bit, around 1e-8 --
 /// which is why the tests compare the curve to 1e-6 and the parameters to the
 /// same bound.
+///
+/// One condition attaches to all of that: the equivalence holds for models whose
+/// layers treat each sample on its own. `BatchNorm2d` does not -- it reduces over
+/// the batch it is handed, so a slice of two normalises with the mean and variance
+/// of those two, not of the logical batch of four, and the step lands elsewhere.
+/// Two tests pin both halves of the story: with a batch-norm layer in training mode
+/// the sliced and whole-batch runs diverge by more than 1e-4, and with its running
+/// statistics frozen -- which is what eval mode does -- they agree to 1e-6 again.
+/// So slice freely around normalisation-free layers, and freeze the statistics when
+/// a normalisation layer has to be in the graph.
 pub struct AccumEpochReport {
   /// Mean cross-entropy over the logical batches visited, weighted by sample
   /// count so a short tail batch does not count as much as a full one.
