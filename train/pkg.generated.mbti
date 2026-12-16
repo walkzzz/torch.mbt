@@ -5,9 +5,14 @@ import {
   "walkzzz/torch/core",
   "walkzzz/torch/nn",
   "walkzzz/torch/optim",
+  "walkzzz/torch/tensor",
 }
 
 // Values
+pub fn accuracy(Array[Int32], @tensor.Tensor) -> Double raise @core.TorchError
+
+pub fn accuracy_of_logits(@tensor.Tensor, @tensor.Tensor) -> Double raise @core.TorchError
+
 pub fn batches_per_epoch(Int32, batch_size~ : Int32, drop_last? : Bool) -> Int32 raise @core.TorchError
 
 pub fn epoch_batches(Int32, batch_size~ : Int32, seed? : Int32, drop_last? : Bool) -> Array[Array[Int32]] raise @core.TorchError
@@ -15,6 +20,8 @@ pub fn epoch_batches(Int32, batch_size~ : Int32, seed? : Int32, drop_last? : Boo
 pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
 
 pub fn peek(String) -> TrainingState raise @core.TorchError
+
+pub fn row_argmax(@tensor.Tensor) -> Array[Int32] raise @core.TorchError
 
 pub fn save(&@nn.Module, &@optim.OptimizerState, step~ : Int32, epoch~ : Int32, lr~ : Double) -> String raise @core.TorchError
 

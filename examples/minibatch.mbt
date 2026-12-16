@@ -64,41 +64,6 @@ pub fn MinibatchReport::order_advances(self : MinibatchReport) -> Int32 {
 }
 
 ///|
-fn row_argmax(t : @tensor.Tensor) -> Array[Int32] {
-  let rows = t.shape[0]
-  let cols = t.shape[1]
-  let out : Array[Int32] = []
-  for r in 0..<rows {
-    let mut best = 0
-    let mut best_v = t.data[r * cols]
-    for c in 1..<cols {
-      let v = t.data[r * cols + c]
-      if v > best_v {
-        best_v = v
-        best = c
-      }
-    }
-    out.push(best)
-  }
-  out
-}
-
-///|
-fn batch_accuracy(pred : Array[Int32], target : @tensor.Tensor) -> Double {
-  let mut hits = 0
-  for i in 0..<pred.length() {
-    if pred[i] == target.data[i].to_int() {
-      hits = hits + 1
-    }
-  }
-  if pred.length() == 0 {
-    0.0
-  } else {
-    hits.to_double() / pred.length().to_double()
-  }
-}
-
-///|
 /// Trains a 6 -> 3 linear classifier with shuffled mini-batches.
 pub fn minibatch_training(
   epochs~ : Int32 = 8,
@@ -110,7 +75,7 @@ pub fn minibatch_training(
   let x = @tensor.randn([samples, features], seed=101)
   let teacher = @tensor.randn([features, classes], seed=102)
   let teacher_logits = @ops.matmul(x, teacher)
-  let labels = row_argmax(teacher_logits)
+  let labels = @train.row_argmax(teacher_logits)
   let label_values : Array[Double] = []
   for l in labels {
     label_values.push(l.to_double())
@@ -123,7 +88,7 @@ pub fn minibatch_training(
   let evaluate = () => {
     let logits = model.apply(x)
     let loss = @ops.cross_entropy(logits, y).sum_all()
-    let acc = batch_accuracy(row_argmax(logits), y)
+    let acc = @train.accuracy_of_logits(logits, y)
     (loss, acc)
   }
   let (loss_start, accuracy_start) = evaluate()

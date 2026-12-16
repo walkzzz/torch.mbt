@@ -54,28 +54,6 @@ pub fn CnnTrainReport::accuracy_end(self : CnnTrainReport) -> Double {
 }
 
 ///|
-fn binary_accuracy(logits : @tensor.Tensor, labels : @tensor.Tensor) -> Double {
-  let rows = logits.shape[0]
-  let cols = logits.shape[1]
-  let mut hits = 0
-  for r in 0..<rows {
-    let cls = if logits.data[r * cols] > logits.data[r * cols + 1] {
-      0
-    } else {
-      1
-    }
-    if cls == labels.data[r].to_int() {
-      hits = hits + 1
-    }
-  }
-  if rows == 0 {
-    0.0
-  } else {
-    hits.to_double() / rows.to_double()
-  }
-}
-
-///|
 /// conv2d(1->4, 3x3, pad 1) -> relu -> max_pool2d(2) -> flatten -> linear(64->2),
 /// trained with cross-entropy.
 pub fn cnn_training(
@@ -106,7 +84,7 @@ pub fn cnn_training(
   }
   let loss_of = () => @ops.cross_entropy(forward(), labels).sum_all()
   let loss_start = loss_of()
-  let accuracy_start = binary_accuracy(forward(), labels)
+  let accuracy_start = @train.accuracy_of_logits(forward(), labels)
   let mut loss_end = loss_start
   let mut accuracy_end = accuracy_start
   for _ in 0..<epochs {
@@ -115,7 +93,7 @@ pub fn cnn_training(
     loss.backward()
     opt.step()
     loss_end = loss_of()
-    accuracy_end = binary_accuracy(forward(), labels)
+    accuracy_end = @train.accuracy_of_logits(forward(), labels)
   }
   { epochs, samples, loss_start, loss_end, accuracy_start, accuracy_end, }
 }
