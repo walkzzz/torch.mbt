@@ -128,9 +128,9 @@ pub fn fit_validated(
   restore_best~ : Bool = true,
   schedule? : &@optim.LrSchedule,
 ) -> ValidatedFitReport raise @core.TorchError {
-  if inputs.rank() != 2 {
+  if inputs.rank() < 2 {
     raise @core.InvalidArgument(
-      "fit_validated expects a [N, features] input, got rank \{inputs.rank()}",
+      "fit_validated expects an [N, ...] input, got rank \{inputs.rank()}",
     )
   }
   if every <= 1 {

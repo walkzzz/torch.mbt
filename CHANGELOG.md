@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.97]
+
+### 变更
+
+- `train_epoch` / `evaluate` / `fit_validated` 的输入不再要求恰好二维：只把首轴当 batch，
+  `[N, features]` 与 `[N, C, H, W]` 走同一条路径（`rank < 2` 仍拒，因为那时没有 batch 轴）。
+  因此 `fit` / `fit_early` / `fit_validated` / `fit_plateau` / `sweep_rate` / `evaluate` 全部可以驱动
+  卷积模型——前提是分类头把 `[N, C, H, W]` 收成 `[N, classes]`，也就是在 `Linear` 前接一个现成的
+  `nn.Flatten`。此前这类模型只能回到手写循环，这正是 0.1.86 起在二维上消除掉的那类重复劳动。
+
+### 文档
+
+- `README.mbt.md` 的 `train` 行补齐 `fit_plateau` / `sweep_rate` / `anchor` 与「输入只把首轴当 batch」，
+  避免读者以为驱动层只支持向量输入。
+- `cmd/main` 新增 `cnn training in one call` 演示：`[8, 1, 4, 4]` 输入、`Conv2d → ReLU → Flatten →
+  Linear`，`fit` 30 轮 loss 0.6583 → 0.1210，`evaluate` 得 loss 0.1176 / 准确率 1。
+
+### 测试
+
+- 新增 2 条：四维批次经 `fit` 30 轮后 loss 收敛（< 0.2）且末轮准确率为 1；`evaluate` 在同一四维批次上
+  报 8 个样本与非零 loss，而一维输入（无 batch 轴）仍被拒。
+
 ## [0.1.96]
 
 ### 新增

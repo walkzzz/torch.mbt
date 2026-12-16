@@ -51,9 +51,9 @@ pub fn evaluate(
   batch_size~ : Int32 = 256,
   drop_last~ : Bool = false,
 ) -> EvalReport raise @core.TorchError {
-  if inputs.rank() != 2 {
+  if inputs.rank() < 2 {
     raise @core.InvalidArgument(
-      "evaluate expects a [N, features] input, got rank \{inputs.rank()}",
+      "evaluate expects an [N, ...] input, got rank \{inputs.rank()}",
     )
   }
   let samples = inputs.shape[0]

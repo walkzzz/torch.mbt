@@ -39,6 +39,7 @@ fn main {
   run_demo("validation decides when to stop", () => demo_fit_validated())
   run_demo("pick the rate by trial", () => demo_sweep_rate())
   run_demo("a plateau that lowers the rate", () => demo_fit_plateau())
+  run_demo("cnn training in one call", () => demo_cnn_fit())
 }
 
 ///|
@@ -929,4 +930,44 @@ fn demo_fit_plateau() -> Unit raise {
   println(
     "  rate reductions \{report.reductions()}, next rate \{report.final_rate()}, best loss \{report.best_loss()}",
   )
+}
+
+///|
+fn demo_cnn_fit() -> Unit raise {
+  let samples : Int32 = 8
+  let values : Array[Double] = []
+  let labels : Array[Double] = []
+  for i in 0..<samples {
+    let base = if i % 2 == 0 { 0.6 } else { -0.6 }
+    for j in 0..<16 {
+      values.push(base + (j % 3).to_double() * 0.02)
+    }
+    labels.push(if base > 0.0 { 1.0 } else { 0.0 })
+  }
+  let inputs = @tensor.Tensor::from_data(values, [samples, 1, 4, 4])
+  let targets = @tensor.Tensor::from_data(
+    labels,
+    [samples],
+    dtype=@core.DType::I32,
+  )
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Conv2d::new(1, 2, 3, seed=840),
+    @nn.ReLU::new(),
+    @nn.Flatten::new(),
+    @nn.Linear::new(8, 2, seed=841),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.1)
+  let history = @train.fit(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    epochs=30,
+    batch_size=4,
+    seed=1,
+  )
+  println("  input shape [8, 1, 4, 4]")
+  println("  loss \{history.loss_at(0)} -> \{history.loss_at(29)}")
+  let report = @train.evaluate(model, inputs, targets, batch_size=4)
+  println("  evaluation: loss \{report.loss()}, accuracy \{report.accuracy()}")
 }

@@ -57,9 +57,10 @@ pub fn EpochReport::epoch(self : EpochReport) -> Int32 {
 ///|
 /// Trains for one epoch over `inputs`/`targets` and returns what it measured.
 ///
-/// `inputs` is `[samples, features]` and `targets` is `[samples]` of class
-/// indices: the shapes `cross_entropy` and the examples in this repository work
-/// in. `drop_last` forwards to `epoch_batches`, so a caller can keep every batch
+/// `inputs` is `[samples, ...]`: anything from `[N, features]` to `[N, C, H, W]`,
+/// since only the leading axis is treated as the batch. `targets` is `[N]` of class
+/// indices, and the model has to return `[N, classes]` logits -- a convolutional
+/// stack says so by ending in `Flatten` before its classifier. `drop_last` forwards to `epoch_batches`, so a caller can keep every batch
 /// the same size at the cost of the remainder.
 pub fn train_epoch(
   model : &@nn.Module,
@@ -71,9 +72,9 @@ pub fn train_epoch(
   drop_last~ : Bool = false,
   epoch~ : Int32 = 0,
 ) -> EpochReport raise @core.TorchError {
-  if inputs.rank() != 2 {
+  if inputs.rank() < 2 {
     raise @core.InvalidArgument(
-      "train_epoch expects [samples, features] inputs, got rank \{inputs.rank()}",
+      "train_epoch expects [samples, ...] inputs, got rank \{inputs.rank()}",
     )
   }
   let samples = inputs.shape[0]
