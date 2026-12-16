@@ -173,7 +173,29 @@ let l4 = @nn.Linear::new(512, 512, seed=1, init=@nn.Init::normal(mean=0.0, std=0
 `Init::fans(shape)` 给出 `(fan_in, fan_out)`；带 `groups` 的卷积需要真实扇入时，
 用 `Init::tensor(shape, fan_in=..., fan_out=...)` 自己传。
 
-## 8. 常见错误
+## 8. 断点续训
+
+参数检查点与优化器状态是两个文档，各有各的用途；但续训需要两者加「第几步」一起。
+`train` 把它们打成一个 `mtorch-training/1` 文档：
+
+```
+let payload = @train.save((model : &@nn.Module), (opt : &@optim.OptimizerState),
+                          step=1200, epoch=12, lr=opt.learning_rate())
+// 之后（可能是另一个进程）
+let peeked = @train.peek(payload)         // 不需要构建模型就能看第几步、速率多少
+println("resume at step \{peeked.step()} lr=\{peeked.lr()}")
+let state = @train.load((fresh : &@nn.Module), (fresh_opt : &@optim.OptimizerState), payload)
+```
+
+- `load` 就地写参数，所以先构造优化器、再 `load` 也可以；顺序是先校验张量个数、
+  再写参数、最后恢复优化器状态，参数个数不符时不会留下「只覆盖了一半」的模型。
+- 优化器种类不符由内层状态校验报出（`optimizer state is adam but this optimizer is sgd`）。
+- 速率随文档走。用调度器续训时，用 `peeked.epoch()` 继续驱动 `sched.lr(epoch)`，
+  而不是从 0 重新数——否则学习率会跳回预热起点。
+- 只要参数不带优化器状态，直接用 `nn.save_parameters`；只要优化器状态，
+  用 `opt.state_json()`。`train` 只是两者的组合。
+
+## 9. 常见错误
 
 | 现象 | 原因 |
 | --- | --- |
@@ -184,7 +206,7 @@ let l4 = @nn.Linear::new(512, 512, seed=1, init=@nn.Init::normal(mean=0.0, std=0
 | 损失不下降 | 先查 `zero_grad` 的位置，再查 `lr`；梯度累加会让第一步的更新量翻倍 |
 | 参数形状对不上 `weight_slots` | `nn` 与 `ir` 的 `Linear` 权重布局相反，需要转置一次 |
 
-## 9. 复核自己写的算子
+## 10. 复核自己写的算子
 
 手写一个算子的反向之后，用中心差分复核，不要只跟自己的公式对：
 
@@ -201,7 +223,7 @@ println("\{r.checked} entries, max_abs=\{r.max_abs_error}, ok=\{r.ok}")
 - `self_check()`：对本仓库内 tanh/sigmoid/silu/mul/mse 出一组报告，可用来确认当前目标的
   f32 舍入没有让某个导数漂移。
 
-## 10. 本地复现 CI
+## 11. 本地复现 CI
 
 ```
 moon fmt --check

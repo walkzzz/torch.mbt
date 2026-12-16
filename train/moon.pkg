@@ -1,0 +1,9 @@
+// Package `train` bundles a module checkpoint and an optimizer state into one
+// resumable document.
+import {
+  "moonbitlang/core/json",
+  "walkzzz/torch/core",
+  "walkzzz/torch/nn",
+  "walkzzz/torch/optim",
+  "walkzzz/torch/tensor",
+}

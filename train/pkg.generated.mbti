@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/torch/train"
+
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/nn",
+  "walkzzz/torch/optim",
+}
+
+// Values
+pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
+
+pub fn peek(String) -> TrainingState raise @core.TorchError
+
+pub fn save(&@nn.Module, &@optim.OptimizerState, step~ : Int32, epoch~ : Int32, lr~ : Double) -> String raise @core.TorchError
+
+// Errors
+
+// Types and methods
+pub struct TrainingState {
+  step : Int32
+  epoch : Int32
+  lr : Double
+  tensors : Int32
+  optimizer_state : String
+}
+pub fn TrainingState::epoch(Self) -> Int32
+pub fn TrainingState::lr(Self) -> Double
+pub fn TrainingState::optimizer_state(Self) -> String
+pub fn TrainingState::step(Self) -> Int32
+pub fn TrainingState::tensors(Self) -> Int32
+
+// Type aliases
+
+// Traits

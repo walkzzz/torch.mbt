@@ -35,6 +35,8 @@ pub fn train_mlp_warmup(steps? : Int32, warmup? : Int32, batch_size? : Int32, lr
 
 pub fn train_sequence_classifier(steps? : Int32, report? : Bool) -> (Double, Double) raise @core.TorchError
 
+pub fn training_state_roundtrip(steps? : Int32, resumed_at? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> TrainingStateReport raise @core.TorchError
+
 // Errors
 
 // Types and methods
@@ -128,6 +130,23 @@ pub struct TrainReport {
 pub fn TrainReport::final_loss(Self) -> Double
 pub fn TrainReport::initial_loss(Self) -> Double
 pub fn TrainReport::steps(Self) -> Int32
+
+pub struct TrainingStateReport {
+  straight_loss : Double
+  resumed_loss : Double
+  parameter_gap : Double
+  saved_step : Int32
+  saved_epoch : Int32
+  saved_lr : Double
+  payload_bytes : Int32
+}
+pub fn TrainingStateReport::parameter_gap(Self) -> Double
+pub fn TrainingStateReport::payload_bytes(Self) -> Int32
+pub fn TrainingStateReport::resumed_loss(Self) -> Double
+pub fn TrainingStateReport::saved_epoch(Self) -> Int32
+pub fn TrainingStateReport::saved_lr(Self) -> Double
+pub fn TrainingStateReport::saved_step(Self) -> Int32
+pub fn TrainingStateReport::straight_loss(Self) -> Double
 
 pub struct WarmupReport {
   initial_loss : Double

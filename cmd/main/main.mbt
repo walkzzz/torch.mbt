@@ -10,6 +10,7 @@ fn main {
   run_demo("cosine lr schedule", () => demo_schedule())
   run_demo("warmup then cosine", () => demo_warmup())
   run_demo("rmsprop", () => demo_rmsprop())
+  run_demo("training state document", () => demo_training_state())
   run_demo("self-attention", () => demo_attention())
   run_demo("sequence classifier", () => demo_sequence())
   run_demo("backend planning", () => demo_backend_plan())
@@ -84,6 +85,17 @@ fn demo_schedule() -> Unit raise {
   println("  lr first/last = \{report.first_lr()} -> \{report.last_lr()}")
   println("  initial loss  = \{report.initial_loss()}")
   println("  final loss    = \{report.final_loss()}")
+}
+
+///|
+fn demo_training_state() -> Unit raise @core.TorchError {
+  let r = @examples.training_state_roundtrip(steps=12, resumed_at=6)
+  println(
+    "  saved at step \{r.saved_step} (epoch \{r.saved_epoch}, lr \{r.saved_lr}), \{r.payload_bytes} bytes",
+  )
+  println(
+    "  straight loss \{r.straight_loss} vs resumed \{r.resumed_loss}, parameter gap \{r.parameter_gap}",
+  )
 }
 
 ///|

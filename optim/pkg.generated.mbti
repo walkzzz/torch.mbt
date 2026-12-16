@@ -41,6 +41,7 @@ pub fn Adam::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
 pub fn Adam::state_json(Self) -> String
 pub fn Adam::step(Self) -> Unit
 pub fn Adam::zero_grad(Self) -> Unit
+pub impl OptimizerState for Adam
 
 pub struct CosineAnnealingLR {
   base : Double
@@ -83,6 +84,7 @@ pub fn RMSprop::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
 pub fn RMSprop::state_json(Self) -> String
 pub fn RMSprop::step(Self) -> Unit
 pub fn RMSprop::zero_grad(Self) -> Unit
+pub impl OptimizerState for RMSprop
 
 pub struct SGD {
   params : Array[@tensor.Tensor]
@@ -100,6 +102,7 @@ pub fn SGD::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
 pub fn SGD::state_json(Self) -> String
 pub fn SGD::step(Self) -> Unit
 pub fn SGD::zero_grad(Self) -> Unit
+pub impl OptimizerState for SGD
 
 pub struct StepLR {
   base : Double
@@ -121,3 +124,7 @@ pub fn WarmupCosineLR::new(Double, warmup~ : Int32, t_max~ : Int32, min_lr? : Do
 // Type aliases
 
 // Traits
+pub trait OptimizerState {
+  fn dump_state(Self) -> String
+  fn restore_state(Self, String) -> Unit raise @core.TorchError
+}

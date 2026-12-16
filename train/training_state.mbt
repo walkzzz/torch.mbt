@@ -1,0 +1,221 @@
+///|
+/// One document that holds everything a run needs to continue.
+///
+/// A parameter checkpoint and an optimizer state are two payloads with different
+/// lifetimes, and keeping them apart is still the right default — but a resume
+/// needs *both* plus the position in the schedule, and shipping three files that
+/// can drift apart is how a resumed run quietly restarts at step 0. This package
+/// glues them into a single document with its own tag, validates on the way in,
+/// and leaves the two inner formats untouched: a reader of
+/// `mtorch-checkpoint/1` or `mtorch-optimizer/1` can still open the nested
+/// payloads.
+///
+/// The step and epoch are stored next to the payloads rather than inside them
+/// because neither inner format has a notion of time: tensors are values and
+/// optimizer moments are values, but "where am I in the schedule" belongs to the
+/// run.
+
+///|
+let training_format : String = "mtorch-training/1"
+
+///|
+/// What a training document says about itself, without restoring anything.
+pub struct TrainingState {
+  step : Int32
+  epoch : Int32
+  lr : Double
+  /// Number of parameter tensors the checkpoint holds, so a caller can compare
+  /// it against a freshly built module before loading.
+  tensors : Int32
+  optimizer_state : String
+}
+
+///|
+pub fn TrainingState::step(self : TrainingState) -> Int32 {
+  self.step
+}
+
+///|
+pub fn TrainingState::epoch(self : TrainingState) -> Int32 {
+  self.epoch
+}
+
+///|
+pub fn TrainingState::lr(self : TrainingState) -> Double {
+  self.lr
+}
+
+///|
+pub fn TrainingState::tensors(self : TrainingState) -> Int32 {
+  self.tensors
+}
+
+///|
+/// The nested `mtorch-optimizer/1` payload, for callers that want to restore the
+/// optimizer themselves instead of going through `load`.
+pub fn TrainingState::optimizer_state(self : TrainingState) -> String {
+  self.optimizer_state
+}
+
+///|
+fn document_object(
+  payload : String,
+) -> Map[String, @json.Json] raise @core.TorchError {
+  let parsed = @json.parse(payload) catch {
+    e => raise @core.IoError("invalid training state json: \{e.to_string()}")
+  }
+  let obj = if parsed is Object(fields) {
+    fields
+  } else {
+    raise @core.IoError("training state must be a json object")
+  }
+  let tag = if obj.get("format") is Some(@json.Json::String(s)) {
+    s
+  } else {
+    raise @core.IoError("training state has no format tag")
+  }
+  if tag != training_format {
+    raise @core.IoError(
+      "training state format \{tag} is not \{training_format}",
+    )
+  }
+  obj
+}
+
+///|
+fn document_string(
+  obj : Map[String, @json.Json],
+  key : String,
+) -> String raise @core.TorchError {
+  if obj.get(key) is Some(@json.Json::String(s)) {
+    s
+  } else {
+    raise @core.IoError("training state has no string field \{key}")
+  }
+}
+
+///|
+fn document_number(
+  obj : Map[String, @json.Json],
+  key : String,
+) -> Double raise @core.TorchError {
+  if obj.get(key) is Some(@json.Json::Number(n, ..)) {
+    n
+  } else {
+    raise @core.IoError("training state has no numeric field \{key}")
+  }
+}
+
+///|
+/// Serializes a module and an optimizer into one document.
+///
+/// `step` and `epoch` are the caller's counters, `lr` the rate in force at that
+/// step. The rate travels with the document because a resumed run that restores
+/// the moments but recomputes the rate from a schedule at epoch 0 would silently
+/// jump back to the peak learning rate.
+pub fn save(
+  model : &@nn.Module,
+  optimizer : &@optim.OptimizerState,
+  step~ : Int32,
+  epoch~ : Int32,
+  lr~ : Double,
+) -> String raise @core.TorchError {
+  if step < 0 {
+    raise @core.InvalidArgument("training step must not be negative")
+  }
+  if epoch < 0 {
+    raise @core.InvalidArgument("training epoch must not be negative")
+  }
+  if lr <= 0.0 {
+    raise @core.InvalidArgument("training learning rate must be positive")
+  }
+  let params = model.parameters()
+  let tensors : Array[@json.Json] = []
+  for p in params {
+    tensors.push(@tensor.Tensor::to_json(p))
+  }
+  let obj : Map[String, @json.Json] = Map([])
+  obj.set("format", @json.Json::string(training_format))
+  obj.set("step", @json.Json::number(step.to_double()))
+  obj.set("epoch", @json.Json::number(epoch.to_double()))
+  obj.set("lr", @json.Json::number(lr))
+  obj.set("tensors", @json.Json::array(tensors))
+  obj.set("optimizer", @json.Json::string(optimizer.dump_state()))
+  @json.Json::object(obj).stringify()
+}
+
+///|
+/// Reads the metadata out of a document without touching a module or optimizer.
+///
+/// The point is to answer "which step is this, and what rate was in force?"
+/// before deciding whether to resume at all — a question that must be answerable
+/// without building (`Dropout` seeds, device placement, …) the model first.
+pub fn peek(payload : String) -> TrainingState raise @core.TorchError {
+  let obj = document_object(payload)
+  let items = if obj.get("tensors") is Some(@json.Json::Array(xs)) {
+    xs
+  } else {
+    raise @core.IoError("training state has no tensor list")
+  }
+  let step = document_number(obj, "step")
+  let epoch = document_number(obj, "epoch")
+  let lr = document_number(obj, "lr")
+  if step < 0.0 {
+    raise @core.InvalidArgument("training state records \{step} steps")
+  }
+  if epoch < 0.0 {
+    raise @core.InvalidArgument("training state records \{epoch} epochs")
+  }
+  if lr <= 0.0 {
+    raise @core.InvalidArgument("training state records lr=\{lr}")
+  }
+  {
+    step: step.to_int(),
+    epoch: epoch.to_int(),
+    lr,
+    tensors: items.length(),
+    optimizer_state: document_string(obj, "optimizer"),
+  }
+}
+
+///|
+/// Restores parameters and optimizer state in place and returns the metadata.
+///
+/// Parameters are written in place, so an optimizer that already points at them
+/// keeps working — the same convention as `nn.load_parameters`. Restoring into a
+/// module of a different shape fails before anything is written; restoring into a
+/// different optimizer kind fails inside the nested restore.
+pub fn load(
+  model : &@nn.Module,
+  optimizer : &@optim.OptimizerState,
+  payload : String,
+) -> TrainingState raise @core.TorchError {
+  let state = peek(payload)
+  let params = model.parameters()
+  if state.tensors != params.length() {
+    raise @core.ShapeMismatch(
+      "training state holds \{state.tensors} tensors, module has \{params.length()}",
+    )
+  }
+  @nn.load_parameters(model, _checkpoint_of(payload)) |> ignore
+  optimizer.restore_state(state.optimizer_state)
+  state
+}
+
+///|
+/// Rebuilds the nested `mtorch-checkpoint/1` payload.
+///
+/// The tensors are already in the document in `parameters()` order, which is
+/// exactly the shape `nn.load_parameters` expects, so the nesting is only a
+/// re-wrap rather than a second serialization of the data.
+fn _checkpoint_of(payload : String) -> String raise @core.TorchError {
+  let obj = document_object(payload)
+  let inner : Map[String, @json.Json] = Map([])
+  inner.set("format", @json.Json::string("mtorch-checkpoint/1"))
+  if obj.get("tensors") is Some(tensors) {
+    inner.set("tensors", tensors)
+  } else {
+    raise @core.IoError("training state has no tensor list")
+  }
+  @json.Json::object(inner).stringify()
+}

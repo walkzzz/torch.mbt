@@ -6,4 +6,5 @@ import {
   "walkzzz/torch/ops",
   "walkzzz/torch/optim",
   "walkzzz/torch/tensor",
+  "walkzzz/torch/train",
 }
