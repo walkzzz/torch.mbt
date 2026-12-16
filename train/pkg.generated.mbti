@@ -30,6 +30,22 @@ pub fn shuffled_indices(Int32, seed? : Int32) -> Array[Int32] raise @core.TorchE
 // Errors
 
 // Types and methods
+pub struct BestWeights {
+  mut best_loss : Double
+  mut best_epoch : Int32
+  mut seen : Int32
+  mut have_best : Bool
+  mut values : Array[Double]
+  mut sizes : Array[Int32]
+}
+pub fn BestWeights::best_epoch(Self) -> Int32
+pub fn BestWeights::best_loss(Self) -> Double
+pub fn BestWeights::have_best(Self) -> Bool
+pub fn BestWeights::new() -> Self
+pub fn BestWeights::restore(Self, Array[@tensor.Tensor]) -> Unit raise @core.TorchError
+pub fn BestWeights::seen(Self) -> Int32
+pub fn BestWeights::update(Self, Double, Array[@tensor.Tensor]) -> Bool
+
 pub struct EarlyStopping {
   patience : Int32
   min_delta : Double
