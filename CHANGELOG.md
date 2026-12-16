@@ -14,6 +14,21 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.110]
+
+### 变更
+
+- `WasmBackend` 子集 32 → 33：`layer_norm` 进声明，`unsupported_reason` 里只剩 `batch_norm` 一条
+  归一化理由。判据与 `softmax` 当初进集合时相同——逐行的均值、方差、rsqrt 与 affine 都在已声明的
+  原语里，缺的是组合而不是 kernel；`batch_norm` 仍排除，因为它跨批归一化并携带运行统计。
+
+### 测试
+
+- `ir_wasm_subset_wbtest.mbt` 计数改为 33 / 7，`layer_norm` 加入「被声明」清单；新增
+  `layer_norm → softmax` 图在 wasm-only 下切成 **1 段、0 次搬运**，且与 `cpu-ref` 输出逐位相同。
+
+531 测试，覆盖率 72.9%（5690/7801）。
+
 ## [0.1.109]
 
 ### 新增

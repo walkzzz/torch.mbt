@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.109`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 530/530 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.110`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 531/531 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.109`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.110`）：
 
 ```
-moon add walkzzz/torch@0.1.109
+moon add walkzzz/torch@0.1.110
 ```
 
 
@@ -131,9 +131,9 @@ pub(open) trait Backend {
 
 `plan(graph, backends)` 做贪心分配：每个节点选择“支持该算子且代价最低”的后端，
 连续同后端节点合并成 segment，后端切换处计入 `boundary_copies`（未来的跨设备拷贝）。
-`CpuRefBackend` 声称支持全部算子作为正确性基准；`WasmBackend` 声明 31 个算子的子集
+`CpuRefBackend` 声称支持全部算子作为正确性基准；`WasmBackend` 声明 33 个算子的子集
 （逐元素、矩阵乘、归约，以及 `transpose`/`narrow`/`concat`/`stack`/`embedding`/`softmax`
-这类无需新 kernel 的算子），其余 8 个连同理由一起登记在 `unsupported_reason` 里，
+这类无需新 kernel 的算子，`layer_norm` 是均值/方差/rsqrt/affine 的逐行组合），其余 7 个连同理由一起登记在 `unsupported_reason` 里，
 因此含 `conv2d`、`batch_norm` 的图仍会被切开，用来验证 fallback 与切段逻辑。
 
 数值一致性：`ir.execute(graph, inputs, dtype=...)` 在每个节点后按目标 dtype
@@ -166,8 +166,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 530/530（native）
-moon test --target all     # 530/530 × native / wasm / wasm-gc / js
+moon test                  # 531/531（native）
+moon test --target all     # 531/531 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 

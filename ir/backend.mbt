@@ -76,9 +76,10 @@ pub impl Backend for WasmBackend with fn name(self) {
 /// Operators that only move or gather data (`transpose`, `permute`, `narrow`,
 /// `concat`, `stack`, `embedding`) belong to the subset even though they look
 /// heavy: they do no arithmetic, so an f32 simulation of them is exact. Softmax
-/// is exp/sum/div, all of which the subset already claims separately — leaving
-/// it out was an oversight rather than a decision. What stays out is what a real
-/// port would need a new kernel for.
+/// is exp/sum/div, and layer normalisation is a mean, a variance, an rsqrt and an
+/// affine map over the last axis — every part already claimed separately, so both
+/// belonged in the subset and their absence was an oversight. What stays out is
+/// what a real port would need a new kernel for.
 pub fn WasmBackend::unsupported_reason(
   self : WasmBackend,
   op : OpKind,
@@ -89,8 +90,8 @@ pub fn WasmBackend::unsupported_reason(
       "argmax is a serial scan with no portable SIMD form; the planner pins it to cpu-ref"
     Conv2d | MaxPool2d | AvgPool2d =>
       "windowed loops are the expensive part of a real port: no lowered wasm kernel yet"
-    LayerNorm | BatchNorm =>
-      "two-pass normalisation, and BatchNorm carries running statistics; not lowered yet"
+    BatchNorm =>
+      "normalises across the batch axis and carries running statistics; neither is a per-row composition"
     CrossEntropy =>
       "the fused log-softmax + nll kernel does not exist; the composition is expressible as primitives"
     Einsum =>

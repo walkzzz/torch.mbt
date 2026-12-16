@@ -108,10 +108,10 @@ git tag v0.1.2 && git push origin main --tags
 
 | 流水线 | run | 结果 |
 | --- | --- | --- |
-| CI（commit `eb8ac03`、`fda037c`、`a1cd3c3`） | 53061735625、53063808106、53065303550 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release |
-| Release（tag `v0.1.1`） | 53062993694 | `verify` / `GitHub Release` / `Publish` 三作业成功（当时未配置凭据，publish 只打 notice） |
-| Release（tag `v0.1.2`） | 53065303207 | 三作业成功且**真的发布**：registry `walkzzz/torch@0.1.2`、`build_status = success` |
-| CI（手动触发，run `53019402516`） | 53019402516 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release（含 `macos-latest` 两条） |
+| CI（commit `eb8ac03`、`fda037c`、`a1cd3c3`） | 53161735625、53163808106、53165313550 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release |
+| Release（tag `v0.1.1`） | 53162993694 | `verify` / `GitHub Release` / `Publish` 三作业成功（当时未配置凭据，publish 只打 notice） |
+| Release（tag `v0.1.2`） | 53165313207 | 三作业成功且**真的发布**：registry `walkzzz/torch@0.1.2`、`build_status = success` |
+| CI（手动触发，run `53119402516`） | 53119402516 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release（含 `macos-latest` 两条） |
 
 仓库 secret `MOONCAKES_CREDENTIALS` 已配置（内容即 `~/.moon/credentials.json`）。换账号或吊销 token 时
 重新 `gh secret set MOONCAKES_CREDENTIALS < ~/.moon/credentials.json`，`moon login` 本身只支持交互式 OAuth，

@@ -74,8 +74,8 @@ test "every operator is either claimed or carries a reason" {
     }
   }
   assert_eq(claimed + excluded, every_op().length())
-  assert_eq(claimed, 32)
-  assert_eq(excluded, 8)
+  assert_eq(claimed, 33)
+  assert_eq(excluded, 7)
 }
 
 ///|
@@ -93,6 +93,7 @@ test "the operators that only move data are claimed" {
       Gather,
       TakeRows,
       Softmax,
+      LayerNorm,
     ] {
     assert_true((wasm : &Backend).supports_op(op))
   }
@@ -171,4 +172,29 @@ test "the excluded operators still split, with the stated reason reachable" {
   assert_eq(p.backend_of(conv), "cpu-ref")
   assert_eq(p.backend_of(relu), "wasm")
   assert_true(wasm.unsupported_reason(Conv2d).contains("windowed"))
+}
+
+///|
+/// A layer norm inside a wasm graph: the normalisation is a mean, a variance, an
+/// rsqrt and an affine map, all of which the subset claims one by one, so a model
+/// that normalises its activations no longer falls back for that node.
+test "normalisation stays on the wasm segment" {
+  let g = Graph::new(3)
+  let ln = g.add_node(LayerNorm, [0, 1, 2], [2, 4], attrs=[1.0e-5])
+  let sm = g.add_node(Softmax, [ln], [2, 4])
+  g.set_outputs([sm])
+  let wasm : &Backend = WasmBackend::new()
+  let cpu : &Backend = CpuRefBackend::new()
+  let wasm_plan = plan(g, [wasm])
+  assert_eq(wasm_plan.segments().length(), 1)
+  assert_eq(wasm_plan.boundary_copies(), 0)
+  let x = @tensor.randn([2, 4], seed=81)
+  let gamma = @tensor.Tensor::from_data([1.0, 0.5, 2.0, -1.0], [4])
+  let beta = @tensor.Tensor::from_data([0.1, -0.2, 0.0, 0.3], [4])
+  let wasm_out = execute_with_plan(g, [x, gamma, beta], wasm_plan).outputs()[0]
+  let cpu_out = execute_with_plan(g, [x, gamma, beta], plan(g, [cpu])).outputs()[0]
+  assert_eq(wasm_out.shape, [2, 4])
+  for i, v in cpu_out.data {
+    assert_true(v == wasm_out.data[i])
+  }
 }
