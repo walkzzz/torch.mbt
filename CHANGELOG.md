@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.113]
+
+### 新增
+
+- `examples/accum_norm.mbt`：把 0.1.112 的条件变成可执行的数字。同一个
+  `BatchNorm2d -> Flatten -> Linear` 栈、同一批 8 张 3x4x4 图像，整批一步对比两片一步，
+  在统计量活跃与冻结两种状态下各量一次。
+  - 活跃：参数差 **6.80e-4**、损失差 **2.13e-3**——切片确实走到了另一组参数上。
+  - 冻结（`set_training(false)`）：参数差 **0**（逐位相同）、损失差 **3.0e-8**。
+  实现为 `probe_norm_accumulation()` 与 `NormAccumRun`（`training_gap` / `training_loss_gap` /
+  `frozen_gap` / `frozen_loss_gap`）。
+- `cmd/main` 新演示 `slicing past a normalising layer`，把四个数按「参数差 / 损失差 x 两种状态」
+  印出来，让文档里的判定可以被一条命令复现。
+
+### 复核
+
+- 新增两条测试：`a normalising layer prices slicing` 断言活跃态差 **> 1e-4**、冻结态差
+  **< 1e-6**；`the norm probe repeats` 断言两次调用的数字逐位相同——报告里的数字要能被
+  文档引用，就不能每次不一样。
+
+测试 533 -> 535，覆盖率 72.95%（5741/7870）。
+
 ## [0.1.112]
 
 ### 新增

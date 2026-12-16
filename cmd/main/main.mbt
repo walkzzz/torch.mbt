@@ -50,6 +50,7 @@ fn main {
   run_demo("an effective batch, assembled", () => demo_accum_mlp())
   run_demo("a regression step in slices", () => demo_regress_accum())
   run_demo("hold out, then slice", () => demo_accum_validated())
+  run_demo("slicing past a normalising layer", () => demo_accum_norm())
 }
 
 ///|
@@ -1465,4 +1466,21 @@ fn demo_accum_validated() -> Unit raise {
   )
   let rows = report.to_csv().split("\n").collect()
   println("  table has \{rows.length()} lines, header \{rows[0]}")
+}
+
+///|
+/// The caveat, with numbers: the same step taken whole and in halves on a
+/// `BatchNorm2d` stack, once with the statistics live and once with them frozen.
+fn demo_accum_norm() -> Unit raise {
+  let run = @examples.probe_norm_accumulation(images=8, channels=3, size=4)
+  println(
+    "  \{run.images()} images, batches of \{run.images()} taken \{run.images() / run.micro_batch()} at a time",
+  )
+  println(
+    "  statistics live: parameter gap \{run.training_gap()}, loss gap \{run.training_loss_gap()}",
+  )
+  println(
+    "  statistics frozen: parameter gap \{run.frozen_gap()}, loss gap \{run.frozen_loss_gap()}",
+  )
+  println("  frozen is the exact step; live is not")
 }

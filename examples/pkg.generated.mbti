@@ -27,6 +27,8 @@ pub fn mlp_graph_input_shapes(Int32, Int32, Int32, Int32) -> Array[Array[Int32]]
 
 pub fn plateau_resume(epochs? : Int32, cut? : Int32) -> PlateauResumeReport raise @core.TorchError
 
+pub fn probe_norm_accumulation(images? : Int32, channels? : Int32, size? : Int32, classes? : Int32) -> NormAccumRun raise @core.TorchError
+
 pub fn quickstart() -> QuickstartReport raise @core.TorchError
 
 pub fn resume_training(steps? : Int32, resumed_at? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> ResumeReport raise @core.TorchError
@@ -198,6 +200,21 @@ pub fn MinibatchReport::loss_end(Self) -> Double
 pub fn MinibatchReport::loss_start(Self) -> Double
 pub fn MinibatchReport::order_advances(Self) -> Int32
 pub fn MinibatchReport::samples(Self) -> Int32
+
+pub struct NormAccumRun {
+  images : Int32
+  micro_batch : Int32
+  training_gap : Double
+  training_loss_gap : Double
+  frozen_gap : Double
+  frozen_loss_gap : Double
+}
+pub fn NormAccumRun::frozen_gap(Self) -> Double
+pub fn NormAccumRun::frozen_loss_gap(Self) -> Double
+pub fn NormAccumRun::images(Self) -> Int32
+pub fn NormAccumRun::micro_batch(Self) -> Int32
+pub fn NormAccumRun::training_gap(Self) -> Double
+pub fn NormAccumRun::training_loss_gap(Self) -> Double
 
 pub struct ParityReport {
   segments : Int32
