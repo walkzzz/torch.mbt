@@ -15,6 +15,7 @@ fn main {
   run_demo("sequence classifier", () => demo_sequence())
   run_demo("backend planning", () => demo_backend_plan())
   run_demo("cnn backend parity", () => demo_parity())
+  run_demo("fine-tune with a slower trunk", () => demo_finetune())
   run_demo("graph optimization", () => demo_graph_optimize())
   run_demo("binary classification", () => demo_binary())
   run_demo("interrupted training run", () => demo_resume())
@@ -455,4 +456,16 @@ fn demo_cnn_train() -> Unit raise {
   println(
     "  64 images, \{r.epochs()} epochs: loss \{r.loss_start()} -> \{r.loss_end()}, accuracy \{r.accuracy_start()} -> \{r.accuracy_end()}",
   )
+}
+
+///|
+fn demo_finetune() -> Unit raise {
+  let r = @examples.finetune_lr_scale()
+  println(
+    "  \{r.steps()} steps on a relabelled task: accuracy \{r.accuracy_before()} -> \{r.accuracy_scaled()}",
+  )
+  println(
+    "  trunk move: frozen=\{r.frozen_trunk_delta()} scaled=\{r.scaled_trunk_delta()} uniform=\{r.uniform_trunk_delta()}",
+  )
+  println("  head move at full rate: \{r.scaled_head_delta()}")
 }
