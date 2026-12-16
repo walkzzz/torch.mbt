@@ -130,7 +130,7 @@ let run = @ir.execute_with_plan(g, [x, w1, b1, w2, b2], plan)
   `cpu-ref`，段边界自动搬运。混排结果与纯 `cpu-ref` **逐位相同**。
 - `ir` 的 `Linear` 权重是 `[in, out]`（`matmul(x, w) + b`），与 `nn.Linear` 的
   `[out, in]` 相反，跨过去时用 `weight().transpose(0, 1)` 对齐一次。
-- 图文档格式是 `mtorch-graph/1`：`to_json_string()` 与 `graph_from_json_string()` 往返，
+- 图文档格式是 `mtorch-graph/2`（写端固定 `/2`，读端兼容 `/1`）：`to_json_string()` 与 `graph_from_json_string()` 往返，
   读端用文档自带的 `inputs` 重跑 `verify`，未知算子、未知 tag、缺字段、元数不足都会拒绝。
 
 ## 6. 导出与部署

@@ -17,7 +17,9 @@ pub fn Graph::retarget(
   let inferred = self.infer_shapes(input_shapes)
   let out = Graph::new(self.input_count)
   for n in self.nodes {
-    ignore(out.add_node(n.op, n.inputs, inferred[n.id], attrs=n.attrs))
+    ignore(
+      out.add_node(n.op, n.inputs, inferred[n.id], attrs=n.attrs, text=n.text),
+    )
   }
   ignore(out.set_outputs(self.outputs))
   out

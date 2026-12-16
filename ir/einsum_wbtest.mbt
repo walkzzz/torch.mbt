@@ -33,9 +33,8 @@ test "malformed specs are refused at encoding time" {
 test "graph contraction matches einsum and matmul" {
   let a = @tensor.randn([2, 3], seed=51)
   let b = @tensor.randn([3, 4], seed=52)
-  let attrs = einsum_attrs("ij,jk->ik")
   let g = Graph::new(2)
-  let node = g.add_node(Einsum, [0, 1], [2, 4], attrs~)
+  let node = g.add_node(Einsum, [0, 1], [2, 4], text="ij,jk->ik")
   g.set_outputs([node])
   let out = execute(g, [a, b])[0]
   assert_eq(out.shape, [2, 4])
@@ -85,14 +84,15 @@ test "shape rule rejects mismatched and unreachable labels" {
 
 ///|
 test "contraction survives the document format" {
-  let attrs = einsum_attrs("ij,jk->ik")
   let g = Graph::new(2)
-  let node = g.add_node(Einsum, [0, 1], [2, 4], attrs~)
+  let node = g.add_node(Einsum, [0, 1], [2, 4], text="ij,jk->ik")
   g.set_outputs([node])
   let text = g.to_json_string(input_shapes=[[2, 3], [3, 4]])
   inspect(text.contains("\"einsum\""), content="true")
   let back = graph_from_json_string(text)
-  inspect(back.node(2).attrs.length(), content="9")
+  // The spec travels as text now, so the numeric encoding is empty.
+  inspect(back.node(2).attrs.length(), content="0")
+  inspect(back.node(2).text(), content="ij,jk->ik")
   let a = @tensor.randn([2, 3], seed=53)
   let b = @tensor.randn([3, 4], seed=54)
   let left = execute(g, [a, b])[0]

@@ -439,7 +439,11 @@ pub fn Graph::infer_shapes(
       }
       args.push(values[idx])
     }
-    values.push(n.op.infer_shape(args, n.attrs))
+    let attrs = match n.op {
+      Einsum => einsum_attrs_of(n)
+      _ => n.attrs
+    }
+    values.push(n.op.infer_shape(args, attrs))
   }
   values
 }

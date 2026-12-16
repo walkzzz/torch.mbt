@@ -554,12 +554,7 @@ test "topk indices survive every backend unchanged" {
 /// reference backend and keep the surrounding elementwise work where it is.
 test "einsum is routed to the reference backend" {
   let g = Graph::new(2)
-  let product = g.add_node(
-    Einsum,
-    [0, 1],
-    [2, 4],
-    attrs=einsum_attrs("ij,jk->ik"),
-  )
+  let product = g.add_node(Einsum, [0, 1], [2, 4], text="ij,jk->ik")
   let scaled = g.add_node(Silu, [product], [2, 4])
   g.set_outputs([scaled])
   let cpu : &Backend = CpuRefBackend::new()

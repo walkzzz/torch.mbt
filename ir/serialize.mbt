@@ -12,7 +12,16 @@
 /// is a corrupt file — typically hand-edited or written by an older operator
 /// definition — and silently executing it would produce garbage of the right
 /// length instead of an error.
-let graph_format : String = "mtorch-graph/1"
+/// The document version this writer produces. Version 2 adds an optional `text`
+/// field per node, which is where a symbolic operator parameter belongs;
+/// version-1 documents are still accepted on the read path.
+let graph_format : String = "mtorch-graph/2"
+
+///|
+/// Versions this reader accepts. Rejecting anything else keeps a future format
+/// from being half-understood: a reader that guesses at unknown fields is how
+/// silently wrong numbers get shipped.
+let graph_formats : Array[String] = ["mtorch-graph/2", "mtorch-graph/1"]
 
 ///|
 /// Parses the stable operator spelling used in the document.
@@ -106,6 +115,9 @@ pub fn Graph::to_json(
     obj.set("inputs", ints_json(n.inputs))
     obj.set("shape", ints_json(n.shape))
     obj.set("attrs", doubles_json(n.attrs))
+    if n.text.length() > 0 {
+      obj.set("text", @json.Json::string(n.text))
+    }
     nodes.push(@json.Json::object(obj))
   }
   let obj : Map[String, @json.Json] = Map([])
@@ -138,8 +150,8 @@ fn tagged_object(
   } else {
     raise @core.IoError("graph document has no format tag")
   }
-  if tag != graph_format {
-    raise @core.IoError("graph format \{tag} is not \{graph_format}")
+  if !graph_formats.contains(tag) {
+    raise @core.IoError("graph format \{tag} is not supported")
   }
   obj
 }
@@ -224,6 +236,11 @@ pub fn graph_from_json(value : @json.Json) -> Graph raise @core.TorchError {
       Some(_) => raise @core.IoError("node attrs must be an array")
       None => []
     }
+    let text = match fields.get("text") {
+      Some(@json.Json::String(s)) => s
+      Some(_) => raise @core.IoError("node text must be a string")
+      None => ""
+    }
     let shape = match fields.get("shape") {
       Some(@json.Json::Array(cells)) => ints_of(cells, "node shape")
       Some(_) => raise @core.IoError("node shape must be an array")
@@ -234,7 +251,7 @@ pub fn graph_from_json(value : @json.Json) -> Graph raise @core.TorchError {
       Some(_) => raise @core.IoError("node inputs must be an array")
       None => raise @core.IoError("graph node has no inputs")
     }
-    ignore(graph.add_node(op, inputs, shape, attrs~))
+    ignore(graph.add_node(op, inputs, shape, attrs~, text~))
   }
   let outputs = ints_of(doc_array(obj, "outputs"), "graph outputs")
   graph.set_outputs(outputs)

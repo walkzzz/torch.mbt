@@ -1,19 +1,38 @@
 ///|
 /// `einsum` in the graph IR.
 ///
-/// A contraction is described by a spec string like `"ij,jk->ik"`, but node
-/// attributes are numeric. Rather than add a string field to the document format
-/// for one operator, the spec is encoded as character codes: three groups, each
-/// introduced by its length — `[nA, a…, nB, b…, nOut, out…]`. It decodes back to
-/// the exact string the `ops` kernel expects, so there is one parser (the
-/// kernel's) and one meaning.
+/// A contraction is described by a spec string like `"ij,jk->ik"`. That string
+/// now travels in the node's `text` field: it is the form a human editing the
+/// document would write, and it needs no decoding to read. `Node::spec` returns
+/// it, falling back to the numeric encoding below when a document comes from
+/// version 1.
 ///
-/// The trade-off is deliberate and reversible: this keeps the document format at
-/// version 1, and if a second operator ever needs a symbolic attribute the right
-/// move is a text field plus `mtorch-graph/2`, not a second encoding scheme
-/// here.
+/// The numeric encoding — three groups, each introduced by its length,
+/// `[nA, a…, nB, b…, nOut, out…]` — is kept for two reasons only: reading
+/// version-1 documents, and bridging to the `ops` kernels, which take a spec
+/// string and are the single place the syntax is parsed. Nothing new should be
+/// written in this form.
 
 ///|
+/// The spec of an `einsum` node, preferring the textual form.
+pub fn Node::spec(self : Node) -> String raise @core.TorchError {
+  if self.text.length() > 0 {
+    self.text
+  } else {
+    einsum_spec(self.attrs)
+  }
+}
+
+///|
+/// Numeric attributes equivalent to a node's spec, which is what the shape
+/// inference entry point takes.
+fn einsum_attrs_of(node : Node) -> Array[Double] raise @core.TorchError {
+  if node.text.length() > 0 {
+    einsum_attrs(node.text)
+  } else {
+    node.attrs
+  }
+}
 
 ///|
 fn einsum_is_label(code : Int32) -> Bool {

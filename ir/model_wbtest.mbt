@@ -49,7 +49,7 @@ test "bundle round trip runs without the builder" {
 test "bundle document is tagged and embeds the graph" {
   let text = bundle_model().to_json_string()
   inspect(text.contains("mtorch-model/1"), content="true")
-  inspect(text.contains("mtorch-graph/1"), content="true")
+  inspect(text.contains("mtorch-graph/2"), content="true")
   inspect(text.contains("\"slot\""), content="true")
 }
 

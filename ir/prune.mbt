@@ -63,7 +63,13 @@ pub fn Graph::prune(self : Graph) -> Graph raise @core.TorchError {
         remapped.push(src)
       }
     }
-    let id = out.add_node(node.op, remapped, node.shape, attrs=node.attrs)
+    let id = out.add_node(
+      node.op,
+      remapped,
+      node.shape,
+      attrs=node.attrs,
+      text=node.text,
+    )
     remap[pos] = id
   }
   if self.outputs.length() > 0 {

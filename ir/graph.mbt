@@ -6,6 +6,7 @@ pub struct Node {
   inputs : Array[Int32]
   shape : Array[Int32]
   attrs : Array[Double]
+  text : String
 }
 
 ///|
@@ -67,6 +68,7 @@ pub fn Graph::add_node(
   inputs : Array[Int32],
   shape : Array[Int32],
   attrs~ : Array[Double] = [],
+  text~ : String = "",
 ) -> Int32 raise @core.TorchError {
   if inputs.length() != op.arity() {
     raise @core.InvalidArgument(
@@ -85,8 +87,15 @@ pub fn Graph::add_node(
     }
   }
   let id = self.input_count + self.nodes.length()
-  self.nodes.push({ id, op, inputs, shape, attrs, })
+  self.nodes.push({ id, op, inputs, shape, attrs, text, })
   id
+}
+
+///|
+/// The symbolic attribute, if any. Only `einsum` uses one today; every other
+/// operator carries its parameters as numbers in `attrs`.
+pub fn Node::text(self : Node) -> String {
+  self.text
 }
 
 ///|

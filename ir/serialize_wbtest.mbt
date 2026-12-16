@@ -68,7 +68,7 @@ test "graph round trip executes bit for bit" {
 test "serialised document is tagged and self describing" {
   let g = two_layer_graph()
   let text = g.to_json_string(input_shapes=[[2, 4], [4, 3], [3, 1]])
-  inspect(text.contains("mtorch-graph/1"), content="true")
+  inspect(text.contains("mtorch-graph/2"), content="true")
   inspect(text.contains("\"inputs\""), content="true")
   inspect(text.contains("\"relu\""), content="true")
 }
@@ -156,4 +156,53 @@ test "names introduced after the format still parse" {
   let left = execute(g, [q, k, v])[0]
   let right = execute(back, [q, k, v])[0]
   inspect(values_equal(left, right), content="true")
+}
+
+///|
+test "symbolic attributes travel as text" {
+  // `einsum` used to smuggle its spec through the numeric attribute array as
+  // character codes. Version 2 gives the node a text field, so the document now
+  // reads the way a person would write it and nothing has to be decoded to see
+  // which contraction a saved model performs.
+  let g = Graph::new(2)
+  let node = g.add_node(Einsum, [0, 1], [2, 4], text="ij,jk->ik")
+  g.set_outputs([node])
+  let text = g.to_json_string(input_shapes=[[2, 3], [3, 4]])
+  inspect(text.contains("\"text\":\"ij,jk->ik\""), content="true")
+  let back = graph_from_json_string(text)
+  inspect(back.node(2).text(), content="ij,jk->ik")
+  inspect(back.node(2).attrs.length(), content="0")
+  let a = @tensor.randn([2, 3], seed=61)
+  let b = @tensor.randn([3, 4], seed=62)
+  inspect(
+    values_equal(execute(g, [a, b])[0], execute(back, [a, b])[0]),
+    content="true",
+  )
+}
+
+///|
+test "version 1 documents keep loading" {
+  // Saved models are the reason the format has a version at all: a reader that
+  // dropped version 1 would strand every graph exported before this change.
+  let doc = "{\"format\":\"mtorch-graph/1\",\"inputs\":[[2,3],[3,4]],\"nodes\":[{\"op\":\"einsum\",\"inputs\":[0,1],\"shape\":[2,4],\"attrs\":[2,105,106,2,106,107,2,105,107]}],\"outputs\":[2]}"
+  let back = graph_from_json_string(doc)
+  inspect(back.node(2).text().length(), content="0")
+  inspect(back.node(2).attrs.length(), content="9")
+  let a = @tensor.randn([2, 3], seed=63)
+  let b = @tensor.randn([3, 4], seed=64)
+  inspect(
+    values_equal(execute(back, [a, b])[0], @ops.einsum("ij,jk->ik", a, b)),
+    content="true",
+  )
+}
+
+///|
+test "a malformed text field is refused" {
+  let doc = "{\"format\":\"mtorch-graph/2\",\"inputs\":[[2,3]],\"nodes\":[{\"op\":\"relu\",\"inputs\":[0],\"shape\":[2,3],\"attrs\":[],\"text\":7}],\"outputs\":[1]}"
+  let mut caught = false
+  ignore(graph_from_json_string(doc)) catch {
+    @core.IoError(_) => caught = true
+    _ => ()
+  }
+  inspect(caught, content="true")
 }

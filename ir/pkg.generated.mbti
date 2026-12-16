@@ -57,7 +57,7 @@ pub struct Graph {
   input_count : Int32
   outputs : Array[Int32]
 }
-pub fn Graph::add_node(Self, OpKind, Array[Int32], Array[Int32], attrs? : Array[Double]) -> Int32 raise @core.TorchError
+pub fn Graph::add_node(Self, OpKind, Array[Int32], Array[Int32], attrs? : Array[Double], text? : String) -> Int32 raise @core.TorchError
 pub fn Graph::dead_node_count(Self) -> Int32
 pub fn Graph::describe(Self) -> String
 pub fn Graph::edge_count(Self) -> Int32
@@ -96,7 +96,10 @@ pub struct Node {
   inputs : Array[Int32]
   shape : Array[Int32]
   attrs : Array[Double]
+  text : String
 }
+pub fn Node::spec(Self) -> String raise @core.TorchError
+pub fn Node::text(Self) -> String
 
 #derive(Eq)
 pub(all) enum OpKind {
