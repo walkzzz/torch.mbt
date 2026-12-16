@@ -181,16 +181,20 @@ pub fn plateau_resume(
   ])
   let c_params = (c_model : &@nn.Module).parameters()
   let c_opt = @optim.SGD::new(c_params, 3.0, momentum=0.9)
+  let c_sched = @optim.ReduceLROnPlateau::new(3.0, factor=0.5, patience=1)
+  let c_hist = @train.History::new()
+  // Weights, moments, schedule and curve in one call: restoring them separately
+  // means four chances to pass the wrong document or drop one, and dropping the
+  // schedule is invisible until the rate is back at its base value.
   ignore(
-    @train.load(
+    @train.resume_run(
       (c_model : &@nn.Module),
       (c_opt : &@optim.OptimizerState),
       payload,
+      schedule=c_sched,
+      history=c_hist,
     ),
   )
-  let c_sched = @optim.ReduceLROnPlateau::new(3.0, factor=0.5, patience=1)
-  @train.load_plateau(payload, c_sched)
-  let c_hist = @train.load_history(payload)
   let c_forward = () => {
     let model : &@nn.Module = c_model
     model.forward(inputs)

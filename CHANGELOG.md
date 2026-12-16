@@ -14,7 +14,17 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.83]
+
+### 变更
+
+- `examples.plateau_resume` 的中断续训改用 `train.resume_run` 一次完成权重、动量、调度器与曲线
+  恢复，替代原先 `load` + `load_plateau` + `load_history` 三连调用；实测输出不变
+  （`12 epochs, cut at 5: loss 0.28740689158439636 vs 0.28740689158439636`、`gap 0`、
+  `reductions 1 vs 1`、`rate matched: true`、`curve rows 12`）。
+
 ## [0.1.82]
+
 
 ### 新增
 
