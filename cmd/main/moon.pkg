@@ -2,6 +2,7 @@
 import {
   "walkzzz/torch/core",
   "walkzzz/torch/examples",
+  "walkzzz/torch/gradcheck",
   "walkzzz/torch/ir",
   "walkzzz/torch/nn",
   "walkzzz/torch/ops",

@@ -1,0 +1,7 @@
+// Package `gradcheck` compares an op's analytic backward against a central
+// difference of its forward pass.
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}

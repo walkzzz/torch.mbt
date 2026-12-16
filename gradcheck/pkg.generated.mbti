@@ -1,0 +1,30 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/torch/gradcheck"
+
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/tensor",
+}
+
+// Values
+pub fn assert_ok((@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError, @tensor.Tensor, eps? : Double, atol? : Double, rtol? : Double) -> GradCheckReport raise @core.TorchError
+
+pub fn check((@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError, @tensor.Tensor, eps? : Double, atol? : Double, rtol? : Double) -> GradCheckReport raise @core.TorchError
+
+pub fn numerical_grad((@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
+
+pub fn self_check() -> Array[GradCheckReport] raise @core.TorchError
+
+// Errors
+
+// Types and methods
+pub struct GradCheckReport {
+  checked : Int32
+  max_abs_error : Double
+  max_rel_error : Double
+  ok : Bool
+}
+
+// Type aliases
+
+// Traits

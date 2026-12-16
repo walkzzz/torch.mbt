@@ -181,7 +181,24 @@ let l4 = @nn.Linear::new(512, 512, seed=1, init=@nn.Init::normal(mean=0.0, std=0
 | 损失不下降 | 先查 `zero_grad` 的位置，再查 `lr`；梯度累加会让第一步的更新量翻倍 |
 | 参数形状对不上 `weight_slots` | `nn` 与 `ir` 的 `Linear` 权重布局相反，需要转置一次 |
 
-## 9. 本地复现 CI
+## 9. 复核自己写的算子
+
+手写一个算子的反向之后，用中心差分复核，不要只跟自己的公式对：
+
+```
+let x = @tensor.Tensor::from_data([0.5, -1.2, 2.0], [3], requires_grad=true)
+let r = @gradcheck.check(x => @ops.sum(@ops.silu(x)), x)
+println("\{r.checked} entries, max_abs=\{r.max_abs_error}, ok=\{r.ok}")
+```
+
+- `check(f, x)`：`x` 必须 `requires_grad=true`，`f` 必须返回单元素张量——多元素输出
+  没有唯一的上游梯度。
+- `assert_ok(f, x)`：不通过直接抛 `InvalidArgument`，适合放进测试。
+- `numerical_grad(f, x)`：只做数值一侧，需要自己比对。
+- `self_check()`：对本仓库内 tanh/sigmoid/silu/mul/mse 出一组报告，可用来确认当前目标的
+  f32 舍入没有让某个导数漂移。
+
+## 10. 本地复现 CI
 
 ```
 moon fmt --check

@@ -19,6 +19,7 @@ fn main {
   run_demo("self-contained model bundle", () => demo_bundle())
   run_demo("train, ship, serve", () => demo_train_export())
   run_demo("quickstart", () => demo_quickstart())
+  run_demo("gradient check", () => demo_gradcheck())
 }
 
 ///|
@@ -346,4 +347,20 @@ fn demo_quickstart() -> Unit raise @core.TorchError {
   println(
     "  graph path matches eager=\{r.graph_matches_eager}, bundle \{r.bundle_length} bytes, reload identical=\{r.bundle_identical}",
   )
+}
+
+///|
+fn demo_gradcheck() -> Unit raise @core.TorchError {
+  let reports = @gradcheck.self_check()
+  let mut all_ok = true
+  for r in reports {
+    if !r.ok {
+      all_ok = false
+    }
+  }
+  let r = reports[2]
+  println(
+    "  5 ops checked: silu max_abs=\{r.max_abs_error} max_rel=\{r.max_rel_error} over \{r.checked} entries",
+  )
+  println("  every op agrees with its central difference: \{all_ok}")
 }
