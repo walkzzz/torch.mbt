@@ -90,3 +90,32 @@ test "a module without parameters or a non-scalar loss is refused" {
   }
   inspect(raised2, content="true")
 }
+
+///|
+/// The convolutional path end to end: `Conv2d` keeps its weights as `[out, in,
+/// kh, kw]` and `Linear` keeps `[out, in]`, so a module that mixes them is where a
+/// transpose goes missing. The finite difference is what confirms the layout the
+/// forward actually used.
+test "a small CNN's parameters match finite differences" {
+  let model = @nn.Sequential::new([
+    @nn.Conv2d::new(1, 2, 3, padding=1, seed=730),
+    @nn.ReLU::new(),
+    @nn.MaxPool2d::new(2),
+    @nn.Flatten::new(),
+    @nn.Linear::new(8, 3, seed=731),
+  ])
+  let m : &@nn.Module = model
+  let x = @tensor.randn([2, 1, 4, 4], seed=732)
+  let y = @tensor.Tensor::from_data([0.0, 2.0], [2], dtype=@core.DType::I32)
+  let rows = check_module(
+    m,
+    () => @ops.cross_entropy(m.forward(x), y),
+    atol=5.0e-2,
+    rtol=5.0e-2,
+  )
+  // Conv weight, conv bias, linear weight, linear bias.
+  inspect(rows.length(), content="4")
+  for row in rows {
+    inspect(row.ok(), content="true")
+  }
+}
