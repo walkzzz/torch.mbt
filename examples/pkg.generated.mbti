@@ -23,6 +23,8 @@ pub fn mlp_graph(Int32, Int32, Int32, Int32) -> @ir.Graph raise @core.TorchError
 
 pub fn mlp_graph_input_shapes(Int32, Int32, Int32, Int32) -> Array[Array[Int32]]
 
+pub fn plateau_resume(epochs? : Int32, cut? : Int32) -> PlateauResumeReport raise @core.TorchError
+
 pub fn quickstart() -> QuickstartReport raise @core.TorchError
 
 pub fn resume_training(steps? : Int32, resumed_at? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> ResumeReport raise @core.TorchError
@@ -163,6 +165,27 @@ pub fn ParityReport::max_abs_diff(Self) -> Double
 pub fn ParityReport::output_shape(Self) -> Array[Int32]
 pub fn ParityReport::segments(Self) -> Int32
 pub fn ParityReport::wasm_only_rejected(Self) -> Bool
+
+pub struct PlateauResumeReport {
+  epochs : Int32
+  cut : Int32
+  uninterrupted_loss : Double
+  resumed_loss : Double
+  loss_gap : Double
+  uninterrupted_reductions : Int32
+  resumed_reductions : Int32
+  rate_matched : Bool
+  resumed_rows : Int32
+}
+pub fn PlateauResumeReport::cut(Self) -> Int32
+pub fn PlateauResumeReport::epochs(Self) -> Int32
+pub fn PlateauResumeReport::loss_gap(Self) -> Double
+pub fn PlateauResumeReport::rate_matched(Self) -> Bool
+pub fn PlateauResumeReport::resumed_loss(Self) -> Double
+pub fn PlateauResumeReport::resumed_reductions(Self) -> Int32
+pub fn PlateauResumeReport::resumed_rows(Self) -> Int32
+pub fn PlateauResumeReport::uninterrupted_loss(Self) -> Double
+pub fn PlateauResumeReport::uninterrupted_reductions(Self) -> Int32
 
 pub struct QuickstartReport {
   tensor_sum : Double

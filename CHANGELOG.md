@@ -14,7 +14,22 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.77]
+
+### 新增
+
+- 示例 `examples.plateau_resume`（`PlateauResumeReport` + `cmd/main` 的 `resume a plateau run`
+  demo）：动量 SGD + `ReduceLROnPlateau` 跑到第 5 轮存档，用全新对象（不同种子）重建后续跑，
+  末轮 loss 与不中断跑逐位相等（gap = 0）、降速次数与当前速率一致、曲线行数 12。
+
+### 修复
+
+- 示例初版用单个 `Linear` 作为 `save`/`load` 的模块，第二层参数没有进文档，续训在「成功」
+  的表象下训了另一个模型（末轮 loss 差 0.087）。改为以 `Sequential` 整体作为模块，测试用
+  末轮 loss 逐位相等锁住这个前提。
+
 ## [0.1.76]
+
 
 ### 新增
 

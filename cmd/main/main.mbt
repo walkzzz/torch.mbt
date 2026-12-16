@@ -17,6 +17,7 @@ fn main {
   run_demo("cnn backend parity", () => demo_parity())
   run_demo("fine-tune with a slower trunk", () => demo_finetune())
   run_demo("training curve and best weights", () => demo_curve())
+  run_demo("resume a plateau run", () => demo_plateau_resume())
   run_demo("graph optimization", () => demo_graph_optimize())
   run_demo("binary classification", () => demo_binary())
   run_demo("interrupted training run", () => demo_resume())
@@ -457,6 +458,18 @@ fn demo_cnn_train() -> Unit raise {
   println(
     "  64 images, \{r.epochs()} epochs: loss \{r.loss_start()} -> \{r.loss_end()}, accuracy \{r.accuracy_start()} -> \{r.accuracy_end()}",
   )
+}
+
+///|
+fn demo_plateau_resume() -> Unit raise {
+  let r = @examples.plateau_resume()
+  println(
+    "  \{r.epochs()} epochs, cut at \{r.cut()}: loss \{r.uninterrupted_loss()} vs \{r.resumed_loss()}",
+  )
+  println(
+    "  gap \{r.loss_gap()}, reductions \{r.uninterrupted_reductions()} vs \{r.resumed_reductions()}, rate matched: \{r.rate_matched()}",
+  )
+  println("  curve rows carried through the document: \{r.resumed_rows()}")
 }
 
 ///|
