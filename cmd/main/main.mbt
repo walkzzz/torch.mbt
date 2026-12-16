@@ -31,6 +31,7 @@ fn main {
   run_demo("cnn training", () => demo_cnn_train())
   run_demo("gradient check", () => demo_gradcheck())
   run_demo("one-call epoch loop", () => demo_train_epoch())
+  run_demo("fit a curve in one call", () => demo_fit())
 }
 
 ///|
@@ -575,4 +576,50 @@ fn demo_train_epoch() -> Unit raise {
     "  \{samples} samples, batch 6: \{last.batches()} batches, \{last.samples()} samples",
   )
   println("  loss \{first} -> \{last.loss()}, accuracy \{last.accuracy()}")
+}
+
+///|
+fn demo_fit() -> Unit raise {
+  let samples : Int32 = 24
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<samples {
+    let a = (i % 5).to_double() / 6.0 - 0.4
+    let b = (i % 3).to_double() / 7.0 - 0.2
+    xs.push(a)
+    xs.push(b)
+    ys.push(if a + b > 0.0 { 1.0 } else { 0.0 })
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [samples, 2])
+  let targets = @tensor.Tensor::from_data(ys, [samples], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 8, seed=740),
+    @nn.ReLU::new(),
+    @nn.Linear::new(8, 2, seed=741),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.5)
+  let curve = @train.fit(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    epochs=60,
+    batch_size=6,
+    seed=3,
+  )
+  println(
+    "  rows \{curve.length()}, loss \{curve.loss_at(0)} -> \{curve.loss_at(59)}",
+  )
+  match curve.best_epoch() {
+    Some(epoch) =>
+      match curve.best_loss() {
+        Some(loss) => println("  best epoch \{epoch}, best loss \{loss}")
+        None => println("  best epoch \{epoch}, loss not recorded")
+      }
+    None => println("  no best epoch recorded")
+  }
+  match curve.metric_at(59) {
+    Some(value) => println("  last row accuracy \{value}")
+    None => println("  last row has no metric")
+  }
 }

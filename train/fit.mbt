@@ -1,0 +1,60 @@
+///|
+/// Trains `model` for `epochs` epochs and returns the curve.
+///
+/// `train_epoch` covers one epoch; a training run is that call in a loop plus
+/// somewhere to put the numbers. Doing the loop by hand leaves two easy mistakes:
+/// every epoch reusing the same shuffle seed, and a curve whose row numbers drift
+/// away from the epochs actually run. Both are fixed here -- the seed advances
+/// with the row index, and `History` row `i` is always epoch `i`.
+///
+/// Passing `history` continues an existing curve (for example one restored with
+/// `resume_run`); the epochs appended continue its numbering rather than
+/// restarting at zero.
+pub fn fit(
+  model : &@nn.Module,
+  optimizer : &@optim.Optimizer,
+  inputs : @tensor.Tensor,
+  targets : @tensor.Tensor,
+  epochs~ : Int32,
+  batch_size~ : Int32 = 32,
+  seed? : Int32,
+  drop_last~ : Bool = false,
+  history? : History,
+) -> History raise @core.TorchError {
+  if epochs < 0 {
+    raise @core.InvalidArgument(
+      "fit epochs must be non-negative, got \{epochs}",
+    )
+  }
+  let curve = match history {
+    Some(existing) => existing
+    None => History::new()
+  }
+  for _ in 0..<epochs {
+    let index = curve.length()
+    let report = if seed is Some(base) {
+      train_epoch(
+        model,
+        optimizer,
+        inputs,
+        targets,
+        batch_size~,
+        seed=base + index,
+        drop_last~,
+        epoch=index,
+      )
+    } else {
+      train_epoch(
+        model,
+        optimizer,
+        inputs,
+        targets,
+        batch_size~,
+        drop_last~,
+        epoch=index,
+      )
+    }
+    ignore(curve.append(loss=report.loss(), metric=report.accuracy()))
+  }
+  curve
+}

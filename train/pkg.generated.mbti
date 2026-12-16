@@ -17,6 +17,8 @@ pub fn batches_per_epoch(Int32, batch_size~ : Int32, drop_last? : Bool) -> Int32
 
 pub fn epoch_batches(Int32, batch_size~ : Int32, seed? : Int32, drop_last? : Bool) -> Array[Array[Int32]] raise @core.TorchError
 
+pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History) -> History raise @core.TorchError
+
 pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
 
 pub fn load_history(String) -> History raise @core.TorchError
