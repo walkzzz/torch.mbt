@@ -62,6 +62,33 @@ pub fn EarlyStopping::seen(Self) -> Int32
 pub fn EarlyStopping::stopped(Self) -> Bool
 pub fn EarlyStopping::update(Self, Double) -> Bool
 
+pub struct EpochRow {
+  epoch : Int32
+  loss : Double
+  metric : Double
+  has_metric : Bool
+}
+
+pub struct History {
+  rows : Array[EpochRow]
+}
+pub fn History::append(Self, loss~ : Double, metric? : Double) -> Int32 raise @core.TorchError
+pub fn History::best_epoch(Self) -> Int32?
+pub fn History::best_index(Self) -> Int32?
+pub fn History::best_loss(Self) -> Double?
+pub fn History::epoch_at(Self, Int32) -> Int32 raise @core.TorchError
+pub fn History::improvements(Self) -> Int32
+pub fn History::is_empty(Self) -> Bool
+pub fn History::last_loss(Self) -> Double?
+pub fn History::last_metric(Self) -> Double?
+pub fn History::length(Self) -> Int32
+pub fn History::loss_at(Self, Int32) -> Double raise @core.TorchError
+pub fn History::metric_at(Self, Int32) -> Double? raise @core.TorchError
+pub fn History::new() -> Self
+pub fn History::reset(Self) -> Unit
+pub fn History::to_csv(Self) -> String
+pub fn History::window_mean_loss(Self, Int32) -> Double? raise @core.TorchError
+
 pub struct TrainingState {
   step : Int32
   epoch : Int32
