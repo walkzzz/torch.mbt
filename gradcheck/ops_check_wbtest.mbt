@@ -65,3 +65,17 @@ test "op names are unique" {
     seen.push(row.name())
   }
 }
+
+///|
+/// Seven rows now express their contraction as a cotangent. That refactor has to
+/// be numerically inert: the same softmax probe must produce the same error
+/// through either spelling, or the two paths disagree about what they measure.
+test "a cotangent row matches the hand-written wrapper bit for bit" {
+  let x1 = @tensor.randn([2, 3], seed=621, requires_grad=true)
+  let x2 = @tensor.randn([2, 3], seed=621, requires_grad=true)
+  let probe = @tensor.randn([2, 3], seed=620)
+  let via_vjp = check_vjp(x => @ops.softmax(x), x1, probe)
+  let hand_written = check(x => @ops.sum(@ops.mul(@ops.softmax(x), probe)), x2)
+  inspect(via_vjp.max_abs_error == hand_written.max_abs_error, content="true")
+  inspect(via_vjp.checked == hand_written.checked, content="true")
+}

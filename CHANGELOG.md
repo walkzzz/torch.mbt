@@ -14,7 +14,21 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.80]
+
+### 变更
+
+- `gradcheck.ops_check` 里 7 行（relu / leaky_relu / gelu / softmax / log_softmax /
+  layer_norm / batch_norm）改为经 `check_vjp` 表达收缩，不再手写 `sum(mul(f(x), probe))`：
+  余切形状先与算子真实输出比对，探针形状写错会立刻报错而不是被广播吞掉。
+- 数值不变：`gradient check` demo 输出的最差相对误差仍是 `0.0005635719279126761`（layer_norm）。
+
+### 测试
+
+- 新增 1 条：softmax 同一探针下 `check_vjp` 与手写包装逐位一致（`max_abs_error` 与点数均相等）。
+
 ## [0.1.79]
+
 
 ### 新增
 

@@ -65,6 +65,31 @@ fn row(
 }
 
 ///|
+/// A row for a tensor-valued op, with the weighted contraction expressed as a
+/// cotangent rather than as a hand-written wrapper.
+///
+/// Same numbers as `row` over `sum(mul(f, w))`, but the cotangent's shape is
+/// checked against the op's real output shape first, so a probe left over from an
+/// earlier layout fails loudly instead of broadcasting.
+fn row_vjp(
+  name : String,
+  f : (@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError,
+  x : @tensor.Tensor,
+  cotangent : @tensor.Tensor,
+  atol~ : Double = 1.0e-2,
+  rtol~ : Double = 1.0e-2,
+) -> OpCheck {
+  let mut note = ""
+  let report = check_vjp(f, x, cotangent, atol~, rtol~) catch {
+    e => {
+      note = e.to_str()
+      empty_report()
+    }
+  }
+  { name, report, note, }
+}
+
+///|
 /// Numerical checks over the operators `self_check` does not reach.
 ///
 /// `self_check` covers the five activation/loss ops with the smallest surface.
@@ -112,69 +137,62 @@ pub fn ops_check() -> Array[OpCheck] raise @core.TorchError {
   )
   let act_probe = probe([2, 2], 616)
   rows.push(
-    row(
+    row_vjp(
       "relu",
-      x => @ops.sum(@ops.mul(@ops.relu(x), act_probe)),
+      x => @ops.relu(x),
       @tensor.randn([2, 2], seed=617, requires_grad=true),
+      act_probe,
     ),
   )
   rows.push(
-    row(
+    row_vjp(
       "leaky_relu",
-      x => @ops.sum(@ops.mul(@ops.leaky_relu(x), act_probe)),
+      x => @ops.leaky_relu(x),
       @tensor.randn([2, 2], seed=618, requires_grad=true),
+      act_probe,
     ),
   )
   rows.push(
-    row(
+    row_vjp(
       "gelu",
-      x => @ops.sum(@ops.mul(@ops.gelu(x), act_probe)),
+      x => @ops.gelu(x),
       @tensor.randn([2, 2], seed=619, requires_grad=true),
+      act_probe,
     ),
   )
   let soft_probe = probe([2, 3], 620)
   rows.push(
-    row(
+    row_vjp(
       "softmax",
-      x => @ops.sum(@ops.mul(@ops.softmax(x), soft_probe)),
+      x => @ops.softmax(x),
       @tensor.randn([2, 3], seed=621, requires_grad=true),
+      soft_probe,
     ),
   )
   rows.push(
-    row(
+    row_vjp(
       "log_softmax",
-      x => @ops.sum(@ops.mul(@ops.log_softmax(x), soft_probe)),
+      x => @ops.log_softmax(x),
       @tensor.randn([2, 3], seed=622, requires_grad=true),
+      soft_probe,
     ),
   )
   let norm_probe = probe([2, 3], 623)
   rows.push(
-    row(
+    row_vjp(
       "layer_norm",
-      x => {
-        @ops.sum(
-          @ops.mul(
-            @ops.layer_norm(x, probe([3], 624), probe([3], 625)),
-            norm_probe,
-          ),
-        )
-      },
+      x => @ops.layer_norm(x, probe([3], 624), probe([3], 625)),
       @tensor.randn([2, 3], seed=626, requires_grad=true),
+      norm_probe,
     ),
   )
   let bn_probe = probe([2, 3, 2, 2], 627)
   rows.push(
-    row(
+    row_vjp(
       "batch_norm",
-      x => {
-        @ops.sum(
-          @ops.mul(
-            @ops.batch_norm(x, probe([3], 628), probe([3], 629)),
-            bn_probe,
-          ),
-        )
-      },
+      x => @ops.batch_norm(x, probe([3], 628), probe([3], 629)),
       @tensor.randn([2, 3, 2, 2], seed=630, requires_grad=true),
+      bn_probe,
       atol=5.0e-2,
       rtol=5.0e-2,
     ),
