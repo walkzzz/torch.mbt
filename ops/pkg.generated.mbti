@@ -49,6 +49,8 @@ pub fn equal_mask(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.
 
 pub fn exp(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
+pub fn gather(@tensor.Tensor, Int32, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
 pub fn gelu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn layer_norm(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
