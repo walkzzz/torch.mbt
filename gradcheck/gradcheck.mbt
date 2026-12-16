@@ -115,6 +115,38 @@ pub fn check(
 }
 
 ///|
+/// Checks an op whose output is a tensor, by contracting that output with a
+/// caller-supplied cotangent.
+///
+/// `check` insists on a scalar output because a tensor with more elements has
+/// several upstream gradients to choose from, and silently picking `data[0]`
+/// hides the rest. The usual way around it is to hand-write `sum(mul(f(x), w))`
+/// at every call site, which works until the author picks `w = ones` -- then the
+/// check only sees the row sums of the Jacobian, and a backward that permutes two
+/// output coordinates passes.
+///
+/// This takes the cotangent explicitly and checks the full contraction, so an
+/// asymmetric choice like `[0.3, -1.7, 2.1]` exercises off-diagonal terms. The
+/// shape is validated against a probe run: a mismatched cotangent is a shape
+/// error naming both shapes, not a broadcast that quietly drops elements.
+pub fn check_vjp(
+  f : (@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError,
+  x : @tensor.Tensor,
+  cotangent : @tensor.Tensor,
+  eps~ : Double = 1.0e-3,
+  atol~ : Double = 1.0e-2,
+  rtol~ : Double = 1.0e-2,
+) -> GradCheckReport raise @core.TorchError {
+  let shape = f(x.copy()).shape
+  if @core.shape_to_str(shape) != @core.shape_to_str(cotangent.shape) {
+    raise @core.ShapeMismatch(
+      "check_vjp cotangent has shape \{@core.shape_to_str(cotangent.shape)}, op returns \{@core.shape_to_str(shape)}",
+    )
+  }
+  check(x => @ops.sum(@ops.mul(f(x), cotangent)), x, eps~, atol~, rtol~)
+}
+
+///|
 /// `check` that raises on failure, for use inside tests and as an assertion in
 /// user code that has just added an op.
 pub fn assert_ok(
