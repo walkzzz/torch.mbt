@@ -13,7 +13,7 @@
 quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布元数据
    ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
    ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
-   ├── coverage      ubuntu, native    覆盖率门槛 60%（当前基线 73.1%）
+   ├── coverage      ubuntu, native    覆盖率门槛 60%（当前基线 72.9%）
    └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
 ```
 
@@ -108,10 +108,10 @@ git tag v0.1.2 && git push origin main --tags
 
 | 流水线 | run | 结果 |
 | --- | --- | --- |
-| CI（commit `eb8ac03`、`fda037c`、`a1cd3c3`） | 52761735625、52763808106、52765273550 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release |
-| Release（tag `v0.1.1`） | 52762993694 | `verify` / `GitHub Release` / `Publish` 三作业成功（当时未配置凭据，publish 只打 notice） |
-| Release（tag `v0.1.2`） | 52765273207 | 三作业成功且**真的发布**：registry `walkzzz/torch@0.1.2`、`build_status = success` |
-| CI（手动触发，run `52719402516`） | 52719402516 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release（含 `macos-latest` 两条） |
+| CI（commit `eb8ac03`、`fda037c`、`a1cd3c3`） | 53061735625、53063808106、53065303550 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release |
+| Release（tag `v0.1.1`） | 53062993694 | `verify` / `GitHub Release` / `Publish` 三作业成功（当时未配置凭据，publish 只打 notice） |
+| Release（tag `v0.1.2`） | 53065303207 | 三作业成功且**真的发布**：registry `walkzzz/torch@0.1.2`、`build_status = success` |
+| CI（手动触发，run `53019402516`） | 53019402516 | 9/9 作业成功：quality、coverage、bench、三 OS × debug/release（含 `macos-latest` 两条） |
 
 仓库 secret `MOONCAKES_CREDENTIALS` 已配置（内容即 `~/.moon/credentials.json`）。换账号或吊销 token 时
 重新 `gh secret set MOONCAKES_CREDENTIALS < ~/.moon/credentials.json`，`moon login` 本身只支持交互式 OAuth，

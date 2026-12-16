@@ -49,6 +49,7 @@ fn main {
   run_demo("one batch, several forward passes", () => demo_accum())
   run_demo("an effective batch, assembled", () => demo_accum_mlp())
   run_demo("a regression step in slices", () => demo_regress_accum())
+  run_demo("hold out, then slice", () => demo_accum_validated())
 }
 
 ///|
@@ -1417,4 +1418,51 @@ fn demo_regress_accum() -> Unit raise {
   println(
     "  40 more epochs: mse \{curve.loss_at(0)} -> \{curve.loss_at(39)}, r2 \{eval.r2()}",
   )
+}
+
+///|
+/// The realistic pairing: a held-out split decides when to stop, and the training
+/// epoch is sliced because the logical batch does not fit. The run reports the same
+/// things `fit_validated` reports, so the two are interchangeable at the call site.
+fn demo_accum_validated() -> Unit raise {
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<40 {
+    let a = (i % 5).to_double() / 5.0 - 0.4
+    let b = (i % 4).to_double() / 4.0 - 0.375
+    xs.push(a)
+    xs.push(b)
+    ys.push(if a + b > 0.0 { 1.0 } else { 0.0 })
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [40, 2])
+  let targets = @tensor.Tensor::from_data(ys, [40], dtype=@core.DType::I32)
+  let model : &@nn.Module = @nn.Sequential::new([
+    @nn.Linear::new(2, 8, seed=1700),
+    @nn.ReLU::new(),
+    @nn.Linear::new(8, 2, seed=1701),
+  ])
+  let optimizer : &@optim.Optimizer = @optim.SGD::new(model.parameters(), 0.5)
+  let report = @train.fit_validated_accum(
+    model,
+    optimizer,
+    inputs,
+    targets,
+    epochs=40,
+    every=4,
+    patience=4,
+    batch_size=15,
+    micro_batch=4,
+    seed=5,
+  )
+  println(
+    "  ran \{report.epochs_run()} epochs (stopped \{report.stopped()}), best at \{report.best_epoch()}",
+  )
+  println(
+    "  best val loss \{report.best_val_loss()}, restored \{report.restored()}",
+  )
+  println(
+    "  train accuracy \{report.train_accuracy()}, val accuracy \{report.val_accuracy()}",
+  )
+  let rows = report.to_csv().split("\n").collect()
+  println("  table has \{rows.length()} lines, header \{rows[0]}")
 }

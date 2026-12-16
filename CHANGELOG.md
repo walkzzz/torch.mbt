@@ -14,6 +14,24 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.109]
+
+### 新增
+
+- `train.fit_validated_accum`：留出验证集判停 + 切片训练。报告沿用 `ValidatedFitReport`，
+  因此 `fit_validated` 的调用点只需加一个 `micro_batch~` 就能换成切片版，打印、CSV、最优轮语义都不变。
+
+### 测试
+
+- `train_accum_validated_wbtest.mbt` 三条：`micro_batch == batch_size` 时与 `fit_validated`
+  的轮数、是否早停、最优轮、`restored`、两侧准确率、逐轮 train/val 损失全部一致；
+  真切片（15 行拆 4）下仍能按验证损失停下、回滚最优并导出 `epochs_run + 1` 行 CSV；
+  零片与超批切片在训练前即被拒。
+- 演示 `hold out, then slice`：40 轮未早停（best 36）、val loss 0.13064426183700562、
+  训练准确率 0.9333、验证准确率 1、CSV 41 行。
+
+530 测试，覆盖率 72.9%（5690/7801）。
+
 ## [0.1.108]
 
 ### 新增

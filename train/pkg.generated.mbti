@@ -41,6 +41,8 @@ pub fn fit_regression_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, 
 
 pub fn fit_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> ValidatedFitReport raise @core.TorchError
 
+pub fn fit_validated_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> ValidatedFitReport raise @core.TorchError
+
 pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
 
 pub fn load_history(String) -> History raise @core.TorchError
