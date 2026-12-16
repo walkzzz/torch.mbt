@@ -17,6 +17,8 @@ pub fn load_parameters(&Module, String) -> Int32 raise @core.TorchError
 
 pub let relu_gain : Double
 
+pub fn same_parameters(&Module, &Module, atol? : Double, rtol? : Double) -> Bool raise @core.TorchError
+
 pub fn save_parameters(&Module) -> String
 
 pub fn unfreeze(&Module) -> Unit

@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.83`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 450/450 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.84`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 457/457 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.83`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.84`）：
 
 ```
-moon add walkzzz/torch@0.1.83
+moon add walkzzz/torch@0.1.84
 ```
 
 
@@ -81,7 +81,7 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 | 包 | 关键 API |
 | --- | --- |
 | `core` | `DType`（F32/F16/BF16/I32/I64/BOOL）、`Device`、`Layout`、`TorchError`、`shape_to_str`、`no_grad`、`Tolerance`/`DType::tolerance`/`within`/`max_relative_error`（容差矩阵的唯一来源） |
-| `tensor` | `Tensor::from_data`、`from_buffer`/`from_owned`（无拷贝接管缓冲区）、`zeros/ones/full/arange/eye/rand/randn/uniform`、`reshape/flatten/transpose/t`、`backward/zero_grad`、`serialize/deserialize` |
+| `tensor` | `Tensor::from_data`、`from_buffer`/`from_owned`（无拷贝接管缓冲区）、`zeros/ones/full/arange/eye/rand/randn/uniform`、`reshape/flatten/transpose/t`、`backward/zero_grad`、`serialize/deserialize`、`max_abs_diff`/`allclose`（同形状同 dtype 才比较，NaN 永不相等） |
 | `ops` | 25 个 MVP 算子 + `exp/log/abs/sqrt`、`gelu`、`sum_dim/mean_dim/argmax`、`mse_loss/nll_loss/bce_loss/bce_with_logits_loss`、`clamp/permute/narrow/stack/concat`、`avg_pool2d`、`pad`、`topk`、`scatter_add`、`select`/`masked_fill`（按掩码选支/填充，梯度按掩码分流；两者都已进图 IR，`select` 是 IR 里第一个三操作数算子）、`take_rows`（按行号列表整行取，即 NumPy 的 `x[idx]`：`gather` 要求索引与数据同宽，取一批图像要先铺一张同样大的索引张量；这里直接给行号，反向对重复行累加）、`gather`（沿任意轴按索引取值，索引张量与被取张量同秩，反向按命中位置 scatter-add 累加，重复索引自然累积）、`bmm`（批量矩阵乘，复用 2-D `matmul` 与 `stack` 组合，梯度由自动微分给出）、`einsum`（`Einsum` 进 IR，spec 直接写在节点的 `text` 字段里；字符码编码只用于读 `mtorch-graph/1` 旧文档）、`topk`（`TopK` 取前 k 值、`TopKIndex` 取对应下标，输出 i32 且不被精度模拟改写）、`silu`、`scaled_dot_product_attention`（自 0.1.38 起也是 IR 里的三操作数 `Sdpa` 节点） |
 | `nn` | `Module` trait、`Init` 参数初始化策略（`Default` / `XavierUniform` / `XavierNormal` / `KaimingUniform` / `KaimingNormal` / `Normal` / `Zeros`，`Linear`、`Conv2d` 的 `init~` 参数；`Default` 与历史行为逐位一致）、`Linear`、`Conv2d`、`MaxPool2d`/`AvgPool2d`（无参数层）、`ReLU/Sigmoid/Tanh/GELU/SiLU/LeakyReLU`、`Softmax`、`Flatten`、`BatchNorm2d`（`update_running` 公开，供推理后手动累计统计）、`LayerNorm`、`GroupNorm`（按通道分组归一化，`[N, C, H, W]`）、`Dropout`、`Embedding`（`apply` 委托 `ops.embedding_gather`，`load_table` 装载预训练向量）、`save_parameters`/`load_parameters`（整模型检查点，JSON、就地覆盖、形状与格式校验）、`MultiheadAttention`（四路 `Linear` 投影 + 逐头 SDPA + 拼接 + 输出投影，输入 `[1, T, D]`）、`TransformerBlock`（pre-norm：LayerNorm + 多头注意力 + FFN 两条残差）、`GRUCell`（单步 GRU，输入/状态各一次投影到三门）、`LSTMCell`（单步 LSTM，返回 `(h, c)` 双状态）、`Sequential`、`Identity`（占位分支，零参数、值直通）、`ModuleList`（可按序整跑，也可 `apply_at`/`get`/`set_at` 路由到单块）、`freeze`/`unfreeze`（冻结整层参数，用于微调）、`count_trainable_parameters` |
 | `optim` | `SGD`（momentum/weight_decay/nesterov）、`Adam`、`AdamW`（解耦衰减）、`RMSprop`（按梯度 RMS 归一化，可选 momentum）、`decay_skip_mask` 与四个优化器的 `exempt_rank`（按秩豁免 weight decay：默认 `-1` 全部衰减，`1` 时 bias 与归一化缩放不衰减，与 PyTorch 惯例一致）、`StepLR`/`ExponentialLR`/`CosineAnnealingLR` 学习率调度、`ReduceLROnPlateau`（按监控指标降速：首轮作基线、`patience` 计连续未改进、`cooldown` 抑制紧邻的再次降速、`min_lr` 为地板且地板处不再虚报降速；其余调度是纯 `epoch -> lr` 函数，这一个必须记状态；`state_json`/`load_state_json` 让续训接上原速率，超参不符即拒）、`LinearWarmup`（线性预热到基准速率后保持）、`WarmupCosineLR`（预热后余弦退火，接缝处连续）、`clip_grad_norm`（全局）、`clip_grad_norm_per_param`（逐参数）、`grad_norms`、`clip_grad_value`、`state_json`/`load_state_json`（SGD 与 Adam/AdamW 的动量/速度缓冲、步数与学习率进 JSON，用于真正中断续训；`lr_scale` 一并入档，缺字段的旧档在带倍率的优化器上会被拒绝而不是静默按 1 倍继续）、`lr_scale`（逐参数学习率乘子，`lr_scale_or_ones`/`uniform_lr_scale`/`grouped_lr_scale` 构造；调度改写 `lr` 时组间比例保持） |
@@ -155,7 +155,7 @@ pub(open) trait Backend {
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs` |
 | `test` / `test-release` | ubuntu / macOS / Windows 三 OS × debug、release，`moon test --target all` |
 | `consumer` | 发布后在空模块里按注册表版本装一次并跑通最小程序（`6` / `1`），验证「别人装得上、算得对」 |
-| `coverage` | native 覆盖率门槛 60%（当前 76.34%，4799/6286） |
+| `coverage` | native 覆盖率门槛 60%（当前 76.50%，4835/6320） |
 | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + native 内存探针 |
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
@@ -166,8 +166,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 450/450（native）
-moon test --target all     # 450/450 × native / wasm / wasm-gc / js
+moon test                  # 457/457（native）
+moon test --target all     # 457/457 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 

@@ -53,6 +53,7 @@ pub struct Tensor {
   mut parents : Array[Tensor]
   mut name : String
 }
+pub fn Tensor::allclose(Self, Self, atol? : Double, rtol? : Double) -> Bool raise @core.TorchError
 pub fn Tensor::at(Self, Array[Int32]) -> Double raise @core.TorchError
 pub fn Tensor::backward(Self) -> Unit raise @core.TorchError
 pub fn Tensor::contiguous(Self) -> Self raise @core.TorchError
@@ -72,6 +73,7 @@ pub fn Tensor::graph_size(Self) -> Int32
 pub fn Tensor::is_contiguous(Self) -> Bool
 pub fn Tensor::is_leaf(Self) -> Bool
 pub fn Tensor::l2_distance(Self, Self) -> Double raise @core.TorchError
+pub fn Tensor::max_abs_diff(Self, Self) -> Double raise @core.TorchError
 pub fn Tensor::max_value(Self) -> Double
 pub fn Tensor::min_value(Self) -> Double
 pub fn Tensor::numel(Self) -> Int32
