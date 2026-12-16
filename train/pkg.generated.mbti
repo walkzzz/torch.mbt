@@ -27,6 +27,8 @@ pub fn evaluate_regression(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_si
 
 pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
 
+pub fn fit_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
+
 pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> EarlyFitReport raise @core.TorchError
 
 pub fn fit_plateau(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, base_rate~ : Double, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32, batch_size? : Int32, drop_last? : Bool, clip_norm? : Double, seed? : Int32) -> PlateauFitReport raise @core.TorchError
@@ -63,11 +65,31 @@ pub fn top_k_accuracy_of_logits(@tensor.Tensor, @tensor.Tensor, k? : Int32) -> D
 
 pub fn train_epoch(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> EpochReport raise @core.TorchError
 
+pub fn train_epoch_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> AccumEpochReport raise @core.TorchError
+
 pub fn train_epoch_mse(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> RegressionEpoch raise @core.TorchError
 
 // Errors
 
 // Types and methods
+pub struct AccumEpochReport {
+  loss : Double
+  accuracy : Double
+  batches : Int32
+  slices : Int32
+  samples : Int32
+  epoch : Int32
+  grad_norm : Double
+}
+pub fn AccumEpochReport::accuracy(Self) -> Double
+pub fn AccumEpochReport::batches(Self) -> Int32
+pub fn AccumEpochReport::epoch(Self) -> Int32
+pub fn AccumEpochReport::grad_norm(Self) -> Double
+pub fn AccumEpochReport::loss(Self) -> Double
+pub fn AccumEpochReport::samples(Self) -> Int32
+pub fn AccumEpochReport::slices(Self) -> Int32
+pub fn AccumEpochReport::to_epoch_report(Self) -> EpochReport
+
 pub struct BestWeights {
   mut best_loss : Double
   mut best_epoch : Int32

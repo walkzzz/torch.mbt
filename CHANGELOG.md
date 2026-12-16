@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 32 个、
   为 8 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.106]
+
+### 新增
+
+- `train.train_epoch_accum` / `train.fit_accum`：梯度累积。逻辑批按 `micro_batch` 切片前向，
+  每片损失先乘 `片行数 / 逻辑批行数` 再反传，因此累积梯度等于整批一次前向的梯度，
+  尾部短切片不会因「均值的均值」被高估权重；每个逻辑批只走一步优化器，`clip_norm~`
+  作用在累积后的梯度上（不是每片一次）。
+- `AccumEpochReport`：`loss`/`accuracy`/`batches`(步数)/`slices`(实际前向次数)/`samples`/
+  `epoch`/`grad_norm`，`to_epoch_report()` 可直接喂给现有报告路径。
+
+### 测试
+
+- `train_accum_wbtest.mbt` 五条：10 行拆 4+4+2 与一次前向落在同一组参数上（损失差 <1e-6，
+  参数差实测 0）、`micro_batch == batch_size` 与 `train_epoch` 逐位相同、`fit_accum` 五轮曲线与
+  `fit` 逐轮一致且能续写到第 7 行、`clip_norm` 只按逻辑批生效一次、零片与超批切片与 rank-1
+  输入都被拒。
+- 演示 `one batch, several forward passes`：同一批十行，一次前向 loss 0.7034916877746582 / 三步
+  切片 loss 0.7034916996955871，步数同为 1，最大参数差 0。
+
+522 测试，覆盖率 73.3%（5545/7561）。
+
 ## [0.1.105]
 
 ### 测试

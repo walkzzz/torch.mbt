@@ -46,6 +46,7 @@ fn main {
   run_demo("top-5 next to top-1", () => demo_topk())
   run_demo("a regression that stops itself", () => demo_regress_validated())
   run_demo("two outputs at once", () => demo_multi_output())
+  run_demo("one batch, several forward passes", () => demo_accum())
 }
 
 ///|
@@ -1259,4 +1260,68 @@ fn demo_multi_output() -> Unit raise {
   println(
     "  after \{run.epochs()} epochs (stopped \{run.stopped()}, best \{run.best_epoch()}): train mse \{run.train_mse()}, val mse \{run.val_mse()}, val r2 \{run.val_r2()}",
   )
+}
+
+///|
+/// The same logical batch, forwarded in slices. Both runs take one optimizer step
+/// on ten samples; one forwards all ten at once, the other forwards 4 + 4 + 2 and
+/// scales each slice's loss so the short tail does not outvote the others.
+fn demo_accum() -> Unit raise {
+  let xs : Array[Double] = []
+  let ys : Array[Double] = []
+  for i in 0..<10 {
+    xs.push((i % 5).to_double() / 5.0 - 0.4)
+    xs.push(if i < 5 { -0.3 } else { 0.3 })
+    ys.push(if i < 5 { 0.0 } else { 1.0 })
+  }
+  let inputs = @tensor.Tensor::from_data(xs, [10, 2])
+  let targets = @tensor.Tensor::from_data(ys, [10], dtype=@core.DType::I32)
+  let build = () => {
+    @nn.Sequential::new([
+      @nn.Linear::new(2, 6, seed=1200),
+      @nn.ReLU::new(),
+      @nn.Linear::new(6, 2, seed=1201),
+    ])
+  }
+  let whole_model = build()
+  let sliced_model = build()
+  let whole : &@nn.Module = whole_model
+  let sliced : &@nn.Module = sliced_model
+  let opt_whole : &@optim.Optimizer = @optim.SGD::new(whole.parameters(), 0.5)
+  let opt_sliced : &@optim.Optimizer = @optim.SGD::new(sliced.parameters(), 0.5)
+  let once = @train.train_epoch(
+    whole,
+    opt_whole,
+    inputs,
+    targets,
+    batch_size=10,
+    seed=7,
+  )
+  let split = @train.train_epoch_accum(
+    sliced,
+    opt_sliced,
+    inputs,
+    targets,
+    batch_size=10,
+    micro_batch=4,
+    seed=7,
+  )
+  println(
+    "  one pass:  loss \{once.loss()}, norm \{once.grad_norm()}, steps \{once.batches()}",
+  )
+  println(
+    "  slices:    loss \{split.loss()}, norm \{split.grad_norm()}, steps \{split.batches()}, forwards \{split.slices()}",
+  )
+  let a = whole.parameters()
+  let b = sliced.parameters()
+  let mut gap = 0.0
+  for i, p in a {
+    for j, v in p.data {
+      let d = (v - b[i].data[j]).abs()
+      if d > gap {
+        gap = d
+      }
+    }
+  }
+  println("  largest parameter gap \{gap}")
 }
