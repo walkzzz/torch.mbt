@@ -332,6 +332,34 @@ assignment = argmin_b best[N-1][b]
 
 导出闭环也是首期验收里「CPU reference 后端 + 可交付产物」的最小证明：训练用
 eager 路径，服务用图上路径，两者之间的全部契约就是这份文档。
+### 5.11 参数初始化策略
+
+层的构造函数原先各自硬编码一条规则：`U(-1/√fan_in, 1/√fan_in)`，也就是 PyTorch 对
+`Linear`/`Conv2d` 的默认（`a = √5` 的 kaiming uniform）。这是一条好默认，但它是唯一
+的选择；而深栈迟早要主动换：默认保持的是「扇入归一化后方差大致恒定」，一旦有
+残差连接或非 ReLU 激活，这个假设就不再成立。
+
+`nn/init.mbt` 把这条规则提成 `Init`，`Linear::new`、`Conv2d::new` 增加 `init~` 参数，
+`Default` 与原实现逐位一致（同一 seed 得到同一组数），因此这是一次纯加法。每个变体
+只写标准差，均匀分布的半宽由 `√3 · σ` 推出——把半宽和标准差分开写，就是两者发生漂移的
+原因。
+
+| 变体 | 标准差 | 均匀半宽 |
+| --- | --- | --- |
+| `Default` | `1/√(3·fan_in)` | `1/√fan_in` |
+| `XavierUniform` / `XavierNormal` | `√(2/(fan_in+fan_out))` | `√(6/(fan_in+fan_out))` |
+| `KaimingUniform(g)` / `KaimingNormal(g)` | `g·√(2/fan_in)` | `g·√(6/fan_in)` |
+| `Normal(μ, σ)` | `σ` | — |
+| `Zeros` | 0 | — |
+
+`fan_in`/`fan_out` 由 `Init::fans` 从形状推出（卷积把空间尺寸折进两侧），也可以由调用
+方直接传入——带 `groups` 的卷积真实扇入不等于形状乘积，这一点留给知道真相的一侧。
+
+测试不靠「看起来差不多」：半宽与闭式解逐位比对，实现的方差与闭式标准差比对，样本量取到
+估计量自身相对误差（约 `1/√(2n)`）比容差小一个数量级。写这套测试时立刻抓到一个实现
+错误——kaiming 的半宽写成了 `g·6/√fan_in` 而不是 `g·√6/√fan_in`，量纲上差一个 `√fan_in`；
+只有拿闭式解硬比才会暴露。
+
 ## 6. 数值一致性策略
 
 | dtype | rtol | atol | 用途 |
@@ -395,7 +423,7 @@ eager 路径，服务用图上路径，两者之间的全部契约就是这份�
 | `numerics` | `fastmath_wbtest.mbt`、`exp_wbtest.mbt`、`fastmath2_wbtest.mbt` | 10 项：`fast_ln` 精度（含次正规与特殊值）、turn 制 sin/cos、`fast_exp`/`approx_exp` 精度、`fast_tanh` 全域误差与饱和/符号、`fast_pow` 相对误差与 IEEE 特殊值、各核特殊值一致性 |
 | `tensor` | `create_wbtest.mbt` | 3 项：`randn` 均值/方差/±1σ 占比、`rand` 均匀性、定种可复现 |
 | `ops` | `ops_wbtest.mbt`、`ops_grad_wbtest.mbt`、`ops_index_wbtest.mbt`、`attention_wbtest.mbt`、`einsum_wbtest.mbt`、`bmm_wbtest.mbt`、`select_wbtest.mbt` | 67 项：元数据、广播、matmul（含分块边缘）、激活/softmax、conv、pool、norm、loss、no_grad、序列化 + 7 项组合算子有限差分校验 + `clamp`/`permute`/`narrow`/`stack`/`avg_pool2d` 的值、梯度路由与越界拒绝（含 `max_pool2d`/`conv2d` 窗口大于输入的回归）、`pad` 的逐轴填充值与反向裁剪、奇数长度/负值/轴数超限拒绝、`topk` 的逐行取值与下标顺序（含取最小）、梯度只落在被选位置、k 越界拒绝、`scatter_add` 的重复下标累加与 `t`/`src` 梯度分流、越界与长度/形状拒绝、`einsum` 与 `matmul` 的一致性、批量收缩、外积、两个操作数的梯度回填与 spec 拒绝、`bmm` 与逐批 `matmul` 的一致性、矩形批、两个操作数的梯度与秩/批/内维拒绝、`select` 的分支梯度与列广播、`masked_fill` 的按掩码填充与梯度分流、dtype 拒绝、`bce_loss` 的手算值与梯度符号、饱和预测下损失与梯度仍有界、数值梯度对拍、`bce_with_logits_loss` 的闭式梯度与稳定形式、两种形式在非饱和区间一致、尺寸不符与目标越界拒绝 |
-| `nn` | `nn_wbtest.mbt`、`freeze_wbtest.mbt` | 32 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度（含重复行累加、`load_table` 与越界/空批/零行拒绝）、检查点往返（两个不同种子模型装载后逐元素一致）与截断/异形/异格式/坏 JSON 拒绝）、BatchNorm 切换、LayerNorm、运行统计与通道主序参考值逐通道对齐（含 momentum=1 的均值/方差定值）、momentum=0 冻结统计、eval 态按累计统计归一化、统计更新不改动输入批次、多头注意力形状/参数梯度/头数整除与批维校验、分组归一化的分组均值/方差与参数梯度、组数不能整除通道/通道数或 rank 不符的拒绝、Transformer 块形状/参数梯度覆盖/手写 SGD 降低 MSE/嵌入宽度不符拒绝、GRU 单步的状态更新与四参数梯度覆盖、隐式零状态与显式零状态逐位一致、输入/状态形状不符拒绝、LSTM 双状态更新与四参数梯度覆盖（含单元状态回传）、隐式零状态与显式零状态逐位一致、状态/输入形状不符拒绝、冻结层的权重在训练后逐位不变而其余层确实移动、可训练参数计数随冻结/解冻变化（差值与首层参数量相等）、冻结的操作数在受追踪算子下不写梯度而相邻操作数照常拿到梯度 |
+| `nn` | `nn_wbtest.mbt`、`freeze_wbtest.mbt`、`init_wbtest.mbt` | 41 项：Linear/Conv2d 形状、Sequential、Dropout、Embedding 梯度（含重复行累加、`load_table` 与越界/空批/零行拒绝）、检查点往返（两个不同种子模型装载后逐元素一致）与截断/异形/异格式/坏 JSON 拒绝）、BatchNorm 切换、LayerNorm、运行统计与通道主序参考值逐通道对齐（含 momentum=1 的均值/方差定值）、momentum=0 冻结统计、eval 态按累计统计归一化、统计更新不改动输入批次、多头注意力形状/参数梯度/头数整除与批维校验、分组归一化的分组均值/方差与参数梯度、组数不能整除通道/通道数或 rank 不符的拒绝、Transformer 块形状/参数梯度覆盖/手写 SGD 降低 MSE/嵌入宽度不符拒绝、GRU 单步的状态更新与四参数梯度覆盖、隐式零状态与显式零状态逐位一致、输入/状态形状不符拒绝、LSTM 双状态更新与四参数梯度覆盖（含单元状态回传）、隐式零状态与显式零状态逐位一致、状态/输入形状不符拒绝、冻结层的权重在训练后逐位不变而其余层确实移动、可训练参数计数随冻结/解冻变化（差值与首层参数量相等）、冻结的操作数在受追踪算子下不写梯度而相邻操作数照常拿到梯度 |
 | `optim` | `optim_wbtest.mbt`、`scheduler_wbtest.mbt`、`state_wbtest.mbt` | 21 项：SGD 收敛、momentum+wd、Adam/AdamW 闭式单步、梯度清零、全局裁剪、逐参数裁剪（各自封顶/小梯度不动/非正上限被拒）、非法超参 + 3 个调度器的取值与边界、非法超参、调度器驱动更新量、优化器状态 JSON 往返（Adam 六步与 3+3 步恢复逐位相同、SGD 动量缓冲往返逐位相同、跨优化器种类拒绝、参数个数不符拒绝、坏 JSON 与错 tag 拒绝、学习率随笔记录恢复） |
 | `ir` | `ir_wbtest.mbt`、`shape_wbtest.mbt`、`op_coverage_wbtest.mbt`、`planner_wbtest.mbt`、`exec_plan_wbtest.mbt`、`view_wbtest.mbt`、`reduce_wbtest.mbt`、`embed_wbtest.mbt`、`retarget_wbtest.mbt`、`prune_wbtest.mbt`、`audit_wbtest.mbt`、`serialize_wbtest.mbt`、`model_wbtest.mbt`、`einsum_wbtest.mbt` | 99 项：IR/eager 对拍、后端切段、无后端拒绝、F32/F16 一致性、非法图、`Linear` 带 bias 执行、全 35 个 `OpKind` 可执行性、形状推断与声明不符/广播不兼容/卷积窗口过大/维度越界的报错、DP 规划在切换代价下减少分段/无后端拒绝/空图与负代价、按计划执行与 eager 逐位一致/搬运计数自洽/F16 精度/计划与图不符的拒绝、段级记录的节点/元素/搬运量核算、`reshape`+`transpose` 视图链与 eager 逐位一致/rank-3 轴交换/元素数不匹配被拒/低精度路径、分段精度 f32/f16 混排落在容差内、段精度表与段数不符被拒、`sum_dim`/`mean_dim` 的 keepdim 与 eager 逐值一致、负 dim、keepdim 形状声明错误被拒、`embedding` 的 rank-1/rank-2 索引输出形状与 eager 一致、越界索引报错、重复索引梯度累加、全局 `max`/`min`/`argmax` 与 eager 一致且为 rank-0、并列最大值取首个下标、非标量声明被拒、`wasm` 声明 `max`/`min` 但不声明 `argmax` 因而在计划中被切到 `cpu-ref`、节点 id 带输入槽偏移时计划查询仍正确且未知 id 报错、`retarget` 按新 batch 重推声明形状且原图不变、新输入不匹配时报形状错、`reshape` 固定目标下元素数变化被拒、重定向后的图按计划执行结果与 eager 一致、不计时的耗时字段全为 0 且描述里无耗时列、定时运行与不计时逐位一致且整轮耗时不少于各段之和、单段 `matmul` 定时运行耗时非负且被整轮覆盖、剪枝删掉无输出依赖的节点并保持 id 连续/剪枝前后 `execute` 逐位一致/剪枝后计划仍可执行/隐式末节点输出形式下剪枝正确/原图不变且剪枝幂等/输出即输入时剪成零节点图、计划审计对规划器产物无问题/未知后端名与不支持算子各自报错/严格执行拒绝非法计划而宽松执行仍能跑/边界计数不一致被审计/严格执行缺后端列表被拒、BF16 执行落在 5e-2/5e-3 档内且相对误差不小于同图 F16（证明低精度确实生效）、同一张图分别规划到 `cpu-ref`、`wasm` 与两者混排时输出逐位相同（跨后端一致性、`select` 的三操作数广播与不可广播拒绝、`silu → select → dim-sum` 在图上的跨后端一致且无边界搬运）、图文档往返后 `describe()` 与执行结果逐位一致、文档带标签且自描述输入形状、属性往返后生效、声明形状与算子语义矛盾被拒、未知算子与错格式标签被拒、元数不足与缺字段被拒、`Graph::node` 对输入槽 id 报错、模型包往返后 `forward` 逐位一致、权重按槽位绑定（权重占 0 号槽、数据占 1 号槽时乘积仍正确）、权重形状与槽位不符被拒、重复槽位与错格式标签被拒、数据输入个数不符被拒、`Sdpa` 在 IR 里与 eager 核逐位一致（输出取 query 的 `[B,T,D]`）、特征宽度不符与 rank 不符被拒、`cpu-ref`/`wasm`/混排三种计划下注意力输出逐位一致且落在值行的凸组合区间内、注意力图文档往返后仍逐位一致（算子名反解覆盖新算子）、`TopKIndex` 与 eager `topk` 的下标逐项一致（含取最小）、输出保持 `i32` 不被精度舍入改写、k 越界被拒、`cpu-ref`/`wasm` 两种计划下下标逐位相同且 dtype 不变、`Einsum` 的 spec 编解码往返（含标量输出 `ij,ij->`）、五种畸形 spec 在编码期被拒、图上的收缩与 `einsum`/`matmul` 逐位一致、批量与外积/单侧归约的形状推断、共享标签维不一致与输出命名不存在的标签被拒、收缩图文档往返后逐位一致、`einsum` 在只有 `wasm` 时无后端可用、混排计划下被切到 `cpu-ref` 且结果与纯 `cpu-ref` 逐位相同 |
 | 基准 | `cmd/bench` | 7 项吞吐 + 延迟分位数 / 冷启动 / 图编译输出，3 项统计函数单测（`metrics_wbtest.mbt`），见 `docs/benchmarks.md` |
@@ -403,4 +431,4 @@ eager 路径，服务用图上路径，两者之间的全部契约就是这份�
 | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt`、`resume.mbt`、`binary.mbt`、`export.mbt` | 19 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒、二分类在可分的教师投影上从 ≤75% 训练到 ≥95% 且损失减半（断言真正下降而不只是数值一致）、更长的训练不会比更短的差、训练后的模型经模型包往返仍给出逐位相同的预测（布局跨 `[out,in]` / `[in,out]` 由导出端一次性对齐）、不同训练步数导出的是各自的权重 |
 
 `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
-native / wasm / wasm-gc / js 四个目标下均为 260/260 通过，`--release` 复测通过。
+native / wasm / wasm-gc / js 四个目标下均为 269/269 通过，`--release` 复测通过。

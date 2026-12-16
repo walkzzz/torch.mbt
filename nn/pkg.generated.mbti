@@ -15,6 +15,8 @@ pub fn freeze(&Module) -> Unit
 
 pub fn load_parameters(&Module, String) -> Int32 raise @core.TorchError
 
+pub let relu_gain : Double
+
 pub fn save_parameters(&Module) -> String
 
 pub fn unfreeze(&Module) -> Unit
@@ -54,7 +56,7 @@ pub struct Conv2d {
   padding : Int32
 }
 pub fn Conv2d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
-pub fn Conv2d::new(Int32, Int32, Int32, stride? : Int32, padding? : Int32, bias? : Bool, seed? : Int32) -> Self raise @core.TorchError
+pub fn Conv2d::new(Int32, Int32, Int32, stride? : Int32, padding? : Int32, bias? : Bool, seed? : Int32, init? : Init) -> Self raise @core.TorchError
 pub impl Module for Conv2d
 
 pub struct Dropout {
@@ -104,6 +106,27 @@ pub fn GroupNorm::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.Torc
 pub fn GroupNorm::new(Int32, Int32, eps? : Double) -> Self raise @core.TorchError
 pub impl Module for GroupNorm
 
+pub enum Init {
+  Default
+  XavierUniform
+  XavierNormal
+  KaimingUniform(Double)
+  KaimingNormal(Double)
+  Normal(Double, Double)
+  Zeros
+}
+pub fn Init::describe(Self) -> String
+pub fn Init::fans(Array[Int32]) -> (Int32, Int32)
+pub fn Init::kaiming_normal() -> Self
+pub fn Init::kaiming_uniform() -> Self
+pub fn Init::normal(mean? : Double, std? : Double) -> Self
+pub fn Init::normal_std(Self, fan_in~ : Int32, fan_out~ : Int32) -> Double?
+pub fn Init::tensor(Self, Array[Int32], fan_in~ : Int32, fan_out~ : Int32, requires_grad? : Bool, seed? : Int32) -> @tensor.Tensor raise @core.TorchError
+pub fn Init::uniform_bound(Self, fan_in~ : Int32, fan_out~ : Int32) -> Double?
+pub fn Init::xavier_normal() -> Self
+pub fn Init::xavier_uniform() -> Self
+pub fn Init::zeros() -> Self
+
 pub struct LSTMCell {
   input_size : Int32
   hidden_size : Int32
@@ -131,7 +154,7 @@ pub struct Linear {
 }
 pub fn Linear::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn Linear::bias_tensor(Self) -> @tensor.Tensor?
-pub fn Linear::new(Int32, Int32, bias? : Bool, seed? : Int32) -> Self raise @core.TorchError
+pub fn Linear::new(Int32, Int32, bias? : Bool, seed? : Int32, init? : Init) -> Self raise @core.TorchError
 pub fn Linear::weight(Self) -> @tensor.Tensor
 pub impl Module for Linear
 

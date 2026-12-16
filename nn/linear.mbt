@@ -13,21 +13,22 @@ pub fn Linear::new(
   out_features : Int32,
   bias~ : Bool = true,
   seed~ : Int32 = -1,
+  init~ : Init = Default,
 ) -> Linear raise @core.TorchError {
-  let bound = 1.0 / in_features.to_double().sqrt()
-  let weight = @tensor.uniform(
+  let (fan_in, fan_out) = Init::fans([out_features, in_features])
+  let weight = init.tensor(
     [out_features, in_features],
-    -bound,
-    bound,
+    fan_in~,
+    fan_out~,
     requires_grad=true,
     seed~,
   )
   let b = if bias {
     Some(
-      @tensor.uniform(
+      init.tensor(
         [out_features],
-        -bound,
-        bound,
+        fan_in~,
+        fan_out~,
         requires_grad=true,
         seed=if seed < 0 { -1 } else { seed + 1 },
       ),
