@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.116`。模块名 `walkzzz/torch`。
+版本：`0.1.117`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.116
+moon add walkzzz/torch@0.1.117
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -323,6 +323,11 @@ println("steps=\{report.batches()} forwards=\{report.slices()} loss=\{report.los
 切片后每片按自己的样本数归一，整批与切片的一步会差到 1e-4 以上（`train/accum_wbtest.mbt`
 就此断言）；把运行统计冻结（`set_training(false)`）后，同一模型的两条路径重新对齐到 1e-6。
 含归一化层的模型要在累积下训练，先冻结统计。
+
+梯度裁剪与归一化层相反，站在「整批」这一侧：`train_epoch_accum` 在最后一片反传之后、走优化器
+之前裁剪一次，作用在即将施加的梯度上，`grad_norm` 报的是裁剪前的真实范数。若改成每片裁一次，
+同一个阈值会被花掉 k 次——四行批、阈值 0.046 时两种做法相差 4.4e-4，而「只裁一次」与整批驱动
+相差 1e-9（`train/clip_accum_wbtest.mbt` 就此断言）。
 
 累积形态与整批驱动一一对应，每一行的相等性都由测试逐项断言：
 

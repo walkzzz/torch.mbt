@@ -35,6 +35,14 @@
 /// statistics frozen -- which is what eval mode does -- they agree to 1e-6 again.
 /// So slice freely around normalisation-free layers, and freeze the statistics when
 /// a normalisation layer has to be in the graph.
+///
+/// Gradient clipping sits on the same side of the line: it is one decision about the
+/// logical batch, taken after the last slice and before the step, on the gradient the
+/// optimizer is about to apply. Clipping after every slice instead would rescale the
+/// running gradient k times and spend the budget k times — on a four-row batch at a
+/// threshold of 0.046 the two algorithms end up 4.4e-4 apart, against 1e-9 for
+/// clipping once, which is why the tests assert the difference rather than trust the
+/// reading order of the loop.
 pub struct AccumEpochReport {
   /// Mean cross-entropy over the logical batches visited, weighted by sample
   /// count so a short tail batch does not count as much as a full one.
