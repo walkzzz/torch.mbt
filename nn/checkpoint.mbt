@@ -67,17 +67,26 @@ pub fn load_parameters(
       "checkpoint holds \{items.length()} tensors, module has \{params.length()}",
     )
   }
-  let mut restored = 0
+  // Validate every tensor before writing any of them: the tensors are live
+  // parameters, so a checkpoint whose third tensor is misshaped would otherwise
+  // leave the module holding the first two from the new file and the rest from
+  // the old one -- a state no caller asked for and none can detect afterwards.
+  let loaded : Array[@tensor.Tensor] = []
   for i, item in items {
-    let loaded = @tensor.deserialize(item.stringify())
+    let tensor = @tensor.deserialize(item.stringify())
     let target = params[i]
-    if loaded.shape != target.shape {
+    if tensor.shape != target.shape {
       raise @core.ShapeMismatch(
-        "checkpoint tensor \{i} is \{@core.shape_to_str(loaded.shape)}, parameter is \{@core.shape_to_str(target.shape)}",
+        "checkpoint tensor \{i} is \{@core.shape_to_str(tensor.shape)}, parameter is \{@core.shape_to_str(target.shape)}",
       )
     }
+    loaded.push(tensor)
+  }
+  let mut restored = 0
+  for i, target in params {
+    let tensor = loaded[i]
     for j in 0..<target.numel() {
-      target.data[j] = loaded.data[j]
+      target.data[j] = tensor.data[j]
     }
     restored = restored + 1
   }

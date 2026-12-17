@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.133`。模块名 `walkzzz/torch`。
+版本：`0.1.134`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.133
+moon add walkzzz/torch@0.1.134
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -211,8 +211,9 @@ println("resume at step \{peeked.step()} lr=\{peeked.lr()}")
 let state = @train.load((fresh : &@nn.Module), (fresh_opt : &@optim.OptimizerState), payload)
 ```
 
-- `load` 就地写参数，所以先构造优化器、再 `load` 也可以；顺序是先校验张量个数、
-  再写参数、最后恢复优化器状态，参数个数不符时不会留下「只覆盖了一半」的模型。
+- `load` 就地写参数，所以先构造优化器、再 `load` 也可以；顺序是先校验张量个数与**每个
+  张量的形状**、再写参数、最后恢复优化器状态。任何一项不符都在第一次写入之前退出，
+  不会留下「只覆盖了一半」的模型。
 - 优化器种类不符由内层状态校验报出（`optimizer state is adam but this optimizer is sgd`）。
 - 速率随文档走。用调度器续训时，用 `peeked.epoch()` 继续驱动 `sched.lr(epoch)`，
   而不是从 0 重新数——否则学习率会跳回预热起点。
