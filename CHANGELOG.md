@@ -14,6 +14,25 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.124]
+
+### 变更
+
+- `docs/usage.md` 第 12 节的「累积形态一览」表补上出处：新增一列「断言的测试」，每行写明
+  断言这行相等性的测试文件与测试名（`accum_wbtest.mbt`、`fit_early_accum_wbtest.mbt`、
+  `fit_plateau_accum_wbtest.mbt`、`accum_validated_wbtest.mbt`、`sweep_accum_wbtest.mbt`）。
+  此前读者只能看到结论，找不到哪条测试在守它；现在可以直接按名字检索或整包复跑。
+- 表后新增一段边界说明：该表只覆盖「逐样本作用」的层；训练模式归一化层是规则的**例外**而非
+  反例，出处是 `accum_wbtest.mbt` 的两条（`batch norm makes slicing inexact, and the test
+  says so` / `frozen batch norm makes slicing exact again`），裁剪的出处是
+  `clip_accum_wbtest.mbt` 的两条。
+
+### 说明
+
+- 表原本已是 8 行（`train_epoch_mse` / `fit_regression` 两行在 0.1.116 已补），本轮没有增行，
+  只补出处与边界说明。测试数与覆盖率不变：608 条；全仓 75.39%（6103/8095）、仅库包
+  89.29%（6077/6806）。
+
 ## [0.1.123]
 
 ### 变更

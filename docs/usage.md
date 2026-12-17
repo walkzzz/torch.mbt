@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.123`。模块名 `walkzzz/torch`。
+版本：`0.1.124`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.123
+moon add walkzzz/torch@0.1.124
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -329,18 +329,25 @@ println("steps=\{report.batches()} forwards=\{report.slices()} loss=\{report.los
 同一个阈值会被花掉 k 次——四行批、阈值 0.046 时两种做法相差 4.4e-4，而「只裁一次」与整批驱动
 相差 1e-9（`train/clip_accum_wbtest.mbt` 就此断言）。
 
-累积形态与整批驱动一一对应，每一行的相等性都由测试逐项断言：
+累积形态与整批驱动一一对应，每一行的相等性都由测试逐项断言。下表最后两列是出处：左边是
+断言的内容，右边是断言它的测试名（`moon test -p walkzzz/torch/train` 可整包复跑，
+也可按名字在 `train/` 下检索）。
 
-| 整批驱动 | 切片形态 | 报告 | 相等性断言 |
-| --- | --- | --- | --- |
-| `train_epoch` | `train_epoch_accum` | `AccumEpochReport`（多一个 `slices`） | 参数差 0；损失差 ≤1e-8 |
-| `fit` | `fit_accum` | `History` | 曲线逐行相等 |
-| `fit_early` | `fit_early_accum` | `EarlyFitReport` | 停轮、是否停、最优轮、最优损失、是否回滚、曲线全等；参数差 0 |
-| `fit_plateau` | `fit_plateau_accum` | `PlateauFitReport` | 逐轮速率、降速次数、最优损失、曲线全等 |
-| `fit_validated` | `fit_validated_accum` | `ValidatedFitReport` | 停轮、最优轮、两侧准确率全等 |
-| `train_epoch_mse` | `train_epoch_mse_accum` | `RegressionEpoch` | mse 差 ≤2e-9；参数差 0 |
-| `fit_regression` | `fit_regression_accum` | `History` | 曲线逐行相等 |
-| `sweep_rate` | `sweep_rate_accum` | `RateSweep` | 逐行速率/停轮/两侧损失/准确率全等；窄切片选出同一个胜者 |
+| 整批驱动 | 切片形态 | 报告 | 相等性断言 | 断言的测试 |
+| --- | --- | --- | --- | --- |
+| `train_epoch` | `train_epoch_accum` | `AccumEpochReport`（多一个 `slices`） | 参数差 0；损失差 ≤1e-8 | `accum_wbtest.mbt`：`accumulation matches one forward pass`、`one slice per batch is train_epoch` |
+| `fit` | `fit_accum` | `History` | 曲线逐行相等 | `accum_wbtest.mbt`：`fit_accum draws the same curve as fit` |
+| `fit_early` | `fit_early_accum` | `EarlyFitReport` | 停轮、是否停、最优轮、最优损失、是否回滚、曲线全等；参数差 0 | `fit_early_accum_wbtest.mbt`：`early stopping fires at the same epoch however the batch was cut`、`a sliced run still stops itself` |
+| `fit_plateau` | `fit_plateau_accum` | `PlateauFitReport` | 逐轮速率、降速次数、最优损失、曲线全等 | `fit_plateau_accum_wbtest.mbt`：`a plateau schedule does not care how the batch was assembled` |
+| `fit_validated` | `fit_validated_accum` | `ValidatedFitReport` | 停轮、最优轮、两侧准确率全等 | `accum_validated_wbtest.mbt`：`validated accumulation reduces to fit_validated` |
+| `train_epoch_mse` | `train_epoch_mse_accum` | `RegressionEpoch` | mse 差 ≤2e-9；参数差 0 | `accum_wbtest.mbt`：`mse accumulation matches one forward pass`、`whole-size mse slices are exact` |
+| `fit_regression` | `fit_regression_accum` | `History` | 曲线逐行相等 | `accum_wbtest.mbt`：`fit_regression_accum draws the same curve` |
+| `sweep_rate` | `sweep_rate_accum` | `RateSweep` | 逐行速率/停轮/两侧损失/准确率全等；窄切片选出同一个胜者 | `sweep_accum_wbtest.mbt`：`a sweep does not care how the batch was cut`、`the winner survives narrower slices` |
+
+上表只覆盖「逐样本作用」的层。含训练模式归一化层的模型不在此表内，它们是这条规则的例外而非
+反例：`accum_wbtest.mbt` 的 `batch norm makes slicing inexact, and the test says so` 断言切片
+确实不等，`frozen batch norm makes slicing exact again` 断言冻结统计后重新等价。裁剪的出处是
+`clip_accum_wbtest.mbt` 的两条（整批裁一次 vs 每片各裁一次）。
 
 整批太大时的完整示例在 `examples/accum.mbt`：16 维输入、32 行逻辑批拆成 4 次前向，一步之后
 与整批的损失差 1e-8、参数差 0；十二轮后 loss 1.3576 → 0.5865、eval 模式准确率 1.0，
