@@ -3,6 +3,10 @@
 pub struct Dropout {
   p : Double
   mut training : Bool
+  // One stream per layer, advanced by each draw. `Rand::chacha8()` builds a
+  // *fixed* stream, so constructing one per call would hand every forward pass
+  // the same mask -- a dropout that never moves.
+  rng : @random.Rand
 }
 
 ///|
@@ -10,7 +14,7 @@ pub fn Dropout::new(p : Double) -> Dropout raise @core.TorchError {
   if p < 0.0 || p >= 1.0 {
     raise @core.InvalidArgument("dropout probability must be in [0, 1)")
   }
-  { p, training: true, }
+  { p, training: true, rng: @random.Rand::chacha8(), }
 }
 
 ///|
@@ -27,9 +31,8 @@ pub fn Dropout::apply(
     return x
   }
   let mask_data = Array::make(x.numel(), 0.0)
-  let rng = @random.Rand::chacha8()
   for i in 0..<x.numel() {
-    let keep = rng.double(min=0.0, max=1.0) >= self.p
+    let keep = self.rng.double(min=0.0, max=1.0) >= self.p
     mask_data[i] = if keep { 1.0 / (1.0 - self.p) } else { 0.0 }
   }
   let mask = @tensor.Tensor::from_data(mask_data, x.shape)

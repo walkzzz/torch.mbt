@@ -2,6 +2,7 @@
 package "walkzzz/torch/nn"
 
 import {
+  "moonbitlang/core/random",
   "walkzzz/torch/core",
   "walkzzz/torch/tensor",
 }
@@ -77,6 +78,7 @@ pub impl Module for Conv2d
 pub struct Dropout {
   p : Double
   mut training : Bool
+  rng : @random.Rand
 }
 pub fn Dropout::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn Dropout::new(Double) -> Self raise @core.TorchError

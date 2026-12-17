@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.132`。模块名 `walkzzz/torch`。
+版本：`0.1.133`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.132
+moon add walkzzz/torch@0.1.133
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -126,6 +126,10 @@ one SGD step: loss 0.24483291804790497 -> 0.22196342051029205
   `base/warmup` 线性升到 `base`，之后余弦退到 `min_lr`，接缝处连续。
 - 梯度裁剪：`clip_grad_norm`（全局）、`clip_grad_norm_per_param`、`clip_grad_value`。
 - 训练/推理切换：`set_training(false)`，影响 `Dropout` 与 `BatchNorm2d` 的统计更新。`BatchNorm1d` 是同一状态的另一个入口（`train(false)` / `is_training()`），接受 `[N, C]` 与 `[N, C, L]`，内部按 `[N, C, 1, L]` 走同一套 2-D 核，因此统计量与 `BatchNorm2d` 逐位一致。
+- `Dropout`：`p` 取 `[0, 1)`，`p=1` 被拒绝而不是让 `1/(1-p)` 除出无穷；训练模式把
+  存活单元乘以 `1/(1-p)`，推理模式与 `p=0` 都**原样返回同一个张量**（不复制、不消耗随机
+  数）。每层持有一个随机流并在每次前向推进，所以连续两次前向的 mask 不同；随机流不写进
+  检查点，续训时该层从自己的固定起点重新抽取。
 - 参数保存：`save_parameters` / `load_parameters`（`mtorch-checkpoint/1`）；
   优化器状态 `state_json` / `load_state_json`（`mtorch-optimizer/1`），用于断点续训。
 
