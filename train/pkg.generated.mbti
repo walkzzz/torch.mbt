@@ -67,6 +67,8 @@ pub fn shuffled_indices(Int32, seed? : Int32) -> Array[Int32] raise @core.TorchE
 
 pub fn sweep_rate(&@nn.Module, @tensor.Tensor, @tensor.Tensor, Array[Double], epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32) -> RateSweep raise @core.TorchError
 
+pub fn sweep_rate_accum(&@nn.Module, @tensor.Tensor, @tensor.Tensor, Array[Double], epochs~ : Int32, micro_batch~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32) -> RateSweep raise @core.TorchError
+
 pub fn top_k_accuracy(Array[Array[Int32]], @tensor.Tensor) -> Double raise @core.TorchError
 
 pub fn top_k_accuracy_of_logits(@tensor.Tensor, @tensor.Tensor, k? : Int32) -> Double raise @core.TorchError

@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.115`。模块名 `walkzzz/torch`。
+版本：`0.1.116`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.115
+moon add walkzzz/torch@0.1.116
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -308,6 +308,7 @@ println("val mse=\{run.val_mse()} r2=\{run.val_r2()} epochs=\{run.epochs_run()}"
 | `fit_validated_accum` | 留出验证集判停，同时切片训练 | `ValidatedFitReport`（与 `fit_validated` 同一个报告） |
 | `fit_plateau_accum` | 损失停涨即降学习率，同时切片训练 | `PlateauFitReport`（与 `fit_plateau` 同一个报告） |
 | `fit_early_accum` | 训练损失停涨即停并回滚到最优轮，同时切片训练 | `EarlyFitReport`（与 `fit_early` 同一个报告） |
+| `sweep_rate_accum` | 逐个学习率试一遍并挑胜者，同时切片训练 | `RateSweep`（与 `sweep_rate` 同一个报告） |
 
 ```
 let report = @train.train_epoch_accum(model, opt, inputs, labels, batch_size=64, micro_batch=8)
@@ -315,10 +316,26 @@ println("steps=\{report.batches()} forwards=\{report.slices()} loss=\{report.los
 ```
 
 每个切片按「切片行数 / 逻辑批行数」缩放后再反传，所以 10 行拆成 4+4+2 时尾巴不会被当成整片；
-`micro_batch == batch_size` 与 `train_epoch` 逐位一致，其余情况参数落到同一处、损失差在 1e-8 量级
+`micro_batch == batch_size` 与 `train_epoch` 逐位一致，其余情况参数落到同一处、损失差在 1e-8
+量级（f32 存储下三个均值相加与一个均值相加的最后一位差异）。
 
-等价性有个前提：层必须逐样本作用。`BatchNorm2d` 在训练模式下对「喂进来的那一批」求均值方差，切片后每片按自己的两个样本归一，整批与切片的一步会差到 1e-4 以上（`train/accum_wbtest.mbt` 里就此断言）；把运行统计冻结（`set_training(false)`）后，同一模型的两条路径重新对齐到 1e-6。含归一化层的模型要在累积下训练，先冻结统计。
-（f32 存储下三个均值相加与一个均值相加的最后一位差异）。
+等价性有个前提：层必须逐样本作用。`BatchNorm2d` 在训练模式下对「喂进来的那一批」求均值方差，
+切片后每片按自己的样本数归一，整批与切片的一步会差到 1e-4 以上（`train/accum_wbtest.mbt`
+就此断言）；把运行统计冻结（`set_training(false)`）后，同一模型的两条路径重新对齐到 1e-6。
+含归一化层的模型要在累积下训练，先冻结统计。
+
+累积形态与整批驱动一一对应，每一行的相等性都由测试逐项断言：
+
+| 整批驱动 | 切片形态 | 报告 | 相等性断言 |
+| --- | --- | --- | --- |
+| `train_epoch` | `train_epoch_accum` | `AccumEpochReport`（多一个 `slices`） | 参数差 0；损失差 ≤1e-8 |
+| `fit` | `fit_accum` | `History` | 曲线逐行相等 |
+| `fit_early` | `fit_early_accum` | `EarlyFitReport` | 停轮、是否停、最优轮、最优损失、是否回滚、曲线全等；参数差 0 |
+| `fit_plateau` | `fit_plateau_accum` | `PlateauFitReport` | 逐轮速率、降速次数、最优损失、曲线全等 |
+| `fit_validated` | `fit_validated_accum` | `ValidatedFitReport` | 停轮、最优轮、两侧准确率全等 |
+| `train_epoch_mse` | `train_epoch_mse_accum` | `RegressionEpoch` | mse 差 ≤2e-9；参数差 0 |
+| `fit_regression` | `fit_regression_accum` | `History` | 曲线逐行相等 |
+| `sweep_rate` | `sweep_rate_accum` | `RateSweep` | 逐行速率/停轮/两侧损失/准确率全等；窄切片选出同一个胜者 |
 
 整批太大时的完整示例在 `examples/accum.mbt`：16 维输入、32 行逻辑批拆成 4 次前向，一步之后
 与整批的损失差 1e-8、参数差 0；十二轮后 loss 1.3576 → 0.5865、eval 模式准确率 1.0，
