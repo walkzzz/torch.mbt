@@ -29,6 +29,8 @@ pub fn plateau_resume(epochs? : Int32, cut? : Int32) -> PlateauResumeReport rais
 
 pub fn probe_norm_accumulation(images? : Int32, channels? : Int32, size? : Int32, classes? : Int32) -> NormAccumRun raise @core.TorchError
 
+pub fn probe_regression_norm_accumulation(rows? : Int32, features? : Int32, length? : Int32) -> RegressionNormRun raise @core.TorchError
+
 pub fn probe_sequence_norm_accumulation(images? : Int32, features? : Int32, length? : Int32, classes? : Int32) -> SequenceNormRun raise @core.TorchError
 
 pub fn quickstart() -> QuickstartReport raise @core.TorchError
@@ -271,6 +273,21 @@ pub struct RMSpropReport {
   first_weight_after : Double
   steps : Int32
 }
+
+pub struct RegressionNormRun {
+  rows : Int32
+  micro_batch : Int32
+  live_gap : Double
+  live_loss_gap : Double
+  frozen_gap : Double
+  frozen_loss_gap : Double
+}
+pub fn RegressionNormRun::frozen_gap(Self) -> Double
+pub fn RegressionNormRun::frozen_loss_gap(Self) -> Double
+pub fn RegressionNormRun::live_gap(Self) -> Double
+pub fn RegressionNormRun::live_loss_gap(Self) -> Double
+pub fn RegressionNormRun::micro_batch(Self) -> Int32
+pub fn RegressionNormRun::rows(Self) -> Int32
 
 pub struct RegressionRun {
   samples : Int32

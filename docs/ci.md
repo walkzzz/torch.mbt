@@ -13,7 +13,7 @@
 quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布元数据
    ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
    ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
-   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 75.20% / 89.19%）
+   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 75.34% / 89.26%）
    └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
 ```
 
