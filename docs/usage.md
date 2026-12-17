@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.128`。模块名 `walkzzz/torch`。
+版本：`0.1.129`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.128
+moon add walkzzz/torch@0.1.129
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -48,6 +48,26 @@ let total = @ops.sum(a)                    // 标量张量，total.data[0] == 10
   `Tensor::to(device)` 只换设备、不改 dtype，需要换精度就重建一次。
 - `strides` 目前是**声明的**连续布局，不是可变的物理视图：`transpose`/`reshape`
   会产出连续副本。对自动微分与推理没有影响，对「零拷贝视图」有影响的场景需要注意。
+
+形状编辑有四个，都写在 `tensor/view.mbt`：
+
+```
+let x = @tensor.randn([2, 3], seed=7)
+x.reshape([-1, 2]).shape        // [3, 2]，-1 只能出现一次，必须整除
+x.unsqueeze(1).shape            // [2, 1, 3]，插在哪一维就写哪一维，可等于秩
+@tensor.randn([1, 2, 1], seed=8).squeeze().shape   // [2]，去掉所有单位维
+@tensor.cat([x, @tensor.randn([1, 3], seed=9)]).shape   // [3, 3]
+```
+
+- `reshape` 的 `-1` 推断有四条拒绝路径：出现两个 `-1`、剩余元素数除不尽、已知维为 0、
+  元素总数与目标不符。四种都抛 `TorchError`，消息里带形状，例如
+  `cannot reshape [2, 3] into [4]`。
+- `unsqueeze` 的 `dim` 取 `0..=rank`；`squeeze` 没有参数，去掉**所有**大小为 1 的维，
+  无单位维的张量原样返回（不会变成标量）。
+- `cat` 只沿第 0 维拼，要求秩相同、且第 1 维之后逐维相同；不一致时抛
+  `cat requires equal trailing dimensions`。只比秩是不够的：拷贝按整块缓冲区走，
+  尾维不同会写出错位的行，而形状看上去完全合法。
+- 这些视图都挂在自动微分图上：`reshape` 之后 `backward()`，梯度会原样回传到源张量。
 
 ## 3. 自动微分
 
@@ -194,6 +214,25 @@ let state = @train.load((fresh : &@nn.Module), (fresh_opt : &@optim.OptimizerSta
   而不是从 0 重新数——否则学习率会跳回预热起点。
 - 只要参数不带优化器状态，直接用 `nn.save_parameters`；只要优化器状态，
   用 `opt.state_json()`。`train` 只是两者的组合。
+
+## 8.5 损失函数
+
+三个损失都是包级函数，前向与反向成对给出：
+
+```
+let logits = @tensor.randn([4, 3], seed=11, requires_grad=true)
+let labels = @tensor.Tensor::from_data([0.0, 2.0, 1.0, 0.0], [4])
+@ops.cross_entropy(logits, labels).data[0]        // [N, C] logits + [N] 类别
+
+let log_probs = @tensor.Tensor::from_data([-0.6931, -0.6931], [1, 2])
+@ops.nll_loss(log_probs, @tensor.Tensor::from_data([1.0], [1])).data[0]   // 0.6931...
+```
+
+- `cross_entropy` 在行内先减最大值再取指数，`[1000, 0]` 这种行不会溢出；梯度是
+  `(softmax - onehot) / N`。
+- `nll_loss` 吃的是**对数概率**，梯度只在目标类上非零（`-1/N`），其余位置恰为 0。
+  它不检查输入是否真的是对数概率，`nll_loss(softmax(x), ...)` 不会报错但数值无意义。
+- 三个损失都按元素/样本取平均，不是求和。
 
 ## 9. 常见错误
 

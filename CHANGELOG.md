@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.129]
+
+### 文档
+
+- `docs/usage.md` 第 2 节补「形状编辑」：`reshape` / `unsqueeze` / `squeeze` / `cat` 四个
+  入口、各自的形状语义与拒绝条件，并写明 `reshape` 之后的 `backward()` 会原样回传梯度。
+  这四个函数此前在 README 与使用文档里**一次都没出现**。
+- `docs/usage.md` 新增第 8.5 节「损失函数」：`cross_entropy` / `nll_loss` / `mse_loss` 的
+  输入约定、行内减最大值的稳定性、`nll_loss` 只吃对数概率且梯度只在目标类非零、三者都是
+  取平均不是求和。`nll_loss` 此前同样没有文档。
+
+### 测试
+
+- 新建 `optim/schedule_guard_wbtest.mbt`，2 条，测试 637 → 639。三处从未被触达的构造函数
+  校验（`StepLR` 的 `gamma`、`ExponentialLR` 的 `base` 与 `gamma`、`CosineAnnealingLR` 的
+  `t_max`）现在逐条断言「错误类型 + 消息原文」；既有的检查只看「是否抛错」，读不出是哪条
+  校验在拦。
+- `a gamma of one is accepted and leaves the rate alone`：`gamma = 1` 是消息里声明为合法的
+  上边界，断言 `StepLR` 与 `ExponentialLR` 都接受它且速率全程不变——防止将来把 `<=` 写成 `<`。
+
+### 覆盖率
+
+- 全仓 76.23%（6173/8098）→ **76.28%（6177/8098）**；仅库包 90.28%（6147/6809）→
+  **90.34%（6151/6809）**。
+
 ## [0.1.128]
 
 ### 修复
