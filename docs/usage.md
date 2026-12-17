@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.113`。模块名 `walkzzz/torch`。
+版本：`0.1.114`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.113
+moon add walkzzz/torch@0.1.114
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -306,6 +306,7 @@ println("val mse=\{run.val_mse()} r2=\{run.val_r2()} epochs=\{run.epochs_run()}"
 | `train_epoch_accum` | 一个 epoch，逻辑批大于单次前向能承载的量 | `AccumEpochReport`（比 `EpochReport` 多一个 `slices`） |
 | `fit_accum` | 同上，但整轮跑完并记曲线 | `History`（与 `fit` 同形） |
 | `fit_validated_accum` | 留出验证集判停，同时切片训练 | `ValidatedFitReport`（与 `fit_validated` 同一个报告） |
+| `fit_plateau_accum` | 损失停涨即降学习率，同时切片训练 | `PlateauFitReport`（与 `fit_plateau` 同一个报告） |
 
 ```
 let report = @train.train_epoch_accum(model, opt, inputs, labels, batch_size=64, micro_batch=8)

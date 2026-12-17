@@ -33,6 +33,8 @@ pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor,
 
 pub fn fit_plateau(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, base_rate~ : Double, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32, batch_size? : Int32, drop_last? : Bool, clip_norm? : Double, seed? : Int32) -> PlateauFitReport raise @core.TorchError
 
+pub fn fit_plateau_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, base_rate~ : Double, micro_batch~ : Int32, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32, batch_size? : Int32, drop_last? : Bool, clip_norm? : Double, seed? : Int32) -> PlateauFitReport raise @core.TorchError
+
 pub fn fit_regression(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
 
 pub fn fit_regression_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
