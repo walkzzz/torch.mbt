@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.120`。模块名 `walkzzz/torch`。
+版本：`0.1.121`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.120
+moon add walkzzz/torch@0.1.121
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -322,7 +322,7 @@ println("steps=\{report.batches()} forwards=\{report.slices()} loss=\{report.los
 等价性有个前提：层必须逐样本作用。`BatchNorm2d` 在训练模式下对「喂进来的那一批」求均值方差，
 切片后每片按自己的样本数归一，整批与切片的一步会差到 1e-4 以上（`train/accum_wbtest.mbt`
 就此断言）；把运行统计冻结（`set_training(false)`）后，同一模型的两条路径重新对齐到 1e-6。
-含归一化层的模型要在累积下训练，先冻结统计。
+含归一化层的模型要在累积下训练，先冻结统计。这条结论对序列侧同样成立，且不是「同类推理」而是逐位实测：`BatchNorm1d` 是 `BatchNorm2d` 的 `[N, C, 1, L]` 视图，把同一批 `[8, 3, 4]` 数值分别喂给两层、配同一份线性头，整批一步与两片一步的参数差**都是 4.86e-3**（逐位相同），损失差**都是 5.77e-2**；冻结统计后两条路径的差距**都是 0**。见 `examples/accum_norm1d.mbt` 的 `probe_sequence_norm_accumulation`。
 
 梯度裁剪与归一化层相反，站在「整批」这一侧：`train_epoch_accum` 在最后一片反传之后、走优化器
 之前裁剪一次，作用在即将施加的梯度上，`grad_norm` 报的是裁剪前的真实范数。若改成每片裁一次，

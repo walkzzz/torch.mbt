@@ -29,6 +29,8 @@ pub fn plateau_resume(epochs? : Int32, cut? : Int32) -> PlateauResumeReport rais
 
 pub fn probe_norm_accumulation(images? : Int32, channels? : Int32, size? : Int32, classes? : Int32) -> NormAccumRun raise @core.TorchError
 
+pub fn probe_sequence_norm_accumulation(images? : Int32, features? : Int32, length? : Int32, classes? : Int32) -> SequenceNormRun raise @core.TorchError
+
 pub fn quickstart() -> QuickstartReport raise @core.TorchError
 
 pub fn resume_training(steps? : Int32, resumed_at? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> ResumeReport raise @core.TorchError
@@ -337,6 +339,27 @@ pub fn SequenceClassifier::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @
 pub fn SequenceClassifier::name(Self) -> String
 pub fn SequenceClassifier::new(Int32, Int32, Int32, Int32, seed? : Int32) -> Self raise @core.TorchError
 pub fn SequenceClassifier::parameters(Self) -> Array[@tensor.Tensor]
+
+pub struct SequenceNormRun {
+  images : Int32
+  length : Int32
+  micro_batch : Int32
+  one_d_gap : Double
+  one_d_loss_gap : Double
+  one_d_frozen_gap : Double
+  two_d_gap : Double
+  two_d_loss_gap : Double
+  two_d_frozen_gap : Double
+}
+pub fn SequenceNormRun::images(Self) -> Int32
+pub fn SequenceNormRun::length(Self) -> Int32
+pub fn SequenceNormRun::micro_batch(Self) -> Int32
+pub fn SequenceNormRun::one_d_frozen_gap(Self) -> Double
+pub fn SequenceNormRun::one_d_gap(Self) -> Double
+pub fn SequenceNormRun::one_d_loss_gap(Self) -> Double
+pub fn SequenceNormRun::two_d_frozen_gap(Self) -> Double
+pub fn SequenceNormRun::two_d_gap(Self) -> Double
+pub fn SequenceNormRun::two_d_loss_gap(Self) -> Double
 
 pub struct TrainReport {
   initial_loss : Double
