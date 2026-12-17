@@ -14,7 +14,37 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.130]
+
+### 修复
+
+- 包根导出的 `VERSION` 常量**一直停在 `0.1.0`**，而 `moon.mod` 已经走到 `0.1.129`。
+  消费者运行时读到的版本号与实际发布的模块不是同一份，且原来的测试
+  `torch_wbtest.mbt` 里写的是 `assert_eq(version(), "0.1.0")` —— 测试与缺陷站在同一边，
+  所以它从未失败过。
+  - 常量改为与 `moon.mod` 一致。
+  - 测试改为**相对断言**：`version() == VERSION`，且 `VERSION` 是三段版本串。绝对值的
+    比对交给脚本（见下），避免每次发版都要改测试、也避免测试再次固化一个错误的值。
+  - `scripts/check_release_ready.mjs` 新增一处检查：`torch.mbt` 的 `pub const VERSION`
+    必须等于 `moon.mod` 的 `version`，否则 `ok=false` 并给出
+    `torch.mbt VERSION=x 与 moon.mod y 不一致`。这条检查已用「常量 0.1.130 / 模块 0.1.129」
+    的错配实测触发过一次，确认它在错的时候真的会拦。
+
+### 测试
+
+- `torch_wbtest.mbt` 3 条（原 1 条），测试 639 → 641。
+  - `the tolerance table answers for unknown dtypes`：未知 dtype 回退到 `f32` 容差而不是返回
+    空数组（调用方直接索引 `[0]` 会越界），并断言 `i32` 的容差恰为 0、`f16` 松于 `f32`。
+  - `the operator groups are the eight families the README advertises`：把八个族名逐字拼成
+    字符串比对，防止改名或漏族。
+
+### 覆盖率
+
+- 全仓 76.28%（6177/8098）→ **76.32%（6180/8098）**；仅库包 90.34%（6151/6809）→
+  **90.38%（6154/6809）**。`torch.mbt` 从 6/9 提升到 9/9。
+
 ## [0.1.129]
+
 
 ### 文档
 

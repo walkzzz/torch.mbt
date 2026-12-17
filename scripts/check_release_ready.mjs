@@ -156,6 +156,18 @@ async function main() {
   else if (!changelog.includes('## [' + mod.version + ']')) {
     problems.push('CHANGELOG.md 未记录当前版本 ' + mod.version);
   }
+  // 包根导出的 VERSION 常量是消费者唯一能在运行时读到的版本号；它曾经一路停在 0.1.0，
+  // 而 moon.mod 已经走到 0.1.12x，调用方拿到的版本与实际发布的模块不是同一份。
+  const rootModule = await read('torch.mbt').catch(() => '');
+  const exportedVersion = rootModule.match(/pub const VERSION\s*:\s*String\s*=\s*"(\d+\.\d+\.\d+)"/)?.[1];
+  if (!exportedVersion) {
+    problems.push('torch.mbt 缺少 pub const VERSION');
+  } else {
+    facts.exportedVersion = exportedVersion;
+    if (exportedVersion !== mod.version) {
+      problems.push(`torch.mbt VERSION=${exportedVersion} 与 moon.mod ${mod.version} 不一致`);
+    }
+  }
   const DOCS = ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md'];
   for (const rel of DOCS) {
     if (!(await exists(rel))) problems.push(`文档 ${rel} 缺失`);
