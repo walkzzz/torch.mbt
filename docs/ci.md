@@ -13,7 +13,7 @@
 quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布元数据
    ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
    ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
-   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 75.84% / 89.82%）
+   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 76.23% / 90.28%）
    └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
 ```
 
@@ -71,6 +71,19 @@ moon run --target native --release cmd/bench > bench-native.txt 2>&1
 node scripts/check_bench.mjs bench-wasm.txt
 moon run --target native cmd/memcheck
 ```
+
+### 覆盖率报告报 `conflicting trace metadata`
+
+改了某个源文件的行数之后，`_build` 里会同时留着新旧两份 trace，`moon coverage report`
+会以 `conflicting trace metadata for file id '...'` 退出、summary 为空（此时覆盖率门读到空
+文件会报「未找到 `Total:` 行」）。`moon coverage clean` **不足以**清掉它，要连构建目录一起清：
+
+```bash
+moon clean && moon coverage clean
+moon test --enable-coverage --target native
+```
+
+CI 上每次都是全新检出，不会遇到；只在本地连续改文件后重跑覆盖率时出现。
 
 ## 4. 发布流程
 

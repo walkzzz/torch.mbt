@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.128]
+
+### 修复
+
+- `tensor.cat` 只校验了秩，没有校验第 1 维之后各维是否一致，于是 `cat([[2, 2], [1, 3]])`
+  会返回一个形状合法、内容错误的 `[3, 2]` 张量：第二行被静默丢弃，第一行装的是错的列。
+  现在逐维比对，不一致时抛 `@core.ShapeMismatch("cat requires equal trailing dimensions")`。
+  这条路径此前没有任何测试，因此也从未被发现。
+
+### 测试
+
+- 新建 `tensor/shape_ops_wbtest.mbt`，7 条，测试 630 → 637。`unsqueeze`、`squeeze`、`cat`
+  三个形状编辑函数此前一条测试都没有。
+  - `unsqueeze inserts a unit axis wherever it is asked`：秩 2 上分别插到首、中、尾，得
+    `[1, 2, 3]` / `[2, 1, 3]` / `[2, 3, 1]`，并逐个元素回读确认缓冲区顺序未被重排（三者是同一
+    缓冲区的视图）。
+  - `unsqueeze rejects an axis past the new rank`：`unsqueeze(3)` → `unsqueeze dimension out of
+    range`。
+  - `squeeze drops every unit axis and keeps the rest`：`[1, 3, 1]` → `[3]`；无单位维的
+    `[2, 3]` 原样返回，而不是被折成标量。
+  - `cat joins along the first axis in argument order`：`[2, 2]` 与 `[1, 2]` 拼成 `[3, 2]`，
+    抽查跨边界的三处元素确认顺序。
+  - 三条拒绝测试：空列表 → `cat expects at least one tensor`；秩不同 → `cat requires equal
+    ranks`；尾维不同 → `cat requires equal trailing dimensions`（即上面的修复）。
+
+### 文档
+
+- `docs/ci.md` 新增「覆盖率报告报 `conflicting trace metadata`」小节：本地改文件行数后重跑
+  覆盖率，`moon coverage clean` 不足以清干净 `_build` 里的旧 trace，必须先 `moon clean`；
+  CI 全新检出不受影响。
+
+### 覆盖率
+
+- 全仓 75.84%（6139/8095）→ **76.23%（6173/8098）**；仅库包 89.82%（6113/6806）→
+  **90.28%（6147/6809）**。分母 +3 行来自 `cat` 的新增校验。
+
 ## [0.1.127]
 
 ### 测试

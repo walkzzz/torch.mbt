@@ -177,6 +177,17 @@ pub fn cat(tensors : Array[Tensor]) -> Tensor raise @core.TorchError {
     if t.rank() != first.rank() {
       raise @core.ShapeMismatch("cat requires equal ranks")
     }
+    // Only dimension 0 may differ. Checking the rank alone is not enough: the
+    // copy below walks each tensor's whole buffer, so a differing trailing
+    // dimension would either run off the end of the destination or leave a
+    // column of zeros behind while still returning a well-shaped tensor.
+    let mut d = 1
+    while d < first.rank() {
+      if t.shape[d] != first.shape[d] {
+        raise @core.ShapeMismatch("cat requires equal trailing dimensions")
+      }
+      d = d + 1
+    }
     total = total + t.shape[0]
   }
   let out_shape = first.shape.copy()
