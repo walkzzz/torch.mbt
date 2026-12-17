@@ -14,6 +14,33 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.126]
+
+### 测试
+
+- 新建 `ops/loss_wbtest.mbt`，10 条，测试 613 → 623。`nll_loss` 此前**一条测试都没有**：它是
+  公开 API、被分类头与 transformer 头直接调用，前向与梯度都无人看守；`cross_entropy` 的三个
+  拒绝分支同样未被覆盖。
+  - `nll loss averages the negative log probability of the target`：夹具取 `-ln 2` 与 `-ln 0.75`
+    两行，答案 `0.4904146265...` 可手算；断言的是闭式值而不是同一个函数再跑一遍。
+  - `nll loss puts minus one over batch on the target and zero elsewhere`：反传后梯度在目标类
+    为 `-1/n`、其余位置**恰为 0**；稠密梯度会立刻暴露 one-hot 被漏掉。
+  - `cross entropy survives logits large enough to overflow the naive form`：`[1000, 0]` 一行、
+    目标第 0 类，闭式损失为 0；朴素写法 `exp(1000)` 会溢出成 `Inf`/`NaN`，这里断言具体值与
+    梯度都为 0（softmax 已精确为 `[1, 0]`）。
+  - `cross entropy matches the log-sum-exp form on ordinary logits`：`[1, 2, 3]` → 损失
+    `0.4076059644443805`。
+  - `cross entropy gradient is the softmax minus the one-hot, over batch`：三个分量分别对
+    `0.09003057317` / `0.24472847105` / `-0.33475908259`。
+  - 六条拒绝测试断言「错误类型 + 消息原文」：`nll_loss expects [N, C] log-probabilities`、
+    `target class 2 outside [0, 2)`、`cross_entropy expects [N, C] logits`、
+    `cross_entropy expects one target per sample`、`target class 5 outside [0, 3)`。
+
+### 覆盖率
+
+- 全仓 75.58%（6118/8095）→ **75.79%（6135/8095）**；仅库包 89.51%（6092/6806）→
+  **89.76%（6109/6806）**。`ops/loss.mbt` 的未覆盖行从 13 行降到 3 行。
+
 ## [0.1.125]
 
 ### 测试
