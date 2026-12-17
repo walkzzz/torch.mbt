@@ -31,3 +31,17 @@ test "the regression probe repeats" {
   assert_true(a.frozen_loss_gap() == b.frozen_loss_gap())
   assert_true(a.micro_batch() == a.rows() / 2)
 }
+
+///|
+test "the regression view does not matter: 1-D and 2-D agree bit for bit" {
+  let run = probe_regression_norm_accumulation()
+  // Same values, same head, same seed, different view: [N, C, L] through
+  // BatchNorm1d against [N, C, 1, L] through BatchNorm2d. If the reshape or the
+  // delegation reordered anything, these four pairs would drift apart.
+  assert_true(run.live_gap() == run.image_live_gap())
+  assert_true(run.live_loss_gap() == run.image_live_loss_gap())
+  assert_true(run.frozen_gap() == run.image_frozen_gap())
+  assert_true(run.frozen_loss_gap() == run.image_frozen_loss_gap())
+  // And the shared number is a real penalty, not two zeros agreeing.
+  assert_true(run.image_live_gap() > 1.0e-3)
+}

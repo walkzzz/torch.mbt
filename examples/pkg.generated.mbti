@@ -281,9 +281,17 @@ pub struct RegressionNormRun {
   live_loss_gap : Double
   frozen_gap : Double
   frozen_loss_gap : Double
+  image_live_gap : Double
+  image_live_loss_gap : Double
+  image_frozen_gap : Double
+  image_frozen_loss_gap : Double
 }
 pub fn RegressionNormRun::frozen_gap(Self) -> Double
 pub fn RegressionNormRun::frozen_loss_gap(Self) -> Double
+pub fn RegressionNormRun::image_frozen_gap(Self) -> Double
+pub fn RegressionNormRun::image_frozen_loss_gap(Self) -> Double
+pub fn RegressionNormRun::image_live_gap(Self) -> Double
+pub fn RegressionNormRun::image_live_loss_gap(Self) -> Double
 pub fn RegressionNormRun::live_gap(Self) -> Double
 pub fn RegressionNormRun::live_loss_gap(Self) -> Double
 pub fn RegressionNormRun::micro_batch(Self) -> Int32

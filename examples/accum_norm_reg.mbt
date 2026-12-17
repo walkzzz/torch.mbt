@@ -23,6 +23,12 @@ pub struct RegressionNormRun {
   frozen_gap : Double
   /// Gap between the two reported MSE values with the statistics frozen.
   frozen_loss_gap : Double
+  /// The same two numbers for the 2-D layer on the same values, statistics live.
+  image_live_gap : Double
+  image_live_loss_gap : Double
+  /// And with the 2-D layer's statistics frozen.
+  image_frozen_gap : Double
+  image_frozen_loss_gap : Double
 }
 
 ///|
@@ -53,6 +59,31 @@ pub fn RegressionNormRun::frozen_gap(self : RegressionNormRun) -> Double {
 ///|
 pub fn RegressionNormRun::frozen_loss_gap(self : RegressionNormRun) -> Double {
   self.frozen_loss_gap
+}
+
+///|
+/// The parameter gap of the 2-D view, on the same values and the same seed.
+pub fn RegressionNormRun::image_live_gap(self : RegressionNormRun) -> Double {
+  self.image_live_gap
+}
+
+///|
+pub fn RegressionNormRun::image_live_loss_gap(
+  self : RegressionNormRun,
+) -> Double {
+  self.image_live_loss_gap
+}
+
+///|
+pub fn RegressionNormRun::image_frozen_gap(self : RegressionNormRun) -> Double {
+  self.image_frozen_gap
+}
+
+///|
+pub fn RegressionNormRun::image_frozen_loss_gap(
+  self : RegressionNormRun,
+) -> Double {
+  self.image_frozen_loss_gap
 }
 
 ///|
@@ -147,6 +178,25 @@ fn accum_reg_gap(
 }
 
 ///|
+/// The same head behind `BatchNorm2d`, for the `[N, C, 1, L]` view of the same
+/// values. Identical seeds and identical shapes after `Flatten`, so the only
+/// difference from `accum_reg_model` is which layer consumes the input.
+fn accum_reg_model_image(
+  features : Int32,
+  length : Int32,
+  training : Bool,
+) -> @nn.Sequential raise @core.TorchError {
+  let model = @nn.Sequential::new([
+    @nn.BatchNorm2d::new(features),
+    @nn.Flatten::new(),
+    @nn.Linear::new(features * length, 1, seed=3302),
+  ])
+  let as_module : &@nn.Module = model
+  as_module.set_training(training)
+  model
+}
+
+///|
 /// Live statistics against frozen, both in MSE units.
 pub fn probe_regression_norm_accumulation(
   rows~ : Int32 = 8,
@@ -155,6 +205,8 @@ pub fn probe_regression_norm_accumulation(
 ) -> RegressionNormRun raise @core.TorchError {
   let micro_batch = rows / 2
   let (inputs, targets) = accum_reg_data(rows, features, length)
+  // The same values seen as images of height one; nothing is copied or rescaled.
+  let as_images = inputs.reshape([rows, features, 1, length])
   let (live_gap, live_loss_gap) = accum_reg_gap(
     accum_reg_model(features, length, true),
     accum_reg_model(features, length, true),
@@ -171,5 +223,32 @@ pub fn probe_regression_norm_accumulation(
     rows,
     micro_batch,
   )
-  { rows, micro_batch, live_gap, live_loss_gap, frozen_gap, frozen_loss_gap, }
+  let (image_live_gap, image_live_loss_gap) = accum_reg_gap(
+    accum_reg_model_image(features, length, true),
+    accum_reg_model_image(features, length, true),
+    as_images,
+    targets,
+    rows,
+    micro_batch,
+  )
+  let (image_frozen_gap, image_frozen_loss_gap) = accum_reg_gap(
+    accum_reg_model_image(features, length, false),
+    accum_reg_model_image(features, length, false),
+    as_images,
+    targets,
+    rows,
+    micro_batch,
+  )
+  {
+    rows,
+    micro_batch,
+    live_gap,
+    live_loss_gap,
+    frozen_gap,
+    frozen_loss_gap,
+    image_live_gap,
+    image_live_loss_gap,
+    image_frozen_gap,
+    image_frozen_loss_gap,
+  }
 }

@@ -14,6 +14,30 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.123]
+
+### 变更
+
+- `examples/accum_norm_reg.mbt` 的 `probe_regression_norm_accumulation` 扩成两种视图：
+  除 `BatchNorm1d` 走 `[N, C, L]` 外，同一批数值再按 `[N, C, 1, L]` 走 `BatchNorm2d`，
+  两边同一个 `Flatten -> Linear`、同一个种子。`RegressionNormRun` 新增四个只读访问器
+  （`image_live_gap` / `image_live_loss_gap` / `image_frozen_gap` / `image_frozen_loss_gap`）。
+  - 四个数**与 1-D 路径逐位相同**：活跃参数差 1.098605990409851e-2、活跃 MSE 差
+    2.814343571662903e-2、冻结参数差 0、冻结 MSE 差 3.725290298461914e-9。
+  - 至此「归一化 × 切片」矩阵闭合：分类 2-D（4.86e-3 / 5.77e-2）、分类 1-D（同值）、
+    回归 1-D（1.10e-2 / 2.81e-2）、回归 2-D（同值）。两种损失、两种视图，结论只有一条。
+
+### 新增
+
+- `examples/accum_norm_reg_wbtest.mbt` 增一条
+  `the regression view does not matter: 1-D and 2-D agree bit for bit`：四个跨视图配对
+  **完全相等**，且共享值 `>1e-3`，避免「两个零相等」式假通过。
+
+### 说明
+
+- 测试 607 → **608**；覆盖率：全仓 75.39%（6103/8095）、仅库包 89.29%（6077/6806）。
+  门限不变（60 / 80）。
+
 ## [0.1.122]
 
 ### 新增
