@@ -36,6 +36,19 @@ pub fn AvgPool2d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.Torc
 pub fn AvgPool2d::new(Int32, stride? : Int32) -> Self raise @core.TorchError
 pub impl Module for AvgPool2d
 
+pub struct BatchNorm1d {
+  inner : BatchNorm2d
+  num_features : Int32
+}
+pub fn BatchNorm1d::affine(Self) -> Array[@tensor.Tensor]
+pub fn BatchNorm1d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn BatchNorm1d::is_training(Self) -> Bool
+pub fn BatchNorm1d::new(Int32, eps? : Double, momentum? : Double) -> Self raise @core.TorchError
+pub fn BatchNorm1d::num_features(Self) -> Int32
+pub fn BatchNorm1d::running_stats(Self) -> Array[@tensor.Tensor]
+pub fn BatchNorm1d::train(Self, Bool) -> Unit
+pub impl Module for BatchNorm1d
+
 pub struct BatchNorm2d {
   gamma : @tensor.Tensor
   beta : @tensor.Tensor

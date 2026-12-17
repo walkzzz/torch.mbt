@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.120]
+
+### 新增
+
+- `nn.BatchNorm1d`：接受 `[N, C]` 与 `[N, C, L]` 两种输入，内部把它们按
+  `[N, C, 1, L]`（秩 2 时 `L = 1`）交给 `BatchNorm2d`，再把输出形状还原。因此
+  统计量、running 状态、反向路径都只有一份实现，本层只增加形状往返。
+  - 归一化范围是每通道的 `N × L` 个值，与 PyTorch 的 `BatchNorm1d` 一致；秩 2
+    输入即「只看 batch 轴」的特例。
+  - 与直接调用 `BatchNorm2d`（喂 `[N, C, 1, L]`）逐元素相等，实测差 <1e-7。
+  - 拒绝两种形状错误，消息分别是
+    `BatchNorm1d expects [N, C] or [N, C, L], got [3]` 与
+    `BatchNorm1d expects C=3, got [2, 4]`。
+  - `affine()`（gamma/beta）、`running_stats()`（running mean/var）、
+    `num_features()`、`train(flag)`、`is_training()` 均可从外部检查；`Module`
+    实现暴露 `forward`/`parameters`（2 个）/`set_training`/`name`，running 统计
+    不进参数表。
+- `nn/batchnorm1d_wbtest.mbt`：7 条测试。除形状与接口外，另有一份独立的慢速
+  参考实现（按通道双趟求均值方差）逐元素比对；首批后 running 统计等于
+  `momentum × batch`（均值）与 `(1-momentum) + momentum × batch_var`（方差）；
+  eval 模式读 running 统计且不回写。
+
+### 说明
+
+- 测试 594 → **601**；覆盖率：全仓 74.98%（5976/7970）、仅库包 89.06%
+  （5950/6681，新增 24 行实现代码全部覆盖）。门限仍是 60 / 80。
+- `docs/usage.md` 的训练/推理切换一节补上 `BatchNorm1d` 的等价性说明；
+  `docs/acceptance.md` 第 4 项的模块清单同步。
+
 ## [0.1.119]
 
 ### 变更
