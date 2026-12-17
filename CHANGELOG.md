@@ -14,6 +14,48 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.119]
+
+### 变更
+
+- 新增 48 条拒绝性与边界测试，把库包覆盖率从 86.93% 推到 **89.05%**（5928/6657），
+  全仓 74.93%（5954/7946），测试总数 546 → **594**。全部断言落在具体的错误类型与
+  消息文本上，而不是只断言「抛了异常」：
+  - `core/dtype_wbtest.mbt`（6 条）：六种 dtype 的存储宽度与合计 21 字节、
+    `is_float` 的三真三假、名字往返、`cast_value` 的 f32 单精度回环、f16 十一有效位
+    与 bf16 八有效位的进位/退位、整数向零截断、bool 归一到 0/1。`core/dtype.mbt`
+    至此 45/45。
+  - `core/shape_wbtest.mbt`（8 条）：`numel` 的负维拒绝与消息、`contiguous_strides`
+    的空形状与零维、`broadcast_shape` 的右对齐规则与 `cannot broadcast shapes A and B`
+    消息、`unravel_index` 的三维行走、`reduce_grad_to_shape` 的等形状拷贝（并验证是
+    拷贝而非同一缓冲区）与三条归约轴。`core/shape.mbt` 至此 62/63。
+  - `core/device_wbtest.mbt`（4 条）：`to_str` 带序号、`is_host` 只对 CPU/WASM 为真、
+    三种 `Layout` 名字、六个错误变体各自前缀且互不相同。`core/device.mbt` 至此 23/23。
+  - `nn/conv_wbtest.mbt`（3 条）：无偏置卷积只有一个参数、`Conv2d(k=, s=, p=)` 的
+    几何字符串、训练标志在无状态层上是惰性的（前后输出 allclose）。`nn/conv.mbt`
+    至此 17/17。
+  - `nn/linear_wbtest.mbt`（3 条）：无偏置线性层、末维不匹配的
+    `Linear expects last dim 3, got [4, 5]`、前导维保持。
+  - `nn/pool_wbtest.mbt`（4 条）：`MaxPool2d`/`AvgPool2d` 的正核与非负步长拒绝、
+    零参数、`stride=0` 在名字里解析为核大小、4×4 → 2×2 与
+    「最大池化的总和不少于平均池化」这条排序事实。
+  - `tensor/format_wbtest.mbt`（10 条）：`describe` 的 `requires_grad` 尾缀、
+    `to_string` 的十六值截断与整数值无小数点、序列化往返、非数字 checksum 重算、
+    checksum 不符、缺字段（`dtype`/`checksum`）、非对象输入、五个字段各自的类型错误、
+    shape/data 的非数字条目、未知 dtype/device。
+  - `optim/stepper_wbtest.mbt`（4 条）：`Optimizer` trait 的 rate 读写对 SGD/Adam/
+    RMSprop 三者一致、经 trait 走一步真的移动参数（1.0 → 0.9 → 0.85）、无梯度时
+    步进是空操作。
+  - `nn/embedding_wbtest.mbt`（5 条）：零尺寸拒绝、`load_table` 按值拷贝且拒绝形状
+    不符（`Embedding table must be [4, 3], got [2, 3]`）、空索引拒绝、
+    `Embedding(5, 2)` 几何与单参数。
+
+### 说明
+
+- 覆盖率门槛不变（`--min=60` / `--min-lib=80`）。本版只是把「被测代码自己」的成绩
+  从 86.93% 抬到 89.05%，没有放宽任何门限。
+- 仍然是 native 口径；`cmd/` 那 1289 行照旧不参与，理由见 `docs/acceptance.md`。
+
 ## [0.1.118]
 
 ### 变更
