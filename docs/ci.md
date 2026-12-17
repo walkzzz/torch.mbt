@@ -13,7 +13,7 @@
 quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布元数据
    ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
    ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
-   ├── coverage      ubuntu, native    覆盖率门槛 60%（当前基线 73.16%）
+   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 73.16% / 86.93%）
    └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
 ```
 
@@ -47,7 +47,7 @@ macOS 只在 PR 与手动触发时进入矩阵。原因是 macOS runner 是这�
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | `*.mbti` 快照与源码不一致 |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `moon.mod` 字段不符 / LICENSE 首字节非 Apache / NOTICE 缺失 / README 安装命令版本不符 / 文档缺失 / 仓库含二进制素材 |
 | 测试 | `moon test --target all [--release]` | 任一用例失败（三 OS 各跑 debug 与 release） |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60` | 低于门槛或解析不到 `Total:` |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 低于门槛或解析不到 `Total:` |
 | 基准 | `scripts/check_bench.mjs bench-*.txt` | 出现 `failed` 条目、度量数 < 15、缺关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute） |
 | 内存 | `moon run --target native cmd/memcheck` | 进程非 0 退出 |
 
@@ -64,7 +64,7 @@ moon test --target all && moon test --target all --release
 
 moon test --enable-coverage --target native
 moon coverage report -f summary | tee coverage-summary.txt
-node scripts/check_coverage.mjs coverage-summary.txt --min=60
+node scripts/check_coverage.mjs coverage-summary.txt --min=60 --min-lib=80
 
 moon run --release cmd/bench > bench-wasm.txt 2>&1
 moon run --target native --release cmd/bench > bench-native.txt 2>&1
@@ -97,7 +97,7 @@ git tag v0.1.2 && git push origin main --tags
 | 脚本 | 用途 |
 | --- | --- |
 | `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验版本，`--self-test` 自检解析器 |
-| `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total` |
+| `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
 | `scripts/bump_version.mjs` | 版本号对齐 `moon.mod` 与 README 安装命令 |
 

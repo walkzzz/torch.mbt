@@ -133,7 +133,7 @@ jobs:
           moon coverage report -f summary | tee coverage-summary.txt
 
       - name: Enforce threshold
-        run: node scripts/check_coverage.mjs coverage-summary.txt --min=60
+        run: node scripts/check_coverage.mjs coverage-summary.txt --min=60 --min-lib=80
 
       - name: Step summary
         if: always()
