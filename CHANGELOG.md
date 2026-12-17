@@ -14,6 +14,29 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.135]
+
+### 测试
+
+- 新增 `ir/model_guard_wbtest.mbt`（5 项），补齐 `Model::new` 的校验分支。`ir/model.mbt`
+  的文档理由是「权重放错槽位会静默装载出一堆看似合理的垃圾」，但这些分支此前只被
+  「替换 JSON 后捕获任意异常」间接碰过，文案、以及槽位越界/负槽位这类情形没有断言。
+  - 槽位数与权重数不符（`model takes 1 weight slots but 2 weights`）、形状表条数与图输入数
+    不符（`model graph has 2 inputs, got 1 shapes`）。
+  - 槽位越界与**负槽位**都按原文报出（`weight slot -1 is not a graph input`），负值不会
+    绕回最后一个输入。
+  - 秩不符与维度不符分开报：`weight for slot 1 has rank 1, input shape is [2, 2]` /
+    `weight for slot 1 has shape [3, 2], input shape is [2, 2]`。
+  - `graph()` / `weights()` / `weight_count()` / `data_input_count()` 返回构造时的对象与
+    计数。
+  - 权重占槽位 1 时，`forward` 把数据填进升序的其余槽位：`[1,2,3,4] + w` 逐元素等于
+    `[11,22,33,44]`，而不是 `w + w`。
+
+### 变更
+
+- 测试 667 → 672（四个目标一致通过）；覆盖率 76.54% → **76.63%**（6207/8098），
+  仅库包 90.65% → **90.75%**（6181/6809）。
+
 ## [0.1.134]
 
 ### 修复

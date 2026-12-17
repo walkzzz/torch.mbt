@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 667/667 × native / wasm / wasm-gc / js
+moon test --target all            # 672/672 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -93,14 +93,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.134`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.135`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.134   # 消费者侧
+moon add walkzzz/torch@0.1.135   # 消费者侧
 ```
 
 发布流程与复核：
@@ -144,22 +144,22 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 667/667 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6200/8098 = 76.54%；**仅库包 6174/6809 = 90.65%**（`cmd/` 三个可执行程序合计 1289 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 672/672 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6207/8098 = 76.63%；**仅库包 6181/6809 = 90.75%**（`cmd/` 三个可执行程序合计 1289 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6174/6809 = **90.65%**。
+「测试负责的代码」的成绩：剔除后是 6181/6809 = **90.75%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.134` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.135` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
