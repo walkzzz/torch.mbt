@@ -14,6 +14,29 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.139] - 2026-12-17
+
+### Tests
+
+- 新增 `train/accum_guard_wbtest.mbt`（4 项），把 `train_epoch_accum` /
+  `train_epoch_mse_accum` / `fit_accum` 此前只有类型断言、没有文案断言的入口校验
+  逐条钉住，并首次覆盖 `fit_accum` 的学习率调度分支。
+  - 分类侧四条：`micro_batch must be positive, got 0`、
+    `micro_batch 8 exceeds batch_size 4`、
+    `train_epoch_accum expects [samples, ...] inputs`、
+    `train_epoch_accum has 10 inputs and 9 labels`。
+  - 回归侧四条独立文案：`train_epoch_mse_accum expects [samples, ...] inputs`、
+    `train_epoch_mse_accum has 10 inputs and 5 target rows`（按**行**计数，不是元素），
+    以及两条与分类侧同文的 slice 规则——两个孪生入口各自持有一份校验，任何一处
+    复制粘贴走样只会在这里暴露。
+  - `fit_accum epochs must be non-negative, got -1`；`epochs=0` 合法，且不改写传入的
+    `history`（原曲线长度与首项损失逐字保持）。
+  - `StepLR(base=0.4, step_size=1, gamma=0.5)` 驱动两个 epoch 后优化器停留
+    在 `rate_at(1)=0.2`，说明调度按 epoch 序号逐轮生效。
+- 测试总数 687 → 691（native / wasm / wasm-gc / js 四目标全通过）。
+- 覆盖率：全仓 6233/8100 = 76.95% → **6243/8100 = 77.07%**；
+  仅库包 6207/6811 = 91.13% → **6217/6811 = 91.28%**。
+
 ## [0.1.138]
 
 ### 测试

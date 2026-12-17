@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.138`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 687/687 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.139`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 691/691 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.138`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.139`）：
 
 ```
-moon add walkzzz/torch@0.1.138
+moon add walkzzz/torch@0.1.139
 ```
 
 
@@ -155,7 +155,7 @@ pub(open) trait Backend {
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs` |
 | `test` / `test-release` | ubuntu / macOS / Windows 三 OS × debug、release，`moon test --target all` |
 | `consumer` | 发布后在空模块里按注册表版本装一次并跑通最小程序（`6` / `1`），验证「别人装得上、算得对」 |
-| `coverage` | native 覆盖率双门：全仓 60% + 仅库包 80%（当前 76.95% = 6233/8100，库包 **91.13%** = 6207/6811；`cmd/` 三个可执行程序不参与，理由见 [docs/acceptance.md](docs/acceptance.md)） |
+| `coverage` | native 覆盖率双门：全仓 60% + 仅库包 80%（当前 77.07% = 6243/8100，库包 **91.28%** = 6217/6811；`cmd/` 三个可执行程序不参与，理由见 [docs/acceptance.md](docs/acceptance.md)） |
 | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + native 内存探针 |
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
@@ -166,8 +166,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 687/687（native）
-moon test --target all     # 687/687 × native / wasm / wasm-gc / js
+moon test                  # 691/691（native）
+moon test --target all     # 691/691 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
