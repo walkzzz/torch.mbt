@@ -117,3 +117,133 @@ test "activation layers are stateless and ignore training mode" {
   assert_eq(silu.forward(x).flatten().get1(0), s_train)
   assert_eq(leaky.forward(x).flatten().get1(0), l_train)
 }
+
+///|
+/// The three oldest activations had no nn-level test at all: the kernels were
+/// exercised through `@ops` directly, so nothing checked that the wrapper hands
+/// the tensor over untouched.  Delegation has to be bit-exact — a wrapper that
+/// round-tripped through `Double` would still pass under a tolerance while
+/// breaking the f32 storage contract.
+test "relu, sigmoid and tanh hand the tensor over untouched" {
+  let x = @tensor.randn([4, 3], seed=44)
+  let relu_layer : &Module = ReLU::new()
+  let sigmoid_layer : &Module = Sigmoid::new()
+  let tanh_layer : &Module = Tanh::new()
+  let got_relu = relu_layer.forward(x).flatten()
+  let want_relu = @ops.relu(x).flatten()
+  let got_sigmoid = sigmoid_layer.forward(x).flatten()
+  let want_sigmoid = @ops.sigmoid(x).flatten()
+  let got_tanh = tanh_layer.forward(x).flatten()
+  let want_tanh = @ops.tanh(x).flatten()
+  for i in 0..<x.numel() {
+    assert_eq(got_relu.get1(i), want_relu.get1(i))
+    assert_eq(got_sigmoid.get1(i), want_sigmoid.get1(i))
+    assert_eq(got_tanh.get1(i), want_tanh.get1(i))
+  }
+  assert_eq(relu_layer.name(), "ReLU")
+  assert_eq(sigmoid_layer.name(), "Sigmoid")
+  assert_eq(tanh_layer.name(), "Tanh")
+  assert_eq(relu_layer.parameters().length(), 0)
+  assert_eq(sigmoid_layer.parameters().length(), 0)
+  assert_eq(tanh_layer.parameters().length(), 0)
+}
+
+///|
+fn sum_abs(data : Array[Double]) -> Double {
+  let mut total = 0.0
+  for v in data {
+    total = total + v.abs()
+  }
+  total
+}
+
+///|
+/// A softmax layer whose `dim` never reached the kernel would still sum to one
+/// along the last axis of a square input, so the test uses a rectangular one and
+/// sums both ways.
+test "the softmax layer reduces along the dimension it was built with" {
+  let x = @tensor.Tensor::from_data([-1.0, 0.0, 1.0, 2.0, 0.0, -2.0], [2, 3])
+  let by_row : &Module = SoftmaxLayer::new(dim=1)
+  let by_col : &Module = SoftmaxLayer::new(dim=0)
+  let rows = by_row.forward(x)
+  let cols = by_col.forward(x)
+  let mut row0 = 0.0
+  let mut row1 = 0.0
+  let mut col0 = 0.0
+  let mut col1 = 0.0
+  let mut col2 = 0.0
+  for j in 0..<3 {
+    row0 = row0 + rows.get2(0, j)
+    row1 = row1 + rows.get2(1, j)
+  }
+  for i in 0..<2 {
+    col0 = col0 + cols.get2(i, 0)
+    col1 = col1 + cols.get2(i, 1)
+    col2 = col2 + cols.get2(i, 2)
+  }
+  assert_true(near(row0, 1.0))
+  assert_true(near(row1, 1.0))
+  assert_true(near(col0, 1.0))
+  assert_true(near(col1, 1.0))
+  assert_true(near(col2, 1.0))
+  let last : &Module = SoftmaxLayer::new()
+  let explicit : &Module = SoftmaxLayer::new(dim=1)
+  let got_last = last.forward(x).flatten()
+  let got_explicit = explicit.forward(x).flatten()
+  for i in 0..<x.numel() {
+    assert_eq(got_last.get1(i), got_explicit.get1(i))
+  }
+}
+
+///|
+test "the softmax layer name carries the dimension" {
+  let default_dim : &Module = SoftmaxLayer::new()
+  let first_dim : &Module = SoftmaxLayer::new(dim=0)
+  let last_dim : &Module = SoftmaxLayer::new(dim=1)
+  assert_eq(default_dim.name(), "Softmax(dim=-1)")
+  assert_eq(first_dim.name(), "Softmax(dim=0)")
+  assert_eq(last_dim.parameters().length(), 0)
+}
+
+///|
+/// `start_dim` is the only state a flatten has, so it is the only thing that can
+/// be wrong: the default folds everything after the batch axis, and an explicit
+/// value has to stop folding earlier.
+test "flatten starts folding where it is told" {
+  let x = @tensor.randn([2, 3, 4, 5], seed=45)
+  let all : &Module = Flatten::new()
+  let tail : &Module = Flatten::new(start_dim=2)
+  let shape_all = all.forward(x).shape
+  let shape_tail = tail.forward(x).shape
+  assert_eq(shape_all.length(), 2)
+  assert_eq(shape_all[0], 2)
+  assert_eq(shape_all[1], 60)
+  assert_eq(shape_tail.length(), 3)
+  assert_eq(shape_tail[0], 2)
+  assert_eq(shape_tail[1], 3)
+  assert_eq(shape_tail[2], 20)
+  assert_eq(all.name(), "Flatten")
+  assert_eq(all.parameters().length(), 0)
+}
+
+///|
+/// The wrappers sit on the autograd path, not beside it: a sigmoid stack has to
+/// receive non-zero gradients through the wrapper, otherwise the delegation
+/// would be lossy in a way no forward-only test can see.
+test "a sigmoid stack differentiates through the wrapper" {
+  let l1 = Linear::new(3, 4, seed=46)
+  let l2 = Linear::new(4, 1, seed=47)
+  let x = @tensor.randn([4, 3], seed=48)
+  let hidden = @ops.sigmoid(l1.apply(x))
+  let out = l2.apply(hidden)
+  let loss = @ops.mse_loss(out.flatten(), @tensor.ones([4]))
+  loss.backward()
+  match l1.weight().grad {
+    None => fail("no gradient reached the first layer")
+    Some(g) => assert_true(sum_abs(g) > 0.0)
+  }
+  match l2.weight().grad {
+    None => fail("no gradient reached the second layer")
+    Some(g) => assert_true(sum_abs(g) > 0.0)
+  }
+}

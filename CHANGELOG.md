@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.125]
+
+### 测试
+
+- `nn/activation_wbtest.mbt` 补 5 条，测试 608 → 613。此前 `ReLU`、`Sigmoid`、`Tanh`、
+  `SoftmaxLayer`、`Flatten` 五个包装层在 nn 包里一条测试都没有：核只经 `@ops` 被测过，没人
+  检查包装层是否把张量原样交出去。
+  - `relu, sigmoid and tanh hand the tensor over untouched`：三个包装层的 forward 与
+    `@ops.relu` / `@ops.sigmoid` / `@ops.tanh` **逐位相等**（不是同量级），并要求 `name()` 精确
+    与 `parameters()` 为空。经 `Double` 中转的实现能过容差比较，却会破坏 f32 存储契约。
+  - `the softmax layer reduces along the dimension it was built with`：用 `[2, 3]` 矩形输入，
+    `dim=1` 逐行和为 1、`dim=0` 逐列和为 1；`dim=-1`（默认）与 `dim=1` 逐位相等。方阵输入下
+    `dim` 根本没传到核里也会「和为 1」，所以必须用矩形。
+  - `the softmax layer name carries the dimension`：`Softmax(dim=-1)` / `Softmax(dim=0)`。
+  - `flatten starts folding where it is told`：`[2, 3, 4, 5]` 默认折成 `2x60`、`start_dim=2`
+    折成 `2x3x20`，`name()` 为 `Flatten`、零参数。
+  - `a sigmoid stack differentiates through the wrapper`：`Linear → sigmoid → Linear` 经
+    `mse_loss` 反传后两层权重的梯度摘要都非零，证明包装层在自动微分路径上而非旁边。
+
+### 覆盖率
+
+- 全仓 75.39%（6103/8095）→ **75.58%（6118/8095）**；仅库包 89.29%（6077/6806）→
+  **89.51%（6092/6806）**。`nn/activation.mbt` 的 `Sigmoid::new`、`Tanh::new`、
+  `SoftmaxLayer::new` 三个构造器由此纳入覆盖。
+
 ## [0.1.124]
 
 ### 变更
