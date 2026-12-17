@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 538/538 × native / wasm / wasm-gc / js
+moon test --target all            # 541/541 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -93,14 +93,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.114`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.115`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.114   # 消费者侧
+moon add walkzzz/torch@0.1.115   # 消费者侧
 ```
 
 发布流程与复核：
@@ -144,11 +144,11 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 538/538 × 4 目标 × debug/release |
-| 覆盖率 | `node scripts/check_coverage.mjs coverage-summary.txt --min=60` | 5763/7893 = 73.01%，`ok=true` |
+| 测试 | `moon test --target all [--release]` | 541/541 × 4 目标 × debug/release |
+| 覆盖率 | `node scripts/check_coverage.mjs coverage-summary.txt --min=60` | 5791/7926 = 73.06%，`ok=true` |
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.114` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.115` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。

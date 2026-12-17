@@ -14,6 +14,26 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.115]
+
+### 新增
+
+- `train/fit_early_accum.mbt`：`fit_early_accum`，早停 + 切片训练。判停读训练损失、快照在
+  轮间隙取，都发生在轮粒度上，所以切片只改变「一轮怎么算」，不改变停止器看到的东西。
+  返回同一个 `EarlyFitReport`，调用点只多一个 `micro_batch~`。
+- 三条测试：`early stopping fires at the same epoch however the batch was cut`
+  逐项对比整批与切片的停轮、是否停、最优轮、最优损失、是否回滚、整条曲线，并断言参数差为 0；
+  `a sliced run still stops itself` 用 1e-8 的速率把「不再改进」做成确定事件，断言确实提前
+  停下（`epochs_run < 30`）且快照被写回；`restore_best can be turned off under slicing`
+  断言 `restore_best=false` 时不做回滚——标志在切片驱动里也要名副其实。
+
+### 说明
+
+- 至此每个驱动都有累积形态：`train_epoch_accum`、`fit_accum`、`fit_early_accum`、
+  `fit_plateau_accum`、`fit_validated_accum`、`train_epoch_mse_accum`、`fit_regression_accum`。
+
+测试 538 -> 541，覆盖率 73.06%（5791/7926）。
+
 ## [0.1.114]
 
 ### 新增
