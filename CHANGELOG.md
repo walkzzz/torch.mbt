@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.127]
+
+### 测试
+
+- 新建 `tensor/reshape_wbtest.mbt`，7 条，测试 623 → 630。`reshape` 的 `-1` 推断有四条失败
+  路径，此前全部未覆盖：推断只经训练循环需要的那条 happy path 走过。
+  - `reshape infers the missing dimension from the element count`：`[2, 3]` 的 6 个元素分别
+    按 `[-1, 2]` → `[3, 2]`、`[2, -1]` → `[2, 3]` 推断，并抽查首尾元素确认缓冲区的排布没被
+    重排。
+  - 四条拒绝测试断言「错误类型 + 消息原文」：两个 `-1` → `only one dimension can be
+    inferred`；`[-1, 4]` → `cannot infer shape [-1, 4]`；`[0, -1]` → `cannot infer shape
+    [0, -1]`（零维要先于取余判断，否则是除零而不是拒绝）；`[4]` → `cannot reshape [2, 3]
+    into [4]`。
+  - `flatten rejects a start axis past the last one`：秩 2 上 `flatten_from(2)` → `flatten
+    start out of range`。
+  - `a reshape passes the gradient straight through`：`x` 为 `requires_grad`，`reshape` 后
+    直接 `backward()`，`x` 的梯度是六个 `1.0`。若视图退化成拷贝，梯度会静默停在 `reshape`，
+    下游模型看起来「训练不动」却不报错。
+
+### 覆盖率
+
+- 全仓 75.79%（6135/8095）→ **75.84%（6139/8095）**；仅库包 89.76%（6109/6806）→
+  **89.82%（6113/6806）**。`tensor/view.mbt` 的四个推断失败分支与 `flatten_from` 越界分支
+  纳入覆盖。
+
 ## [0.1.126]
 
 ### 测试
