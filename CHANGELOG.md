@@ -14,6 +14,27 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.136]
+
+### 测试
+
+- 新增 `ir/model_parse_wbtest.mbt`（3 项），覆盖 `model_from_json_string` 的信封解析。
+  这些分支此前完全未执行：读到的坏文档一律只会变成「某个错误」，说不出缺的是 `format`、
+  `graph` 还是 `weights`。
+  - 截断的 json（`invalid model json:` 前缀）、非对象（`model document must be a json
+    object`）、无 `format` / `format` 不是字符串、外来 `format`
+    （`model format mtorch-model/0 is not mtorch-model/1`）。
+  - 缺 `graph`（`model document has no graph`）与有图无 `weights` 数组
+    （`model document has no weights array`）——后者按真实 bundle 去掉该键构造。
+  - 权重条目不是对象、缺 `slot`、缺 `tensor` 三条各自的原文。
+
+### 变更
+
+- 测试 672 → 675（四个目标一致通过）；覆盖率 76.63% → **76.73%**（6215/8098），
+  仅库包 90.75% → **90.87%**（6189/6809）。`ir/model.mbt` 余下 4 行位于
+  「图文档里的 input 形状不是数组/非数字」处，`graph_from_json` 会先一步拒绝这类文档，
+  该分支在正常调用路径上不可达，如实保留。
+
 ## [0.1.135]
 
 ### 测试
