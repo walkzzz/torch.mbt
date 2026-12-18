@@ -14,6 +14,48 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.181] - 2026-12-18
+
+### Added
+
+- `train/training_doc_sprint33_wbtest.mbt`: the resume document, read from the
+  outside in. A payload glues a parameter checkpoint, an optimizer state and a
+  schedule position into one JSON object, and two properties of that object are
+  invisible from the signature of `load`.
+
+  The first is that `peek` answers "which step, which rate" without building a
+  model. Waiting to restore before asking means constructing the module -- dropout
+  seeds, device placement -- just to read two integers, and it means the
+  negative-counter checks fire after the weights were already overwritten. The
+  test drives each refusal through the public entry point: not an object, no
+  `format` tag, the wrong tag, a missing tensor list, a missing `step` (as a
+  missing field and as a string), a missing `optimizer` string, and then the three
+  impossible counters `-3` steps, `-2` epochs and `lr=0`.
+
+  The second is that the nesting is real. `optimizer_state()` hands back the inner
+  `mtorch-optimizer/1` document, and a fresh `SGD` can consume it directly --
+  `load_state_json` restores `steps` to the recorded `1` without going through
+  `load`. If the nesting lost a byte, the combined restore would still pass its
+  own checks while the moments came back empty.
+
+- The optional sections are checked in both directions: a document without them
+  raises `training state has no history section` / `has no plateau section`
+  rather than handing back an empty curve, and a document carrying both reads the
+  curve back row for row (`0.7/0.5`, `0.4/0.8`) while `load_plateau` writes the
+  schedule into the object the caller already holds.
+
+- `docs/limits.md`: the write-side embedding guards in `save` (`cannot embed
+  history` / `cannot embed plateau state`) and the missing-tensor branch of
+  `_checkpoint_of` are unreachable by construction -- the writers only produce
+  valid JSON, and `load` calls `peek` first. Recorded with the test as evidence
+  instead of being left as unexplained uncovered lines.
+
+### Changed
+
+- `train/training_state.mbt` line coverage 108/121 → 118/121. Repository
+  coverage 79.14% → 79.28% (6576/8295); library-only 94.32% → 94.47%
+  (6531/6913).
+
 ## [0.1.180] - 2026-12-18
 
 ### Added

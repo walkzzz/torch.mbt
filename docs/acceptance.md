@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 882/882 × native / wasm / wasm-gc / js
+moon test --target all            # 889/889 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 882/882 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6565/8295 = 79.14%；**仅库包 6520/6913 = 94.32%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 889/889 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6576/8295 = 79.28%；**仅库包 6531/6913 = 94.47%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6520/6913 = **94.32%**。
+「测试负责的代码」的成绩：剔除后是 6531/6913 = **94.47%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -752,7 +752,32 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 `optim/state.mbt` 行覆盖 205/210 → 210/210（满覆盖）；`optim/plateau_state.mbt` 71/72。
 
-## 37. 本期明确不做（不属本切片）
+## 37. 续训文档：先读元数据，再动权重
+
+续训文档把参数检查点、优化器状态与调度位置装进同一个 payload。`load` 的签名看不出两件事，
+本轮把它们分开验证（`train/training_doc_sprint33_wbtest.mbt`，6 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 文档形态 | `[]` → `training state must be a json object`；`{}` → `has no format tag`；`mtorch-training/9` → `format … is not mtorch-training/1` |
+| 字段缺失 | 无 `tensors` → `has no tensor list`；无 `step` → `has no numeric field step`（`"4"` 字符串同句）；无 `optimizer` → `has no string field optimizer` |
+| 不可能的计数 | `-3` 步 → `InvalidArgument: training state records -3 steps`；`-2` 轮 → `records -2 epochs`；`lr=0` → `records lr=0`；合法文档读回 `7 / 3 / 0.02` |
+| 写入侧 | `epoch=-1` → `training epoch must not be negative`（先于序列化，权重未被触碰）；`epoch=0` 是合法首存 |
+| 嵌套是真的 | `peek(...).optimizer_state()` 直接喂给一个**新建**的 `SGD::load_state_json()`，`steps` 恢复为 `1`——内层就是优化器自己的 `mtorch-optimizer/1` 文档，不是再包一层 |
+| 可选段 | 无线条 / 无调度段分别给 `has no history section` / `has no plateau section`（不是返回空对象）；两段同时写入后 `load_history` 读回 `0.7/0.5`、`0.4/0.8`，`load_plateau` 写进调用者持有的那个对象 |
+
+两条设计要点：
+
+- **`peek` 不建模型**。回答「这是第几步、当时学习率多少」不该需要 `Dropout` 种子与设备放置；
+  更要紧的是，若等到 `load` 才检查负数，权重已经被覆盖，错误发生在写入之后。
+- **可选段缺失是错误而非默认值**。调用者既然要求恢复调度，就是想让这个对象继续驱动后续
+  epoch；悄悄跳过会让它按手里的旧速率接着跑，而日志看起来毫无异常。
+
+`train/training_state.mbt` 行覆盖 108/121 → 118/121，剩余三行是写入侧的嵌入守卫
+（`save` 的两条 `cannot embed …`、`_checkpoint_of` 的缺列表分支），源码上不可达，已记入
+[limits.md](limits.md)。
+
+## 38. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

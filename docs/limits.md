@@ -35,6 +35,7 @@
 | 归一化的两条路径 | 训练态折叠批统计进 running buffers（`momentum` 加权），推理态只读 buffers；`rv=0` 时靠 `eps` 得到 `0` 而非 `NaN`；`LayerNorm` 常值行归零 | `nn/norm_eval_sprint14_wbtest.mbt` |
 | 调度组合 | 组合是**乘积**不是替换：warmup `0.36` × plateau `0.5` = `0.18`，替换会给 `0.36` | `optim/schedule_combos_sprint6_wbtest.mbt` |
 | `ReduceLROnPlateau` | `patience=1`、40 个恒定 metric 时 `reductions=19`，终值 `0.5^19 = 1.9073486328125e-6`；metric 每轮改善则 `reductions=0` | `optim/schedule_combos_sprint6_wbtest.mbt` |
+| 训练文档写入侧的嵌入守卫 | `save` 里「曲线 / 调度器嵌入失败」两条 `IoError` 不可达：`History::to_json_string()` 与 `ReduceLROnPlateau::state_json()` 只产出合法 JSON，解析必然成功；`_checkpoint_of` 的「缺 tensor 列表」同理，`load` 先经 `peek` 拦住 | `train/training_doc_sprint33_wbtest.mbt` |
 
 ## 4. 部署与后端
 
