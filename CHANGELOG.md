@@ -14,6 +14,45 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.177] - 2026-12-18
+
+### Added
+
+- `ir/op_spelling_sprint29_wbtest.mbt`: the operator spelling table, and the
+  fact that it is one table. A graph document names its operators as strings,
+  so `OpKind::to_str` and `OpKind::parse` are two halves of one contract:
+  whatever the writer emits, a reader must accept, and it must come back as the
+  same operator. Nothing in the type system connects them -- add a variant,
+  forget the `parse` arm, and the writer keeps producing documents the reader
+  rejects, which only shows up on a file that went through disk.
+
+  All forty variants round-trip, and the length is asserted so a variant added
+  later has to be added to the test. The four spellings that are not the
+  variant name in snake case get their own test, since they are what a second
+  table would get wrong: `reduce_mean` for `DimMean`, `reduce_sum_dim` for
+  `DimSum`, `scaled_dot_product_attention` for `Sdpa`, `topk_indices` for
+  `TopKIndex`. Two more check that no spelling is shared (a duplicate would
+  make the document ambiguous) and that a spelling is lowercase, digits and
+  underscores, with no leading or trailing underscore.
+
+  The last one proves the reader actually uses that table: a document whose
+  node says `"op": "warp"` fails with `InvalidArgument: unknown op warp`, not
+  `IoError` -- the document parsed, its content did not -- while the same
+  document with `relu` loads. `OpKind::parse` had no test at all before this
+  file, and the whole function was uncovered.
+
+### Changed
+
+- `ir/serialize.mbt` line coverage 138/166 -> 166/166, so the file is now fully
+  covered. Repository coverage 6513/8294 = 78.53% -> 6541/8294 = 78.86%,
+  library 6468/6912 = 93.58% -> 6496/6912 = 93.98%. Tests 859 -> 865.
+
+### Docs
+
+- `docs/acceptance.md` gains section 33 (the spelling table); "not in this
+  slice" moves to 34.
+- `docs/roadmap.md`: Phase 4 gains S29.
+
 ## [0.1.176] - 2026-12-18
 
 ### Added
