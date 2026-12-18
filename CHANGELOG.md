@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.154] - 2026-12-18
+
+### Added
+
+- `optim/schedule_combos_sprint6_wbtest.mbt`: sprint S6, treating a schedule as
+  a `epoch -> rate` function and checking 40 epochs of it against a hand table.
+  `StepLR(0.4, step_size=10, gamma=0.5)` walks `0.4 / 0.2 / 0.1 / 0.05` with
+  `lr(10) == lr(9) / 2` exactly, not approximately. `WarmupCosineLR(0.3,
+  warmup=5, t_max=40)` ramps `0.06, 0.12, 0.18, 0.24, 0.3`, hands over with
+  `lr(5) == lr(4)` so the rate does not spike at the join, crosses 0.15 between
+  epoch 22 and 23 (the decay half-way point is 22.5, not 25), reaches exactly
+  `0.0` at `t_max`, and matches the closed form `0.3*(1+cos(3*pi/7))/2` at epoch
+  20 to `1e-15`. Multiplying a warmup into a `StepLR` scales the decades without
+  moving their boundaries. `ReduceLROnPlateau(1.0, factor=0.5, patience=1)` over
+  forty flat metrics makes 19 reductions, ends at `0.5^19 = 1.9073486328125e-6`,
+  and every single change is either flat or exactly one factor down.
+
+- The last test pins the composition order: warmup `0.36` times plateau `0.5` is
+  `0.18`, while "warmup replaces plateau" gives `0.36`. The two differ by exactly
+  a factor of two, and only inside the warmup window, which is why a replacement
+  bug can survive a short smoke test.
+
+### Changed
+
+- Tests 754 -> 759; coverage unchanged at 6303/8114 = 77.68% (library
+  6277/6825 = 91.97%), since the sprint adds assertions rather than new library
+  branches.
+
+### Docs
+
+- `docs/roadmap.md`: Phase 2 is complete with S6, and the S1-S5 rows now carry
+  the versions they actually shipped in (`0.1.148`, `0.1.150`, `0.1.151`,
+  `0.1.152`, `0.1.153`) instead of all pointing at the latest tag; S7 and S8
+  move to `0.1.155` and `0.1.156`.
+
 ## [0.1.153] - 2026-12-18
 
 ### Added

@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 754/754 × native / wasm / wasm-gc / js
+moon test --target all            # 759/759 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.153`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.154`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.153   # 消费者侧
+moon add walkzzz/torch@0.1.154   # 消费者侧
 ```
 
 发布流程与复核：
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 754/754 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 759/759 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6303/8114 = 77.68%；**仅库包 6277/6825 = 91.97%**（`cmd/` 三个可执行程序合计 1289 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -160,7 +160,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.153` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.154` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -174,7 +174,7 @@ coverage、bench。macOS 只在 PR 与手动触发时进矩阵——`macos-lates
 触发提供，`push` 提供的是两 OS 的快速结论。实际样本：`v0.1.141` 的 CI（run `50192919842`）
 7/7 成功，`v0.1.140` 在同一批次上因 `pkg.generated.mbti` 版本漂移失败，已在 `v0.1.141` 修正
 并前移到本地门禁（`check_release_ready.mjs` 的 `mbtiVersion` 字段）；最近一次是 `v0.1.153`
-（CI run `50209581544`、Release run `50209591617`，注册表 `0.1.153` 构建成功）。
+（CI run `50243076176`、Release run `50243076928`，注册表 `0.1.153` 构建成功）。
 
 发布链路：`bump_version.mjs` 改版本 → 提交 → 打 `v*` tag → `release.yml` 校验 tag 与 `moon.mod` 一致、
 跑完整测试、生成 GitHub Release（附 wasm/native 基准与内存快照）、按需 `moon publish`
@@ -222,7 +222,25 @@ CPU reference 与 WASM 推理、MLP 784-128-10 与小 CNN 示例、跨后端一�
 
 证据：`train/slice_equivalence_sprint5_wbtest.mbt`（5 条，四目标全绿）。
 
-## 9. 本期明确不做（不属本切片）
+## 10. 调度组合的逐项核对表
+
+学习率调度是纯函数 `epoch -> rate`，因此「曲线看起来对」不算证据，逐项数字才算。下表是
+`optim/schedule_combos_sprint6_wbtest.mbt`（5 条，四目标全绿）实际断言的数（实测，0.1.154）：
+
+| 调度 | 输入 | 断言 | 校验点 |
+|---|---|---|---|
+| `StepLR` | `base=0.4, step_size=10, gamma=0.5` | `0.4 / 0.2 / 0.1 / 0.05` 四段 | 边界 `lr(10) == lr(9) / 2`（精确半），段内恒定 |
+| `WarmupCosineLR` | `base=0.3, warmup=5, t_max=40` | 爬升 `0.06 / 0.12 / 0.18 / 0.24 / 0.3` | 交接 `lr(5) == lr(4)`，无跳变 |
+| `WarmupCosineLR` | 同上 | 半程落在 `22.5` | 22 高于 `0.15`、23 低于；epoch 20 对齐闭式 `0.3*(1+cos(3π/7))/2`（`1e-15`） |
+| `WarmupCosineLR` | 同上 | `lr(40) == lr(60) == 0.0` | 峰后单调不增，`t_max` 起精确落底 |
+| warmup × `StepLR` | `warmup=5` 乘在 `0.4` 上 | `0.08/0.16/0.24/0.32/0.4`，之后 `0.2/0.1/0.05` | 只缩放台阶，不动边界（`at(10) == at(9) / 2`） |
+| `ReduceLROnPlateau` | `base=1.0, factor=0.5, patience=1`，40 个恒定 metric | `reductions=19`，`rates[39] = 0.5^19 = 1.9073486328125e-6` | 每次变化必为「持平或恰好一半」；metric 每轮改善时 `reductions=0` |
+| warmup + plateau 组合顺序 | warmup 的 `0.36` × plateau 的 `0.5` | 乘积 `0.18` vs 替换 `0.36` | 差整 2 倍，且只在 warmup 窗口内可见 |
+
+最后一行是这一节的结论：**组合是乘积，不是替换**。若实现让 warmup 覆盖 plateau 的衰减，短程 smoke
+测试仍会通过（warmup 结束后两者重合），只有把窗口内的中间值逐项写死才能暴露它。
+
+## 11. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
