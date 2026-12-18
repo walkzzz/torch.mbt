@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.176] - 2026-12-18
+
+### Added
+
+- `train/accum_resume_sprint28_wbtest.mbt`: resuming a sliced run, and the two
+  conversions around it. `fit_accum` takes the learning-rate index and the row
+  number from the curve it is appending to, not from a counter of its own --
+  that is what makes a run resumable, and nothing in the signature says so,
+  since `history?` and `schedule?` are both optional. A driver that reset the
+  counter would draw a plausible curve until someone compared it with the
+  unsliced run.
+
+  The test uses `StepLR(0.1, step_size=1, gamma=0.5)` so the rate the optimizer
+  holds names the index the driver asked for: `0.05` after two epochs, `0.025`
+  after resuming one more, where a reset counter would leave `0.1`. Row numbers
+  continue (`epoch_at` gives 0/1/2 across two calls) instead of repeating.
+
+  The rest pins the reporting seam and the guards: `to_epoch_report()` maps all
+  six fields, an epoch with no samples reports zeros rather than dividing by
+  zero (both in cross-entropy and MSE), `slices` counts the ragged tail (ten
+  samples in slices of four is three slices, not `10/4 = 2`), and both sliced
+  drivers refuse a negative epoch count.
+
+### Changed
+
+- `train/accum.mbt` line coverage 114/132 -> 123/132. Repository coverage
+  6504/8294 = 78.42% -> 6513/8294 = 78.53%, library 6459/6912 = 93.45% ->
+  6468/6912 = 93.58%. Tests 853 -> 859.
+
+### Docs
+
+- `docs/acceptance.md` gains section 32 (resuming); "not in this slice" moves
+  to 33.
+- `docs/roadmap.md`: Phase 4 gains S28.
+
 ## [0.1.175] - 2026-12-18
 
 ### Added
