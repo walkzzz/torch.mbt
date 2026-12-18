@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.153] - 2026-12-18
+
+### Added
+
+- `train/slice_equivalence_sprint5_wbtest.mbt`: sprint S5, drawing the line
+  between layers where gradient accumulation is the same arithmetic and layers
+  where it is not. A linear stack reproduces the batch bit for bit (difference
+  exactly `0.0`), and `micro_batch=4` over eight samples takes the same step as
+  one full batch (`dw` and `db` both `0.0`, report says 2 slices / 1 batch /
+  8 samples). Training-mode `BatchNorm2d` does not: slicing an eight-value half
+  normalises it by its own statistics and moves the largest element by `0.758`,
+  in a systematic direction rather than as noise. Training-mode `Dropout` does
+  not either: its mask advances per element, so at `p = 0.5` a disagreement is
+  exactly `2.0`, while in eval mode both layers agree to `0.0`.
+
+### Docs
+
+- `docs/acceptance.md` section 9 is new: a table of which layers are slice
+  equivalent and the measured magnitude when they are not, so "accumulation
+  equals a big batch" is a claim with a boundary instead of a slogan.
+
+### Changed
+
+- Coverage 6301/8114 = 77.66% -> 6303/8114 = 77.68%; library packages
+  6275/6825 = 91.94% -> 6277/6825 = 91.97%.
+
+Tests 749 -> 754. Phase 2 continues with S6 (learning-rate schedule
+combinations).
+
 ## [0.1.152] - 2026-12-18
 
 ### Added
