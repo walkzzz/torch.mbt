@@ -14,6 +14,32 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.151] - 2026-12-18
+
+### Added
+
+- `ops/stable_at_scale_wbtest.mbt`: closes sprint S3 with seven tests at the
+  logit scale a real model actually reaches. `softmax` on `[1e4, 1e4 + 1]`
+  stays a finite distribution summing to one (and shifting the whole row by 1e4
+  moves it by less than 1e-7), `log_softmax` keeps the gap exact to 5e-7, and a
+  `2e4` spread saturates the tail to `[1, 0]` / `[0, -20000]` instead of
+  running through `log(0) = -inf`. `bce_with_logits` returns 0 for a confident
+  correct prediction and exactly `1e4` for a confident wrong one, where a naive
+  `log(sigmoid(x))` would produce `-inf` and `+inf`. `layer_norm` keeps the
+  unit that separates 1e4, 1e4 + 1 and 1e4 + 2 (z-scores of
+  `-1.2247356 / 0 / 1.2247356`).
+
+### Notes
+
+- Cross-backend: the fast `exp` on wasm and js differs from libm on native by
+  one f32 ulp (`0.7310585379600525` vs `0.7310585975646973`). The assertion is
+  written `1.5e-7` wide, which is tight enough that any larger drift fails.
+- Storage saturates at the f32 boundary: `1e39` stores as `Infinity`, so a row
+  of such values softmaxes to NaN. That limit is pinned rather than papered
+  over; the reachable range is f32's.
+
+Tests 737 -> 744. Sprint S3 is complete; Phase 1 is closed.
+
 ## [0.1.150] - 2026-12-18
 
 ### Fixed

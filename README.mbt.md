@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.150`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 737/737 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.151`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 744/744 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.150`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.151`）：
 
 ```
-moon add walkzzz/torch@0.1.150
+moon add walkzzz/torch@0.1.151
 ```
 
 
@@ -166,8 +166,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 737/737（native）
-moon test --target all     # 737/737 × native / wasm / wasm-gc / js
+moon test                  # 744/744（native）
+moon test --target all     # 744/744 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
