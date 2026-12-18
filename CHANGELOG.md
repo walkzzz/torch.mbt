@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.142] - 2026-12-18
+
+### Tests
+
+- 新增 `nn/pool_module_wbtest.mbt`（3 项），补齐两个池化层此前零执行的 `Module` 表面：
+  - `MaxPool2d` / `AvgPool2d` 的 `forward` 与 `apply` 逐元素一致，形状 `[1,1,4,4] -> [1,1,2,2]`，
+    最大值 5/7/13/15、均值 2.5 的实际取值直接断言；
+  - 两者 `parameters()` 返回**空**列表（无参数层不应带占位张量），`set_training(false)`
+    不改变输出（无 running statistic）；
+  - 四条构造守卫：`MaxPool2d kernel must be positive`、
+    `MaxPool2d stride must be non-negative`、`AvgPool2d kernel must be positive`、
+    `AvgPool2d stride must be non-negative`；
+  - `name()` 把 `stride=0` 解析为「跟随 kernel」，因此 `MaxPool2d::new(3)` 与
+    `MaxPool2d::new(3, stride=3)` 打印同一个名字。
+- 测试总数 700 → 703（四目标全通过）。
+- 覆盖率：全仓 6256/8100 = 77.23% → **6258/8100 = 77.26%**；
+  仅库包 6230/6811 = 91.47% → **6232/6811 = 91.50%**。
+
+### Docs
+
+- 收窄「三 OS CI」的表述，使文档与 `push` 时的实际作业数一致：`test` / `test-release`
+  是矩阵，`push` 上只跑 ubuntu + Windows × debug/release（加 quality / coverage / bench
+  共 7 个作业），macOS 只在 PR 与手动触发时进矩阵。`docs/acceptance.md` 的条目 10 与
+  README 的作业表同步改写，并补记 `v0.1.141` 的 7/7 成功与 `v0.1.140` 的 mbti 漂移失败样本。
+
 ## [0.1.141] - 2026-12-18
 
 ### Fixed
