@@ -14,6 +14,37 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.169] - 2026-12-18
+
+### Added
+
+- `ops/broadcast_grad_sprint21_wbtest.mbt`: gradients through broadcasting.
+  A broadcast operand is stored once but read many times, so its gradient must
+  be the sum over every position that read it. Assigning instead of
+  accumulating keeps the shape and a plausible value (the last element's
+  contribution), so the tests compare elements rather than totals.
+
+  `add` with `[2,1] + [1,3]`: forward `[[11,21,31],[12,22,32]]`, `dx = [3,3]`
+  (column count), `dy = [2,2,2]` (row count). A scalar plus `[2,3]` gives
+  `ds = [6]` and `dm` all ones. `mul` with `[2,1] x [1,3]`: `dx = [6,6]`
+  (`sum(y)`), `dy = [3,3,3]` (`sum(x)`) -- assigning would yield `[2,2,2]`, the
+  same shape and the same total. `div` with `[2,1] / [1,2]`: `dx = 0.75`,
+  `dy = [-3, -0.75]`. The last case sends one leaf through both the same-shape
+  fast path and the broadcasting path and checks the sum (`3`), so acc_grad is
+  additive rather than overwriting.
+
+### Changed
+
+- Tests 820 -> 825. Coverage is unchanged (6475/8294 = 78.07% repository,
+  6430/6912 = 93.03% library): the broadcasting branch was already reached by
+  existing tests, so this round buys assertion strength, not lines.
+
+### Docs
+
+- `docs/acceptance.md` gains section 25 (backward through broadcasting);
+  "not in this slice" moves to 26.
+- `docs/roadmap.md`: Phase 4 gains S21.
+
 ## [0.1.168] - 2026-12-18
 
 ### Added

@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 820/820 × native / wasm / wasm-gc / js
+moon test --target all            # 825/825 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.168`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.169`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.168   # 消费者侧
+moon add walkzzz/torch@0.1.169   # 消费者侧
 ```
 
 发布流程与复核：
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 820/820 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 825/825 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6475/8294 = 78.07%；**仅库包 6430/6912 = 93.03%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -160,7 +160,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.168` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.169` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -513,7 +513,26 @@ assert 方程而非「不 panic」）：
 `ops/util.mbt` 行覆盖 25/28 → 27/28，剩下的零 stride 分支不可达（输出轴长为 0 时循环不
 进入），已记入 `docs/limits.md`。
 
-## 25. 本期明确不做（不属本切片）
+## 25. 广播的反向：读多次，只能记一次
+
+前向的广播容易验：读对短算子的那个元素即可。反向才是坑——被广播的算子只存一份、却被读
+了很多次，它的梯度必须是**所有读到它的位置之和**。写成赋值也不会崩：形状对、值是「最优
+后一个输出的贡献」，看上去合理。0.1.169 用等式把两件事分开
+（`ops/broadcast_grad_sprint21_wbtest.mbt`，5 条）：
+
+| 用例 | 前向 | 反向 |
+|---|---|---|
+| `add`，`[2,1] + [1,3]` | `[[11,21,31],[12,22,32]]` | `dx = [3,3]`（列数），`dy = [2,2,2]`（行数） |
+| 标量 + `[2,3]` | 形状 `[2,3]` | `ds = [6]`，`dm` 全 `1` |
+| `mul`，`[2,1] × [1,3]` | `[[1,2,3],[2,4,6]]` | `dx = [6,6]`（`sum(y)`），`dy = [3,3,3]`（`sum(x)`） |
+| `div`，`[2,1] ÷ [1,2]` | `[[2,1],[4,2]]` | `dx = 0.75`，`dy = [-3,-0.75]` |
+| 两条路径共用叶 | `4` | `dx = 3`（同形快路径 + 广播路径都累加） |
+
+`mul` 这条最能区分实现：若把 `dy` 写成「最后一行贡献」，`[3,3,3]` 会变成 `[2,2,2]`——
+形状一样、总数一样，只有逐元素比较才看得出来。最后一条同时确认同形快路径与广播路径对
+同一叶子的梯度是相加而不是覆盖。覆盖率不变（该分支已被既有测试走通），增量在断言上。
+
+## 26. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

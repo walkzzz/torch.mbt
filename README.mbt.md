@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.168`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 820/820 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.169`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 825/825 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.168`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.169`）：
 
 ```
-moon add walkzzz/torch@0.1.168
+moon add walkzzz/torch@0.1.169
 ```
 
 最小前向（三行；`scripts/check_quickstart.mjs` 保证它与 `examples/minimal.mbt` 逐字一致，
@@ -184,8 +184,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 820/820（native）
-moon test --target all     # 820/820 × native / wasm / wasm-gc / js
+moon test                  # 825/825（native）
+moon test --target all     # 825/825 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
