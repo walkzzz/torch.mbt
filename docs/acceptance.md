@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 877/877 × native / wasm / wasm-gc / js
+moon test --target all            # 882/882 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.179`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.180`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.179   # 消费者侧
+moon add walkzzz/torch@0.1.180   # 消费者侧
 ```
 
 发布流程与复核：
@@ -145,22 +145,22 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 877/877 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6556/8295 = 79.04%；**仅库包 6511/6913 = 94.18%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 882/882 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6565/8295 = 79.14%；**仅库包 6520/6913 = 94.32%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6511/6913 = **94.18%**。
+「测试负责的代码」的成绩：剔除后是 6520/6913 = **94.32%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.179` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.180` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -732,7 +732,27 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 可直接定位的差异，而 `stack failed` 等于让调用者手拆图。`ops/index.mbt` 行覆盖 113/117 → 117/117
 （该文件已满覆盖）。
 
-## 36. 本期明确不做（不属本切片）
+## 36. 优化器状态：三级拒绝，三种修法
+
+恢复状态时读到的是**另一个进程**写的文档——可能来自旧版本，也可能被手工改过。判定「它描述的是
+不是我这个对象」分三级，且刻意用不同异常（`optim/state_payload_sprint32_wbtest.mbt`，5 条）：
+
+| 级别 | 异常 | 含义 | 本轮覆盖的句子 |
+|---|---|---|---|
+| 文档不成形 | `IoError` | 字段缺失或类型不对，活对象无从比对 | `optimizer state has no string field kind` / `no numeric field momentum` / `no array field velocity`；`plateau state must be a json object` / `has no format tag` / `plateau format mtorch-plateau/9 is not mtorch-plateau/1` |
+| 可读但不成立 | `InvalidArgument` | 文档说得清，但描述了一个不可能的数值 | `optimizer state records -3 steps`（SGD 与 RMSprop 同一句）、`plateau rate 0.5 is outside (0, base]` |
+| 计数器为负 | `IoError` | 已在读入时按**数**判定，不是截断后比 | `plateau state records a negative counter`（`-1` 与 `-0.5` 同句） |
+
+后两条是重点：
+
+- **步数**用 `InvalidArgument` 而不是 `IoError`——文件解析成功了，是内容不成立；
+- **计数器**必须在 `to_int()` **之前**判负：`-0.5` 截断成 `0` 会被静默接受，一个「已看 0 个 epoch」
+  的调度器接着训练，曲线看起来毫无异常。
+- `plateau rate` 的上界是 `base`：调度器自己只会降速率，读到高于基准的速率说明文档不是它写的。
+
+`optim/state.mbt` 行覆盖 205/210 → 210/210（满覆盖）；`optim/plateau_state.mbt` 71/72。
+
+## 37. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

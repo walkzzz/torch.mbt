@@ -14,6 +14,46 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.180] - 2026-12-18
+
+### Added
+
+- `optim/state_payload_sprint32_wbtest.mbt`: a state payload that does not
+  describe *this* optimizer. The restore path reads a document written by
+  another process -- possibly by an older build, possibly edited by hand -- and
+  the refusals come in three tiers, deliberately using different exceptions.
+
+  `IoError` when the document is not well formed as state: a field is missing
+  (`no string field kind`, `no numeric field momentum`, `no array field
+  velocity`) or the schedule document is not an object, has no tag, or carries
+  the wrong one. Nothing about the live object can be compared, because the
+  document does not say.
+
+  `InvalidArgument` when the document is readable but describes an impossible
+  number: `records -3 steps`, in SGD and in RMSprop with the same sentence,
+  because the count is the same idea in both.
+
+  A plateau document gets its own two: `rate 0.5 is outside (0, base]` -- the
+  schedule only ever lowers the rate, so a rate above the base means the
+  document was not written by this schedule -- and `records a negative counter`.
+
+  That last check is the reason the file exists: it has to run on the number as
+  read, before `to_int()`. `-0.5` truncates to `0` and a schedule that has
+  "seen 0 epochs" would resume silently, with the curve looking perfectly
+  normal.
+
+### Changed
+
+- `optim/state.mbt` line coverage 205/210 -> 210/210, so the file is now fully
+  covered; `optim/plateau_state.mbt` is at 71/72. Repository coverage
+  6556/8295 = 79.04% -> 6565/8295 = 79.14%, library 6511/6913 = 94.18% ->
+  6520/6913 = 94.32%. Tests 877 -> 882.
+
+### Docs
+
+- `docs/acceptance.md` gains section 36; "not in this slice" moves to 37.
+- `docs/roadmap.md`: Phase 4 gains S32.
+
 ## [0.1.179] - 2026-12-18
 
 ### Added
