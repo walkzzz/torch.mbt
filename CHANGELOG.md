@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.175] - 2026-12-18
+
+### Added
+
+- `ops/equal_mask_sprint27_wbtest.mbt`: `equal_mask` is the library's only
+  comparison operator and its only purpose is to produce the `condition`
+  operand of `select` -- the standard way to put a causal or padding mask on
+  attention scores. It was exported and had no test at all; this file fixes
+  that with five.
+
+  Two of its properties are invisible from the type. The mask must broadcast
+  the same way the arithmetic operators do, or a per-row mask cannot be
+  compared against a per-element tensor: `[2,3]` against `[3]` gives
+  `[1,1,1,1,0,1]` at shape `[2,3]`. And the mask must be constant: a
+  comparison is not differentiable, so a mask that joined the graph would send
+  backward looking for a derivative that does not exist -- both operands are
+  `requires_grad=true` and the result is still `requires_grad=false` with
+  `grad=None`.
+
+  The remaining three pin the values, the pairing with `select` (mask
+  `[1,0,1]` gives `[1,-1e9,3]`, with `x.grad=[1,0,1]` and `pad.grad=[0,1,0]`
+  so the unit gradient lands on the branch actually taken), and the cross-type
+  rejection `operands have different dtypes: f32 vs i32`.
+
+### Changed
+
+- `ops/elementwise.mbt` line coverage 85/109 -> 95/109. Repository coverage
+  6494/8294 = 78.30% -> 6504/8294 = 78.42%, library 6449/6912 = 93.30% ->
+  6459/6912 = 93.45%. Tests 848 -> 853.
+
+### Docs
+
+- `docs/acceptance.md` gains section 31 (the equality mask); "not in this
+  slice" moves to 32.
+- `docs/roadmap.md`: Phase 4 gains S27.
+
 ## [0.1.174] - 2026-12-18
 
 ### Added
