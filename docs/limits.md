@@ -46,6 +46,8 @@
 | 模型包推理 | 重载后的权重不带梯度历史，`execute` 不建 tape；本机 `bundle/eager` 为 `0.54x`（native）/ `0.80x`（wasm） | `cmd/convbench` |
 | WASM 算子子集 | `WasmBackend` 声明 33 个算子；`Conv2d` / `MaxPool2d` / `AvgPool2d` / `BatchNorm` / `CrossEntropy` / `Einsum` / `ArgMax` **不在** WASM 声明内，走 CPU reference | `ir/wasm_subset_wbtest.mbt` |
 | 内存峰值 | `cmd/memcheck` 读 OS 工作集，仅在 native 目标有意义 | `cmd/memcheck` |
+| 图节点越界守卫 | `Graph::infer_shapes` 里「读到尚未定义的值」的检查是第二道防线：`Graph::add_node` 先以 `IndexOutOfBounds: node input N is not yet defined` 拒绝，故该分支不可达 | `ir/shape_refusal_sprint30_wbtest.mbt` |
+| 池化窗口 | `max_pool2d` 与 `avg_pool2d` 均在除法前比较窗口与输入（整数除法向零截断，否则越界窗口会推成 `out=1`）；`oh<1` 后的守卫因此不可达 | `ir/shape_infer.mbt` |
 
 ## 5. 文档与示例
 

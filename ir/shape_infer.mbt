@@ -243,6 +243,13 @@ pub fn OpKind::infer_shape(
       if k < 1 || stride < 1 {
         raise @core.InvalidArgument("max_pool2d kernel and stride must be >= 1")
       }
+      // Checked before the division, as `ops.max_pool2d` and `avg_pool2d` do: the
+      // integer divide truncates toward zero, so a window that overhangs by less
+      // than `stride` would otherwise infer `out = 1` and load a graph that fails
+      // at execution instead of at load.
+      if k > x[2] || k > x[3] {
+        raise @core.ShapeMismatch("max_pool2d window larger than input")
+      }
       let oh = (x[2] - k) / stride + 1
       let ow = (x[3] - k) / stride + 1
       if oh < 1 || ow < 1 {

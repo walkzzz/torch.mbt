@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 865/865 × native / wasm / wasm-gc / js
+moon test --target all            # 871/871 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.177`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.178`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.177   # 消费者侧
+moon add walkzzz/torch@0.1.178   # 消费者侧
 ```
 
 发布流程与复核：
@@ -145,22 +145,22 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 865/865 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6541/8294 = 78.86%；**仅库包 6496/6912 = 93.98%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 871/871 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6552/8295 = 78.99%；**仅库包 6507/6913 = 94.13%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6496/6912 = **93.98%**。
+「测试负责的代码」的成绩：剔除后是 6507/6913 = **94.13%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.177` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.178` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -691,7 +691,30 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 最后一条区分了对错：`IoError` 表示文档文法不成立，`InvalidArgument` 表示文法成立而算子名查不到，
 两者指向不同的修复动作。`ir/serialize.mbt` 行覆盖 138/166 → 166/166（该文件已满覆盖）。
 
-## 34. 本期明确不做（不属本切片）
+## 34. 形状推断怎么拒绝一张图：两种异常，两种修法
+
+形状推断是「这张图到底有没有意义」的判定点，而它跑在加载路径上——所以它的拒绝语句就是读者的
+报错，不是内部断言。两类拒绝刻意用两种异常：`InvalidArgument` 是图本身写错了（算子拿到错秩的
+操作数、`permute` 列错轴数），任何形状都救不回来；`ShapeMismatch` 是各操作数各自合法但合不到
+一起（`concat` 非拼接轴不一致、池化窗口比输入还大）。0.1.178 固定这些句子
+（`ir/shape_refusal_sprint30_wbtest.mbt`，6 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 错秩操作数 | gather 索引秩 1 对数 2 → `gather index rank 1 must equal data rank 2`（秩 3 同形）；take_rows 标量数据 → `needs at least one axis`，索引秩 2 → `expects a rank-1 index tensor, got rank 2`；topk 秩 0 → `topk needs at least one axis` |
+| embedding 表 | 权重秩 3 → `embedding weight must be [num_embeddings, dim], got rank 3`；合法 `[10,4]` 对索引 `[5]` → `[5,4]` |
+| permute 轴号 | 轴数不符 → `permute expects 3 dims, got 2`；越界 → `permute dim 3 out of range for rank 3`，且**原样回显 `-9`**（不回显归一后的值）；`-1` 合法 → `[2,4,3]` |
+| 池化窗口 | kernel 0 → `max/avg_pool2d kernel and stride must be >= 1`；3×3 窗口对 2×2 → `ShapeMismatch: … window larger than input`；4×4 核 2 步 3 → `[1,1,1,1]`（步长大于窗口不算越界） |
+| concat 轴宽 | 轴 1 不一致 → `concat axis 1 differs: 3 vs 4`（同时报两个宽度）；秩不等 → `concat requires equal ranks, got 2 and 3`；轴 1 拼接 3+4 → `[2,7]` |
+| 节点越界 | `add_node(Add,[0,5],…)` → `IndexOutOfBounds: node input 5 is not yet defined` |
+
+**本轮修掉一处真实不一致**：IR 侧 `MaxPool2d` 原先没有「窗口大于输入」的除法前检查，`(2-3)/3`
+向零截断得 `0`，于是 `oh=1`，一张 3×3 窗口覆盖 2×2 输入的图**能通过形状推断**、到执行才失败；
+`ops.max_pool2d` 与 IR 的 `AvgPool2d` 都在除法前拦。已在 `ir/shape_infer.mbt` 补同一句
+`ShapeMismatch: max_pool2d window larger than input`，`oh<1` 之后那道守卫因此不可达，记入
+`docs/limits.md`。`ir/shape_infer.mbt` 行覆盖 238/252 → 248/253。
+
+## 35. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

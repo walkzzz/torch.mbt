@@ -14,6 +14,52 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.178] - 2026-12-18
+
+### Fixed
+
+- `ir/shape_infer.mbt`: `MaxPool2d` did not compare the window against the
+  input before dividing. With integer division truncating toward zero,
+  `(2 - 3) / 3` is `0`, so a 3x3 window over a 2x2 input inferred `out = 1` and
+  the graph **loaded** -- then failed at execution. `ops.max_pool2d` and the IR
+  `AvgPool2d` case both guard before the divide; `MaxPool2d` now does too, with
+  the same `ShapeMismatch: max_pool2d window larger than input`. The `oh < 1`
+  guard behind it is therefore unreachable, which is recorded in
+  `docs/limits.md` rather than left as an untested branch.
+
+### Added
+
+- `ir/shape_refusal_sprint30_wbtest.mbt`: the sentences shape inference uses to
+  refuse a graph. It runs on the load path, so those sentences are the reader's
+  error messages, and the two exception kinds are deliberately different:
+  `InvalidArgument` when the graph is malformed in a way no shape could fix (an
+  operator handed the wrong rank of operand, a `permute` listing the wrong
+  number of axes), `ShapeMismatch` when the operands are individually fine but
+  do not fit together (a `concat` whose non-axis dims disagree, a window wider
+  than the input).
+
+  The numbers in each sentence are part of the contract -- "concat axis 1
+  differs: 3 vs 4" names the axis and both widths, and `permute dim -9 out of
+  range for rank 3` echoes the number as written in the document rather than
+  the wrapped one, since the reader is looking at `-9` in the file.
+
+  The last test records a second line of defence: `Graph::infer_shapes` checks
+  that a node does not read a value before it exists, but `Graph::add_node`
+  refuses first, so that branch is unreachable through the public API.
+
+### Changed
+
+- `ir/shape_infer.mbt` line coverage 238/252 -> 248/253. Repository coverage
+  6541/8294 = 78.86% -> 6552/8295 = 78.99%, library 6496/6912 = 93.98% ->
+  6507/6913 = 94.13%. Tests 865 -> 871.
+
+### Docs
+
+- `docs/limits.md`: two new boundaries (the node-index guard, the pooling
+  window guard and the branch behind it).
+- `docs/acceptance.md` gains section 34; "not in this slice" moves to 35.
+- `docs/roadmap.md`: Phase 4 gains S30.
+
 ## [0.1.177] - 2026-12-18
 
 ### Added
