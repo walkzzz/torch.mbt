@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.171] - 2026-12-18
+
+### Added
+
+- `ops/conv_pad_sprint23_wbtest.mbt`: `conv2d` with padding, where the first
+  and last windows hang off the input. Without padding the accumulation loops
+  never reach their boundary branches, so those paths had no numeric evidence.
+
+  Forward: a `2x2` input with a `2x2` all-ones kernel and `padding=1` gives
+  `[[1,3,2],[4,10,6],[3,7,4]]` -- the corner window sees one real element, the
+  centre sees four. Backward: every input element lies under four of the nine
+  windows (gradient all `4`), each kernel tap accumulates `1+2+3+4` (gradient
+  all `10`), and `4 taps x 10` equals the sum of the output, so the two
+  directions agree on the total. With `stride=2` and `padding=1` each of the
+  four windows covers exactly one corner, so the output reproduces the input
+  `[1,2,3,4]` -- the opposite of the "windows straddle the corner" intuition.
+
+  The padded bound is checked as its own rule: a `5x5` kernel on a `2x2` input
+  needs `4x4` of padded plane, is refused at `padding=1` and runs at
+  `padding=3`, where only the centre window carries data. A bias shorter than
+  the output channels is refused with
+  `conv2d bias must have one value per output channel`, and `[1,2,3]` shifts
+  the three planes to `4/5/6`.
+
+### Changed
+
+- `ops/conv.mbt` line coverage 66/73 -> 67/73. Repository coverage
+  6478/8294 = 78.10% -> 6479/8294 = 78.12%, library 6433/6912 = 93.07% ->
+  6434/6912 = 93.08%. Tests 830 -> 835.
+
+### Docs
+
+- `docs/acceptance.md` gains section 27 (padding and border backward);
+  "not in this slice" moves to 28.
+- `docs/roadmap.md`: Phase 4 gains S23.
+
 ## [0.1.170] - 2026-12-18
 
 ### Added

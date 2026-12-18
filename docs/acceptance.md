@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 830/830 × native / wasm / wasm-gc / js
+moon test --target all            # 835/835 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.170`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.171`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.170   # 消费者侧
+moon add walkzzz/torch@0.1.171   # 消费者侧
 ```
 
 发布流程与复核：
@@ -145,22 +145,22 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 830/830 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6478/8294 = 78.10%；**仅库包 6433/6912 = 93.07%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 835/835 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6479/8294 = 78.12%；**仅库包 6434/6912 = 93.08%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6433/6912 = **93.07%**。
+「测试负责的代码」的成绩：剔除后是 6434/6912 = **93.08%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.170` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.171` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -552,7 +552,26 @@ assert 方程而非「不 panic」）：
 看到 Jacobian 的行和，交换两个输出坐标的错误反向会漏过。`gradcheck/gradcheck.mbt` 行覆盖
 46/68 → 49/68。
 
-## 27. 本期明确不做（不属本切片）
+## 27. 卷积的填充：边界窗口与其反向
+
+无填充时每个窗口都落在输入内部，累加循环的边界分支一次也不走。有填充时首尾窗口会
+探出边界：落在输入外的抽头贡献 0，反向则**不能**给那些位置梯度。0.1.171 用五个
+手算用例把两侧都固定下来（`ops/conv_pad_sprint23_wbtest.mbt`）：
+
+| 用例 | 断言 |
+|---|---|
+| 填充前向 | `2x2` 输入、`2x2` 全 1 核、`padding=1` → `[[1,3,2],[4,10,6],[3,7,4]]` |
+| 边界语义 | 角窗只看到 1 个真实元素（`1`），中心窗看到 4 个（`10`） |
+| 填充反向 | 输入梯度全 `4`（每格被 4 个窗口覆盖）、核梯度全 `10`（`1+2+3+4`）、输出总和 `40` 与 `4 × 10` 相符 |
+| `stride=2` + 填充 | 四个窗口各只压住输入的一个角，输出就是输入本身 `[1,2,3,4]` |
+| 填充后的下界 | `2x2` 输入上 `5x5` 核在 `padding=1` 时被拒（需要 `4x4`），`padding=3` 时通过且只有中心窗口有数据 |
+| 偏置 | 逐一输出通道检查；`2` 个偏置给 `3` 通道报 `conv2d bias must have one value per output channel`，`[1,2,3]` 得到 `4/5/6` |
+
+`stride=2` 那条值得注意：直觉会说「窗口跨过输入角」，实际每个窗口都只与一个角重叠，
+于是输出恰好复现输入。这类结论只有算出来才知道，正是把它写进测试的理由。
+`ops/conv.mbt` 行覆盖 66/73 → 67/73。
+
+## 28. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
