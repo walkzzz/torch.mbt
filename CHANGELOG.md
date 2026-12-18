@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.143] - 2026-12-18
+
+### Tests
+
+- 新增 `optim/ctor_guard_wbtest.mbt`（5 项），补齐四个优化器与两个裁剪辅助函数此前只在
+  合法取值上被调用过的全部边界拒绝：
+  - `SGD`：`SGD learning rate must be positive`（`0.0` 与 `-0.1` 两个方向）、
+    `SGD momentum must be in [0, 1)`（`1.0` 与 `-0.5`——上界是开区间，
+    `0.999` 才是合法的）、`Nesterov momentum requires a non-zero momentum`；
+    `set_learning_rate(0.0)` 取同一条文案，且拒绝后 `learning_rate()` 仍是原值。
+  - `Adam` / `adamw`：`Adam learning rate must be positive`、
+    `Adam betas must be in [0, 1)`（`beta1=1.0` 与 `beta2=1.5`）、
+    `AdamW learning rate must be positive`（`adamw` 是函数入口，不是类型）。
+  - `RMSprop` 五条：rate / `alpha must be in [0, 1)` / `epsilon must be positive` /
+    `weight decay must not be negative` / `momentum must be in [0, 1)`。
+  - `clip_grad_norm` 与 `clip_grad_value` 在非正上界下拒绝，且**不伪造梯度**：
+    拒绝后 `grad is None` 原样保持。
+  - `ReduceLROnPlateau`：`base` 非正、`factor=1.0`、`patience=-1` 三条。
+- 测试总数 703 → 708（四目标全通过）。
+- 覆盖率：全仓 6258/8100 = 77.26% → **6271/8100 = 77.42%**；
+  仅库包 6232/6811 = 91.50% → **6245/6811 = 91.69%**。
+
 ## [0.1.142] - 2026-12-18
 
 ### Tests
