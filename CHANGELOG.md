@@ -14,6 +14,44 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.172] - 2026-12-18
+
+### Added
+
+- `ir/einsum_spec_sprint24_wbtest.mbt`: the einsum spec as a small language.
+  The spec is encoded into node attributes as three length-prefixed label
+  groups, so the reader and the writer must agree. An encoding that decodes
+  differently is worse than a rejection: the graph runs while the operator and
+  its attributes disagree.
+
+  Round trip: `ij,jk->ik`, `ab,bc->ac`, `ij,j->i` and `abc,cd->abd` survive
+  encode and decode verbatim; `ij,jk->ik` encodes to nine attributes. Text
+  refusals, each verbatim: two arrows (`has two arrows`), a misplaced comma
+  both at `ij,,jk->ik` and after the arrow at `ij,jk->i,k`, a non-letter label,
+  a missing `->`, and an empty operand (`needs two operands`). Attribute
+  refusals: fewer than three groups, a declared length longer than what
+  follows (`declare 2 labels with 1 left`), a group member that is not a
+  letter, and trailing values. Shape inference: rank mismatch (`2 and 1`),
+  shared-label disagreement (`3 vs 4`), a repeated label inside one operand
+  (diagonal form, reported as unsupported rather than as a shape error) and
+  two output mistakes -- an unknown label and a repeated one.
+
+  The comma rule is explicit rather than incidental: it may appear once and
+  only before the arrow, which is why both comma cases produce the same
+  sentence.
+
+### Changed
+
+- `ir/einsum.mbt` line coverage 105/111 -> 108/110. Repository coverage
+  6479/8294 = 78.12% -> 6486/8294 = 78.20%, library 6434/6912 = 93.08% ->
+  6441/6912 = 93.19%. Tests 835 -> 840.
+
+### Docs
+
+- `docs/acceptance.md` gains section 28 (the einsum spec grammar); "not in
+  this slice" moves to 29.
+- `docs/roadmap.md`: Phase 4 gains S24.
+
 ## [0.1.171] - 2026-12-18
 
 ### Added
