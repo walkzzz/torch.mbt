@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.167] - 2026-12-18
+
+### Added
+
+- `ops/avg_pool_sprint19_wbtest.mbt`: `avg_pool2d` had no direct test -- it
+  was reached only through shape inference. Four sentences of geometry
+  refusal (rank, non-positive kernel, non-positive stride, window larger than
+  input) are now compared verbatim, and the arithmetic is pinned in both
+  directions. Forward: `3x3` input with `kernel=2, stride=1` gives
+  `[[3, 4], [6, 7]]`; the default `stride = kernel` tiles to `[[3]]`; a
+  `kernel=3` window averages everything to `5`. Backward: differentiating
+  `sum` over overlapping windows gives `0.25` at a corner, `0.5` along an edge
+  and `1.0` at the centre -- coverings times `1/(k*k)`, which is exactly what
+  an assigning (rather than accumulating) backward pass would collapse.
+
+### Changed
+
+- `ops/pool.mbt` line coverage 22/26 -> 25/26. Repository coverage
+  6470/8294 = 78.01% -> 6473/8294 = 78.04%, library 6425/6912 = 92.95% ->
+  6428/6912 = 93.00%. Tests 811 -> 815.
+
+### Docs
+
+- `docs/acceptance.md` gains section 23 (pooling divisor and backward
+  accumulation); "not in this slice" moves to 24.
+- `docs/limits.md` records the unreachable `out_h <= 0` guard: with
+  `kernel <= h` and `s >= 1`, `(h - kernel) / s + 1` is at least one.
+- `docs/roadmap.md`: Phase 4 gains S19.
+
 ## [0.1.166] - 2026-12-18
 
 ### Added
