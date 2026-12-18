@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 840/840 × native / wasm / wasm-gc / js
+moon test --target all            # 845/845 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.172`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.173`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.172   # 消费者侧
+moon add walkzzz/torch@0.1.173   # 消费者侧
 ```
 
 发布流程与复核：
@@ -145,22 +145,22 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 840/840 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6486/8294 = 78.20%；**仅库包 6441/6912 = 93.19%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 845/845 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6492/8294 = 78.27%；**仅库包 6447/6912 = 93.27%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6441/6912 = **93.19%**。
+「测试负责的代码」的成绩：剔除后是 6447/6912 = **93.27%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.172` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.173` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -590,7 +590,32 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 （`ii,i->i`）给出的是「不支持」而不是形状错误，因为它在很多框架里是合法写法，报清楚比
 默默算错好。`ir/einsum.mbt` 行覆盖 108/110。
 
-## 29. 本期明确不做（不属本切片）
+## 29. 训练历史的文档文法：一条畸形一句拒绝
+
+`history_json` 的往返已有测试，但只断言「被拒绝」，没有断言「因为哪一条被拒绝」。读取器
+是截断或被手改的曲线与 `best_epoch` 之间的唯一关口：若把「epoch 缺号」当成「补 0」，
+`best_epoch` 会指向一行并不是那个 epoch 的记录。0.1.173 把每种畸形固定成句子
+（`train/history_json_grammar_sprint25_wbtest.mbt`，5 条）：
+
+| 位置 | 畸形 | 文案 |
+|---|---|---|
+| 文档 | 非对象 | `history must be a json object` |
+| 文档 | 无 `format` | `history has no format tag` |
+| 文档 | 标签不符 | `history format mtorch-history/2 is not mtorch-history/1` |
+| 文档 | 无 `rows` | `history has no rows array` |
+| 行 | 非对象 | `history row 0 is not an object` |
+| 行 | 无 `epoch` / 非数值 | `history row 0 has no numeric field epoch` |
+| 行 | epoch 与位置不符 | `history row 0 claims epoch 1, expected 0` |
+| 行 | 无 `loss` | `history row 0 has no numeric field loss` |
+| 行 | `metric` 存在但非数值 | `history row 0 has a non-numeric metric` |
+| 文本 | JSON 本身坏了 | `invalid history json: …`（带解析器原文，只断言前缀） |
+
+「`metric` 不存在」与「`metric` 不是数值」必须是两句：前者是「这一轮没有指标」的正常情形，
+后者是文档坏了。检查顺序也写死——epoch 在 loss 之前，因为 epoch 决定这一行属于曲线的哪个
+位置。写侧另有一条断言：两行里只有一行有 metric 时，文档中 `"metric"` 只出现一次，说明
+缺省不是写成 `null` 而是整字段省略。`train/history_json.mbt` 行覆盖 47/55 → 53/55。
+
+## 30. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

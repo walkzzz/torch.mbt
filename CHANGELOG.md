@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.173] - 2026-12-18
+
+### Added
+
+- `train/history_json_grammar_sprint25_wbtest.mbt`: the training-history
+  document's grammar, one sentence per malformation. The round trip was
+  already tested, but only as "raises IoError" -- not "raises for this reason".
+  The reader is the only thing between a truncated or hand-edited curve and
+  `best_epoch` pointing at a row that is not that epoch.
+
+  Document level: not an object, missing `format`, a different tag
+  (`history format mtorch-history/2 is not mtorch-history/1`), missing `rows`.
+  Row level: not an object, a missing or non-numeric `epoch`, an epoch that does
+  not equal its position (`claims epoch 1, expected 0`), a missing `loss`, and
+  a `metric` that is present but not a number. Broken JSON keeps the parser
+  text behind `invalid history json:`.
+
+  "No metric" and "metric is not a number" stay two sentences: the first is the
+  normal shape of an epoch without a validation pass, the second is a broken
+  document. Epoch is checked before loss because the epoch decides where the
+  row sits on the curve. On the writing side, a record with one metric among
+  two rows contains `"metric"` exactly once -- the field is omitted, not
+  written as `null`.
+
+### Changed
+
+- `train/history_json.mbt` line coverage 47/55 -> 53/55. Repository coverage
+  6486/8294 = 78.20% -> 6492/8294 = 78.27%, library 6441/6912 = 93.19% ->
+  6447/6912 = 93.27%. Tests 840 -> 845.
+
+### Docs
+
+- `docs/acceptance.md` gains section 29 (history document grammar); "not in
+  this slice" moves to 30.
+- `docs/roadmap.md`: Phase 4 gains S25.
+
 ## [0.1.172] - 2026-12-18
 
 ### Added
