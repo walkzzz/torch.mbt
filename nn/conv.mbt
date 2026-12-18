@@ -58,6 +58,31 @@ pub fn Conv2d::apply(
 }
 
 ///|
+/// The kernel, shaped `[out_channels, in_channels, k, k]`.
+///
+/// Exposed because deploying a trained layer means moving its kernel into a
+/// document, and the export path has to read it without the layer's help.
+pub fn Conv2d::weight(self : Conv2d) -> @tensor.Tensor {
+  self.weight
+}
+
+///|
+/// The bias, if the layer was built with one.
+pub fn Conv2d::bias_tensor(self : Conv2d) -> @tensor.Tensor? {
+  self.bias
+}
+
+///|
+pub fn Conv2d::stride(self : Conv2d) -> Int32 {
+  self.stride
+}
+
+///|
+pub fn Conv2d::padding(self : Conv2d) -> Int32 {
+  self.padding
+}
+
+///|
 pub impl Module for Conv2d with fn forward(self, x) {
   self.apply(x)
 }

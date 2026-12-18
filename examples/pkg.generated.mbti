@@ -15,6 +15,12 @@ pub fn cnn_logits(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn cnn_training(epochs? : Int32) -> CnnTrainReport raise @core.TorchError
 
+pub fn conv_avg_graph() -> @ir.Graph raise @core.TorchError
+
+pub fn conv_graph_input_shapes() -> Array[Array[Int32]]
+
+pub fn conv_max_graph() -> @ir.Graph raise @core.TorchError
+
 pub fn finetune_lr_scale(steps? : Int32) -> FinetuneReport raise @core.TorchError
 
 pub fn heldout_split(epochs? : Int32) -> HeldOutReport raise @core.TorchError
@@ -42,6 +48,8 @@ pub fn train_accumulated_mlp(samples? : Int32, features? : Int32, classes? : Int
 pub fn train_and_export(steps? : Int32, lr? : Double, seed? : Int32) -> ExportReport raise @core.TorchError
 
 pub fn train_binary(steps? : Int32, samples? : Int32, features? : Int32, lr? : Double, seed? : Int32) -> BinaryReport raise @core.TorchError
+
+pub fn train_conv_and_export(steps? : Int32, lr? : Double, seed? : Int32) -> ConvExportReport raise @core.TorchError
 
 pub fn train_linear_regression(samples? : Int32, epochs? : Int32) -> RegressionRun raise @core.TorchError
 
@@ -118,6 +126,15 @@ pub fn CnnTrainReport::epochs(Self) -> Int32
 pub fn CnnTrainReport::loss_end(Self) -> Double
 pub fn CnnTrainReport::loss_start(Self) -> Double
 pub fn CnnTrainReport::samples(Self) -> Int32
+
+pub struct ConvExportReport {
+  initial_loss : Double
+  final_loss : Double
+  max_abs_diff : Double
+  avg_max_abs_diff : Double
+  weights : Int32
+  bundle_length : Int32
+}
 
 pub struct CurveReport {
   planned_epochs : Int32

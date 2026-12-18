@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.155] - 2026-12-18
+
+### Added
+
+- `examples/conv_bundle.mbt` + `examples/conv_bundle_wbtest.mbt`: sprint S7 takes
+  the train-export-serve path past `Linear` and onto a conv net,
+  `conv2d(1->2, k3, p1) -> relu -> max_pool2d(2) -> reshape(18) -> linear(18->3)`.
+  After 40 Adam steps the two documents (one with `max_pool2d`, one with
+  `avg_pool2d`) are reloaded and compared against the eager model on three
+  probes: the largest absolute difference is exactly `0.0` on both paths.
+
+- The kernel crosses the boundary **without** a transpose -- `nn.Conv2d` stores
+  `[out, in, k, k]`, which is what `ops.conv2d` reads -- while `Linear` still has
+  to transpose. That asymmetry is the reason the rule is per-operator: a bundle
+  built by "transpose every 2-D weight" would be wrong for exactly one of the two
+  layers, and would still load and still return the right shape.
+
+- `nn.Conv2d::weight`, `::bias_tensor`, `::stride`, `::padding`: the deployment
+  path has to read a trained kernel without the layer's help, so these are public
+  like `Linear`'s accessors.
+
+### Changed
+
+- Tests 759 -> 762; coverage 6303/8114 = 77.68% -> 6384/8197 = 77.88%
+  (library 6277/6825 = 91.97% -> 6358/6908 = 92.04%), because the new `Conv2d`
+  accessors are covered by the same tests that use them.
+
+### Docs
+
+- `docs/acceptance.md` section 11 records the three places a conv bundle can be
+  silently wrong (kernel transpose, pool op kind, flatten order) and the two
+  documents' measured agreement.
+- `docs/roadmap.md`: S7 done; S8 stays at 0.1.156.
+
 ## [0.1.154] - 2026-12-18
 
 ### Added

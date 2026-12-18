@@ -72,7 +72,11 @@ pub struct Conv2d {
   padding : Int32
 }
 pub fn Conv2d::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn Conv2d::bias_tensor(Self) -> @tensor.Tensor?
 pub fn Conv2d::new(Int32, Int32, Int32, stride? : Int32, padding? : Int32, bias? : Bool, seed? : Int32, init? : Init) -> Self raise @core.TorchError
+pub fn Conv2d::padding(Self) -> Int32
+pub fn Conv2d::stride(Self) -> Int32
+pub fn Conv2d::weight(Self) -> @tensor.Tensor
 pub impl Module for Conv2d
 
 pub struct Dropout {
