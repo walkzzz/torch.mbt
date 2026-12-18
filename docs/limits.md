@@ -39,6 +39,7 @@
 |---|---|---|
 | 权重方向 | `nn.Linear` 存 `[out, in]`，导出到 IR 必须转置；`nn.Conv2d` 存 `[out, in, k, k]`，与 `ops.conv2d` 同序，**不转置** | `examples/conv_bundle.mbt` |
 | 池化算子 | `max_pool2d` 与 `avg_pool2d` 形状相同但结果不同，每个模型文档各自声明 `OpKind` | `examples/conv_bundle_wbtest.mbt` |
+| wasm 后端子集 | 40 个算子中声明 33 个，排除 7 个（`argmax` / `conv2d` / 两个池化 / `batch_norm` / `cross_entropy` / `einsum`），5 条理由；重计算算子的成本 wasm 高于 `cpu-ref`（`matmul` 为 `384` vs `256`） | `ir/backend_contract_sprint15_wbtest.mbt` |
 | 模型包推理 | 重载后的权重不带梯度历史，`execute` 不建 tape；本机 `bundle/eager` 为 `0.54x`（native）/ `0.80x`（wasm） | `cmd/convbench` |
 | WASM 算子子集 | `WasmBackend` 声明 33 个算子；`Conv2d` / `MaxPool2d` / `AvgPool2d` / `BatchNorm` / `CrossEntropy` / `Einsum` / `ArgMax` **不在** WASM 声明内，走 CPU reference | `ir/wasm_subset_wbtest.mbt` |
 | 内存峰值 | `cmd/memcheck` 读 OS 工作集，仅在 native 目标有意义 | `cmd/memcheck` |

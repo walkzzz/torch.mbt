@@ -14,6 +14,37 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.163] - 2026-12-18
+
+### Added
+
+- `ir/backend_contract_sprint15_wbtest.mbt`: the wasm claim turned into
+  arithmetic. The vocabulary is 40 operators, wasm claims 33, and the seven
+  exclusions are named in order (`argmax`, `conv2d`, `max_pool2d`,
+  `batch_norm`, `cross_entropy`, `avg_pool2d`, `einsum`). Seven exclusions carry
+  five distinct reasons, and the test asserts that the three windowed operators
+  share one on purpose -- one missing kernel covers all three -- while each
+  reason runs past twenty characters and names its own machinery (`SIMD`,
+  `kernel`, `batch axis`, `contraction`). The cost model is pinned at three
+  points: metadata-only operators cost `0` on both backends, `relu` on `[8,8]`
+  is `64` (cpu) versus `32` (wasm), and `matmul` is `256` versus `384` -- the
+  one shape class where wasm is the more expensive target, which is why the
+  planner keeps heavy nodes on `cpu-ref`. The reference backend claims all 40
+  and calls itself `cpu-ref`; the lowered program opens with
+  `# lowered for <backend>: N nodes` and lists nodes in graph order.
+
+### Changed
+
+- `ir/backend.mbt` 32/42 -> fully covered. Repository coverage
+  6430/8294 = 77.53% -> 6440/8294 = 77.65%, library 6385/6912 = 92.38% ->
+  6395/6912 = 92.52%. Tests 793 -> 798.
+
+### Docs
+
+- `docs/acceptance.md` gains section 19 (backend claims as arithmetic).
+- `docs/limits.md` gains the wasm subset row.
+- `docs/roadmap.md`: Phase 4 gains S15.
+
 ## [0.1.162] - 2026-12-18
 
 ### Added
