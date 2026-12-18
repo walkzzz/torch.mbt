@@ -185,7 +185,7 @@ async function main() {
       }
     }
   }
-  const DOCS = ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md'];
+  const DOCS = ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md', 'docs/roadmap.md', 'docs/formal.md'];
   for (const rel of DOCS) {
     if (!(await exists(rel))) problems.push(`文档 ${rel} 缺失`);
   }

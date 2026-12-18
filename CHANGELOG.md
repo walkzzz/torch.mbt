@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.147] - 2026-12-18
+
+### Added
+
+- `formal/`: a Lean 4 project that turns the assumptions the kernels make into
+  16 theorems, with no Mathlib dependency and no `sorry`/`axiom`. Four modules
+  mirror four places in the library: `Shape.lean` proves an in-bounds
+  multi-index always lands inside the buffer (the obligation behind every
+  flattened index), `Clip.lean` proves a clamp stays in range and is idempotent
+  (why re-clipping after a resume cannot change a step), `Accum.lean` proves
+  accumulation is order-insensitive and that per-slice weighting equals
+  weighting the sum (the invariant `train/accum.mbt` rests on), `Softmax.lean`
+  proves scaling numerators scales the denominator.
+- `scripts/check_formal.mjs`: static audit (files present, toolchain pinned, no
+  `sorry`/`admit`/`axiom`) plus `--build` to run `lake build` on a machine with
+  Lean; `--self-test` covers the hole detector and the theorem counter.
+- `docs/formal.md` and `formal/README.md`: what is proved, what is deliberately
+  not (f32 arithmetic has no ring laws; chain-rule correctness stays with
+  `gradcheck`'s finite differences), and how to rebuild.
+
+### Changed
+
+- `quality` job runs `check_formal.mjs`, so a proof replaced by `sorry` or an
+  `axiom` standing in for a theorem fails CI without needing a Lean toolchain.
+- `check_release_ready.mjs` now requires `docs/roadmap.md` and `docs/formal.md`
+  to be present, alongside the other five documents.
+- `.gitignore` excludes `formal/.lake/`.
+
+Evidence for this release: `lake build` ends with
+`Build completed successfully (12 jobs).` (cold build ~5 s) and
+`node scripts/check_formal.mjs --build` reports `ok: true` with `lakeBuild.ok:
+true`.
+
+No test or coverage change: 717 tests, 6284/8100 = 77.58%, library packages
+6258/6811 = 91.88%.
+
 ## [0.1.146] - 2026-12-18
 
 ### Added

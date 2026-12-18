@@ -1,0 +1,6 @@
+name = "mtorch_formal"
+version = "0.1.0"
+defaultTargets = ["MTorch"]
+
+[[lean_lib]]
+name = "MTorch"

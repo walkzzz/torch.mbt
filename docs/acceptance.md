@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.146`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.147`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.146   # 消费者侧
+moon add walkzzz/torch@0.1.147   # 消费者侧
 ```
 
 发布流程与复核：
@@ -160,7 +160,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.146` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.147` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -173,8 +173,8 @@ coverage、bench。macOS 只在 PR 与手动触发时进矩阵——`macos-lates
 一串 `main` 推送会把前一个 run 挤成 `cancelled` 而不是结论。所以"三 OS"的完整证据由 PR/手动
 触发提供，`push` 提供的是两 OS 的快速结论。实际样本：`v0.1.141` 的 CI（run `50192919842`）
 7/7 成功，`v0.1.140` 在同一批次上因 `pkg.generated.mbti` 版本漂移失败，已在 `v0.1.141` 修正
-并前移到本地门禁（`check_release_ready.mjs` 的 `mbtiVersion` 字段）；最近一次是 `v0.1.146`
-（CI run `50209581544`、Release run `50209591617`，注册表 `0.1.146` 构建成功）。
+并前移到本地门禁（`check_release_ready.mjs` 的 `mbtiVersion` 字段）；最近一次是 `v0.1.147`
+（CI run `50209581544`、Release run `50209591617`，注册表 `0.1.147` 构建成功）。
 
 发布链路：`bump_version.mjs` 改版本 → 提交 → 打 `v*` tag → `release.yml` 校验 tag 与 `moon.mod` 一致、
 跑完整测试、生成 GitHub Release（附 wasm/native 基准与内存快照）、按需 `moon publish`

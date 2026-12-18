@@ -67,6 +67,14 @@ jobs:
           node scripts/check_scope.mjs --self-test
           node scripts/check_scope.mjs
 
+      # 形式化证明的静态核验：文件齐、工具链钉住、无 sorry / axiom。
+      # 真编译（lake build）需要 Lean 工具链，由开发者在本地跑
+      # `node scripts/check_formal.mjs --build`。
+      - name: Formal proofs
+        run: |
+          node scripts/check_formal.mjs --self-test
+          node scripts/check_formal.mjs
+
   test:
     name: Test (${{ matrix.os }}, debug)
     needs: quality
