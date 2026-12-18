@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.139`。模块名 `walkzzz/torch`。
+版本：`0.1.140`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.139
+moon add walkzzz/torch@0.1.140
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -116,7 +116,12 @@ one SGD step: loss 0.24483291804790497 -> 0.22196342051029205
 要点：
 
 - `Linear::new(in, out, bias~, seed~, init~)`。`nn.Linear` 的权重是 `[out, in]`，
-  前向是 `x @ wᵀ + b`；`seed` 固定则初始化可复现，`seed = -1`（默认）走随机源。
+  前向是 `x @ wᵀ + b`；`seed >= 0` 时初始化可复现，`seed = -1`（默认）用的是**固定流**
+  而非熵源：同一个 seed 永远得到同一组数，两次 `seed = -1` 的调用彼此也相同。要真正换一
+  组初始化，必须显式给不同的非负 seed。
+- `seed` 的派生只在 `1e8` 以内互不相同：`tensor/create.mbt` 用 `seed % 100000000` 造种子
+  字节，所以 `seed` 与 `seed + 100000000` 产生同一条随机流（`seed=1` 与 `seed=100000001`
+  的 `randn` 逐元素相等）。用 run 序号当 seed 时，不要把编号跨度取到 `1e8` 以上。
 - 训练循环永远是四行：前向、`zero_grad`、`backward`、`step`。`zero_grad` 必须在
   `backward` 之前——梯度是累加的，漏掉就会跨步累加。
 - 优化器：`SGD`（momentum / weight_decay / nesterov）、`Adam`、`AdamW`、`RMSprop`；

@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.140] - 2026-12-18
+
+### Tests
+
+- 新增 `nn/recurrent_guard_wbtest.mbt`（5 项），首次执行 `GRUCell` / `LSTMCell` /
+  `GroupNorm` 的 `Module` 表面（此前只有固有 `apply` 被调用过，`forward` 从未运行）。
+  - `Module::forward` 与 `apply(state=None)` 逐元素一致：GRU 只传输入、LSTM 丢弃 cell
+    状态只返回 `h`，因此两条路径必须给出同一组数。
+  - 两个构造守卫从任一方向都触发：`GRUCell sizes must be positive`（`(0,4)` 与 `(4,0)`）、
+    `LSTMCell sizes must be positive`（`(0,4)` 与 `(4,-1)`）。
+  - 状态形状：`GRUCell state must be [2, 5], got [2, 4]`；输入先于状态被检查
+    （`GRUCell expects [B, 3], got [3]`）；LSTM 对 `h`、`c` 分别校验，
+    `got [2, 1]` 与 `got [1, 5]` 各自报出。
+  - `GroupNorm needs at least one group` 先于除法触发，另有
+    `GroupNorm needs channels 6 divisible by groups 4`；`forward` 等于 `apply`，
+    `parameters()` 顺序为 gamma 后 beta，`set_training(false)` 不改变输出（该层无 running
+    statistic）。
+- 测试总数 691 → 696（native / wasm / wasm-gc / js 四目标全通过）。
+- 覆盖率：全仓 6243/8100 = 77.07% → **6255/8100 = 77.22%**；
+  仅库包 6217/6811 = 91.28% → **6229/6811 = 91.45%**。
+
+### Docs
+
+- 更正 `docs/usage.md` 对 `seed = -1` 的描述：该值走的是 `Rand::chacha8()` 的**固定流**
+  而非熵源，同一个 seed 永远得到同一组数，两次 `seed = -1` 调用彼此也相同；要更换初始化
+  必须显式给不同非负 seed。
+- 补充 seed 派生范围：`seed_bytes` 使用 `seed % 100000000`，故 `seed` 与
+  `seed + 100000000` 产生同一条随机流；以 run 序号当 seed 时编号跨度不应越过 `1e8`。
+
 ## [0.1.139] - 2026-12-17
 
 ### Tests
