@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.162] - 2026-12-18
+
+### Added
+
+- `nn/norm_eval_sprint14_wbtest.mbt`: seven assertions that separate the two
+  questions `BatchNorm2d` answers. Eval mode reads only the running buffers:
+  with `rm=1`, `rv=4`, `eps=0` the input `[3,5]` becomes `[1,2]`, while the
+  same input through the batch statistics (mean 4, variance 1) is `[-1,1]`.
+  Training folds the batch in with the configured momentum: `momentum=0.5`
+  over `[2,6]` moves `rm` to `2` and `rv` to `2.5`, then to `3` and `3.25` on
+  a second pass. After one `momentum=1.0` pass, eval output becomes
+  `(x-2)/sqrt(2/3)`. A zero-variance channel returns `0`, not `NaN`, because of
+  `eps`. `LayerNorm` keeps zero mean and unit variance for `eps=0`, collapses a
+  constant row to `beta`, and `Sequential.set_training` is shown to carry the
+  flag through to both modes.
+
+### Changed
+
+- `nn/norm.mbt` line coverage 46/52 -> 50/52; repository coverage
+  6426/8294 = 77.48% -> 6430/8294 = 77.53%, library 6381/6912 = 92.32% ->
+  6385/6912 = 92.38%. Tests 786 -> 793.
+
+### Docs
+
+- `docs/acceptance.md` gains section 18 (normalisation paths); "explicitly not
+  done" moves to 19.
+- `docs/limits.md` gains a row for the train/eval split.
+- `docs/roadmap.md`: Phase 4 gains S14.
+
 ## [0.1.161] - 2026-12-18
 
 ### Added

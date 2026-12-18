@@ -29,6 +29,7 @@
 |---|---|---|
 | 梯度累积与切片 | `Linear` / 逐元素层逐位等价（差 `0.0`）；训练态 `BatchNorm2d` 最大差 `0.758`，训练态 `Dropout` 元素差恒 `0`/`2.0`，二者**不等价** | `train/slice_equivalence_sprint5_wbtest.mbt` |
 | 断点续训 | SGD(+Nesterov) / RMSprop / AdamW / 双参数 Adam / `ReduceLROnPlateau`+SGD 中断续跑均逐位相等（`.abs() == 0.0`） | `optim/resume_sprint4_wbtest.mbt` |
+| 归一化的两条路径 | 训练态折叠批统计进 running buffers（`momentum` 加权），推理态只读 buffers；`rv=0` 时靠 `eps` 得到 `0` 而非 `NaN`；`LayerNorm` 常值行归零 | `nn/norm_eval_sprint14_wbtest.mbt` |
 | 调度组合 | 组合是**乘积**不是替换：warmup `0.36` × plateau `0.5` = `0.18`，替换会给 `0.36` | `optim/schedule_combos_sprint6_wbtest.mbt` |
 | `ReduceLROnPlateau` | `patience=1`、40 个恒定 metric 时 `reductions=19`，终值 `0.5^19 = 1.9073486328125e-6`；metric 每轮改善则 `reductions=0` | `optim/schedule_combos_sprint6_wbtest.mbt` |
 
