@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.166] - 2026-12-18
+
+### Added
+
+- `ir/serialize_grammar_sprint18_wbtest.mbt`: every refusal the graph reader
+  (`graph_from_json`) performs, asserted as a sentence. Document level: not an
+  object, missing or unsupported `format` tag, missing array field, `inputs`
+  whose elements are not shapes, and an empty `inputs` list. Node level: not an
+  object, missing `op`, wrong types for `attrs`, `text`, `shape` and `inputs`,
+  and each of the two missing-field messages. Index positions must hold
+  integers (`node shape holds a non-integer`), value positions numbers
+  (`node attrs holds a non-number`), and broken JSON is reported as
+  `invalid graph json: ...` with the parser text carried through.
+
+  The field order is part of the contract and the tests are laid out to hit it:
+  `format` before `inputs`, the node object before `op`, then `attrs`, `text`,
+  `shape`, `inputs`. An empty `inputs` list and a missing one stay two distinct
+  sentences -- merging them would report "this model has no inputs" as "the
+  field was forgotten".
+
+### Changed
+
+- `ir/serialize.mbt` line coverage 122/166 -> 138/166. Repository coverage
+  6454/8294 = 77.82% -> 6470/8294 = 78.01%, library 6409/6912 = 92.72% ->
+  6425/6912 = 92.95%. Tests 805 -> 811.
+
+### Docs
+
+- `docs/acceptance.md` gains section 22 (reader grammar), and the "not in this
+  slice" section moves to 23.
+- `docs/roadmap.md`: Phase 4 gains S18.
+
 ## [0.1.165] - 2026-12-18
 
 ### Added

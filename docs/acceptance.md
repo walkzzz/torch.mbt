@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 805/805 × native / wasm / wasm-gc / js
+moon test --target all            # 811/811 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.165`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.166`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.165   # 消费者侧
+moon add walkzzz/torch@0.1.166   # 消费者侧
 ```
 
 发布流程与复核：
@@ -145,22 +145,22 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 805/805 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6454/8294 = 77.82%；**仅库包 6409/6912 = 92.72%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 811/811 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6470/8294 = 78.01%；**仅库包 6425/6912 = 92.95%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6409/6912 = **92.72%**。
+「测试负责的代码」的成绩：剔除后是 6425/6912 = **92.95%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.165` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.166` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -442,7 +442,37 @@ assert 方程而非「不 panic」）：
 误当成布局报错。`avg_pool2d` 用 `k > side` 提前拒绝，`max_pool2d` 用输出尺寸判断，
 两条路径的文案不同，测试分别覆盖。`ir/shape_infer.mbt` 行覆盖 224/252 → 238/252。
 
-## 22. 本期明确不做（不属本切片）
+## 22. 读取器的语法：一条畸形文档一句拒绝
+
+保存与读回是最容易「错得很安静」的一对：读进来的图如果少了一个字段却被默认值补上，
+后面的执行会把「空 attrs」当成「作者本意」。0.1.166 把读取器
+（`graph_from_json`，`ir/serialize.mbt`）认识的每一种拒绝都固化成句子
+（`ir/serialize_grammar_sprint18_wbtest.mbt`，6 条，逐字比较 `e.to_str()`）:
+
+| 位置 | 畸形 | 文案 |
+|---|---|---|
+| 文档 | 不是对象 | `graph document must be a json object` |
+| 文档 | 无 `format` | `graph document has no format tag` |
+| 文档 | 版本不识别 | `graph format mtorch-graph/9 is not supported` |
+| 文档 | 缺数组字段 | `graph document has no array field nodes` |
+| 文档 | `inputs` 元素不是数组 | `graph inputs must be an array of shapes` |
+| 文档 | `inputs` 为空 | `graph document has no inputs` |
+| 节点 | 不是对象 | `graph node must be a json object` |
+| 节点 | 无 `op` | `graph node has no op name` |
+| 节点 | `attrs` / `text` 类型错 | `node attrs must be an array`、`node text must be a string` |
+| 节点 | `shape` 缺失或类型错 | `graph node has no shape`、`node shape must be an array` |
+| 节点 | `inputs` 缺失或类型错 | `graph node has no inputs`、`node inputs must be an array` |
+| 节点 | 索引位出现非整数 | `node shape holds a non-integer`、`node inputs holds a non-integer` |
+| 节点 | 数值位出现非数字 | `node attrs holds a non-number` |
+| 文档 | 输出索引非数字 | `graph outputs holds a non-number` |
+| 文本 | JSON 本身坏了 | `invalid graph json: …`（带解析器原文，只断言前缀） |
+
+三处顺序是契约的一部分，测试按「读者最先撞到哪一句」排列：`format` 先于 `inputs`；
+节点对象先于 `op`；`attrs` 先于 `text` 先于 `shape` 先于 `inputs`。空 `inputs`
+与缺 `inputs` 是两句不同的话——前者是作者的模型没有输入，后者是字段没写。
+`ir/serialize.mbt` 行覆盖 122/166 → 138/166。
+
+## 23. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
