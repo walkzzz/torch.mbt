@@ -14,6 +14,44 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.168] - 2026-12-18
+
+### Added
+
+- `ops/broadcast_sprint20_wbtest.mbt`: the two index primitives every
+  elementwise operator stands on. `broadcast_index_map` is pinned for each
+  broadcast species -- trailing (`[2,3] <- [3]` gives `[0,1,2,0,1,2]`), size-1
+  axis (`[2,3] <- [1,3]` the same, `[2,3] <- [2,1]` gives `[0,0,0,1,1,1]`),
+  scalar (`[2,3] <- []` all zeros) and mixed (`[2,2,2] <- [2,1,2]` gives
+  `[0,1,0,1,2,3,2,3]`). `coords_of` is checked as its inverse: on four shapes,
+  every element satisfies `sum(coord * stride) == flat`.
+
+  Note the `[2,3] <- [2,1]` map indexes the *broadcast operand* (two elements),
+  not the output, so entries are `0` and `1`. Getting that backwards leaves the
+  shape right and the values wrong.
+
+  `resolve_dim` accepts negatives and rejects out-of-range indices with
+  `dimension 3 out of range for rank 3`, keeping the value the caller wrote
+  (`-4`, not the normalised `-1`). Binary operators refuse mismatched dtypes
+  (`operands have different dtypes: f32 vs i32`) and mismatched devices
+  (`operands live on different devices: cpu vs cuda:0`), the latter exercised
+  by placing one operand on `cuda:0` with the same dtype.
+
+### Changed
+
+- `ops/util.mbt` line coverage 25/28 -> 27/28. Repository coverage
+  6473/8294 = 78.04% -> 6475/8294 = 78.07%, library 6428/6912 = 93.00% ->
+  6430/6912 = 93.03%. Tests 815 -> 820.
+
+### Docs
+
+- `docs/acceptance.md` gains section 24 (broadcast index map and dimension
+  resolution); "not in this slice" moves to 25.
+- `docs/limits.md` records the zero-stride branch in `broadcast_index_map` as
+  unreachable: it needs a zero-length output axis, and `numel_of` is then zero
+  so the loop body never runs.
+- `docs/roadmap.md`: Phase 4 gains S20.
+
 ## [0.1.167] - 2026-12-18
 
 ### Added

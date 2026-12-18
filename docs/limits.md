@@ -23,6 +23,7 @@
 | `topk` 的并列与满 k | 并列时低索引在前（稳定插入排序），两个方向都如此；`k == 行长` 返回整行有序 | `ops/topk_edges_sprint13_wbtest.mbt` |
 | `topk` 的不可达守卫 | `k` 范围检查先于空行检查，`[2,0]` 上任何 `k` 都被拒；前导轴为 0 时 `outer` 恒为 0，`size == 0` 的坐标分支不执行 | `ops/topk_edges_sprint13_wbtest.mbt` |
 | `avg_pool2d` 的不可达守卫 | `kernel <= h`、`kernel <= w` 已先行拦截，`s >= 1` 时 `out_h = (h - kernel) / s + 1 >= 1`，故 `out_h <= 0` 那一支永不执行；它保留为除法前的自证 | `ops/avg_pool_sprint19_wbtest.mbt` |
+| `broadcast_index_map` 的零 stride 分支 | `out_strides[od] == 0` 只在输出轴长为 0 时出现，而那时 `numel_of` 为 0、循环一次也不进；该分支保留为除零防护 | `ops/broadcast_sprint20_wbtest.mbt` |
 | `Tensor::max_value` / `min_value` | 这两者签名不 `raise`，空张量上仍会 panic；守卫只能加在 `ops` 层，不要在裸 `Tensor` 上先调再判空 | `ops/reduce.mbt` |
 
 ## 3. 训练语义
