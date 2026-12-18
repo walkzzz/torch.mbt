@@ -73,6 +73,14 @@ pub fn softmax(
   t : @tensor.Tensor,
   dim~ : Int32 = -1,
 ) -> @tensor.Tensor raise @core.TorchError {
+  // Softmax produces probabilities in [0, 1]; storing them in an integer or
+  // boolean tensor truncates every value to 0 or 1 and destroys the
+  // distribution, so the dtype is refused instead of silently mangled.
+  if !t.dtype.is_float() {
+    raise @core.InvalidArgument(
+      "softmax expects a float dtype, got \{t.dtype.to_str()}",
+    )
+  }
   let d = resolve_dim(dim, t.rank())
   let dim_size = t.shape[d]
   let st = t.strides
@@ -149,6 +157,13 @@ pub fn log_softmax(
   t : @tensor.Tensor,
   dim~ : Int32 = -1,
 ) -> @tensor.Tensor raise @core.TorchError {
+  // Same contract as `softmax`: log-probabilities are not representable in an
+  // integer or boolean buffer.
+  if !t.dtype.is_float() {
+    raise @core.InvalidArgument(
+      "log_softmax expects a float dtype, got \{t.dtype.to_str()}",
+    )
+  }
   let d = resolve_dim(dim, t.rank())
   let dim_size = t.shape[d]
   let inner = t.strides[d]

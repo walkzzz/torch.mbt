@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.150] - 2026-12-18
+
+### Fixed
+
+- `ops/activation.mbt`: `softmax` and `log_softmax` accepted integer and boolean
+  tensors, computed the distribution in f64, and then wrote it back through the
+  storage cast — an I32 result was `[0, 0]` with a sum of 0, and a BOOL result
+  was `[1, 1]` with a sum of 2. Both now raise
+  `InvalidArgument: softmax expects a float dtype, got i32` (and the
+  `log_softmax` counterpart) instead of returning something that is not a
+  distribution.
+
+### Added
+
+- `ops/bf16_dtype_wbtest.mbt`: closes sprint S2. BF16 keeps eight significant
+  bits scaled to the exponent (`0.1 -> 0.10009765625`, `1/3 -> 0.333984375`,
+  `1234.5 -> 1232`), `add` rounds once onto the normalised grid
+  (`0.30078125`), `matmul` error is bounded by the sum of three half-ulps
+  (`< 5.0e-3`) with the exactly representable cells pinned, and `softmax`
+  returns `0.474609375 / 0.5234375` summing to `0.998046875` — off by exactly
+  one 2^-8 step, which is the most BF16 can do at 1.0. The mixed-dtype matrix
+  asserts `bf16 vs f16`, `f16 vs f32` and `i32 vs f32` wordings across `div`,
+  `sub`, `add` and `matmul`, and shows that `relu`, `sum` and `mean` do keep an
+  integer dtype where they have an integer meaning.
+
+### Changed
+
+- Coverage 6294/8110 = 77.61% -> 6298/8114 = 77.62%; library packages
+  6268/6821 = 91.89% -> 6272/6825 = 91.9%.
+
+Tests 730 -> 737. Sprint S2 is complete; S3 (numerical stability) is next.
+
 ## [0.1.149] - 2026-12-18
 
 ### Added
