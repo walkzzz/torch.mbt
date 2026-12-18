@@ -17,6 +17,7 @@
 
 | 边界 | 行为 | 证据 |
 |---|---|---|
+| 形状推断的拒绝面 | 每个算子的拒绝文案前缀（`InvalidArgument` 取值非法 / `ShapeMismatch` 形状不符）与触发顺序：arity 先于布局，布局先于窗口；`avg_pool2d` 用 `k > side` 提前拒绝，`max_pool2d` 用输出尺寸判断 | `ir/shape_reject_sprint17_wbtest.mbt` |
 | 空张量归约 | `mean` / `mean_dim` / `max` / `min` / `argmax` 抛带形状文案的 `InvalidArgument`；`sum` 返回加法单位元 `0` | `ops/empty_input_wbtest.mbt` |
 | rank-0 张量 | 不能用 `get1(0)`（会 `IndexOutOfBounds`），改用 `sum_all()` 或 `rank()` 断言 | `ops/empty_input_wbtest.mbt` |
 | `topk` 的并列与满 k | 并列时低索引在前（稳定插入排序），两个方向都如此；`k == 行长` 返回整行有序 | `ops/topk_edges_sprint13_wbtest.mbt` |

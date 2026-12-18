@@ -14,6 +14,37 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.165] - 2026-12-18
+
+### Added
+
+- `ir/shape_reject_sprint17_wbtest.mbt`: every rejection `OpKind::infer_shape`
+  performs, asserted as a sentence with its prefix. Arity comes first
+  (`op add expects 2 inputs, got 1`), then rank and contraction for `matmul`,
+  the two `linear` cases (weight rank, last dimension), both `reshape` cases
+  (negative target, element count), four `conv2d` cases (layout, channel,
+  stride, window), the two pooling families -- which differ: `avg_pool2d`
+  rejects up front on `k > side`, `max_pool2d` through the output size -- then
+  `permute`, `pad`, `topk` parameters and three `sdpa` relations (batch,
+  feature width, value rows).
+
+  Because `Conv2d`, `Linear` and `Sdpa` all take three operands, the layout
+  cases must supply the third operand or they hit the arity check first; the
+  test makes that ordering explicit so an arity error is never mistaken for a
+  layout error.
+
+### Changed
+
+- `ir/shape_infer.mbt` line coverage 224/252 -> 238/252. Repository coverage
+  6440/8294 = 77.65% -> 6454/8294 = 77.82%, library 6395/6912 = 92.52% ->
+  6409/6912 = 92.72%. Tests 798 -> 805.
+
+### Docs
+
+- `docs/acceptance.md` gains section 21 (shape-inference refusals).
+- `docs/limits.md` gains the refusal-surface row.
+- `docs/roadmap.md`: Phase 4 gains S17.
+
 ## [0.1.164] - 2026-12-18
 
 ### Added
