@@ -168,6 +168,23 @@ async function main() {
       problems.push(`torch.mbt VERSION=${exportedVersion} 与 moon.mod ${mod.version} 不一致`);
     }
   }
+  // `pkg.generated.mbti` 是 `moon info` 的产物，CI 的 quality gate 会跑 `moon info`
+  // 再 `git diff --exit-code -- '*.mbti'`。版本号改动后若忘了重生成，本地一切检查都过、
+  // 推上去才在 CI 挂掉（v0.1.140 就是这样挂的），因此在这里提前一比。
+  const mbti = await read('pkg.generated.mbti').catch(() => '');
+  const mbtiVersion = mbti.match(/pub const VERSION\s*:\s*String\s*=\s*"(\d+\.\d+\.\d+)"/)?.[1];
+  if (mbti) {
+    if (!mbtiVersion) {
+      problems.push('pkg.generated.mbti 缺少 VERSION，请运行 moon info');
+    } else {
+      facts.mbtiVersion = mbtiVersion;
+      if (mbtiVersion !== mod.version) {
+        problems.push(
+          `pkg.generated.mbti VERSION=${mbtiVersion} 与 moon.mod ${mod.version} 不一致，请运行 moon info 后提交`,
+        );
+      }
+    }
+  }
   const DOCS = ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md'];
   for (const rel of DOCS) {
     if (!(await exists(rel))) problems.push(`文档 ${rel} 缺失`);

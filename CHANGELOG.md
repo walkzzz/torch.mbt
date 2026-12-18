@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.141] - 2026-12-18
+
+### Fixed
+
+- 发布门禁补上 `pkg.generated.mbti` 的版本比对。`v0.1.140` 的 CI 在
+  `Quality gates (fmt / check / mbti / release-ready)` 挂了：quality gate 跑 `moon info`
+  后 `git diff --exit-code -- '*.mbti'` 报 `pkg.generated.mbti` 仍是
+  `VERSION = "0.1.139"`。本地所有检查都过，是因为 `moon.info` 的产物从未进入提交复核
+  清单——`check_release_ready.mjs` 现在直接读该文件的 `VERSION` 行并与 `moon.mod` 比对，
+  不一致即报「请运行 moon info 后提交」，且把结果写进 `mbtiVersion` 字段供审计。
+  该文件本轮已重新生成。
+
+### Tests
+
+- 新增 `tensor/seed_alias_wbtest.mbt`（4 项），把种子派生的可观测语义钉住：
+  - `seed` 与 `seed + 100000000` 抽出**完全相同**的流（模 `1e8` 折叠），边界处
+    `seed=0` 与 `seed=100000000` 同样相同；
+  - 窗口内仍然分离：`seed=1` 与 `seed=2` 不同、`rand` 的 `seed=7` 与 `seed=8` 不同，
+    同 seed 两次调用逐位相等；
+  - 负 seed 不是熵源而是固定流：两次默认 `randn` / `rand` 调用相等，且与 `seed=0`
+    的流不同；
+  - `rand` 的 256 个样本全部落在 `[0, 1)`。
+- 测试总数 696 → 700（四目标全通过）。
+- 覆盖率：全仓 6255/8100 = 77.22% → **6256/8100 = 77.23%**；
+  仅库包 6229/6811 = 91.45% → **6230/6811 = 91.47%**。
+
+### Docs
+
+- `docs/ci.md` 与门禁说明补记 mbti 一致性这一条（此前只写在 workflow 里，文档未列）。
+
 ## [0.1.140] - 2026-12-18
 
 ### Tests

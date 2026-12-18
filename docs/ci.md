@@ -13,7 +13,7 @@
 quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布元数据
    ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
    ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
-   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 77.22% / 91.45%）
+   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 77.23% / 91.47%）
    └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
 ```
 
@@ -44,8 +44,8 @@ macOS 只在 PR 与手动触发时进入矩阵。原因是 macOS runner 是这�
 | --- | --- | --- |
 | 格式化 | `moon fmt --check` | 有文件需要重排 |
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 任一目标有警告或错误 |
-| 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | `*.mbti` 快照与源码不一致 |
-| 发布元数据 | `node scripts/check_release_ready.mjs` | `moon.mod` 字段不符 / LICENSE 首字节非 Apache / NOTICE 缺失 / README 安装命令版本不符 / 文档缺失 / 仓库含二进制素材 |
+| 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | `*.mbti` 快照与源码不一致；本地可用 `check_release_ready.mjs` 的 `mbtiVersion` 字段提前发现（`v0.1.140` 即在 CI 才暴露此漂移） |
+| 发布元数据 | `node scripts/check_release_ready.mjs` | `moon.mod` 字段不符 / LICENSE 首字节非 Apache / NOTICE 缺失 / README 安装命令版本不符 / 文档缺失 / `pkg.generated.mbti` 里的 `VERSION` 与 `moon.mod` 不符（漏跑 `moon info`）/ 仓库含二进制素材 |
 | 测试 | `moon test --target all [--release]` | 任一用例失败（三 OS 各跑 debug 与 release） |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 低于门槛或解析不到 `Total:` |
 | 基准 | `scripts/check_bench.mjs bench-*.txt` | 出现 `failed` 条目、度量数 < 15、缺关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute） |
