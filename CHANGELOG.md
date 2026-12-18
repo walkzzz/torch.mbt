@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.174] - 2026-12-18
+
+### Added
+
+- `nn/conv_export_sprint26_wbtest.mbt`: the export path of a convolution
+  layer. Deploying a trained layer means copying its kernel into a document,
+  and the exporter can only call `weight()` / `bias_tensor()` -- it does not
+  see the private fields. So those getters must hand out the tensors the layer
+  computes with, not snapshots: an exporter that read a copy and then trained
+  another step would write stale weights without any error.
+
+  Identity is proved the only way it can be: mutating `weight().data[0]` in
+  place changes the layer's output for the same input. Shape and value equality
+  would hold for a copy too, so they are necessary but not sufficient. The
+  parameter list is `[kernel, bias]` with the same numbers as the getters, a
+  biasless layer reports `None` and one parameter, and `stride()` / `padding()`
+  match the constructor. Finally the kernel and the bias each survive
+  `serialize()` -> `deserialize()`, so a writer that only handles the larger
+  tensor is ruled out.
+
+### Changed
+
+- `nn/conv.mbt` line coverage 18/21 -> 20/21. Repository coverage
+  6492/8294 = 78.27% -> 6494/8294 = 78.30%, library 6447/6912 = 93.27% ->
+  6449/6912 = 93.30%. Tests 845 -> 848.
+
+### Docs
+
+- `docs/acceptance.md` gains section 30 (the export path); "not in this slice"
+  moves to 31.
+- `docs/roadmap.md`: Phase 4 gains S26.
+
 ## [0.1.173] - 2026-12-18
 
 ### Added
