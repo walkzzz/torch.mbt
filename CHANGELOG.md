@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.156] - 2026-12-18
+
+### Added
+
+- `cmd/convbench`: sprint S8, the bundle-inference benchmark. Same conv net, same
+  `1x1x6x6` input, three paths timed side by side -- the eager module, a
+  hand-written op chain over the served weights, and the reloaded document. Each
+  path gets 20 iterations per round, best of 5 rounds, with tensors and the
+  document built before any clock starts.
+
+  Measured here: eager `0.0221` / plain `0.0173` / bundle `0.0120` ms on native,
+  `0.0342` / `0.0306` / `0.0273` ms on wasm. `bundle/eager` is `0.54x` and
+  `0.80x`: serving is not more expensive than calling the trained layer, because
+  reloaded weights carry no gradient history and the interpreter therefore builds
+  no tape. At 75 elements the cost is allocation, not arithmetic, so the table is
+  only meaningful as a same-machine A/B.
+
+- `scripts/check_convbench.mjs`: structural gate over both targets' output. It
+  checks that all three paths are present and that the ratios are finite and
+  positive; it deliberately sets no timing threshold.
+
+### Changed
+
+- Tests 762 -> 766; coverage 6384/8197 = 77.88% -> 6403/8290 = 77.24%, library
+  unchanged at 6358/6908 = 92.04% (the new `cmd/convbench` lines enter the `cmd`
+  denominator, which the library gate excludes).
+- CI `bench` job now runs `cmd/convbench` on wasm and native and gates its output,
+  so an inference path that stops being reported fails the build.
+
+### Docs
+
+- `docs/benchmarks.md` section "模型包推理基准" carries the table and the caveat
+  that the ratio is the durable number and the milliseconds are not.
+- `docs/acceptance.md` section 12 records the three-path comparison; the manual
+  numbering gap between section 11 and the closing section is fixed.
+
 ## [0.1.155] - 2026-12-18
 
 ### Added

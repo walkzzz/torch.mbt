@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.155`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 762/762 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.156`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 766/766 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.155`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.156`）：
 
 ```
-moon add walkzzz/torch@0.1.155
+moon add walkzzz/torch@0.1.156
 ```
 
 
@@ -71,6 +71,7 @@ fn train() -> Unit raise {
 ```
 moon run cmd/main           # 功能演示：张量/自动微分/MLP+CNN/自注意力/序列分类/规划与图优化/IR 形状算子
 moon run --release cmd/bench # 基准（默认 wasm 目标）；加 --target native 测 native 口径
+moon run --release cmd/convbench # 模型包推理基准：eager / 手写算子链 / bundle 三条路径
 moon run --target native cmd/memcheck # 内存峰值（仅 native）
 ```
 
@@ -155,8 +156,8 @@ pub(open) trait Backend {
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs`、`scripts/check_scope.mjs`（申报范围逐条核验） |
 | `test` / `test-release` | ubuntu / Windows × debug、release；macOS 只在 PR 与手动触发时加入（稀缺 runner 会让 `main` 连推互相排队，理由见 [docs/ci.md](docs/ci.md)） |
 | `consumer` | 发布后在空模块里按注册表版本装一次并跑通最小程序（`6` / `1`），验证「别人装得上、算得对」 |
-| `coverage` | native 覆盖率双门：全仓 60% + 仅库包 80%（当前 77.88% = 6384/8197，库包 **92.04%** = 6358/6908；`cmd/` 三个可执行程序不参与，理由见 [docs/acceptance.md](docs/acceptance.md)） |
-| `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + native 内存探针 |
+| `coverage` | native 覆盖率双门：全仓 60% + 仅库包 80%（当前 77.24% = 6403/8290，库包 **92.04%** = 6358/6908；`cmd/` 四个可执行程序不参与，理由见 [docs/acceptance.md](docs/acceptance.md)） |
+| `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + 模型包推理基准 `cmd/convbench`（`scripts/check_convbench.mjs`）+ native 内存探针 |
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
 再生成 GitHub Release（附基准与内存快照）并按需发布到 mooncakes.io。版本号用
@@ -166,8 +167,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 762/762（native）
-moon test --target all     # 762/762 × native / wasm / wasm-gc / js
+moon test                  # 766/766（native）
+moon test --target all     # 766/766 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 

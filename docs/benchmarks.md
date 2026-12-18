@@ -79,6 +79,33 @@ log_softmax ≈ 67 Melem/s、exp ≈ 62 Melem/s、log ≈ 65 Melem/s、randn ≈
 都走边界检查与内存增长路径）、`log`（`ln` 在 wasm 上是纯 MoonBit 实现）。`matmul`
 与 IR 解释执行差距最小，说明分块内核与调度逻辑在两个后端上代价相近。
 
+## 模型包推理基准（`cmd/convbench`）
+
+`cmd/bench` 测的是算子与训练路径；部署侧还有一个独立问题：**从文档重载出来的模型，服务一次前向
+要多久**。`cmd/convbench` 用同一个卷积网、同一个 `1x1x6x6` 输入测三条路径，文档与张量都在计时区外
+构建，每轮 20 次、取 5 轮最小值：
+
+```
+moon run --release cmd/convbench                 # wasm（模块默认目标）
+moon run --target native --release cmd/convbench # native
+```
+
+| 路径 | native（ms/iter） | wasm（ms/iter） | wasm/native |
+| --- | --- | --- | --- |
+| eager 模块前向（权重带 `requires_grad`） | 0.0221 | 0.0342 | 1.55 |
+| 手写同序算子链（服务端权重，无 tape） | 0.0173 | 0.0306 | 1.77 |
+| bundle 前向（重载文档 + 解释执行） | 0.0120 | 0.0273 | 2.28 |
+
+`bundle/eager` = `0.54x`（native）/ `0.80x`（wasm），`bundle/plain` = `0.69x` / `0.89x`。
+
+两点必须连着读：
+
+1. **服务端路径没有比训练态调用更贵。** 重载出的权重不带梯度历史，`execute` 因此不建 tape；
+   eager 那一行要为每个中间张量记一次反向节点。
+2. **这个规模下耗时的主体是分配，不是算术。** 75 个元素、卷积核 3×3，单次前向只做几千次乘加，
+   0.01 ms 量级里几乎全是张量分配的固定成本。所以本表只用于同机 A/B，跨机或跨工具链版本的
+   毫秒数不可比；`scripts/check_convbench.mjs` 只校验三条路径齐备、比率是有限正数，不设阈值。
+
 ## 本轮改动
 
 ### `BatchNorm2d` 运行统计：通道主序 → 存储主序

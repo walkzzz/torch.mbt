@@ -1,0 +1,11 @@
+// Bundle inference benchmark (see `moon run cmd/convbench --release`).
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ir",
+  "walkzzz/torch/nn",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

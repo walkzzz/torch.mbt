@@ -1,0 +1,25 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/torch/cmd/convbench"
+
+// Values
+pub fn format_ms(Double) -> String
+
+pub fn format_rate(Int32, Double) -> String
+
+pub fn format_ratio(Double) -> String
+
+// Errors
+
+// Types and methods
+pub struct BundleBenchReport {
+  eager_ms : Double
+  plain_ms : Double
+  bundle_ms : Double
+  elements : Int32
+}
+pub fn BundleBenchReport::bundle_ratio(Self) -> Double
+pub fn BundleBenchReport::plain_ratio(Self) -> Double
+
+// Type aliases
+
+// Traits

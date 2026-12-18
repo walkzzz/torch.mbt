@@ -197,6 +197,13 @@ jobs:
           node scripts/check_bench.mjs bench-wasm.txt --summary=bench-wasm.md
           node scripts/check_bench.mjs bench-native.txt
 
+      # 模型包推理：同一模型、同一输入，三个目标下的绝对耗时与比率。
+      - name: Bundle inference bench (wasm + native)
+        run: |
+          moon run --release cmd/convbench | tee convbench-wasm.txt
+          moon run --target native --release cmd/convbench | tee convbench-native.txt
+          node scripts/check_convbench.mjs convbench-wasm.txt convbench-native.txt
+
       - name: Memory probe (native)
         run: moon run --target native cmd/memcheck | tee memcheck.txt
 
@@ -216,4 +223,6 @@ jobs:
           path: |
             bench-wasm.txt
             bench-native.txt
+            convbench-wasm.txt
+            convbench-native.txt
             memcheck.txt
