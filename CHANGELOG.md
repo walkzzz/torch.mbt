@@ -14,6 +14,33 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.152] - 2026-12-18
+
+### Added
+
+- `optim/resume_sprint4_wbtest.mbt`: sprint S4, five more resume paths held to
+  bit equality rather than a tolerance. SGD with Nesterov momentum (5 + 5
+  steps), RMSprop (4 + 4), AdamW with decoupled decay (3 + 3), two parameters
+  under Adam driven by a coupled loss so a swapped state slot cannot hide
+  (3 + 3), and `ReduceLROnPlateau` restarted alongside its optimizer over eight
+  epochs -- the rate sequence for the resumed epochs, `reductions`,
+  `best_metric` and `bad_epochs` all match the run that was never interrupted.
+
+### Notes
+
+- A tolerance here would hide the exact bug the test is for: a dropped moment
+  or a reset step counter still lands close after a few steps, but it does not
+  reproduce the same arithmetic. Every assertion is `.abs() == 0.0` or an exact
+  equality on the derived loss.
+
+### Changed
+
+- Coverage 6298/8114 = 77.62% -> 6301/8114 = 77.66%; library packages
+  6272/6825 = 91.9% -> 6275/6825 = 91.94%.
+
+Tests 744 -> 749. Phase 2 continues with S5 (gradient accumulation vs a real
+batch).
+
 ## [0.1.151] - 2026-12-18
 
 ### Added
