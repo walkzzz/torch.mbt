@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.179] - 2026-12-18
+
+### Added
+
+- `ops/stack_refusal_sprint31_wbtest.mbt`: the ways `stack` can be handed
+  inputs that do not stack. `stack` joins tensors along a **new** axis, which
+  makes it stricter than `concat`: not only must the shapes be equal, they must
+  be identical, because there is no axis that absorbs a difference. That gives
+  four refusals, each pointing at a different repair.
+
+  An empty list is an `InvalidArgument` and names the list rather than a shape;
+  a rank difference is caught before the extents are compared
+  (`stack requires equal ranks`); a same-rank difference carries both shapes and
+  the operand's position (`stack input 1 has shape [2, 4], expected [2, 3]`,
+  `input 2` for a third operand), since that is a diff where "stack failed" is a
+  bisection; and mixing f32 with i32 is a `DTypeMismatch`, in `stack` and in
+  `concat` with the same shape of sentence.
+
+  The axis is resolved against `rank + 1`, the rank of the *result*: a rank-2
+  tensor stacks at dim 0, 1 or 2 and at -1, and `dim = 3` reports
+  `dimension 3 out of range for rank 3` -- the result rank, one more than the
+  operands'. The last test weights the stacked rows differently and checks that
+  each slice's gradient returns to its own source (`[1, 2]` and `[3, 4]`), so a
+  stack cannot be mistaken for a shared scalar path.
+
+### Changed
+
+- `ops/index.mbt` line coverage 113/117 -> 117/117, so the file is now fully
+  covered. Repository coverage 6552/8295 = 78.99% -> 6556/8295 = 79.04%,
+  library 6507/6913 = 94.13% -> 6511/6913 = 94.18%. Tests 871 -> 877.
+
+### Docs
+
+- `docs/acceptance.md` gains section 35; "not in this slice" moves to 36.
+- `docs/roadmap.md`: Phase 4 gains S31.
+
 ## [0.1.178] - 2026-12-18
 
 ### Fixed

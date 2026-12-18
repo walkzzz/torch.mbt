@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 871/871 × native / wasm / wasm-gc / js
+moon test --target all            # 877/877 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.178`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.179`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.178   # 消费者侧
+moon add walkzzz/torch@0.1.179   # 消费者侧
 ```
 
 发布流程与复核：
@@ -145,22 +145,22 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 871/871 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6552/8295 = 78.99%；**仅库包 6507/6913 = 94.13%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 877/877 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6556/8295 = 79.04%；**仅库包 6511/6913 = 94.18%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6507/6913 = **94.13%**。
+「测试负责的代码」的成绩：剔除后是 6511/6913 = **94.18%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.178` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.179` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -714,7 +714,25 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 `ShapeMismatch: max_pool2d window larger than input`，`oh<1` 之后那道守卫因此不可达，记入
 `docs/limits.md`。`ir/shape_infer.mbt` 行覆盖 238/252 → 248/253。
 
-## 35. 本期明确不做（不属本切片）
+## 35. stack 比 concat 更严：没有哪个轴能吸收差异
+
+`stack` 沿**新**轴堆叠，因此它不仅要求形状相等，还要求形状**逐维相同**——没有任何一个轴
+能吸收差值。这一条派生出四种拒绝，每一种指向不同的修法（`ops/stack_refusal_sprint31_wbtest.mbt`，6 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 空列表 | `InvalidArgument: stack expects at least one tensor`（不是形状问题） |
+| 秩不同 | `[2,3]` 与 `[2,3,1]` → `ShapeMismatch: stack requires equal ranks`（先比秩，再看各维） |
+| 维不同 | `[2,3]` 与 `[2,4]` → `stack input 1 has shape [2, 4], expected [2, 3]`；第三个操作数报 `input 2` |
+| 类型不同 | f32 与 i32 → `DTypeMismatch: stack requires equal dtypes`；`concat` 同句为 `concat requires equal dtypes` |
+| 轴解析 | 秩 2 的张量：`dim=0/1` → `[2,2,3]`；`dim=2`（=结果秩的前一位）与 `dim=-1` → `[2,3,2]`；`dim=3` → `dimension 3 out of range for rank 3`（报的是**结果**秩） |
+| 梯度路由 | 堆叠后按行加权再求和，`a.grad=[1,2]`、`c.grad=[3,4]`——每片梯度回各自的源，不是共享标量 |
+
+「维不同」这条的关键在于消息里带两个形状：`input 1 has shape [2, 4], expected [2, 3]` 是一次
+可直接定位的差异，而 `stack failed` 等于让调用者手拆图。`ops/index.mbt` 行覆盖 113/117 → 117/117
+（该文件已满覆盖）。
+
+## 36. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
