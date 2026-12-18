@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.159] - 2026-12-18
+
+### Added
+
+- `optim/sgd_branches_sprint11_wbtest.mbt`: seven assertions that pin the
+  optional branches of `SGD` to explicit numbers instead of "does not panic".
+  Under one gradient, plain/momentum/nesterov produce `0.8 / 0.62 / 0.675`, so
+  the difference can only come from the momentum term. Nesterov equals momentum
+  on the first step (velocity starts at zero) and diverges on the second.
+  `exempt_rank=1` decays the rank-2 weight (`1.0 -> 0.95`) and leaves the rank-1
+  bias at `1.0`. `lr_scale=[1.0, 0.5]` yields `0.8 / 0.9`, and
+  `set_learning_rate(0.4)` keeps the ratio (`0.4 / 0.7`) rather than resetting
+  it. Per-parameter norm clipping caps each gradient by its own norm, value
+  clipping clamps both ends and keeps the middle, and the three constructor
+  rejections (`lr <= 0`, `momentum = 1.0`, nesterov without momentum) are
+  compared word for word.
+
+### Changed
+
+- `optim/sgd.mbt` line coverage 62/77 -> 70/77; repository coverage
+  6407/8294 = 77.25% -> 6415/8294 = 77.35%, library 6362/6912 = 92.04% ->
+  6370/6912 = 92.16%. Tests 768 -> 775.
+
+### Docs
+
+- `docs/acceptance.md` gains section 15 (optimizer branches); the "explicitly
+  not done" section moves to 16.
+- `docs/roadmap.md`: Phase 4 gains S11, and a stray bullet left over from S9 is
+  removed.
+
 ## [0.1.158] - 2026-12-18
 
 ### Added
