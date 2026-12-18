@@ -14,6 +14,33 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.158] - 2026-12-18
+
+### Added
+
+- `docs/limits.md`: every measured boundary in one page -- dtype precision,
+  empty-tensor reductions, the `Tensor::max_value` panic that the `ops` layer has
+  to guard, slice equivalence, resume equality, schedule composition order, the
+  kernel transpose asymmetry, the WASM operator subset, and the benchmark caveat.
+  Each row carries the file that proves it.
+
+- `scripts/check_limits.mjs`: checks that every backticked path on that page
+  exists, that the README links the page, that the "explicitly not done" section
+  survives, and that at least ten evidence rows are present. `--self-test` runs
+  the extractor first, so a broken regex fails instead of silently finding
+  nothing and reporting success.
+
+### Changed
+
+- CI `quality` gains a `Limits evidence` step.
+- README's coverage line and acceptance section 7 now quote the 0.1.157
+  measurement (library 6362/6912 = 92.04%) instead of the previous run.
+
+### Docs
+
+- `docs/acceptance.md` section 14 records what the limits gate refuses.
+- `docs/roadmap.md`: Phase 4 gains S10.
+
 ## [0.1.157] - 2026-12-18
 
 ### Added

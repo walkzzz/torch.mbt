@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.157
+版本：0.1.158
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -105,6 +105,13 @@
 - 实测（0.1.157）：`examples/minimal.mbt` 用 `// BEGIN/END quickstart` 标记包住三行；`examples/minimal_wbtest.mbt` 断言形状 `[1, 3]`、与手算 `matmul + bias` 逐元素差 `< 1e-6`、三次列值不全相等（不是常量张量）、两次调用逐位相同。`scripts/check_quickstart.mjs` 把 README `<!-- quickstart -->` 后的第一段 `moonbit` 码块与源码标记区间做归一化比较（去注释、去空行、去行尾空白），并要求有效行数 ≤ 5；`--self-test` 先自检两侧解析器。CI `quality` 作业新增 `Quickstart drift` 步骤。
 
 - 与 MoonBit 官方示例/文档的互链。
+
+### S10 使用边界页（0.1.158，已完成）
+
+- 交付：把分散在 acceptance/benchmarks/各测试文件里的实测边界汇总为 `docs/limits.md`，每条带证据路径。
+- 判据：页内每个反引号路径真实存在；README 链接到该页；页内保留「明确不做」一节。
+- 退出：`scripts/check_limits.mjs` 进 CI `quality` 作业。
+- 实测（0.1.158）：15 条证据路径（`ops/*_wbtest.mbt`、`train/*_wbtest.mbt`、`optim/*_wbtest.mbt`、`examples/*.mbt`、`cmd/*`、`docs/*.md`）全部存在；`--self-test` 先自检提取器，避免「解析失败 = 全通过」。
 - 若上游出现标准张量接口提案，评估对齐成本后单列 Sprint。
 
 ## 风险与不做的事

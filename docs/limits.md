@@ -1,0 +1,55 @@
+# 使用边界与已知限制
+
+本页把「实测出来的边界」集中在一处：每条都指向仓库里能跑的证据文件，而不是凭印象的注意事项。
+申报与验收时按这张表核对，比在读完整套文档后自己拼结论更省事。
+
+## 1. 数值与 dtype
+
+| 边界 | 行为 | 证据 |
+|---|---|---|
+| `F16` 只有 11 位有效位 | `0.1` 存成 `0.0999755859375`；`0.1 + 0.2` 一次取整后是 `0.300048828125` | `ops/mixed_precision_wbtest.mbt` |
+| `BF16` 只有 8 位有效位 | `0.1` 存成 `0.10009765625`；`1234.5` 存成 `1232`；`matmul` 误差上界 `5e-3` | `ops/bf16_dtype_wbtest.mbt` |
+| 非浮点 `softmax` | `I32` / `BOOL` 输入抛 `InvalidArgument: softmax expects a float dtype, got i32`，不做静默截断 | `ops/bf16_dtype_wbtest.mbt` |
+| 存储饱和 | `1e39` 存进 f32 变 `Infinity`，不做 clamp | `ops/stable_at_scale_wbtest.mbt` |
+| 跨后端 `exp` | `wasm`/`js` 的快速实现比 native libm 低 1 个 f32 ulp，故 softmax 断言宽度取 `1.5e-7` | `ops/stable_at_scale_wbtest.mbt` |
+
+## 2. 形状与空输入
+
+| 边界 | 行为 | 证据 |
+|---|---|---|
+| 空张量归约 | `mean` / `mean_dim` / `max` / `min` / `argmax` 抛带形状文案的 `InvalidArgument`；`sum` 返回加法单位元 `0` | `ops/empty_input_wbtest.mbt` |
+| rank-0 张量 | 不能用 `get1(0)`（会 `IndexOutOfBounds`），改用 `sum_all()` 或 `rank()` 断言 | `ops/empty_input_wbtest.mbt` |
+| `Tensor::max_value` / `min_value` | 这两者签名不 `raise`，空张量上仍会 panic；守卫只能加在 `ops` 层，不要在裸 `Tensor` 上先调再判空 | `ops/reduce.mbt` |
+
+## 3. 训练语义
+
+| 边界 | 行为 | 证据 |
+|---|---|---|
+| 梯度累积与切片 | `Linear` / 逐元素层逐位等价（差 `0.0`）；训练态 `BatchNorm2d` 最大差 `0.758`，训练态 `Dropout` 元素差恒 `0`/`2.0`，二者**不等价** | `train/slice_equivalence_sprint5_wbtest.mbt` |
+| 断点续训 | SGD(+Nesterov) / RMSprop / AdamW / 双参数 Adam / `ReduceLROnPlateau`+SGD 中断续跑均逐位相等（`.abs() == 0.0`） | `optim/resume_sprint4_wbtest.mbt` |
+| 调度组合 | 组合是**乘积**不是替换：warmup `0.36` × plateau `0.5` = `0.18`，替换会给 `0.36` | `optim/schedule_combos_sprint6_wbtest.mbt` |
+| `ReduceLROnPlateau` | `patience=1`、40 个恒定 metric 时 `reductions=19`，终值 `0.5^19 = 1.9073486328125e-6`；metric 每轮改善则 `reductions=0` | `optim/schedule_combos_sprint6_wbtest.mbt` |
+
+## 4. 部署与后端
+
+| 边界 | 行为 | 证据 |
+|---|---|---|
+| 权重方向 | `nn.Linear` 存 `[out, in]`，导出到 IR 必须转置；`nn.Conv2d` 存 `[out, in, k, k]`，与 `ops.conv2d` 同序，**不转置** | `examples/conv_bundle.mbt` |
+| 池化算子 | `max_pool2d` 与 `avg_pool2d` 形状相同但结果不同，每个模型文档各自声明 `OpKind` | `examples/conv_bundle_wbtest.mbt` |
+| 模型包推理 | 重载后的权重不带梯度历史，`execute` 不建 tape；本机 `bundle/eager` 为 `0.54x`（native）/ `0.80x`（wasm） | `cmd/convbench` |
+| WASM 算子子集 | `WasmBackend` 声明 33 个算子；`Conv2d` / `MaxPool2d` / `AvgPool2d` / `BatchNorm` / `CrossEntropy` / `Einsum` / `ArgMax` **不在** WASM 声明内，走 CPU reference | `ir/wasm_subset_wbtest.mbt` |
+| 内存峰值 | `cmd/memcheck` 读 OS 工作集，仅在 native 目标有意义 | `cmd/memcheck` |
+
+## 5. 文档与示例
+
+| 边界 | 行为 | 证据 |
+|---|---|---|
+| README 的三行前向 | 与 `examples/minimal.mbt` 的标记区间逐字一致，由 CI 拦截漂移 | `scripts/check_quickstart.mjs` |
+| 基准数字 | 只用于同机 A/B；跨机、跨工具链版本不可比，不设回归门 | `docs/benchmarks.md` |
+| 覆盖率口径 | 全仓 60% + 仅库包 80%；`cmd/` 可执行程序不参与库包口径 | `docs/acceptance.md` 第 7 节 |
+
+## 6. 明确不做
+
+`nn → ir` 的通用下沉重构、无状态调度器的状态持久化、为尚无 lowered kernel 的算子声称 WASM 支持。
+这三条写在 [docs/roadmap.md](roadmap.md) 的「风险与不做的事」里，改动它们需要单列 Sprint，而不是
+顺手加一行声明。

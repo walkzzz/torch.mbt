@@ -82,6 +82,12 @@ jobs:
           node scripts/check_quickstart.mjs --self-test
           node scripts/check_quickstart.mjs
 
+      # 使用边界页的每条证据都必须存在：文件改名/删除时读者不会失去验证入口。
+      - name: Limits evidence
+        run: |
+          node scripts/check_limits.mjs --self-test
+          node scripts/check_limits.mjs
+
   test:
     name: Test (${{ matrix.os }}, debug)
     needs: quality
