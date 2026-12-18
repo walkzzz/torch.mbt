@@ -14,6 +14,43 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.170] - 2026-12-18
+
+### Added
+
+- `gradcheck/gate_sprint22_wbtest.mbt`: the checker as an object under test.
+  `gradcheck` is what the rest of the suite trusts when it claims a derivative
+  is right, so its own failure modes matter more than its successes. Two are
+  silent if untested -- a report that says `ok` regardless of the numbers, and
+  a refusal that names the wrong reason.
+
+  Covered: `numerical_grad` reproduces `2x` for `sum(x*x)` within `1e-3`;
+  `check` agrees at the default tolerance (`checked = 3`, `max_abs <= 1e-2`);
+  `check` disagrees when the tolerance is pushed to `1e-9`, below the f32 noise
+  floor of the central difference, and `assert_ok` raises
+  `gradcheck failed: max_abs=... over 3 entries`; the three input refusals
+  (empty, `requires_grad=false`, non-scalar output) are compared verbatim;
+  `check_vjp` reports both shapes on a cotangent mismatch and passes an
+  asymmetric cotangent `[0.3, -1.7, 2.1]`.
+
+  Tightening the tolerance below the noise floor is what separates "the check
+  ran and agreed" from "the check ran and disagreed": an implementation that
+  hard-codes `ok = true` passes every positive case and fails that one. The
+  asymmetric cotangent matters for the same reason -- `ones` only sees row sums
+  of the Jacobian, so a backward that swaps two output coordinates slips past.
+
+### Changed
+
+- `gradcheck/gradcheck.mbt` line coverage 46/68 -> 49/68. Repository coverage
+  6475/8294 = 78.07% -> 6478/8294 = 78.10%, library 6430/6912 = 93.03% ->
+  6433/6912 = 93.07%. Tests 825 -> 830.
+
+### Docs
+
+- `docs/acceptance.md` gains section 26 (the checker's own failures);
+  "not in this slice" moves to 27.
+- `docs/roadmap.md`: Phase 4 gains S22.
+
 ## [0.1.169] - 2026-12-18
 
 ### Added
