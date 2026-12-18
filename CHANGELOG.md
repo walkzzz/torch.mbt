@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.149] - 2026-12-18
+
+### Added
+
+- `ops/mixed_precision_wbtest.mbt`: the first slice of sprint S2, pinning what
+  the storage cast actually does so "close enough" stops being an argument.
+  F16 keeps eleven significant bits (`0.1` stores as `0.0999755859375`), an op
+  rounds once at the write and rounds half away from zero
+  (`0.0999755859375 + 0.199951171875 = 0.300048828125`), `matmul` and `softmax`
+  stay within half an ulp of the exact result (`4.8828125e-4`), I32 truncates
+  towards zero before the op runs (`0.5` multiplies as `0`, so `1 * 0.5 = 0`),
+  and BOOL collapses to a flag. Every dtype mismatch asserts its wording:
+  `DTypeMismatch: operands have different dtypes: f16 vs f32` for `add`, `mul`
+  and `matmul`.
+
+### Changed
+
+- Coverage is unchanged at 6294/8110 = 77.61%; the new tests exercise paths that
+  already had cases, and exist to stop the rounding rule from drifting silently.
+
+Tests 723 -> 730.
+
 ## [0.1.148] - 2026-12-18
 
 ### Fixed
