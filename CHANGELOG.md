@@ -14,6 +14,34 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.160] - 2026-12-18
+
+### Added
+
+- `ir/audit_drift_sprint12_wbtest.mbt`: six plans, each built to trigger one
+  kind of disagreement that `ExecPlan::audit` knows about, with the expected
+  messages compared exactly rather than by `contains`. A plan one node short
+  reports `plan assigns 1 nodes, graph has 2`; two assignments with one id
+  report `plan has 1 node ids for 2 assignments`; assignments pointing at the
+  graph input or past the last node report `points at value 0 / 99, which is
+  not a node`; a segment that starts at the wrong node fires both the order and
+  the coverage message; an empty segment list reports coverage only, because
+  the boundary-copy rule does not apply; and forcing `argmax` onto `wasm`
+  reports `node 1 (argmax) is assigned to "wasm", which does not support it`
+  while the planner's own assignment of the same graph stays executable.
+
+### Changed
+
+- `ir/audit.mbt` line coverage 32/42 -> fully covered. Repository coverage
+  6415/8294 = 77.35% -> 6425/8294 = 77.47%, library 6370/6912 = 92.16% ->
+  6380/6912 = 92.30%. Tests 775 -> 781.
+
+### Docs
+
+- `docs/acceptance.md` gains section 16 (plan audit counter-examples); the
+  "explicitly not done" section moves to 17.
+- `docs/roadmap.md`: Phase 4 gains S12.
+
 ## [0.1.159] - 2026-12-18
 
 ### Added
