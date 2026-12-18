@@ -60,6 +60,13 @@ jobs:
           node scripts/check_release_ready.mjs --self-test
           node scripts/check_release_ready.mjs
 
+      # 申报范围逐条核验：Tensor 五项字段、25 个 MVP 算子、autograd、nn/optim
+      # 点名模块、示例、跨后端一致性、三 OS 矩阵、文档与许可证。
+      - name: Declared scope
+        run: |
+          node scripts/check_scope.mjs --self-test
+          node scripts/check_scope.mjs
+
   test:
     name: Test (${{ matrix.os }}, debug)
     needs: quality

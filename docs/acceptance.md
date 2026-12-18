@@ -33,6 +33,7 @@ moon run --release cmd/bench
 
 # 与 CI 同一套闸门（脚本可在本地复跑）
 node scripts/check_release_ready.mjs --self-test && node scripts/check_release_ready.mjs
+node scripts/check_scope.mjs --self-test && node scripts/check_scope.mjs   # 申报范围逐条核验
 moon test --enable-coverage --target native
 moon coverage report -f summary | tee coverage-summary.txt
 node scripts/check_coverage.mjs coverage-summary.txt --min=60
@@ -93,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.145`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.146`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.145   # 消费者侧
+moon add walkzzz/torch@0.1.146   # 消费者侧
 ```
 
 发布流程与复核：
@@ -159,7 +160,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.145` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.146` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -170,15 +171,39 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 `push` 到 `main` 的 run 是 7 个作业：ubuntu 与 Windows 的 debug/release 各两条，加 quality、
 coverage、bench。macOS 只在 PR 与手动触发时进矩阵——`macos-latest` 是这里最稀缺的 runner，
 一串 `main` 推送会把前一个 run 挤成 `cancelled` 而不是结论。所以"三 OS"的完整证据由 PR/手动
-触发提供，`push` 提供的是两 OS 的快速结论。实际样本：`v0.1.145` 的 CI（run `50192919842`）
-7/7 成功，`v0.1.140` 在同一批次上因 `pkg.generated.mbti` 版本漂移失败，已在 `v0.1.145` 修正
-并前移到本地门禁。
+触发提供，`push` 提供的是两 OS 的快速结论。实际样本：`v0.1.141` 的 CI（run `50192919842`）
+7/7 成功，`v0.1.140` 在同一批次上因 `pkg.generated.mbti` 版本漂移失败，已在 `v0.1.141` 修正
+并前移到本地门禁（`check_release_ready.mjs` 的 `mbtiVersion` 字段）；最近一次是 `v0.1.146`
+（CI run `50209581544`、Release run `50209591617`，注册表 `0.1.146` 构建成功）。
 
 发布链路：`bump_version.mjs` 改版本 → 提交 → 打 `v*` tag → `release.yml` 校验 tag 与 `moon.mod` 一致、
 跑完整测试、生成 GitHub Release（附 wasm/native 基准与内存快照）、按需 `moon publish`
 （未配置 `MOONCAKES_CREDENTIALS` 时只打 notice；409 视为幂等成功）。
 
-## 8. 本期明确不做（不属本切片）
+## 8. 申报范围的机器核验
+
+申报书点名的十一项（Tensor 五项字段、25 个 MVP 算子、反向自动微分、nn 七个模块、三个优化器、
+CPU reference 与 WASM 推理、MLP 784-128-10 与小 CNN 示例、跨后端一致性、三 OS CI、README 与使用
+文档、mooncakes 发布）由 `scripts/check_scope.mjs` 逐条核对，不靠人工翻页：
+
+| 核验项 | 证据来源 |
+|---|---|
+| Tensor 抽象 | `tensor/pkg.generated.mbti` 里 `shape` / `dtype` / `strides` / `device` / `requires_grad` 五个字段行 |
+| 25 个 MVP 算子 | `ops/pkg.generated.mbti` 的导出函数集合（该包共 61 个导出函数，25 个点名者全部在内） |
+| 反向自动微分 | `tensor` 快照的 `backward` / `zero_grads`、`core` 快照的 `no_grad`、`gradcheck` 的 `check` / `assert_ok` / `check_vjp` |
+| nn 模块 | `nn/pkg.generated.mbti` 的类型集合 + `Softmax` |
+| 优化器 | `optim/pkg.generated.mbti` 的 `SGD`、`Adam` 类型与 `adamw` 函数 |
+| CPU reference 与 WASM | `ops/math_kernel.mbt`、`ir/backend.mbt`、`ir/wasm_subset_wbtest.mbt` |
+| 示例 | `examples/mlp.mbt` 的 `train_mlp_mnist`（`in_features = 784`、128 隐层）、`examples/cnn.mbt` 的 `cnn_logits` |
+| 跨后端一致性 | `examples/parity.mbt`、`train/regress_parity_wbtest.mbt` |
+| 三 OS CI | `.github/workflows/ci.yml` 中三个 runner 标签与 debug/release 双矩阵 |
+| 文档 | `README.mbt.md` 的安装命令 + `docs/usage.md`、`docs/architecture.md`、`docs/acceptance.md` |
+| 发布 | `moon.mod` 的 `license` 与 `name`、`LICENSE` 首字节、`NOTICE`、`pkg.generated.mbti` 的 `VERSION`（`--online` 时联网核对注册表） |
+
+该脚本已进 `quality` 作业，`--self-test` 先自检解析器（泛型函数名、类型行、算子表长度），再跑
+实际核验；任一条件不成立即 `ok:false` 并使 CI 失败。后续开发排期见 [docs/roadmap.md](roadmap.md)。
+
+## 9. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

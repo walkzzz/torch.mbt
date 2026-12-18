@@ -1,0 +1,105 @@
+# 路线图与 Sprint 计划
+
+版本：0.1.146
+
+本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
+
+申报的首期范围（Tensor + 25 MVP 算子 + 反向自动微分 + nn/optim + CPU reference & WASM + 示例 + 跨后端一致性 + 三 OS CI + 文档 + mooncakes 发布）已由 `scripts/check_scope.mjs` 逐条机器核验，结论见下表；它属于 Phase 0，不再计入后续排期。
+
+| 申报条目 | 核验位置 | 现状 |
+|---|---|---|
+| Tensor 抽象（shape / dtype / strides / device / requires_grad） | `tensor/pkg.generated.mbti` 结构体字段 | 通过 |
+| 25 个 MVP 算子 | `ops/pkg.generated.mbti`（该包共 61 个导出函数） | 通过 |
+| 反向自动微分（记录 / backward / 累加 / no_grad） | `tensor` + `core` 快照，`gradcheck` 的 `check` / `assert_ok` / `check_vjp` | 通过 |
+| nn 模块（Linear / Conv2d / ReLU / Softmax / BatchNorm2d / LayerNorm / Sequential） | `nn/pkg.generated.mbti` | 通过 |
+| SGD / Adam / AdamW | `optim/pkg.generated.mbti` | 通过 |
+| CPU reference 后端 + WASM f32 推理 | `ops/math_kernel.mbt`、`ir/backend.mbt`、`ir/wasm_subset_wbtest.mbt` | 通过 |
+| MLP（784-128-10）收敛 + 小 CNN 推理 | `examples/mlp.mbt` 的 `train_mlp_mnist`、`examples/cnn.mbt` 的 `cnn_logits` | 通过 |
+| CPU 与 WASM 跨后端一致性 | `examples/parity.mbt`、`train/regress_parity_wbtest.mbt` | 通过 |
+| 三 OS CI | `.github/workflows/ci.yml` 三个 runner 标签 + debug/release 双矩阵 | 通过 |
+| README 与使用文档 | `README.mbt.md`、`docs/usage.md`、`docs/architecture.md`、`docs/acceptance.md` | 通过 |
+| 验收前发布 mooncakes.io | `moon.mod` + 注册表（`--online` 时联网核对） | 通过 |
+
+## 节奏与发版规则
+
+- 一个 Sprint 一个版号。版本号只增不改，历史 `## [x.y.z]` 标题永不重写。
+- 每个 Sprint 的合并门槛固定为：`moon fmt --check` → `moon check --deny-warn --target all` → `moon test --target all` → 覆盖率双门（全仓 60% / 库包 80%）→ `check_release_ready.mjs --tag vX` → `check_scope.mjs` → tag → push → 等 CI 与 Release 变绿、注册表 `build=success`。
+- 增量口径：要么补一条此前**从未执行过**的分支/守卫，要么补一个**对外可观察**的行为不变量；只增加行数的重构不计入 Sprint。
+- 一个 Sprint 失败即回滚到上一个 tag，不做「带病发版」。
+
+## Phase 1：数值内核的可信度（S1–S3）
+
+目标是把「算子写完了」变成「算子在任何形状、任何 dtype 下都算对了」。
+
+### S1 边界形状清扫（0.1.147）
+
+- 交付：`ops` 逐元素与归约算子在「1 元素 / 空尾维 / 广播到标量 / 极端 stride」四类形状上的行为测试。
+- 判据：广播不匹配的拒绝文案带两侧形状；空张量归约给出与 PyTorch 一致的定义值（`sum→0`、`max→拒绝或 -inf` 二选一并钉死）。
+- 退出：新增测试全绿，覆盖率不下降。
+
+### S2 混合精度语义（0.1.148）
+
+- 交付：F16 / BF16 存储与 F32 计算的边界测试——哪些算子按 F32 计算后再降位、哪些直接拒绝。
+- 判据：量化误差上界写成断言，而不是「约等于」。
+- 退出：`dtype` 相关拒绝路径全部有文案断言。
+
+### S3 数值稳定性（0.1.149）
+
+- 交付：`softmax` / `log_softmax` / `bce_with_logits` / `layer_norm` 在 `1e4` 量级输入上的溢出行为测试。
+- 判据：无 NaN/Inf 泄漏；与稳定实现（减最大值）逐位或按 `1e-6` 对齐。
+- 退出：稳定性回归测试纳入 CI 常规路径。
+
+## Phase 2：训练闭环的可靠性（S4–S6）
+
+目标是让「训练能收敛」变成「训练在任何中断/恢复/混合策略下都可复现」。
+
+### S4 断点续训全覆盖（0.1.150）
+
+- 交付：`SGD`（含动量、Nesterov）、`Adam`、`AdamW`、`RMSprop`、`ReduceLROnPlateau` 的状态序列化—恢复—续跑一致性测试。
+- 判据：中断续跑与不中断的末轮损失、参数逐位相等。
+- 退出：五条优化器路径都有该断言。
+
+### S5 梯度累积与真实批的等价边界（0.1.151）
+
+- 交付：把「切片等价」从分类/回归扩展到带统计量的层（BatchNorm 训练态）与带随机性的层（Dropout），明确写出**不等价**的量化幅度。
+- 判据：等价情形逐位或 `1e-6`；不等价情形给出可复现的数字上界并写进文档。
+- 退出：`docs/acceptance.md` 增补「哪些层在切片下不等价」的结论段。
+
+### S6 学习率调度组合（0.1.152）
+
+- 交付：`StepLR` / 余弦 / warmup / plateau 两两组合下的调度序列测试。
+- 判据：任意组合在 40 个 epoch 上的速率序列与手算表逐项相等。
+- 退出：组合矩阵测试纳入 CI。
+
+## Phase 3：部署路径（S7–S8）
+
+目标是让 WASM 不只是「一致」，而是「能带走」。
+
+### S7 模型包端到端（0.1.153）
+
+- 交付：训练 → 导出 → 独立进程加载 → 推理逐位一致的端到端用例，覆盖 `Linear/ReLU` 之外的 `Conv2d` 与池化。
+- 判据：导出产物自包含；重载后与训练时同一输入的输出差为 0。
+- 退出：`examples/export.mbt` 覆盖面写进 README。
+
+### S8 WASM 推理基准（0.1.154）
+
+- 交付：`cmd/bench` 增加 WASM 目标下的推理耗时段（同一模型、同一输入）。
+- 判据：只有绝对耗时与相对倍率，不做跨机器回归门（抖动不可控，已在 `docs/benchmarks.md` 说明）。
+- 退出：基准结果进 `docs/benchmarks.md`。
+
+## Phase 4：生态衔接（按需）
+
+- `moon add walkzzz/torch` 的可复制最小例子（三行内跑通一次前向）。
+- 与 MoonBit 官方示例/文档的互链。
+- 若上游出现标准张量接口提案，评估对齐成本后单列 Sprint。
+
+## 风险与不做的事
+
+| 风险 | 应对 |
+|---|---|
+| 覆盖率被 `#cfg(not(target="native"))` 与 `cmd/` 拉低 | 双门分账（全仓 60% / 库包 80%），理由已写入 `docs/acceptance.md` |
+| WASM 目标下浮点差异 | 只承诺 `f32` 语义下的容差一致，不承诺逐位跨目标一致 |
+| 三 OS 队列拥塞 | `push` 只跑 ubuntu + Windows，macOS 留给 PR 与手动触发 |
+| 性能数字不可比 | 基准只报绝对耗时与环境，不设回归门 |
+
+明确不做：`nn → ir` 的通用下沉重构、无状态调度器的状态持久化、为尚无 lowered kernel 的算子声称 WASM 支持（`Conv2d` / `MaxPool2d` / `AvgPool2d` / `BatchNorm` / `CrossEntropy` / `Einsum` / `ArgMax` 仍在排除名单内）。

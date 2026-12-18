@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.146] - 2026-12-18
+
+### Added
+
+- `scripts/check_scope.mjs`: the declared first-phase scope (eleven items) is
+  now machine-checked instead of described. Each item only passes on evidence a
+  third party can re-read: public API comes from `pkg.generated.mbti` snapshots
+  (Tensor's five fields, the 25 named MVP operators inside `ops`' 61 exports,
+  `backward` / `zero_grads` / `no_grad`, the seven `nn` modules, `SGD` / `Adam` /
+  `adamw`, `gradcheck`'s finite-difference entry points), behaviour comes from
+  committed example and test files, and CI comes from the workflow text
+  (three runner labels plus the debug/release matrix). `--online` additionally
+  compares the registry's latest version and build status with `moon.mod`.
+- The audit has its own `--self-test`, so a parser regression (generic function
+  names, type lines, operator-table length) fails before the real check runs.
+- `docs/roadmap.md`: phases and sprints after the declared scope, with the
+  release rule (one sprint per version, fixed gate chain, rollback on failure)
+  and an explicit do-not-do list.
+
+### Changed
+
+- `quality` job runs `check_scope.mjs --self-test` and `check_scope.mjs`, so a
+  declared-scope regression fails CI rather than waiting for review.
+- `docs/acceptance.md` gains a machine-verification table and corrects the
+  CI-sample paragraph: the 7/7 run `50192919842` belongs to `v0.1.141`, and the
+  latest sample is `v0.1.146` moving forward.
+
+No test count change: 717 tests, coverage unchanged at 6284/8100 = 77.58%
+(library packages 6258/6811 = 91.88%); this release adds tooling and docs.
+
 ## [0.1.145] - 2026-12-18
 
 ### Tests
