@@ -19,6 +19,8 @@
 |---|---|---|
 | 空张量归约 | `mean` / `mean_dim` / `max` / `min` / `argmax` 抛带形状文案的 `InvalidArgument`；`sum` 返回加法单位元 `0` | `ops/empty_input_wbtest.mbt` |
 | rank-0 张量 | 不能用 `get1(0)`（会 `IndexOutOfBounds`），改用 `sum_all()` 或 `rank()` 断言 | `ops/empty_input_wbtest.mbt` |
+| `topk` 的并列与满 k | 并列时低索引在前（稳定插入排序），两个方向都如此；`k == 行长` 返回整行有序 | `ops/topk_edges_sprint13_wbtest.mbt` |
+| `topk` 的不可达守卫 | `k` 范围检查先于空行检查，`[2,0]` 上任何 `k` 都被拒；前导轴为 0 时 `outer` 恒为 0，`size == 0` 的坐标分支不执行 | `ops/topk_edges_sprint13_wbtest.mbt` |
 | `Tensor::max_value` / `min_value` | 这两者签名不 `raise`，空张量上仍会 panic；守卫只能加在 `ops` 层，不要在裸 `Tensor` 上先调再判空 | `ops/reduce.mbt` |
 
 ## 3. 训练语义

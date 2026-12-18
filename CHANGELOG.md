@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.161] - 2026-12-18
+
+### Added
+
+- `ops/topk_edges_sprint13_wbtest.mbt`: five boundary cases for `topk`, the one
+  operator in the decoding path that carries both an order and an index. A
+  rank-0 tensor is refused with its own message. Ties keep the lower index
+  first in both directions (`[3,1,3,2]`, k=2 gives values `[3,3]` at `[0,2]`
+  and values `[1,2]` at `[1,3]`), and a line of identical values still returns
+  `[0,1]`. `k` equal to the line length returns the whole line sorted. A
+  `permute([1,0])` input is read by stride: column maxima `[4,5,3]` at
+  `[1,0,0]`, with the gradient landing on flat positions `3/1/2` of the
+  original tensor. The result keeps the input dtype and device.
+
+### Changed
+
+- `docs/limits.md` now explains the five remaining uncovered lines in
+  `ops/topk.mbt` as structurally unreachable: the `k` range check runs before
+  the empty-line check, so `[2,0]` rejects every `k`, and a zero leading axis
+  forces `outer = 0`, so the `size == 0` coordinate branch never runs.
+- Repository coverage 6425/8294 = 77.47% -> 6426/8294 = 77.48%, library
+  6380/6912 = 92.30% -> 6381/6912 = 92.32%. Tests 781 -> 786.
+
+### Docs
+
+- `docs/acceptance.md` gains section 17 (`topk` boundaries); "explicitly not
+  done" moves to 18.
+- `docs/roadmap.md`: Phase 4 gains S13.
+
 ## [0.1.160] - 2026-12-18
 
 ### Added
