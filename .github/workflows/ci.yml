@@ -75,6 +75,13 @@ jobs:
           node scripts/check_formal.mjs --self-test
           node scripts/check_formal.mjs
 
+      # README 的三行最小前向必须与编译进测试的版本一致：文档漂移在这里失败，
+      # 而不是等读者复制后报错。
+      - name: Quickstart drift
+        run: |
+          node scripts/check_quickstart.mjs --self-test
+          node scripts/check_quickstart.mjs
+
   test:
     name: Test (${{ matrix.os }}, debug)
     needs: quality

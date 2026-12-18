@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.157] - 2026-12-18
+
+### Added
+
+- `examples/minimal.mbt` + `examples/minimal_wbtest.mbt`: sprint S9, the three
+  lines a reader copies after `moon add`. They are compiled and asserted like any
+  other code: shape `[1, 3]`, agreement with a hand-computed `matmul + bias` to
+  `1e-6`, three outputs that are not all equal (so a zero-returning stub cannot
+  pass), and two calls that agree bit for bit.
+
+- `scripts/check_quickstart.mjs`: compares the first `moonbit` fence after the
+  README's `<!-- quickstart -->` marker against the `BEGIN/END quickstart` region
+  in `examples/minimal.mbt`, normalising only trailing whitespace, blank lines and
+  `//` comments, and refusing a snippet longer than five lines. `--self-test`
+  exercises both parsers first, so a broken extractor fails loudly instead of
+  reporting "identical".
+
+### Changed
+
+- Tests 766 -> 768; coverage 6403/8290 = 77.24% -> 6407/8294 = 77.25%
+  (library 6358/6908 = 92.04% -> 6362/6912 = 92.04%).
+- CI `quality` gains a `Quickstart drift` step: a README example that no longer
+  matches the compiled one fails the build.
+
+### Docs
+
+- `docs/acceptance.md` section 13 records the three links of the chain (source,
+  correctness, consistency) instead of just claiming "the example works".
+- `docs/roadmap.md`: Phase 4 opens with S9.
+
 ## [0.1.156] - 2026-12-18
 
 ### Added

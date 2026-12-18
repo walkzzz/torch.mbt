@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 766/766 × native / wasm / wasm-gc / js
+moon test --target all            # 768/768 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.156`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.157`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.156   # 消费者侧
+moon add walkzzz/torch@0.1.157   # 消费者侧
 ```
 
 发布流程与复核：
@@ -145,8 +145,8 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 766/766 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6403/8290 = 77.24%；**仅库包 6358/6908 = 92.04%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 768/768 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6407/8294 = 77.25%；**仅库包 6358/6908 = 92.04%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
@@ -160,7 +160,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.156` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.157` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -271,7 +271,21 @@ CPU reference 与 WASM 推理、MLP 784-128-10 与小 CNN 示例、跨后端一�
 每个中间张量维护 tape。这个规模（75 个元素）下耗时的主体是分配而非算术，所以本表只用于同机 A/B；
 `scripts/check_convbench.mjs` 只校验三条路径都出现、比率是有限正数，不设耗时阈值。
 
-## 13. 本期明确不做（不属本切片）
+## 13. 快速开始的可执行性
+
+「三行跑通一次前向」如果只写在 README 里，它会随接口变化悄悄失效——读者复制后报错，而仓库里的
+测试全绿。这里的做法是让文档示例本身就是被测代码（实测，0.1.157）：
+
+| 环节 | 做法 | 证据 |
+|---|---|---|
+| 示例源码 | `examples/minimal.mbt` 用 `// BEGIN/END quickstart` 标记包住三行前向 | 该文件被 `moon test` 编译 |
+| 示例正确性 | 断言形状 `[1, 3]`、与手算 `matmul + bias` 差 `< 1e-6`、列值不全相等、两次调用逐位相同 | `examples/minimal_wbtest.mbt` |
+| 文档一致性 | `scripts/check_quickstart.mjs` 归一化比较 README 码块与标记区间，要求有效行 ≤ 5 | CI `quality` 的 `Quickstart drift` 步骤 |
+
+归一化只做三件事：去行尾空白、去空行、去掉 `//` 开头的注释行。任何一侧改了语句都会失败，因此
+README 的示例不存在「看起来对」的中间状态。
+
+## 14. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.156
+版本：0.1.157
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -95,9 +95,15 @@
 - 退出：基准结果进 `docs/benchmarks.md`。
 - 实测（0.1.156）：新增独立可执行 `cmd/convbench`（同一卷积网、同一个 `1x1x6x6` 输入，20 次/轮、5 轮取最小）测三条路径——eager 模块前向、手写同序算子链（用重载后的权重）、bundle 前向。native `0.0221 / 0.0173 / 0.0120` ms，wasm `0.0342 / 0.0306 / 0.0273` ms；`bundle/eager` 为 `0.54x` / `0.80x`。结论：服务端路径不比训练态调用贵（重载权重无梯度历史，无 tape）。门禁 `scripts/check_convbench.mjs` 只校验三条路径齐备与比率有限正数，不设耗时阈值（跨机抖动）。
 
-## Phase 4：生态衔接（按需）
+## Phase 4：生态衔接
 
-- `moon add walkzzz/torch` 的可复制最小例子（三行内跑通一次前向）。
+### S9 最小可用示例与文档防漂移（0.1.157，已完成）
+
+- 交付：`moon add walkzzz/torch` 之后可复制的三行前向，并且在仓库里是可编译、被断言的代码。
+- 判据：README 的示例与编译进测试的版本逐字一致；示例输出等于手算的 `x @ w^T + b`。
+- 退出：文档漂移由 CI 拦截。
+- 实测（0.1.157）：`examples/minimal.mbt` 用 `// BEGIN/END quickstart` 标记包住三行；`examples/minimal_wbtest.mbt` 断言形状 `[1, 3]`、与手算 `matmul + bias` 逐元素差 `< 1e-6`、三次列值不全相等（不是常量张量）、两次调用逐位相同。`scripts/check_quickstart.mjs` 把 README `<!-- quickstart -->` 后的第一段 `moonbit` 码块与源码标记区间做归一化比较（去注释、去空行、去行尾空白），并要求有效行数 ≤ 5；`--self-test` 先自检两侧解析器。CI `quality` 作业新增 `Quickstart drift` 步骤。
+
 - 与 MoonBit 官方示例/文档的互链。
 - 若上游出现标准张量接口提案，评估对齐成本后单列 Sprint。
 

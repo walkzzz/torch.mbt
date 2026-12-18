@@ -41,6 +41,8 @@ pub fn probe_sequence_norm_accumulation(images? : Int32, features? : Int32, leng
 
 pub fn quickstart() -> QuickstartReport raise @core.TorchError
 
+pub fn quickstart_logits() -> @tensor.Tensor raise @core.TorchError
+
 pub fn resume_training(steps? : Int32, resumed_at? : Int32, batch_size? : Int32, lr? : Double, seed? : Int32) -> ResumeReport raise @core.TorchError
 
 pub fn train_accumulated_mlp(samples? : Int32, features? : Int32, classes? : Int32, hidden? : Int32, epochs? : Int32, batch_size? : Int32, micro_batch? : Int32) -> AccumRun raise @core.TorchError
