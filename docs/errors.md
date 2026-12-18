@@ -1,0 +1,32 @@
+# 错误信息速查
+
+本页把运行期最常见的 `TorchError` 文案对上原因与处理方式。每条消息都能在右列的源文件里
+逐字找到，`scripts/check_errors.mjs` 在 CI 里核对这件事：**文档里的消息不再存在于源码时，
+构建失败**——否则读者按报错搜索会搜到一条早已改写的提示。
+
+消息在错误值里的完整形式是 `InvalidArgument: <消息>` 或 `ShapeMismatch: <消息>`，
+`e.to_str()` 输出带前缀；`catch` 里用 `e.to_str().contains(...)` 做分支时不要带前缀匹配。
+
+| 触发时的消息 | 触发条件 | 处理 | 实现位置 |
+|---|---|---|---|
+| `matmul expects two rank-2 inputs` | IR 形状推断收到 rank ≠ 2 的 `matmul` | 高维批量乘法先用 `Reshape` 摊平，或改用 `Linear` | `ir/shape_infer.mbt` |
+| `linear expects [..., in] and [in, out]` | `Linear` 权重不是 2 秩或末维不匹配 | 权重形状写 `[in, out]`；模块内部会转置 | `ir/shape_infer.mbt` |
+| `conv2d expects NCHW input and OIHW weight` | 卷积输入或核布局不是 NCHW / OIHW | 输入 `[N,C,H,W]`，核 `[O,I,kH,kW]` | `ir/shape_infer.mbt` |
+| `max_pool2d kernel and stride must be >= 1` | 池化窗口或步长为 0 / 负数 | 窗口与步长都取正整数；要「不缩小」时用窗口 1 | `ir/shape_infer.mbt` |
+| `permute dims must be unique` | 置换参数里有重复维度 | 写成一个排列，例如 `[1, 0, 2]` | `ir/shape_infer.mbt` |
+| `cross_entropy expects [N, C] logits` | 交叉熵收到非 2 秩 logits | 先 `reshape([N, C])`，不要传 `[N, C, 1]` | `ops/loss.mbt` |
+| `batch_norm expects a 4-D tensor` | `BatchNorm2d` 收到非 4 秩输入 | 一维特征用 `BatchNorm1d`，它内部补轴 | `ops/norm.mbt` |
+| `layer_norm expects at least a rank-1 tensor` | `LayerNorm` 收到 rank-0 输入 | 至少给一维；标量没有「末维」可归一 | `ops/norm.mbt` |
+| `topk needs at least one axis` | rank-0 张量上调用 `topk` | `topk` 只在末轴取值，rank-0 没有末轴 | `ops/topk.mbt` |
+| `stack requires equal ranks` | `stack` 的元素秩不同 | 先对齐形状，或改用 `concat` | `ops/index.mbt` |
+| `gather needs at least one axis` | rank-0 张量上调用 `gather` | 索引算子需要维度；用 `at([])` 取标量 | `ops/gather.mbt` |
+| `dropout probability must be in [0, 1)` | `Dropout` 的 `p` 取 1 或负数 | 取 `[0, 1)`；要「全丢」请显式乘 0 | `nn/dropout.mbt` |
+| `SGD learning rate must be positive` | `SGD::new` 收到 `lr <= 0` | 学习率必须为正；暂停训练用 `set_learning_rate` 之外的手段 | `optim/sgd.mbt` |
+| `graph requires at least one input` | `Graph::new(0)` | 常量图也至少声明一个输入槽 | `ir/graph.mbt` |
+| `planning requires at least one backend` | 规划时传入空后端列表 | 至少给 `CpuRefBackend`，否则没有可分配的目标 | `ir/planner.mbt` |
+
+## 排查顺序
+
+1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。
+2. 再用消息正文定位到上表：形状类先打印 `shape` / `strides`，参数类先看调用点常量。
+3. 若消息不在表内，用 `git grep '<消息片段>'` 找实现；找不到说明版本与文档不一致，按 `CHANGELOG.md` 对版本。

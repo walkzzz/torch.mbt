@@ -94,14 +94,14 @@ wasm 子集内的图（`MatMul → Relu → Add → Neg → Reshape`），分别
 `moon.mod` 已具备发布元数据：`name`、`version`、`readme`、`repository`、`license`、`keywords`、
 `description`、`preferred_target="wasm"`。
 
-**已发布：`walkzzz/torch@0.1.163`**（由 CI 发布，registry `latest_version` 逐版推进、
+**已发布：`walkzzz/torch@0.1.164`**（由 CI 发布，registry `latest_version` 逐版推进、
 `build_status = success`、`license = Apache-2.0`；每次 `git push --tags` 都会确认一次）。
 
 版本演进：`0.1.0` 为首版，因打包内含与项目无关的图片素材而由 `0.1.1` 取代；`0.1.2` 是首个走完
 自动化发布链路的版本；此后逐版递增，`0.1.100` 起补齐回归驱动（见 `CHANGELOG.md`）。
 
 ```bash
-moon add walkzzz/torch@0.1.163   # 消费者侧
+moon add walkzzz/torch@0.1.164   # 消费者侧
 ```
 
 发布流程与复核：
@@ -160,7 +160,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 `cmd/` 合计得到，两者之和恒等于全仓，不会出现「加起来不等于总数」的账。
 | 基准结构 | `node scripts/check_bench.mjs bench-{wasm,native}.txt` | 各 31 项度量，`failed=[]` |
 | 内存探针 | `moon run --target native cmd/memcheck` | exit 0 |
-| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.163` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
+| 发布一致性 | `node scripts/check_release_ready.mjs --tag v0.1.164` | `ok=true`；`--tag v0.1.1` 因标签与版本不符如期失败 |
 
 基准不断言耗时绝对值：GitHub runner 抖动可达数倍，耗时只入 step summary 与 artifact 供人对比；
 结构门只保证度量没丢、没标 `failed`、关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute）仍在。
@@ -397,7 +397,24 @@ assert 方程而非「不 panic」）：
 成本表里 `matmul` 的 `384 > 256` 是有意的：它解释了为什么调度器会把重计算节点留在
 `cpu-ref`，而不只是「wasm 更慢」这种笼统说法。`ir/backend.mbt` 行覆盖随之从 32/42 到满覆盖。
 
-## 20. 本期明确不做（不属本切片）
+## 20. 错误信息速查的可核对性
+
+使用者遇到的是文案，不是栈帧：`InvalidArgument: matmul expects two rank-2 inputs` 之后，
+他能做的就是拿这句话去搜。0.1.164 新增 `docs/errors.md`（15 条消息 → 条件 → 处理 → 实现
+位置），并把「文档里的消息仍能在源码里逐字找到」做成门禁（`scripts/check_errors.mjs`，
+`errors-gate@1`）：
+
+| 核对项 | 失败条件 |
+|---|---|
+| 消息仍在源码 | 文档某行的消息在对应 `*.mbt` 里找不到（消息被改写而文档没跟） |
+| 实现位置存在 | 右列路径不存在（文件被移动或改名） |
+| 覆盖面 | 解析到的消息少于 12 条 |
+| 文档可达 | `README.mbt.md` 未链接该页，或缺「排查顺序」一节 |
+
+脚本先跑 `--self-test`：用一段最小样例验证行解析器能取出「消息 + 路径」，否则正则写坏会
+表现为「一条都没解析到」而不是「全部通过」。CI `quality` 作业新增 `Error catalogue` 步骤。
+
+## 21. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

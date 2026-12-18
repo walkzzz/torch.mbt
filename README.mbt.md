@@ -7,7 +7,7 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.163`；首选目标：`wasm`
+- 版本：`0.1.164`；首选目标：`wasm`
 - 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 798/798 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 许可证：Apache-2.0
 
@@ -30,10 +30,10 @@
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.163`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.164`）：
 
 ```
-moon add walkzzz/torch@0.1.163
+moon add walkzzz/torch@0.1.164
 ```
 
 最小前向（三行；`scripts/check_quickstart.mjs` 保证它与 `examples/minimal.mbt` 逐字一致，
@@ -195,7 +195,7 @@ moon test --target all --release
 BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 eager 对拍、图文档往返后逐位一致与损坏文档的四类拒绝、模型包往返后 `forward` 逐位一致、权重按槽位绑定而非按位置（权重在前、数据在后也能算对）、权重形状与槽位不符被拒、重复槽位与错格式被拒、数据输入个数不符被拒、
 后端切段、F32/F16 精度一致性、非法图拒绝。
 
-上手路径与各 API 的最小例子见 [docs/usage.md](docs/usage.md)（其中的数字由 `examples/quickstart_wbtest.mbt` 断言）。实测出来的边界（dtype、空输入、切片等价、部署转置、WASM 算子子集）集中在一页：[docs/limits.md](docs/limits.md)，每条都带可跑的证据文件。首期验收项与证据（命令、文件、实测数据）逐条对照见 `docs/acceptance.md`，其中申报的十一项由 `node scripts/check_scope.mjs` 机器核验（已进 `quality` 作业）。后续排期见 [docs/roadmap.md](docs/roadmap.md)。内核假定的公理（索引界、裁剪幂等、累加与顺序无关、softmax 分母缩放）在 [docs/formal.md](docs/formal.md) 里用 Lean 4 证明（16 条定理，无 `sorry`/`axiom`，`node scripts/check_formal.mjs --build` 可复核）。逐版变更见 [CHANGELOG.md](CHANGELOG.md)。
+上手路径与各 API 的最小例子见 [docs/usage.md](docs/usage.md)（其中的数字由 `examples/quickstart_wbtest.mbt` 断言）。实测出来的边界（dtype、空输入、切片等价、部署转置、WASM 算子子集）集中在一页：[docs/limits.md](docs/limits.md)，每条都带可跑的证据文件。报错文案与原因、处理方式的对照表在 [docs/errors.md](docs/errors.md)，由 `node scripts/check_errors.mjs` 核对「文档里的消息仍能在源码里逐字找到」。首期验收项与证据（命令、文件、实测数据）逐条对照见 `docs/acceptance.md`，其中申报的十一项由 `node scripts/check_scope.mjs` 机器核验（已进 `quality` 作业）。后续排期见 [docs/roadmap.md](docs/roadmap.md)。内核假定的公理（索引界、裁剪幂等、累加与顺序无关、softmax 分母缩放）在 [docs/formal.md](docs/formal.md) 里用 Lean 4 证明（16 条定理，无 `sorry`/`axiom`，`node scripts/check_formal.mjs --build` 可复核）。逐版变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 已知限制
 

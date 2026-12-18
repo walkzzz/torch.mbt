@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.164] - 2026-12-18
+
+### Added
+
+- `docs/errors.md`: fifteen of the most common `TorchError` messages, each with
+  the condition that raises it, what to do instead, and the file that owns the
+  text -- from `matmul expects two rank-2 inputs` through
+  `SGD learning rate must be positive` to `planning requires at least one
+  backend`. The page also states the prefix rule: `ShapeMismatch` is a shape
+  disagreement, `InvalidArgument` a bad parameter value, and `e.to_str()`
+  carries the prefix while `catch` branches usually should not match on it.
+
+- `scripts/check_errors.mjs`: reads the table, and for every row checks that the
+  path exists and that the message still appears verbatim in that source file.
+  A reworded message with a stale doc fails the build instead of quietly
+  misdirecting a reader who searched the old text. `--self-test` runs the row
+  parser on a two-line sample first.
+
+### Docs
+
+- CI `quality` gains an `Error catalogue` step, alongside `Quickstart drift`
+  and `Limits evidence`.
+- `docs/acceptance.md` gains section 20; "explicitly not done" moves to 21.
+- `docs/roadmap.md`: Phase 4 gains S16.
+
 ## [0.1.163] - 2026-12-18
 
 ### Added

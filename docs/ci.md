@@ -10,7 +10,8 @@
 ## 1. CI 作业图
 
 ```
-quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布元数据
+quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布元数据 /
+                            声明范围 / 形式化证明 / 快速开始防漂移 / 边界页 / 错误速查
    ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
    ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
    ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 77.65% / 92.52%）

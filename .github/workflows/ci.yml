@@ -88,6 +88,11 @@ jobs:
           node scripts/check_limits.mjs --self-test
           node scripts/check_limits.mjs
 
+      - name: Error catalogue
+        run: |
+          node scripts/check_errors.mjs --self-test
+          node scripts/check_errors.mjs
+
   test:
     name: Test (${{ matrix.os }}, debug)
     needs: quality
