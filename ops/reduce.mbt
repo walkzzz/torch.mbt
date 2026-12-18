@@ -13,6 +13,11 @@ pub fn sum(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
 /// Mean of all elements, as a rank-0 tensor.
 pub fn mean(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
   let n = t.numel()
+  if n == 0 {
+    raise @core.InvalidArgument(
+      "mean of an empty tensor is undefined, got shape \{@core.shape_to_str(t.shape)}",
+    )
+  }
   @tensor.tracked_output(
     [t.sum_all() / n.to_double()],
     [],
@@ -98,6 +103,11 @@ pub fn mean_dim(
   keepdim~ : Bool = false,
 ) -> @tensor.Tensor raise @core.TorchError {
   let d = resolve_dim(dim, t.rank())
+  if t.shape[d] == 0 {
+    raise @core.InvalidArgument(
+      "mean_dim of an empty dimension is undefined, got shape \{@core.shape_to_str(t.shape)} at dim \{d}",
+    )
+  }
   let count = t.shape[d].to_double()
   let summed = sum_dim(t, d, keepdim~)
   div_scalar(summed, count)
@@ -106,18 +116,33 @@ pub fn mean_dim(
 ///|
 /// Global maximum as a rank-0 tensor (no gradient).
 pub fn max(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  if t.numel() == 0 {
+    raise @core.InvalidArgument(
+      "max of an empty tensor is undefined, got shape \{@core.shape_to_str(t.shape)}",
+    )
+  }
   @tensor.Tensor::from_data([t.max_value()], [], dtype=t.dtype, device=t.device)
 }
 
 ///|
 /// Global minimum as a rank-0 tensor (no gradient).
 pub fn min(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  if t.numel() == 0 {
+    raise @core.InvalidArgument(
+      "min of an empty tensor is undefined, got shape \{@core.shape_to_str(t.shape)}",
+    )
+  }
   @tensor.Tensor::from_data([t.min_value()], [], dtype=t.dtype, device=t.device)
 }
 
 ///|
 /// Index of the global maximum, as a rank-0 tensor.
 pub fn argmax(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  if t.numel() == 0 {
+    raise @core.InvalidArgument(
+      "argmax of an empty tensor is undefined, got shape \{@core.shape_to_str(t.shape)}",
+    )
+  }
   let mut best = 0
   let mut best_v = t.data[0]
   for i in 0..<t.data.length() {

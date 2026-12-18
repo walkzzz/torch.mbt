@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.148] - 2026-12-18
+
+### Fixed
+
+- `ops/reduce.mbt`: `max`, `min` and `argmax` read `data[0]` before checking for
+  an empty buffer, so an empty tensor panicked instead of reporting a typed
+  error — a shape a validation split with no rows reaches directly. All three
+  now raise `InvalidArgument` naming the shape (`max of an empty tensor is
+  undefined, got shape [0]`). `mean` divided by `numel()` and answered `NaN`,
+  which silently poisoned any loss it touched; it now raises with the same
+  wording, and `mean_dim` refuses an empty axis and names the dimension
+  (`... got shape [2, 0] at dim 1`).
+- `sum` keeps its additive identity: `sum` of an empty tensor is still `0`, which
+  is the case the formal proof `gsum` in `formal/MTorch/Accum.lean` starts from.
+
+### Added
+
+- `ops/empty_input_wbtest.mbt`: six tests covering the shapes a run actually
+  reaches at its edges — empty tensor, trailing empty dimension `[2, 0]`, single
+  element, `[1, 1]` single element, row / column / rank-0 broadcasting, and the
+  three broadcast-mismatch messages (which carry both shapes).
+
+### Changed
+
+- Sprint S1 of `docs/roadmap.md` is closed with this release, and the remaining
+  sprint numbers move forward by one (S2 0.1.149 … S8 0.1.155).
+
+Tests 717 -> 723. Coverage 6284/8100 = 77.58% -> 6294/8110 = 77.61%;
+library packages 6258/6811 = 91.88% -> 6268/6821 = 91.89%.
+
 ## [0.1.147] - 2026-12-18
 
 ### Added
