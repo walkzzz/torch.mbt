@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.145] - 2026-12-18
+
+### Tests
+
+- Added `nn/container_surface_wbtest.mbt`, driving the two containers that can
+  change after construction and the two composite blocks that stack modules.
+  `Sequential::push` and `ModuleList::push` / `set_at` had never run, and the
+  `Module` impls of `MultiheadAttention` and `TransformerBlock` were never
+  entered, so the forward wrappers and the feed-forward width guard were dead
+  code.
+- The tests check that mutation reaches the forward pass and the parameter list
+  rather than only the length counter: a pushed `ReLU` joins the run without
+  adding parameters, a pushed `Linear` extends `params()` with the very tensors
+  that layer owns, `ModuleList::apply_at` runs one block instead of the stack,
+  `set_at` rewrites the slot it replaces, and both out-of-range index messages
+  name the index and the count.
+- The composite blocks are pinned to the same rule as the rest of the package:
+  `forward` equals `apply` element for element, the attention `embed_dim` /
+  `heads` refusals and the `[1, T, D]` input guard carry their text, and
+  `TransformerBlock` refuses a negative feed-forward width while
+  `set_training(false)` leaves its output unchanged.
+
+Tests 713 -> 717. Coverage 6273/8100 = 77.44% -> 6284/8100 = 77.58%;
+library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
+
 ## [0.1.144] - 2026-12-18
 
 ### Tests
