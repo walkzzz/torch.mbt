@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 925/925 × native / wasm / wasm-gc / js
+moon test --target all            # 932/932 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 925/925 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6661/8296 = 80.29%；**仅库包 6616/6914 = 95.69%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 932/932 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6676/8296 = 80.47%；**仅库包 6631/6914 = 95.91%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6616/6914 = **95.69%**。
+「测试负责的代码」的成绩：剔除后是 6631/6914 = **95.91%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -951,7 +951,28 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 `train/fit_early_accum.mbt` 行覆盖 28/33 → **33/33**、`train/fit_plateau_accum.mbt` 21/23 →
 **23/23**。
 
-## 47. 本期明确不做（不属本切片）
+## 47. 回归循环的拒绝面与「零样本」两端
+
+回归驱动有三个可能互相矛盾的输入：输入的秩、目标的行数、模型输出的形状。三者都在这里被显式拒绝，
+理由是**广播会放过它们**——`[N, 1]` 的预测对 `[N, 3]` 的目标会顺利广播并在没有任何报错的情况下
+把三个输出都对着同一个数打分，于是一次「loss 看起来正常、实际什么也没学到」的训练被当成成功
+（`train/regress_guards_sprint43_wbtest.mbt`，7 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 报告访问器 | 3 行、`batch_size=1` → `samples=3`/`elements=3`/`batches=3`；`RegressionEpoch` 的 `samples`/`batches`/`epoch`/`grad_norm` 一并取到 |
+| 秩 / 批量 / 行数 | 秩 1 → `InvalidArgument: evaluate_regression expects an [N, ...] input, got rank 1`；`batch_size=0` → `… must be positive, got 0`；目标 2 行 vs 输入 3 行 → `ShapeMismatch: … needs one target row per input: 2 vs 3` |
+| 元素数相同但秩不同 | `[3,1,1]` 对模型输出 `[3,1]`：元素数一致，**秩不同就必须拒绝** — `same_shape` 先比秩，正是为避免「靠 numel 通过」 |
+| 训练侧同款拒绝 | `train_epoch_mse` 的秩守卫、行数守卫、输出形状守卫，三条消息逐字断言 |
+| 空 epoch | `drop_last=true` 且批大于数据：`batches=0`、`samples=0`、`loss=0.0`、`grad_norm=0.0`——没有除法，也没有 NaN |
+| 零行数据集 | 评估侧 `InvalidArgument: evaluate_regression visited no samples`（没有分数就说没有分数，沉默会被读成「满分」）；训练侧合法返回零，且 `clip_norm` 路径在空 epoch 与真批次上都跑过 |
+| `fit_regression` | 负 epoch 拒绝；携带 1 条历史后两个 epoch 的索引是 1/2，留下 `rate_at(2)`，首条历史原样保留 |
+
+`train/regress.mbt` 行覆盖 78/94 → 93/94；余 1 行是 `for batch in batches` 内的 `count == 0 → continue`
+——`epoch_batches` 不会生成空批（空数据集给空列表，短尾批至少有 1 个样本），已记入
+[limits.md](limits.md)。
+
+## 48. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

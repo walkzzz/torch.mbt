@@ -14,6 +14,47 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.191] - 2026-12-19
+
+### Added
+
+- `train/regress_guards_sprint43_wbtest.mbt`: the refusal surface of the
+  regression loop, the accessors that report what an epoch visited, and the two
+  ends of the shape agreement.
+
+  A regression driver has three inputs that can disagree -- the input's rank, the
+  target's row count, the model's output shape -- and all three are rejected here
+  rather than left to broadcasting. A `[N, 1]` prediction against an `[N, 3]`
+  target broadcasts happily and scores every output against the same number: a
+  run that reports a plausible loss and trains nothing. `same_shape` compares
+  ranks first, and the test includes `[3, 1, 1]` vs `[3, 1]` -- equal element
+  counts, different ranks, still rejected -- because an element-count check would
+  pass it.
+
+- `evaluate_regression` reports samples / elements / batches, and a one-batch-per-
+  row run must say `batches = 3`. Each guard's message is asserted verbatim.
+
+- Empty work at both ends: `drop_last` on a dataset smaller than one batch yields
+  `batches = 0` with zero loss and zero gradient norm (no division, no NaN); a
+  zero-row dataset is an *error* on the evaluation side
+  (`visited no samples`) because silence there reads as a perfect score, while a
+  training epoch with nothing to do is legal and reports zeros. The `clip_norm`
+  path runs on both the empty epoch and a real one.
+
+- `fit_regression`: negative epochs refused, and a carried history shifts the
+  schedule (one carried entry -> the two epochs are indices 1 and 2, leaving
+  `rate_at(2)`), with `loss_at(0)` still 9.0.
+
+- `docs/limits.md`: the `count == 0 -> continue` guard in `train_epoch_mse`.
+  `epoch_batches` never emits an empty batch -- an empty dataset gives an empty
+  list, a short tail batch has at least one sample, and `drop_last` drops the
+  batch rather than emptying it.
+
+### Changed
+
+- `train/regress.mbt` line coverage 78/94 -> 93/94. Repository coverage 80.29% ->
+  80.47% (6676/8296); library-only 95.69% -> 95.91% (6631/6914).
+
 ## [0.1.190] - 2026-12-19
 
 ### Added

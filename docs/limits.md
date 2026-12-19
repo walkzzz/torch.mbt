@@ -39,6 +39,7 @@
 | `seed_bytes` 的补零分支 | `pad < 0` 不可达：前缀 12 字符 + `seed % 100000000` 最多 8 位 = 20，恒小于目标 32；该守卫保留为长度上限变化时的自证 | `tensor/create_view_sprint37_wbtest.mbt` |
 | `#cfg(not(target="native"))` 的两行 | `sin_turns` / `cos_turns` 的非 native 转发只在 wasm / wasm-gc / js 编译，native 覆盖率运行看不到它们；功能由这三个目标的测试运行覆盖，数字不计入 native 覆盖率 | `numerics/fast_log_sprint38_wbtest.mbt` |
 | `assert_ops_check` 的行失败分支 | 第 285/286/288 行只在某行 `ok()=false` 时执行；`ops_check` 当前 21 行全部通过，且不接受外部行，构造失败必须让某个导数退回错误值——本切片不做，故保留为守卫 | `gradcheck/op_row_sprint41_wbtest.mbt` |
+| `train_epoch_mse` 的空批跳过 | `count == 0 → continue` 不可达：`epoch_batches` 对空数据集返回空列表（已测），短尾批至少 1 个样本，`drop_last` 直接丢弃该批而非产出空批 | `train/regress_guards_sprint43_wbtest.mbt` |
 
 ## 4. 部署与后端
 
