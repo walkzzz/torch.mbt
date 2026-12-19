@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.189] - 2026-12-19
+
+### Added
+
+- `gradcheck/op_row_sprint41_wbtest.mbt`: a row of the op table that raises
+  becomes a failed row, not a failed table.
+
+  `ops_check` is a table, and a table's value is that one broken row does not
+  hide the others. So `row` / `row_vjp` wrap `check` / `check_vjp` in a `catch`
+  that turns the raised error into a note on that row plus a zeroed report. That
+  arm never fires in a healthy build -- which is why it needs a test that makes it
+  fire: the failure path of a diagnostic tool is the one path nothing exercises
+  until a derivative is already wrong, and a diagnostic that panics on the case
+  it exists to report is worse than none.
+
+  Three rows are pinned: a raising closure (note preserved verbatim,
+  `checked = 0`, `max_abs_error = 0.0`, `report.ok = false` -- so an aggregate
+  that sums `checked` cannot mistake it for a compared row); a wrong-shaped
+  cotangent (the note names both shapes); and a healthy row immediately after a
+  broken one, still `ok`, still `checked = 5` -- the failure is local to the row.
+
+- `docs/limits.md`: the three lines of `assert_ops_check`'s failing branch
+  (285/286/288). All 21 rows pass today and the function takes no external rows,
+  so reaching them would mean first making a derivative return a wrong value.
+
+### Changed
+
+- `gradcheck/ops_check.mbt` line coverage 123/136 -> 131/136. Repository coverage
+  80.11% -> 80.21% (6654/8296); library-only 95.47% -> 95.59% (6609/6914).
+
 ## [0.1.188] - 2026-12-19
 
 ### Added

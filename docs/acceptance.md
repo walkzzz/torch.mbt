@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 919/919 × native / wasm / wasm-gc / js
+moon test --target all            # 922/922 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 919/919 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6646/8296 = 80.11%；**仅库包 6601/6914 = 95.47%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 922/922 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6654/8296 = 80.21%；**仅库包 6609/6914 = 95.59%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6601/6914 = **95.47%**。
+「测试负责的代码」的成绩：剔除后是 6609/6914 = **95.59%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -914,7 +914,25 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 第四行是实测发现的语义细节：`checksum` 走 `require_field`，所以「没有校验和」并不等于「不校验」，
 而是文件不合规。`tensor/format.mbt` 行覆盖 108/114 → **114/114 满覆盖**。
 
-## 45. 本期明确不做（不属本切片）
+## 45. 算子表里「一行失败」不拖垮整张表
+
+`ops_check` 是一张表，表的价值就在于一行坏了不会遮住其余行。因此 `row` / `row_vjp` 把 `check` /
+`check_vjp` 包在 `catch` 里，把抛出的错误变成该行的 `note` 加一份清零的报告。这个分支在健康构建里
+永远不触发——正因如此才要专门让它触发：诊断工具的失败路径，恰恰是「导数已经错了」之前没人走过的
+路径，而一个在它本该报告的情形下崩掉的诊断工具，比没有更糟
+（`gradcheck/op_row_sprint41_wbtest.mbt`，3 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 抛错的行 | `ok()=false`、`note()="InvalidArgument: probe exploded"`、`report().checked=0`、`max_abs_error=0.0`、`report().ok=false`——清零报告保证聚合时不会把这一行算成「比较过」 |
+| 协向量形状不符 | `ok()=false`、`note` 含 `check_vjp cotangent has shape`、`checked=0` |
+| 同表里的健康行 | 坏行之后紧邻的健康行仍 `ok()=true`、`note=""`、`checked=5`——失败是行内局部的 |
+
+`gradcheck/ops_check.mbt` 行覆盖 123/136 → 131/136，余下 3 行是 `assert_ops_check` 的「行失败」
+分支（第 285/286/288 行）：当前 21 个算子全部通过，无回归的前提下构造不出失败行，已记入
+[limits.md](limits.md)。
+
+## 46. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
