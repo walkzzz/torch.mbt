@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 909/909 × native / wasm / wasm-gc / js
+moon test --target all            # 915/915 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 909/909 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6635/8296 = 79.98%；**仅库包 6590/6914 = 95.31%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 915/915 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6640/8296 = 80.04%；**仅库包 6595/6914 = 95.39%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6590/6914 = **95.31%**。
+「测试负责的代码」的成绩：剔除后是 6595/6914 = **95.39%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -879,7 +879,26 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 `#cfg(not(target="native"))` 的 `sin_turns` / `cos_turns` 转发，native 覆盖率运行不会编译它们
 （wasm/js 测试运行会覆盖），已记入 [limits.md](limits.md)。
 
-## 43. 本期明确不做（不属本切片）
+## 43. 计算图上的四个小入口：叶子、材料化、拒绝、失活分支
+
+`backward()` 抢走了注意力，但调用方事后能看到什么，取决于另外四个入口；它们出问题时都返回一个
+「像样的值」而不是报错（`tensor/autograd_sprint39_wbtest.mbt`，6 条）：
+
+| 入口 | 断言 |
+|---|---|
+| `is_leaf` | 创建出来的张量是叶子、算子输出不是；`copy()` 保留 `requires_grad` 但不挂闭包，所以副本**是**叶子、梯度在此止步——`x.grad` 保持 `None`，`copied.grad` 收到 `3.0` |
+| `grad_tensor` | `backward` 之前为 `None`（缺失，不是零张量）；之后给出的快照 `requires_grad=false`，`zero_grad` 后回到 `None` 且旧快照不被清空（材料化是拷贝） |
+| 缓冲区不匹配 | `set_grad` 是逃生口，可以塞进长度不符的数组；`grad_tensor` 此时降级成 `None` 而不 panic（这正是 `from_data` 那条 `catch` 存在的理由）；长度正确时 `set_grad` 自身拷贝，改动调用方数组不回流 |
+| 常量上的 `backward` | 报 `InvalidArgument: backward() called on a tensor that does not require grad`，且**在遍历图之前**拒绝，种子没有写入 |
+| 失活分支 | 直通估计（值恒等、梯度为零、完全不写父张量）使父节点 `grad` 保持 `None` 而非 0——遍历必须跳过该节点；同一节点上的活分支仍正常，是局部行为 |
+| `zero_grads` | 一次清空全部参数，图不因此失效，第二次 `backward` 重新填满 |
+
+失活分支那条是新增覆盖的关键：`backward` 里 `match node.grad { None => () }` 这一臂此前从未执行。
+构造方式是直接用 `tracked_output` 搭一个不调用 `acc_grad` 的闭包——这正是「梯度为零」的算子
+（量化里的直通估计、分段函数未命中的分支）在实现上的样子。`tensor/autograd.mbt` 行覆盖
+52/56 → **56/56 满覆盖**。
+
+## 44. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

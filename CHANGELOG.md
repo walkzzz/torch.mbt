@@ -14,6 +14,47 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.187] - 2026-12-19
+
+### Added
+
+- `tensor/autograd_sprint39_wbtest.mbt`: the four small entry points on the tape
+  that are not `backward` -- leaf identity, gradient materialisation, the refusal
+  path, and an inactive branch.
+
+  `is_leaf` is `grad_fn is None`, so `copy()` is the interesting case: it keeps
+  `requires_grad` but attaches no closure, which makes the copy a new starting
+  point. The test pins that the gradient stops there -- `x.grad` stays `None`
+  while `copied.grad` receives the seed.
+
+- `grad_tensor` returns `None` before `backward` (absence, not a zero tensor: an
+  optimizer reads the difference as "no step is defined"), returns a detached
+  snapshot afterwards, and that snapshot survives `zero_grad` -- materialising is
+  a copy.
+
+- The same accessor degrades to `None` when handed a buffer that does not fit the
+  shape. `set_grad` is an escape hatch, so it can be given a wrong-length array,
+  and this is the only way `from_data` can fail there -- the `catch` arm exists
+  for it and is now executed.
+
+- `backward()` on a constant is refused before the graph walk, so no seed is
+  written; the message names the call rather than the tensor.
+
+- A straight-through estimator -- identity in value, zero gradient, writing
+  nothing into its parent -- leaves that parent's gradient `None` rather than
+  `0.0`. This is the first execution of `match node.grad { None => () }` in the
+  walk: "no gradient arrived" has to be a skip, not a crash, and the distinction
+  between `None` and `0.0` has to survive. A live branch through the same node
+  still works, so the skip is local.
+
+- `zero_grads` clears every parameter without invalidating the tape; a second
+  `backward` refills both buffers.
+
+### Changed
+
+- `tensor/autograd.mbt` line coverage 52/56 -> **56/56**. Repository coverage
+  79.98% -> 80.04% (6640/8296); library-only 95.31% -> 95.39% (6595/6914).
+
 ## [0.1.186] - 2026-12-19
 
 ### Added
