@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 893/893 × native / wasm / wasm-gc / js
+moon test --target all            # 897/897 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 893/893 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6589/8295 = 79.43%；**仅库包 6544/6913 = 94.66%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 897/897 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6608/8295 = 79.66%；**仅库包 6563/6913 = 94.94%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6544/6913 = **94.66%**。
+「测试负责的代码」的成绩：剔除后是 6563/6913 = **94.94%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -802,7 +802,26 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 `gradcheck/module_check.mbt` 行覆盖 33/46 → **46/46（满覆盖）**。
 
-## 39. 本期明确不做（不属本切片）
+## 39. 自检入口：固定样本，才谈得上跨目标可比
+
+`self_check()` 是用户在**自己的构建**上调用的入口：同一个导数在 native 上正确、在 wasm/js 上
+可能漂移，因此它带一组固定样本、逐项返回报告，而不是一个布尔值。本轮验证这个入口的契约
+（`gradcheck/self_check_sprint35_wbtest.mbt`，4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 覆盖面与本机通过 | 5 份报告（`tanh` / `sigmoid` / `silu` / `x*x` / `mse`），全部 `ok`；`checked` 分别为 `5/5/5/5/3`，即样本本身的长度 |
+| 可复现 | 连续两次调用，`max_abs_error`、`max_rel_error`、`checked` **逐位相等**——随机采样会让这条断言失败，这正是它存在的意义 |
+| 函数忽略输入 | 输出仍 `requires_grad`（图建立在另一个标量上），`backward` 能跑，但 `x.grad` 是 `None` → `InvalidArgument: gradcheck: backward produced no gradient`，不是「零等于零，通过」 |
+| 数值侧确实全零 | 同一个常函数交给 `numerical_grad`，五项全为 `0.0`——说明拒绝必须来自解析侧，数值侧看不出问题 |
+
+这条边界值得单独记：**只比较数字的检查器会把「什么都没接」判为完美**。数值侧对常函数给出全零，
+解析侧若也退化成空向量或全零，比较就退化成 `0 == 0`。所以 `check` 在 `x.grad` 缺失时抛错，
+而不是补零——补零只适用于「参数未进图但模块其余部分正常」的模块级检查（见第 38 节）。
+
+`gradcheck/gradcheck.mbt` 行覆盖 49/68 → **68/68（满覆盖）**。
+
+## 40. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

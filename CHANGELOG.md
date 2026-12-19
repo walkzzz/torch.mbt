@@ -14,6 +14,33 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.183] - 2026-12-19
+
+### Added
+
+- `gradcheck/self_check_sprint35_wbtest.mbt`: the self-check entry point and the
+  function that ignores its input.
+
+  `self_check()` is what a user runs against *their* build, because a derivative
+  that is correct on native can drift on wasm or js. Its contract is a fixed
+  sample plus one report per hand-written derivative, so two runs are comparable:
+  the test calls it twice and asserts `max_abs_error`, `max_rel_error` and
+  `checked` are identical bit for bit, and that the five reports cover
+  `tanh` / `sigmoid` / `silu` / `x*x` / `mse` with entry counts `5/5/5/5/3`.
+
+- The interesting refusal is a function that ignores its input. Its finite
+  differences are all zero, so the numeric side looks healthy -- only the
+  analytic side knows there was nothing to compare. `check` raises
+  `gradcheck: backward produced no gradient` instead of reporting a match between
+  two zero vectors, and a companion assertion shows `numerical_grad` really does
+  return zeros for a constant function, which is why the refusal has to come from
+  the analytic side.
+
+### Changed
+
+- `gradcheck/gradcheck.mbt` line coverage 49/68 → 68/68. Repository coverage
+  79.43% → 79.66% (6608/8295); library-only 94.66% → 94.94% (6563/6913).
+
 ## [0.1.182] - 2026-12-19
 
 ### Added
