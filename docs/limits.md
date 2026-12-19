@@ -36,6 +36,7 @@
 | 调度组合 | 组合是**乘积**不是替换：warmup `0.36` × plateau `0.5` = `0.18`，替换会给 `0.36` | `optim/schedule_combos_sprint6_wbtest.mbt` |
 | `ReduceLROnPlateau` | `patience=1`、40 个恒定 metric 时 `reductions=19`，终值 `0.5^19 = 1.9073486328125e-6`；metric 每轮改善则 `reductions=0` | `optim/schedule_combos_sprint6_wbtest.mbt` |
 | 训练文档写入侧的嵌入守卫 | `save` 里「曲线 / 调度器嵌入失败」两条 `IoError` 不可达：`History::to_json_string()` 与 `ReduceLROnPlateau::state_json()` 只产出合法 JSON，解析必然成功；`_checkpoint_of` 的「缺 tensor 列表」同理，`load` 先经 `peek` 拦住 | `train/training_doc_sprint33_wbtest.mbt` |
+| `seed_bytes` 的补零分支 | `pad < 0` 不可达：前缀 12 字符 + `seed % 100000000` 最多 8 位 = 20，恒小于目标 32；该守卫保留为长度上限变化时的自证 | `tensor/create_view_sprint37_wbtest.mbt` |
 
 ## 4. 部署与后端
 

@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.185] - 2026-12-19
+
+### Added
+
+- `tensor/create_view_sprint37_wbtest.mbt`: the two shape-view refusals and the
+  edges of the range constructors.
+
+  `transpose` rejects a negative axis and an axis past the rank with the same
+  sentence (`transpose dimension out of range`) -- from the caller's side both
+  mean "that index does not exist". `t()` on rank 3 is a different refusal
+  (`t() expects a rank-2 tensor`), because the caller wanted a matrix transpose
+  and does not have a matrix.
+
+- `arange` is checked on its counting rule rather than a convenient case: `[0,1)`
+  in steps of `0.25` is four elements with the last at `0.75`, because the count
+  is a ceiling and the upper bound stays exclusive. Both directions of an empty
+  range (`2→2`, `5→2`) are zero-length tensors, not errors -- a configuration
+  driven caller deriving a batch size from a range should not need a special
+  case for "no elements".
+
+- `eye(3)` writes ones on the diagonal, and `eye(0)` is a legal `[0,0]` tensor.
+
+- `docs/limits.md`: the `pad < 0` branch of `seed_bytes` is unreachable (a
+  12-character prefix plus at most 8 digits is 20 < 32); recorded with the test
+  as evidence.
+
+### Changed
+
+- `tensor/create.mbt` line coverage 60/67 → 66/67; `tensor/view.mbt` 86/89 →
+  88/89. Repository coverage 79.83% → 79.93% (6631/8296); library-only 95.14% →
+  95.26% (6586/6914).
+
 ## [0.1.184] - 2026-12-19
 
 ### Added

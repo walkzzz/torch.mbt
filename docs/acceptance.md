@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 902/902 × native / wasm / wasm-gc / js
+moon test --target all            # 906/906 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 902/902 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6623/8296 = 79.83%；**仅库包 6578/6914 = 95.14%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 906/906 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6631/8296 = 79.93%；**仅库包 6586/6914 = 95.26%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6578/6914 = **95.14%**。
+「测试负责的代码」的成绩：剔除后是 6586/6914 = **95.26%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -844,7 +844,25 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 `tensor/tensor.mbt` 行覆盖 58/75 → 73/76。
 
-## 41. 本期明确不做（不属本切片）
+## 41. 视图拒绝与区间构造的边界
+
+`transpose` 与 `t` 是最容易把形状写错的两个入口，两者都在建图之前就拒绝（`tensor/create_view_sprint37_wbtest.mbt`，4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| `transpose` 轴号 | `-1` 与 `2`（秩 2）同一句 `InvalidArgument: transpose dimension out of range`——负轴与越界在调用者侧是同一个错误：下标不存在；合法对调 `[2,2]` 后 `data[1]=3`、`data[2]=2` |
+| `t()` | 秩 3 → `InvalidArgument: t() expects a rank-2 tensor`（不是 `transpose` 的特例：调用者要的是矩阵转置，而手里不是矩阵）；`[2,3]` → `[3,2]`，第 0 行等于源第 0 列 |
+| `arange` | `[0,3)` → 3 个元素；`[0,1)` 步长 `0.25` → **4** 个（计数取 `ceil`，末值 `0.75` 而非 `1.0`）；`2→2` 与 `5→2` 都是零长度而不是报错；`step=0` → `arange step must be positive` |
+| `eye` | `eye(3)` 对角线 1、其余 0；`eye(0)` 合法，形状 `[0,0]`、长度 0（循环一次不进） |
+
+其中 `arange` 的 `ceil` 是最容易踩的一处：`[0,1)` 除以 `0.25` 恰好是 4，若用 `floor` 且端点计算有浮点误差，
+末元素会少一个；用 `ceil` 则上界严格排除。空区间**不报错**也是刻意的——把「没有元素」当成参数错误会让
+配置驱动的代码（从某个区间推导批大小）多一条特判。
+
+`tensor/create.mbt` 行覆盖 60/67 → 66/67，余下 `seed_bytes` 的 `pad < 0` 分支不可达（前缀 12 字符 +
+最多 8 位数字 = 20 < 32），已记入 [limits.md](limits.md)；`tensor/view.mbt` 86/89 → 88/89。
+
+## 42. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
