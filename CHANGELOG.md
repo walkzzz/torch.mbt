@@ -14,6 +14,37 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.188] - 2026-12-19
+
+### Added
+
+- `tensor/format_dtype_sprint40_wbtest.mbt`: the dtype / device vocabulary of a
+  serialized tensor, and the checksum that guards the payload.
+
+  Both vocabularies are `match` tables in the reader, and both are the kind of
+  code that falls behind the enum silently: adding `bf16` to `DType` without
+  adding the arm here breaks no existing test -- it just makes `deserialize`
+  reject files that `serialize` produced. So the test walks the whole set
+  (`f32 / f16 / bf16 / i32 / i64 / bool`) and checks the name and the values in
+  both directions. `wasm` is covered the same way, twice, because the device name
+  is part of the format rather than only of the runtime.
+
+- Unknown words are named in the error -- `unknown dtype 'f8'`,
+  `unknown device 'tpu'` -- so a bad file from a newer writer can be identified
+  without guessing.
+
+- Checksum behaviour, pinned as measured rather than as assumed: editing `data`
+  gives `checksum mismatch on load: tensor is corrupted`; a **missing**
+  `checksum` field is rejected (`missing field 'checksum'`), because it goes
+  through `require_field`; a field present but not a number falls back to
+  recomputing the sum. The guard is about detecting edits, not about the field's
+  type -- and "no checksum" is a malformed file, not "do not verify".
+
+### Changed
+
+- `tensor/format.mbt` line coverage 108/114 -> **114/114**. Repository coverage
+  80.04% -> 80.11% (6646/8296); library-only 95.39% -> 95.47% (6601/6914).
+
 ## [0.1.187] - 2026-12-19
 
 ### Added
