@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 906/906 × native / wasm / wasm-gc / js
+moon test --target all            # 909/909 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 906/906 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6631/8296 = 79.93%；**仅库包 6586/6914 = 95.26%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 909/909 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6635/8296 = 79.98%；**仅库包 6590/6914 = 95.31%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6586/6914 = **95.26%**。
+「测试负责的代码」的成绩：剔除后是 6590/6914 = **95.31%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -862,7 +862,24 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 `tensor/create.mbt` 行覆盖 60/67 → 66/67，余下 `seed_bytes` 的 `pad < 0` 分支不可达（前缀 12 字符 +
 最多 8 位数字 = 20 < 32），已记入 [limits.md](limits.md)；`tensor/view.mbt` 86/89 → 88/89。
 
-## 42. 本期明确不做（不属本切片）
+## 42. `fast_ln` 的退化输入：位级实现最容易漏掉的几支
+
+`fast_ln` 直接读 IEEE-754 的指数域，便宜，也因此更需要把退化输入钉住：位级实现若漏掉一支，返回的
+仍是「像样的数字」，不会报错（`numerics/fast_log_sprint38_wbtest.mbt`，3 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 四个 IEEE 特例 | `NaN` 进 `NaN` 出（用 `x != x` 判定，避免编译期折叠）；`ln(0) = -inf`（不是最大有限数）；`ln(-2)` 是 `NaN` 而**不是** `-inf`（截断会掩盖符号错误）；`ln(+inf) = +inf` |
+| 次正规输入 | `ln(1e-320)` 与 `@math.ln` 相对误差 < `1e-9`；若走「未缩放」路径会退化成 `ln(1.5) ≈ 0.405`，测试显式断言两者差 **> 700**，即错误的量级一眼可辨 |
+| 正常区间精度 | `0.5 / 0.75 / 1.0 / 1.2 / √2 / 2 / 10 / 1e6` 与平台 `ln` 的相对误差 < `1e-11`，含 `sqrt(2)` 这个「尾数减半」的分界点 |
+
+次正规那一支是重点：`biased == 0` 时指数域不携带信息，`ln(1e-320)` 若不做 `2^54` 缩放会得到
+`ln(mantissa)` 量级的数——一个**看起来完全正常**的 `0.405`。这类错误不会让任何下游抛异常，只让
+「极小概率」相关的 loss 悄悄变成常数。`numerics/fastmath.mbt` 行覆盖 24/30 → 28/30，余下两行是
+`#cfg(not(target="native"))` 的 `sin_turns` / `cos_turns` 转发，native 覆盖率运行不会编译它们
+（wasm/js 测试运行会覆盖），已记入 [limits.md](limits.md)。
+
+## 43. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

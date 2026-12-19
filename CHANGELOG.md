@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.186] - 2026-12-19
+
+### Added
+
+- `numerics/fast_log_sprint38_wbtest.mbt`: the degenerate inputs of `fast_ln`
+  and the subnormal branch.
+
+  A bit-level logarithm that misses one special case does not fail -- it returns a
+  plausible number. So all four IEEE cases are pinned: `NaN` in, `NaN` out
+  (compared with `x != x` so the compiler cannot fold it); `ln(0) = -inf`, not
+  the largest finite double; `ln(-2)` is `NaN` and specifically *not* `-inf`,
+  because clamping would hide a sign error; `ln(+inf) = +inf`.
+
+- The subnormal case is where the silent version lives: with `biased == 0` the
+  exponent field carries nothing, so `ln(1e-320)` without the `2^54` scaling
+  comes back at `ln(mantissa) ≈ 0.405`. The test asserts both the correct value
+  and the size of that gap (> 700), so the wrong answer is distinguishable at a
+  glance rather than merely out of tolerance.
+
+- Accuracy on the normal range is checked at `0.5 / 0.75 / 1.0 / 1.2 / sqrt(2) /
+  2 / 10 / 1e6` against `@math.ln` within `1e-11` relative, including the
+  `sqrt(2)` boundary where the reduction halves the mantissa.
+
+- `docs/limits.md`: the two `#cfg(not(target="native"))` forwarders
+  (`sin_turns` / `cos_turns`) are compiled only for wasm / wasm-gc / js, so the
+  native coverage run cannot see them; the non-native test runs do exercise them.
+
+### Changed
+
+- `numerics/fastmath.mbt` line coverage 24/30 → 28/30. Repository coverage
+  79.93% → 79.98% (6635/8296); library-only 95.26% → 95.31% (6590/6914).
+
 ## [0.1.185] - 2026-12-19
 
 ### Added
