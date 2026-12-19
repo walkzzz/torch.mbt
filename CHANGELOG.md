@@ -14,6 +14,45 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.182] - 2026-12-19
+
+### Added
+
+- `gradcheck/module_assert_sprint34_wbtest.mbt`: the raising half of the module
+  check, and the parameter the loss never reads.
+
+  `check_module` returns a table so a caller can see every tensor;
+  `assert_module_check` is a different contract -- it stops at the first failing
+  tensor -- and it was the untested one. The test pins that it reports *which*
+  tensor drifted (`module gradcheck failed at param 0 [3, 2]: max_abs=...,
+  max_rel=...`), because a module with a bad branch usually has exactly one wrong
+  tensor and an index plus a shape is a direct pointer.
+
+- The zero-case matters more than it looks. A parameter the loss never touches
+  leaves `grad` as `None` after `backward`, not as a zero vector; comparing an
+  empty vector against the numeric side would drop the row, and a shortened table
+  is exactly how "nothing was wired in" would pass unnoticed. The check therefore
+  substitutes explicit zeros, and the test asserts the rows still exist with both
+  sides exactly `0.0`.
+
+- A frozen parameter is refused before the perturbation loop starts, through the
+  same sentence in both entry points (`check_module needs parameters with
+  requires_grad=true`).
+
+### Changed
+
+- `gradcheck/module_check.mbt` line coverage 33/46 → 46/46. Repository coverage
+  79.28% → 79.43% (6589/8295); library-only 94.47% → 94.66% (6544/6913).
+
+### Notes
+
+- Two assumptions were corrected by the test itself. A negative `atol` alone does
+  not make a correct module fail: the report accepts `max_rel <= rtol` as the
+  second condition, so the failure path needs a negative `rtol` too. And a
+  module cannot be defined outside `nn`: `@nn.Module` is a readonly trait, so the
+  unused-parameter case is reached by building the loss from
+  `parameters()[0]` instead of from a hand-written module.
+
 ## [0.1.181] - 2026-12-18
 
 ### Added

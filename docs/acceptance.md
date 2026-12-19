@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 889/889 × native / wasm / wasm-gc / js
+moon test --target all            # 893/893 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 889/889 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6576/8295 = 79.28%；**仅库包 6531/6913 = 94.47%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 893/893 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6589/8295 = 79.43%；**仅库包 6544/6913 = 94.66%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6531/6913 = **94.47%**。
+「测试负责的代码」的成绩：剔除后是 6544/6913 = **94.66%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -777,7 +777,32 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 （`save` 的两条 `cannot embed …`、`_checkpoint_of` 的缺列表分支），源码上不可达，已记入
 [limits.md](limits.md)。
 
-## 38. 本期明确不做（不属本切片）
+## 38. 模块级梯度检查：失败要说清是哪个张量
+
+算子级检查验证每个导数本身，看不到**接线**：层序颠倒、权重用错转置、某个参数根本没进损失。这三类错误
+每个算子的 backward 都正确、模块的梯度却错，症状是「收敛慢」，看起来像超参数问题。`check_module`
+因此扰动模块的每个参数、用模块自己的 `forward` 重算损失，再与 `backward` 累积的结果比较。
+本轮验证的是它的**抛出层**和**零填充**（`gradcheck/module_assert_sprint34_wbtest.mbt`，4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 抛出层的返回值 | 两层 MLP（`Linear(2,3)` + `Linear(3,1)`）→ `assert_module_check` 返回 `4`（两个权重 + 两个偏置） |
+| 失败定位 | 负容差下第一条失败信息以 `module gradcheck failed at param 0 [3, 2]: max_abs=` 起头，并带 `, max_rel=`；报的是**张量下标 + 形状**，不是「某处失败」 |
+| 零填充 | 损失只建立在 `parameters()[0]` 上时，其余三个参数 `grad` 为 `None`，仍占一行且两边都是 `0.0`——被跳过的张量会让表格变短，「什么都没接」就藏起来了 |
+| 冻结参数 | `set_requires_grad(false)` → `InvalidArgument: check_module needs parameters with requires_grad=true`，抛出层与表格层同一句，且发生在扰动之前 |
+
+三个实现细节值得记下来：
+
+- **负 `atol` 不足以让正确模块失败**。判定是 `max_abs <= atol + rtol` **或** `max_rel <= rtol`，第二个
+  条件仍然成立，所以验证失败路径必须同时把 `rtol` 设负。这一条是首次运行时被测试自己纠出来的。
+- **零向量不是「跳过」**。`backward` 对未进图的参数留 `None`；拿空向量去比会让该行悄悄消失，而
+  显式零向量让「未使用」与「未检查」区分开。
+- **损失完全不涉及模型时是另一条边界**：`backward()` 直接以 `backward() called on a tensor that does
+  not require grad` 拒绝，走不到比较阶段；要触发零填充，损失必须仍可微，只是漏掉部分参数。
+
+`gradcheck/module_check.mbt` 行覆盖 33/46 → **46/46（满覆盖）**。
+
+## 39. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
