@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 897/897 × native / wasm / wasm-gc / js
+moon test --target all            # 902/902 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 897/897 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6608/8295 = 79.66%；**仅库包 6563/6913 = 94.94%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 902/902 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6623/8296 = 79.83%；**仅库包 6578/6914 = 95.14%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6563/6913 = **94.94%**。
+「测试负责的代码」的成绩：剔除后是 6578/6914 = **95.14%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -821,7 +821,30 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 `gradcheck/gradcheck.mbt` 行覆盖 49/68 → **68/68（满覆盖）**。
 
-## 40. 本期明确不做（不属本切片）
+## 40. 设备搬运：是搬运，也是图上的一个节点
+
+`to(device)` 被用来表达「同一个张量，换个地方」。它有两条容易写反、且都能被外部观察到的性质
+（`tensor/device_move_sprint36_wbtest.mbt`，5 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 搬运语义 | 值、`dtype`、`requires_grad` 全部保留；`device` 变为 `wasm`；改结果 `data[0] = 99` 后源仍是 `1.0`——**缓冲区是副本**，否则两个设备会别名同一块数组 |
+| 图保持 | 结果的 `parents` 长度 1、`grad_fn` 为 `Some`；`sum(y)` 反传后 `x.grad` 三个分量都是 `1.0`——搬运不缩放梯度，原样回传 |
+| `no_grad` 内 | 值与设备照旧，`requires_grad=false`、`grad_fn` 为 `None`、`parents` 为空 |
+| `detach` | 断开图但**共享**缓冲：改 `bare.data[0]` 会改到源；`id` 不同、`parents` 为空 |
+| `l2_distance` | `[0,0]` 对 `[3,4]` 为 `5.0`（两个方向相同）；形状不符 → `ShapeMismatch: l2_distance requires equal shapes` |
+
+**本轮修掉一处真实不一致**：`to()` 原先无条件写 `parents`/`grad_fn`，只有 `requires_grad` 参与了
+`&& is_grad_enabled()` 的判断。后果是 `no_grad` 内的搬运会得到一个「`requires_grad=false` 却挂着
+`grad_fn`、且仍指向源张量」的对象——梯度不会算错（`acc_grad` 对非梯度张量直接返回），但两个字段自相
+矛盾，并且副本活多久、源就被引用多久。现在只在结果确实需要梯度时才建立连接。
+
+这也解释了 `detach` 与 `to` 的区别为什么必须写进测试：二者都「不带梯度地给出一个张量」，但一个共享
+缓冲（推理视图），一个复制缓冲（跨设备搬运）。共享与复制在数值上完全一样，只有写穿才看得出来。
+
+`tensor/tensor.mbt` 行覆盖 58/75 → 73/76。
+
+## 41. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

@@ -293,8 +293,14 @@ pub fn Tensor::to(
     device~,
     requires_grad=self.requires_grad && @core.is_grad_enabled(),
   )
-  out.parents = [self]
-  out.grad_fn = Some(fn(g) { acc_grad(self, g) })
+  // Only link when the result actually requires grad. Inside `no_grad` the move
+  // is a plain copy, and attaching a `grad_fn` there would leave a tensor that
+  // says `requires_grad=false` while still pointing at its source -- a misleading
+  // pair of fields, and a retained reference for the lifetime of the copy.
+  if out.requires_grad {
+    out.parents = [self]
+    out.grad_fn = Some(fn(g) { acc_grad(self, g) })
+  }
   out
 }
 

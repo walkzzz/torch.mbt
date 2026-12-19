@@ -14,6 +14,39 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.184] - 2026-12-19
+
+### Added
+
+- `tensor/device_move_sprint36_wbtest.mbt`: what `to(device)` actually promises.
+  It is a *move* -- values, dtype and the gradient flag survive, the buffer is a
+  copy (writing through the result cannot reach the source, which is what keeps
+  two devices from aliasing one array) -- and it is also a *node in the graph*:
+  `parents` is length one, `grad_fn` is set, and after a backward through
+  `sum(y)` the source's gradient arrives unchanged at `1.0` per coordinate.
+
+- The counterpart is `detach`, which drops the graph but shares the buffer: the
+  test writes through the detached tensor and observes the source change. Shared
+  versus copied is invisible in the numbers; only writing through it tells.
+
+- `l2_distance` is covered both ways (`[0,0]` to `[3,4]` is `5.0`) together with
+  its shape refusal.
+
+### Fixed
+
+- `Tensor::to` attached `parents` and `grad_fn` unconditionally, while
+  `requires_grad` was computed as `requires_grad && is_grad_enabled()`. Inside
+  `no_grad` that produced an object claiming `requires_grad=false` while still
+  carrying a `grad_fn` and a reference to its source. No gradient was ever
+  computed wrongly (`acc_grad` returns early for a non-grad tensor), but the two
+  fields contradicted each other, and the source stayed reachable for as long as
+  the copy lived. The link is now built only when the result requires grad.
+
+### Changed
+
+- `tensor/tensor.mbt` line coverage 58/75 → 73/76. Repository coverage 79.66% →
+  79.83% (6623/8296); library-only 94.94% → 95.14% (6578/6914).
+
 ## [0.1.183] - 2026-12-19
 
 ### Added
