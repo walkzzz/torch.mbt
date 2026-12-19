@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 922/922 × native / wasm / wasm-gc / js
+moon test --target all            # 925/925 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 922/922 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6654/8296 = 80.21%；**仅库包 6609/6914 = 95.59%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 925/925 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6661/8296 = 80.29%；**仅库包 6616/6914 = 95.69%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6609/6914 = **95.59%**。
+「测试负责的代码」的成绩：剔除后是 6616/6914 = **95.69%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -932,7 +932,26 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 分支（第 285/286/288 行）：当前 21 个算子全部通过，无回归的前提下构造不出失败行，已记入
 [limits.md](limits.md)。
 
-## 46. 本期明确不做（不属本切片）
+## 46. 两个切片驱动的守卫与日程：负 epoch 与「历史长度即 epoch 序」
+
+`fit_early_accum` / `fit_plateau_accum` 是 `train_epoch_accum` 的薄壳，行为大多属于 epoch runner。
+属于它们自己的只有三件事（`train/fit_accum_guard_sprint42_wbtest.mbt`，3 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 负 epoch 守卫 | `epochs=-1` → `InvalidArgument: fit_early_accum epochs must be non-negative, got -1`；`epochs=-2` → `InvalidArgument: fit_plateau_accum … got -2`。**守卫在第一个 epoch 之前**：报错后学习率未变、参数与孪生模型逐位相等（`accum_param_gap == 0.0`） |
+| 日程按 epoch 推进 | `ExponentialLR(0.5, gamma=0.9)` + `min_delta=1e9`（任何改进都算「没改进」）使 `patience=2` 在第三个 epoch 停下；留下的学习率是**最后一个跑过的** epoch 对应的值 |
+| 续训历史 | 传入已含 1 条的 `History` 后：曲线长度 4（1 + 3），首条原样保留 |
+
+第三行揭示了一个语义细节：epoch 序号取自 `curve.length()`，而不是循环变量。所以**续训一段历史会
+同时续上日程**——带着 1 条记录进来，三个新 epoch 的索引是 1/2/3，留下的学习率是 `rate_at(3)` 而非
+`rate_at(2)`。这是「历史即上下文」的一致做法（与 checkpoint 恢复学习率同源），也解释了为什么日程
+测试必须显式断言索引而不是「跑了几轮」。
+
+`train/fit_early_accum.mbt` 行覆盖 28/33 → **33/33**、`train/fit_plateau_accum.mbt` 21/23 →
+**23/23**。
+
+## 47. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

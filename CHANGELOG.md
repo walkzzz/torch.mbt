@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.190] - 2026-12-19
+
+### Added
+
+- `train/fit_accum_guard_sprint42_wbtest.mbt`: the two guards of the accumulated
+  drivers -- the epoch count they refuse, the seed they forward, and the index the
+  schedule reads.
+
+  A negative epoch count is rejected *before* the first epoch. That ordering is
+  the observable part: a guard after the loop would still error, but the model
+  would already have moved by one update, so a caller retrying with a corrected
+  count would silently train from a different starting point. The test checks the
+  message and then that neither the rate nor a single parameter moved.
+
+- The schedule is read at the epoch index, and the index is `curve.length()`
+  rather than the loop counter. So resuming a curve resumes the schedule with it:
+  entering with one carried entry makes the three new epochs indices 1..3, and the
+  rate left behind is `rate_at(3)`, not `rate_at(2)`. Pinned as measured,
+  together with the carried entry surviving untouched (length 4, `loss_at(0)`
+  still 1.0).
+
+- `fit_plateau_accum` forwards its seed, and two seeded runs agree on epochs run,
+  final rate, best loss, the whole curve, and the weights themselves.
+
+### Changed
+
+- `train/fit_early_accum.mbt` 28/33 -> **33/33** and
+  `train/fit_plateau_accum.mbt` 21/23 -> **23/23**. Repository coverage 80.21% ->
+  80.29% (6661/8296); library-only 95.59% -> 95.69% (6616/6914).
+
 ## [0.1.189] - 2026-12-19
 
 ### Added
