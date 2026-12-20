@@ -56,10 +56,17 @@ pub fn ParameterAnchor::restore(
   self : ParameterAnchor,
   params : Array[@tensor.Tensor],
 ) -> Unit raise @core.TorchError {
-  if !self.matches(params) {
+  if self.sizes.length() != params.length() {
     raise @core.InvalidArgument(
       "anchor covers \{self.sizes.length()} tensors but the model has \{params.length()}",
     )
+  }
+  for i, p in params {
+    if p.numel() != self.sizes[i] {
+      raise @core.InvalidArgument(
+        "anchor tensor \{i} covers \{self.sizes[i]} values but the model has \{p.numel()}",
+      )
+    }
   }
   let mut at = 0
   for p in params {
