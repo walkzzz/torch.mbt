@@ -14,6 +14,231 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.199] - 2026-12-19
+
+### Added
+
+- `ops/pow_kernel_sprint51_wbtest.mbt`: the folded exponents and general
+  power path of `pow_scalar` / `pow_kernel`.
+
+  `p=1` returns the input, `p=0` is all ones, `p=2` / `p=3` are exact
+  products, and `p=0.5` is `sqrt` (`[4,9,0.25] -> [2,3,0.5]`). A general
+  exponent goes through the platform kernel on both signs: `[4,9]` with
+  `p=1.5` gives `[8,27]`, `[-2,-4]` with `p=-1` gives `[-0.5,-0.25]`.
+  Backpropagation on `p=0.5` at `[4,9]` gives `[0.25, 1/6]` (tolerance
+  `1e-5`).
+
+- `docs/limits.md`: the `#cfg(not(target="native"))` forwarding bodies
+  (`fast_tanh`, `fast_pow`, and the same-shaped `exp_kernel` forwarding) are
+  compiled only for wasm / wasm-gc / js; they are covered by those target test
+  runs and stay invisible to the native coverage run.
+
+### Changed
+
+- `ops/math_kernel.mbt` line coverage 5/18 -> **16/18**. Repository coverage
+  81.14% -> 81.28% (6735/8300 -> 6746/8300); library-only 96.70% -> 96.86%
+  (6690/6918 -> 6701/6918). Test count 955 -> 958.
+
+## [0.1.198] - 2026-12-19
+
+### Added
+
+- `ir/exec_plan_refusal_sprint50_wbtest.mbt`: the refusal surface and optional
+  branches of planned execution.
+
+  `PlannedRun::describe()` is pinned to
+  `PlannedRun(outputs=1, transfers=1, tensors_copied=1, copied_elements=2)`,
+  and the wrong input count is refused with `InvalidArgument: graph expects 1
+  inputs, got 0` / `got 2`. A hand-built plan that stops after node 1 is
+  refused with `InvalidArgument: plan segments cover 1 nodes, graph has 2`;
+  a plan carrying an empty segment skips it without recording a segment while
+  still keeping the second segment's output bit-identical to eager execution.
+  A later segment reading the same earlier result twice (`add(relu(x),
+  relu(x))`) copies it once (`tensors_copied()=1`, `copied_elements()=2`), and
+  a graph that never called `set_outputs` returns its last value, matching
+  `execute` on `[-1.5, 4.0]`.
+
+### Changed
+
+- `ir/exec_plan.mbt` line coverage 99/108 -> **108/108**. Repository coverage
+  81.04% -> 81.14% (6726/8300 -> 6735/8300); library-only 96.57% -> 96.70%
+  (6681/6918 -> 6690/6918). Test count 951 -> 955.
+- `docs/roadmap.md`: Phase 5 closes with S50 above; Phase 6 (S51--S54) is
+  scheduled around `ops` kernels, remaining elementwise/conv/einsum/norm
+  guards, and the accumulated training guards.
+
+## [0.1.197] - 2026-12-19
+
+### Added
+
+- `optim/sgd_none_grad_sprint49_wbtest.mbt`: the clipping helpers when some
+  parameters have no gradient, and the quadratic objective.
+
+  `quadratic_loss([1,2,3])` produces `[1,4,9]` and backpropagates `[2,4,6]`.
+  `grad_norms([a, none])` reports `[5.0, 0.0]`; `clip_grad_norm` and
+  `clip_grad_value` scale/clamp the healthy tensor while leaving the `None`
+  parameter's `grad` missing and its data untouched; `clip_grad_norm_per_param`
+  reports `1.0` and caps only the healthy tensor. `None` is never written back
+  as a zero vector.
+
+- `docs/limits.md`: the `None => ()` arm inside `clip_grad_norm_per_param`'s
+  `if norm > max_norm` block. `grad_norms` reports `0.0` for a missing gradient
+  and the entry point already refuses a non-positive `max_norm`, so
+  `0.0 > max_norm` is always false; the arm remains as a defensive guard.
+
+### Changed
+
+- `optim/sgd.mbt` line coverage 71/77 -> **76/77**. Repository coverage 80.98%
+  -> 81.04% (6721/8300 -> 6726/8300); library-only 96.50% -> 96.57%
+  (6676/6918 -> 6681/6918). Test count 948 -> 951.
+
+## [0.1.196] - 2026-12-19
+
+### Added
+
+- `nn/activation_module_sprint48_wbtest.mbt`: the module surface of the
+  stateless activation wrappers.
+
+  `Sigmoid`, `Tanh` and `SoftmaxLayer` now pin their `set_training` no-op in
+  both directions: the flattened output over a `[2, 3]` input is equal
+  element-by-element before and after `set_training(false)`, and again after
+  `set_training(true)`, while `parameters()` stays empty. `SiLU::parameters()`
+  is pinned as an empty list, with `name() == "SiLU"` and a forward shape
+  check.
+
+### Changed
+
+- `nn/activation.mbt` line coverage 48/55 -> **55/55**. Repository coverage
+  80.89% -> 80.98% (6714/8300 -> 6721/8300); library-only 96.40% -> 96.50%
+  (6669/6918 -> 6676/6918). Test count 946 -> 948.
+
+## [0.1.195] - 2026-12-19
+
+### Added
+
+- `train/history_edges_sprint47_wbtest.mbt`: the empty ends of `History` and
+  the non-finite metric guard.
+
+  On an empty curve `is_empty()` is true and every "last / best" accessor
+  answers `None`: `last_loss`, `last_metric`, `best_index`, `best_epoch`,
+  `best_loss`; `improvements()` is 0 and `window_mean_loss(3)` is `None` -- no
+  panic and no invented first row.
+
+  The metric branch gets the same refusal as the loss: `metric=NaN` raises
+  `InvalidArgument: history metric must be finite, got NaN` and
+  `metric=Infinity` raises `... got Infinity`, both before the row is pushed
+  (length stays 1, the first row keeps `metric_at(0)=0.5`). When the last row
+  was appended without a metric, `last_metric()` is `None` even if earlier
+  rows carried one.
+
+### Changed
+
+- `train/history.mbt` line coverage 70/76 -> **76/76**. Repository coverage
+  80.82% -> 80.89% (6708/8300 -> 6714/8300); library-only 96.31% -> 96.40%
+  (6663/6918 -> 6669/6918). Test count 943 -> 946.
+
+## [0.1.194] - 2026-12-19
+
+### Added
+
+- `train/sweep_guard_sprint46_wbtest.mbt`: the sweep's anchor refusals and the
+  empty ends of a `RateSweep`.
+
+  `ParameterAnchor::matches` is pinned on both mismatch directions -- fewer
+  tensors (`restore([])` -> `InvalidArgument: anchor covers 2 tensors but the
+  model has 0`) and the same count with a different value count (`[2,2]` vs
+  `[3,2]` weight -> `InvalidArgument: anchor tensor 0 covers 4 values but the
+  model has 6`).
+
+  An empty `RateSweep` (constructed directly in the whitebox test) answers
+  `length()=0`, exports only the CSV header, returns `None` from `best()` and
+  `best_rate()`, refuses `best_index()` with `InvalidArgument: best_index called
+  on an empty sweep`, and refuses `trial_at(0)` with `InvalidArgument: trial 0
+  is out of range for 0 trials`. A one-rate sweep refuses `-1` and `1` with
+  messages that keep the requested index and the trial count. Ties go to the
+  earlier trial: two `val_loss=0.25` rows leave `best_index()=0` and
+  `best_rate()=Some(0.1)`.
+
+### Fixed
+
+- `ParameterAnchor::restore` now names the mismatching tensor and its value
+  count when a model has the same number of tensors but a different size. The
+  old path called `matches` and printed `anchor covers 2 tensors but the model
+  has 2` -- a sentence that named no mismatch at all.
+
+### Changed
+
+- `train/sweep.mbt` line coverage 66/73 -> **77/77 (full file)**. Repository
+  coverage 80.72% -> 80.82% (6697/8296 -> 6708/8300); library-only 96.21% ->
+  96.31% (6652/6914 -> 6663/6918). Test count 939 -> 943.
+
+## [0.1.193] - 2026-12-19
+
+### Added
+
+- `train/accum_validated_guard_sprint45_wbtest.mbt`: the five guards and the
+  three optional branches of the sliced validated driver.
+
+  The guards are asserted verbatim: a flat input
+  (`InvalidArgument: fit_validated_accum expects an [N, ...] input, got rank 1`),
+  `every=1` (`InvalidArgument: ... needs every > 1 to leave a training split,
+  got 1`), `epochs=-1` (`InvalidArgument: ... epochs must be non-negative, got
+  -1`), a target count that disagrees with the rows (`ShapeMismatch: ... needs
+  one target per row: 3 vs 20`), and a split that leaves no training rows
+  (`InvalidArgument: ... split left 0 training and 1 validation rows`). After
+  the three pre-call refusals the rate is unchanged and the parameters match a
+  twin model bit for bit (`accum_param_gap == 0.0`): a guard after the loop
+  would still raise, but the model would already have stepped.
+
+  The optional branches: a schedule is read at the curve index (`rate_at(1)`
+  after two epochs) while the call omits `seed`, running the unseeded epoch
+  path; and `restore_best=false` stops after three epochs with `restored=false`
+  even though a best snapshot exists (`best_epoch < epochs_run`), leaving the
+  last epoch's weights in place.
+
+### Changed
+
+- `train/accum_validated.mbt` line coverage 50/60 -> **60/60**. Repository
+  coverage 80.60% -> 80.72% (6687/8296 -> 6697/8296); library-only 96.07% ->
+  96.21% (6642/6914 -> 6652/6914). Test count 935 -> 939.
+
+## [0.1.192] - 2026-12-19
+
+### Added
+
+- `train/confusion_guard_sprint44_wbtest.mbt`: the degenerate cells of the
+  confusion table and the refusal surface around it.
+
+  The score side has two zero ends that are easy to get wrong: an empty table
+  must divide by nothing only once (`accuracy` returns 0 when `total == 0`),
+  and a class with no samples must report recall 0 rather than an invented
+  perfect score. Out-of-range `recall` / `precision` answer 0 like `count`
+  does, a zero-class table exports only its corner header, and `macro_f1` over
+  zero classes returns 0 instead of `0/0`.
+
+  The input side has six refusals, each asserted verbatim: a flat input
+  (`InvalidArgument: confusion_matrix expects an [N, ...] input, got rank 1`),
+  a target count that disagrees with the row count
+  (`ShapeMismatch: ... needs one target per row: 3 vs 4`), a non-positive batch
+  size (`0` and `-2`), a model whose logits are not `[N, C]` -- a
+  `Flatten(start_dim=0)` model returns rank 1 -- (`ShapeMismatch: ... needs
+  [N, classes] logits, got rank 1`), an empty visit (`drop_last` with a batch
+  larger than the dataset -> `InvalidArgument: confusion_matrix visited no
+  samples`), and a target class outside `[0, classes)` (both `5` and `-1`,
+  `IndexOutOfBounds: target class ... outside [0, 2)`).
+
+- `docs/limits.md`: the predicted-class guard in `confusion_matrix`'s pair
+  loop. `row_argmax` only ever returns an index in `[0, logits.shape[1])` and
+  `classes` is that same `shape[1]`, so `predicted < 0 || predicted >= classes`
+  cannot fire; it remains as a self-check before the cell index and is
+  recorded as unreachable with the test as evidence.
+
+### Changed
+
+- `train/confusion.mbt` line coverage 58/70 -> 69/70. Repository coverage
+  80.47% -> 80.60% (6676/8296 -> 6687/8296); library-only 95.91% -> 96.07%
+  (6631/6914 -> 6642/6914). Test count 932 -> 935.
+
 ## [0.1.191] - 2026-12-19
 
 ### Added

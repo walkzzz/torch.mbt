@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 932/932 × native / wasm / wasm-gc / js
+moon test --target all            # 958/958 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 932/932 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6676/8296 = 80.47%；**仅库包 6631/6914 = 95.91%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 958/958 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6746/8300 = 81.28%；**仅库包 6701/6918 = 96.86%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6631/6914 = **95.91%**。
+「测试负责的代码」的成绩：剔除后是 6701/6918 = **96.86%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -972,7 +972,109 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 ——`epoch_batches` 不会生成空批（空数据集给空列表，短尾批至少有 1 个样本），已记入
 [limits.md](limits.md)。
 
-## 48. 本期明确不做（不属本切片）
+## 48. 混淆矩阵的退化格子与拒绝面
+
+混淆矩阵是报告，报告会在两个方向出错：分数侧在空表或缺失类上除零、伪造满分；输入侧在形状、批量、logits 秩、空访问与越界标签上没有先拒绝就索引格子。本轮把这两端钉住（`train/confusion_guard_sprint44_wbtest.mbt`，3 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 空表与零类 | `{classes:2, cells:[0,0,0,0]}`：`accuracy()=0`、越界的 `recall`/`precision` 给 `0`、`f1(0)=0`、`macro_f1()=0`；`{classes:0, cells:[]}` 的 `to_csv()` 只有表头 `truth\predicted` |
+| 形状 / 批量 / logits 秩 | 秩 1 输入 → `InvalidArgument: confusion_matrix expects an [N, ...] input, got rank 1`；3 个目标对 4 行 → `ShapeMismatch: ... needs one target per row: 3 vs 4`；`batch_size=0` / `-2` 两条 `InvalidArgument: ... must be positive, got ...`；`Flatten(start_dim=0)` 模型输出 rank 1 → `ShapeMismatch: ... needs [N, classes] logits, got rank 1` |
+| 空访问与越界标签 | 4 行配 `batch_size=8, drop_last=true` → `InvalidArgument: confusion_matrix visited no samples`；目标含 `5` 或 `-1` → `IndexOutOfBounds: target class 5 outside [0, 2)` / `-1`，消息保留调用者的原值 |
+
+`train/confusion.mbt` 行覆盖 58/70 → 69/70；余 1 行是 `predicted < 0` 或 `predicted >= classes` 的守卫：`row_argmax` 只会返回 `[0, shape[1])` 内的下标，而 `classes` 就是 `shape[1]`，结构上不可达，已记入 [limits.md](limits.md)。
+
+## 49. 切片验证驱动的守卫与可选分支
+
+`fit_validated_accum` 是 `fit_validated` 的切片薄壳，共享保留集、早停与最佳权重逻辑；属于它自己的只有五条前置守卫与三个可选分支（`train/accum_validated_guard_sprint45_wbtest.mbt`，4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 三条调用前守卫 | 秩 1 输入 → `InvalidArgument: fit_validated_accum expects an [N, ...] input, got rank 1`；`every=1` → `InvalidArgument: ... needs every > 1 to leave a training split, got 1`；`epochs=-1` → `InvalidArgument: ... epochs must be non-negative, got -1`；报错后学习率未变、与孪生模型参数逐位相等（`accum_param_gap == 0.0`） |
+| 目标与划分 | 3 个目标对 20 行 → `ShapeMismatch: ... needs one target per row: 3 vs 20`；1 行配 `every=2` 全部落入验证集 → `InvalidArgument: ... split left 0 training and 1 validation rows` |
+| 日程与无 seed | `ExponentialLR(0.5, gamma=0.9)` + 不传 `seed` 跑 2 个 epoch：`epochs_run=2`、曲线与 `val_losses` 长度 2，留下的速率是 `rate_at(1)` |
+| `restore_best=false` | `patience=2, min_delta=1e9` 在第 3 个 epoch 停止，报告 `restored=false`，且 `best_epoch < epochs_run`（存在最佳快照但未回填） |
+
+`train/accum_validated.mbt` 行覆盖 50/60 → **60/60（满覆盖）**。
+
+## 50. 超参扫描的拒绝面与空扫描两端
+
+`ParameterAnchor` 的任务是把同一组起始权重放回每次 trial 之前；它最容易出错的不是拷贝，而是**放错对象**：张量个数不同，或者个数相同但每个张量的元素数不同。空 `RateSweep` 则回答「没有 trial 时怎么问赢家」。本轮把两端钉住（`train/sweep_guard_sprint46_wbtest.mbt`，4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 锚点拒绝 | `matches` 对 0 个张量、对同数不同形状（`[2,2]` vs `[3,2]`）都返回 `false`；`restore` 分别给 `InvalidArgument: anchor covers 2 tensors but the model has 0` 与 `InvalidArgument: anchor tensor 0 covers 4 values but the model has 6` |
+| 空扫描 | `length()=0`、CSV 只有表头、`best()`/`best_rate()` 为 `None`、`best_index()` 给 `InvalidArgument: best_index called on an empty sweep`、`trial_at(0)` 给 `InvalidArgument: trial 0 is out of range for 0 trials` |
+| 单速率越界 | 合法单速率扫描的 `trial_at(-1)` / `trial_at(1)` 分别给 `trial -1 is out of range for 1 trials` / `trial 1 is out of range for 1 trials` |
+| 同分取先 | 两个 `val_loss=0.25` 的 trial 并列最小，`best_index()=0`、`best_rate()=Some(0.1)`：赢家是调用者先列出的速率 |
+
+本轮修掉一处真实的文案缺陷：`ParameterAnchor::restore` 原先只检查 `matches` 后抛出「covers N tensors but the model has M」——当张量数相同而形状不同时，这句话是「covers 2 tensors but the model has 2」，没有点出任何不一致。现在分别检查张量数与每个张量的元素数，后者点名到 `anchor tensor i` 与两侧元素数；`matches` 仍是公开的形状检查入口。
+
+`train/sweep.mbt` 行覆盖 66/73 → **77/77（满覆盖）**。
+
+## 51. History 的空曲线与非有限指标
+
+`History` 把「记下每个 epoch 的数字」做成 append-only 记录；它有两类容易静默出错的边界：空曲线上取「最后 / 最好 / 改善次数」，以及可选 metric 分支上的非有限值（loss 已有测试，metric 没有）。本轮把这两端钉住（`train/history_edges_sprint47_wbtest.mbt`，3 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 空曲线端点 | `is_empty()=true`；`last_loss()` / `last_metric()` / `best_index()` / `best_epoch()` / `best_loss()` 全为 `None`；`improvements()=0`；`window_mean_loss(3)` 为 `None` |
+| 非有限 metric | `metric=NaN` → `InvalidArgument: history metric must be finite, got NaN`；`metric=Infinity` → `... got Infinity`；两次拒绝后长度仍为 1，首行 `metric_at(0)=0.5`、`last_metric()` 未被污染 |
+| 末行无 metric | 先写 `metric=0.25` 再写一行不带 metric：`metric_at(0)=Some(0.25)`、`metric_at(1)=None`、`last_metric()=None`、`last_loss()=0.75` |
+
+`train/history.mbt` 行覆盖 70/76 → **76/76（满覆盖）**。
+
+## 52. 激活包装层的模块面
+
+激活包装层没有状态，但它们的 `Module` 接口仍是调用方唯一能看到的契约：`set_training` 是否改变输出、`parameters()` 是否为空。`GELU`/`SiLU`/`LeakyReLU` 已有这组断言，老的三个包装层只测了前向委托，本轮把模块面补齐（`nn/activation_module_sprint48_wbtest.mbt`，2 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 训练标志 no-op | `Sigmoid`/`Tanh`/`SoftmaxLayer` 在 `set_training(false)` 与 `set_training(true)` 前后对同一 `[2,3]` 输入逐元素相等；三者的 `parameters().length()` 都为 0 |
+| SiLU 参数表 | `SiLU::new()` 的 `parameters()` 长度为 0、`name()=="SiLU"`，前向输出形状 `[2,3]` |
+
+`nn/activation.mbt` 行覆盖 48/55 → **55/55（满覆盖）**。
+
+## 53. SGD 对无梯度参数的跳过
+
+梯度裁剪与范数统计按参数遍历；未进图的参数 `grad` 是 `None`，不是 `Some([0])`。本轮把「缺失梯度被跳过、健康梯度仍被裁剪」写成等式，并把一处结构上不可达的守卫登记（`optim/sgd_none_grad_sprint49_wbtest.mbt`，3 条）：
+
+| 用例 | 断言 |
+|---|---|
+| `quadratic_loss` | `[1,2,3]` 输入输出 `[1,4,9]`，反传梯度 `[2,4,6]`（容差 `1e-5`） |
+| 全局裁剪与范数 | `grad_norms([a, none])` 为 `[5.0, 0.0]`；`clip_grad_norm([a, none], 1.0)` 返回 5.0，`a.grad` 缩放为 `[0.6, 0.8]`（`1e-5`），`none.grad` 仍为 `None` 且数据不变；`clip_grad_value([5,-5,1] 与 none, 2.0)` 夹成 `[2,-2,1]`，`none.grad` 仍为 `None` |
+| 逐参数裁剪 | `clip_grad_norm_per_param([big, none], 1.0)` 报告 `1.0`，`big.grad` 缩放为 `[0.6,0.8]`，`none` 保持无梯度、数据不变 |
+
+余下第 196 行是 `clip_grad_norm_per_param` 的 `if norm > max_norm` 内的 `None => ()`：`grad_norms` 对无梯度参数返回 `0.0`，而入口已拒绝非正 `max_norm`，所以 `0.0 > max_norm` 恒假。该臂保留为防御并已记入 [limits.md](limits.md)。
+
+`optim/sgd.mbt` 行覆盖 71/77 → **76/77**。
+
+## 54. 计划执行的拒绝面与无输出图
+
+`execute_with_plan` 在跑第一个节点前检查输入个数与段是否按创建顺序完整覆盖整张图；运行期还有几个只在特殊计划/图上才走到的分支（空段、同一来源被后续段读两次、图没有显式 `set_outputs`）。本轮把它们逐条钉住（`ir/exec_plan_refusal_sprint50_wbtest.mbt`，4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 摘要与输入数 | `run.describe()` 为 `PlannedRun(outputs=1, transfers=1, tensors_copied=1, copied_elements=2)`；0 个 / 2 个输入对 1 输入图分别给 `InvalidArgument: graph expects 1 inputs, got 0` / `got 2` |
+| 覆盖不足与空段 | 只覆盖节点 1 的手工计划 → `InvalidArgument: plan segments cover 1 nodes, graph has 2`；带一个空节点的两段计划 → `transfers()=1`、记录段数 1，输出与 eager 逐位相同 `[-1.5, 4.0]` |
+| 边界来源去重 | `add(relu(x), relu(x))` 被切成两段，同一 relu 结果作为两个操作数只搬一次：`tensors_copied()=1`、`copied_elements()=2` |
+| 隐式输出 | 图未调用 `set_outputs` 时仍输出一个值，与 `execute` 逐位一致且为 `[-1.5, 4.0]` |
+
+`ir/exec_plan.mbt` 行覆盖 99/108 → **108/108（满覆盖）**。
+
+## 55. pow 内核的折叠指数与一般幂
+
+`pow_kernel` 对常数指数走折叠快路径，一般指数按目标分派，负底数交给 `@math.pow`。折叠错误不会抛异常，只会返回一个像样的数，所以每个指数都逐值断言；一般幂在正/负底数两条路径各测一次，并从 `p=0.5` 反传验证导数用到同一内核。本轮新增（`ops/pow_kernel_sprint51_wbtest.mbt`，3 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 折叠指数 | `[-2,0,4]`：`p=1 → [-2,0,4]`、`p=0 → [1,1,1]`、`p=2 → [4,0,16]`、`p=3 → [-8,0,64]`；`[4,9,0.25]` 的 `p=0.5 → [2,3,0.5]` |
+| 一般幂与符号 | `[4,9]` 的 `p=1.5 → [8,27]`（非负底数走 `pow_kernel_nonneg`）；`[-2,-4]` 的 `p=-1 → [-0.5,-0.25]`（负底数走 `@math.pow`） |
+| 反传 | `[4,9]` 上 `p=0.5` 的梯度为 `[0.25, 1/6]`（容差 `1e-5`） |
+
+`ops/math_kernel.mbt` 行覆盖 5/18 → **16/18**；余下两行是 `#cfg(not(target="native"))` 的 `fast_tanh` / `fast_pow` 转发（目标条件，native 覆盖率运行看不到），同构的 `ops/exp_kernel.mbt` 转发一行也一并记入 [limits.md](limits.md)。
+
+## 56. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
