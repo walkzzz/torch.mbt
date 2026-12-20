@@ -38,8 +38,11 @@
 | 训练文档写入侧的嵌入守卫 | `save` 里「曲线 / 调度器嵌入失败」两条 `IoError` 不可达：`History::to_json_string()` 与 `ReduceLROnPlateau::state_json()` 只产出合法 JSON，解析必然成功；`_checkpoint_of` 的「缺 tensor 列表」同理，`load` 先经 `peek` 拦住 | `train/training_doc_sprint33_wbtest.mbt` |
 | `seed_bytes` 的补零分支 | `pad < 0` 不可达：前缀 12 字符 + `seed % 100000000` 最多 8 位 = 20，恒小于目标 32；该守卫保留为长度上限变化时的自证 | `tensor/create_view_sprint37_wbtest.mbt` |
 | `#cfg(not(target="native"))` 的两行 | `sin_turns` / `cos_turns` 的非 native 转发只在 wasm / wasm-gc / js 编译，native 覆盖率运行看不到它们；功能由这三个目标的测试运行覆盖，数字不计入 native 覆盖率 | `numerics/fast_log_sprint38_wbtest.mbt` |
+| 算子内核的非 native 转发 | `ops/math_kernel.mbt` 的 `fast_tanh` / `fast_pow` 与同构的 `ops/exp_kernel.mbt` `approx_exp` 转发只在 wasm / wasm-gc / js 编译，native 覆盖率看不到；功能由三目标测试运行覆盖 | `ops/pow_kernel_sprint51_wbtest.mbt` |
 | `assert_ops_check` 的行失败分支 | 第 285/286/288 行只在某行 `ok()=false` 时执行；`ops_check` 当前 21 行全部通过，且不接受外部行，构造失败必须让某个导数退回错误值——本切片不做，故保留为守卫 | `gradcheck/op_row_sprint41_wbtest.mbt` |
 | `train_epoch_mse` 的空批跳过 | `count == 0 → continue` 不可达：`epoch_batches` 对空数据集返回空列表（已测），短尾批至少 1 个样本，`drop_last` 直接丢弃该批而非产出空批 | `train/regress_guards_sprint43_wbtest.mbt` |
+| 混淆矩阵的预测类守卫 | `confusion_matrix` 的 pair 循环里 `predicted < 0 或 predicted >= classes` 不可达：`row_argmax` 只返回 `[0, logits.shape[1])` 内的下标，而 `classes` 就是该 `shape[1]`；保留为索引前的自证 | `train/confusion_guard_sprint44_wbtest.mbt` |
+| 逐参数裁剪的缺失梯度分支 | `clip_grad_norm_per_param` 的 `if norm > max_norm` 内 `None => ()` 不可达：`grad_norms` 对无梯度参数报告 `0.0`，而入口已拒绝非正 `max_norm`，`0.0 > max_norm` 恒假；该臂保留为防御 | `optim/sgd_none_grad_sprint49_wbtest.mbt` |
 
 ## 4. 部署与后端
 
