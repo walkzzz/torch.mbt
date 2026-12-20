@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.191
+版本：0.1.199
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -336,6 +336,80 @@
 - 交付：`train/regress_guards_sprint43_wbtest.mbt`（7 条）——报告访问器、秩/批量/行数守卫、同元素数不同秩、训练侧同款守卫、空 epoch 与零行数据集、`fit_regression` 负 epoch 与日程索引。
 - 判据：广播会放过 `[N,1]` 对 `[N,3]`，所以形状必须逐维比较；「没有样本」在评估侧是错误（沉默会被读成满分），在训练侧是合法的零报告。
 - 退出：`train/regress.mbt` 行覆盖 78/94 → 93/94；余 1 行为空批 `continue`，结构上不可达，已记入 `docs/limits.md`。
+
+### S44 混淆矩阵的退化格子与拒绝面（0.1.192，已完成）
+
+- 交付：`train/confusion_guard_sprint44_wbtest.mbt`（3 条）——空表/零类的分数端、形状/批量/logits 秩拒绝、空访问与越界目标类。
+- 判据：空表与缺失类必须给 0 而不是除零或伪造满分；输入侧六条拒绝必须发生在索引格子之前且文案逐字固定。
+- 退出：`train/confusion.mbt` 行覆盖 58/70 → 69/70；余 1 行预测类守卫结构上不可达，已记入 `docs/limits.md`。
+
+### S45 切片验证驱动的守卫与可选分支（0.1.193，已完成）
+
+- 交付：`train/accum_validated_guard_sprint45_wbtest.mbt`（4 条）——五条前置守卫（扁平输入 / `every<=1` / 负 epoch / 目标行数 / 空训练划分）、日程按曲线索引、无 seed 分支、`restore_best=false`。
+- 判据：守卫必须早于第一步更新（速率与参数零位移）；`restore_best=false` 时即便存在最佳快照也不回填，报告写 `restored=false`。
+- 退出：`train/accum_validated.mbt` 行覆盖 50/60 → **60/60（满覆盖）**。
+
+## Phase 5：拒绝面与空状态收口（S46–S50）
+
+Phase 1–4 把数值、训练闭环、部署与生态做成了可复核的增量；到 S45 为止，库包覆盖率是 96.21%（6652/6914），剩下的未覆盖行几乎全是「空状态返回什么」「形状不符时拒绝」与「可选分支」三类守卫。Phase 5 的目标是把这三类守卫逐文件收口：每条拒绝文案逐字断言，空状态给定义值（或明确拒绝），确实不可达或只在非 native 编译的行登记进 `docs/limits.md`，而不是靠删代码把数字做漂亮。每个 Sprint 仍是单文件/单主题，退出以库包覆盖率为证据。
+
+### S46 超参扫描的拒绝面与空扫描两端（0.1.194，已完成）
+
+- 交付：`train/sweep_guard_sprint46_wbtest.mbt`（4 条）——`ParameterAnchor::restore` 的张量数/形状双重拒绝、空 `RateSweep` 的 `best`/`best_rate`/`best_index`/`trial_at` 两端、单速率扫描的越界下标、同分取先列出者。
+- 判据：同张量数但每张量元素数不同时，文案必须点名到张量与元素数（原句「covers 2 tensors but the model has 2」什么也没说）；空扫描 `best`/`best_rate` 返回 `None`、`best_index` 单独拒绝。
+- 退出：`train/sweep.mbt` 行覆盖 66/73 → **77/77（满覆盖）**；库包覆盖率 96.21% → 96.31%。
+
+### S47 History 的空曲线与非有限指标（0.1.195，已完成）
+
+- 交付：`train/history_edges_sprint47_wbtest.mbt`（3 条）——空曲线的 `last_loss`/`last_metric`/`best_epoch`/`improvements`/`window_mean_loss` 端点、NaN 与 Infinity 指标在写入前逐字拒绝、末行无 metric 时 `last_metric` 为 `None`。
+- 判据：非有限指标必须在写入前拒绝（文案逐字，`got NaN` / `got Infinity`）；空曲线所有「取最后/取最好」的入口都返回 `None` 或 `0`，不得 panic 或伪造首行。
+- 退出：`train/history.mbt` 行覆盖 70/76 → **76/76（满覆盖）**；库包覆盖率 96.31% → 96.40%。
+
+### S48 激活包装层的模块面（0.1.196，已完成）
+
+- 交付：`nn/activation_module_sprint48_wbtest.mbt`（2 条）——`Sigmoid`/`Tanh`/`SoftmaxLayer` 的 `set_training(false/true)` 前后输出逐位相等且参数表为空；`SiLU::parameters()` 为空、名字与 shape 正确。
+- 判据：无参数激活层的 `parameters()` 为空且 `set_training(false)` 前后逐位相同；训练标志对纯函数层是 no-op，不是被忽略的错误状态。
+- 退出：`nn/activation.mbt` 行覆盖 48/55 → **55/55（满覆盖）**；库包覆盖率 96.40% → 96.50%。
+
+### S49 SGD 对无梯度参数的跳过（0.1.197，已完成）
+
+- 交付：`optim/sgd_none_grad_sprint49_wbtest.mbt`（3 条）——`quadratic_loss` 的值与梯度等于 `w*w`，`grad_norms` / `clip_grad_norm` / `clip_grad_value` / `clip_grad_norm_per_param` 在部分参数 `grad=None` 时跳过该参数而不改动其值，其余参数仍被缩放。
+- 判据：`None` 与 `0.0` 必须区分——缺失梯度不应被当成零梯度写回，也不应让裁剪整体报错或跳过健康参数。
+- 退出：`optim/sgd.mbt` 行覆盖 71/77 → **76/77**；余 1 行为 `clip_grad_norm_per_param` 的 `None` 分支（`grad_norms` 报告 0、`max_norm>0` 使其恒不可达），已记入 `docs/limits.md`；库包覆盖率 96.50% → 96.57%。
+
+### S50 计划执行的拒绝面与无输出图（0.1.198，已完成）
+
+- 交付：`ir/exec_plan_refusal_sprint50_wbtest.mbt`（4 条）——`PlannedRun::describe` 字段摘要、输入个数（0/2）拒绝与逐字文案、段覆盖不足 1/2 拒绝、零节点段跳过、重复边界来源去重为一次拷贝、无 `set_outputs` 的隐式末节点输出。
+- 判据：计划与图不一致必须在执行前拒绝并说明差多少节点；隐式输出与显式 `outputs()` 指向同一节点时结果逐位一致。
+- 退出：`ir/exec_plan.mbt` 行覆盖 99/108 → **108/108（满覆盖）**；库包覆盖率 96.57% → 96.70%。
+
+Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 96.70%。剩余未覆盖行中，`ops/math_kernel.mbt` 的目标条件分支与 `sysinfo` 的平台 API 行按目标/平台口径单列（`docs/limits.md` 已有说明），其余算子与训练守卫进入下一阶段：
+
+## Phase 6：算子内核与剩余守卫（S51–S54）
+
+### S51 pow 内核的特殊指数与一般幂（0.1.199，已完成）
+
+- 交付：`ops/pow_kernel_sprint51_wbtest.mbt`（3 条）——`pow_scalar` 的折叠指数 `1/0/2/3/0.5` 逐值等式、一般指数 `1.5` 的非负底数与负底数分支、`p=0.5` 的反传梯度。
+- 判据：折叠指数必须逐值相等（错误折叠不会抛错，只会返回像样的数）；一般幂在 `x≥0` 与 `x<0` 两条路径都给出正确符号与幅值。
+- 退出：`ops/math_kernel.mbt` 行覆盖 5/18 → **16/18**；余 2 行为 `#cfg(not(target="native"))` 的 `fast_tanh` / `fast_pow` 转发，已记入 `docs/limits.md`；库包覆盖率 96.70% → 96.86%。
+
+### S52 逐元素与卷积的剩余守卫（计划）
+
+- 交付：拟新增 `ops/elementwise_guard_sprint52_wbtest.mbt` 一类——`ops/elementwise.mbt` 与 `ops/conv.mbt` 的剩余拒绝/空分支。
+- 判据：每条守卫逐字断言，空分支返回定义值而非 panic。
+- 退出：两文件剩余未覆盖行收口或登记 `docs/limits.md`。
+
+### S53 einsum 与归一化的退化输入（计划）
+
+- 交付：拟新增测试覆盖 `ops/einsum.mbt` 与 `ops/norm.mbt` 的退化输入与拒绝文案。
+- 判据：畸形 spec / 形状与 dtype 拒绝逐字固定。
+- 退出：两文件剩余未覆盖行收口或登记 `docs/limits.md`。
+
+### S54 累积训练的剩余守卫（计划）
+
+- 交付：拟新增测试覆盖 `train/accum.mbt` 与 `train/epoch_run.mbt` 的剩余守卫。
+- 判据：守卫顺序与空端行为逐条固定。
+- 退出：两文件剩余未覆盖行收口或登记 `docs/limits.md`；之后视覆盖率收口情况决定是否再排一期。
 
 ## 风险与不做的事
 
