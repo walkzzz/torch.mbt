@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.199
+版本：0.1.200
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -393,11 +393,11 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 判据：折叠指数必须逐值相等（错误折叠不会抛错，只会返回像样的数）；一般幂在 `x≥0` 与 `x<0` 两条路径都给出正确符号与幅值。
 - 退出：`ops/math_kernel.mbt` 行覆盖 5/18 → **16/18**；余 2 行为 `#cfg(not(target="native"))` 的 `fast_tanh` / `fast_pow` 转发，已记入 `docs/limits.md`；库包覆盖率 96.70% → 96.86%。
 
-### S52 逐元素与卷积的剩余守卫（计划）
+### S52 逐元素与卷积的剩余守卫（0.1.200，已完成）
 
-- 交付：拟新增 `ops/elementwise_guard_sprint52_wbtest.mbt` 一类——`ops/elementwise.mbt` 与 `ops/conv.mbt` 的剩余拒绝/空分支。
-- 判据：每条守卫逐字断言，空分支返回定义值而非 panic。
-- 退出：两文件剩余未覆盖行收口或登记 `docs/limits.md`。
+- 交付：`ops/elementwise_guard_sprint52_wbtest.mbt`（3 条）——`div_scalar(0)` 拒绝、`pow`/`log`/`sqrt` 的零输入梯度分支与 `abs` 的符号梯度、`conv2d`/`max_pool2d` 的秩/通道/kernel/stride 拒绝（新增 `stride`/`kernel` 正数守卫，与 `avg_pool2d` 对齐）。
+- 判据：每条守卫逐字断言，空分支返回定义值而非 panic；负/零 stride 不得进入除法或产生静默截断输出。
+- 退出：`ops/elementwise.mbt` 行覆盖 95/109 → **107/109**（余 2 行为 `equal_mask` 的不可达 `catch`），`ops/conv.mbt` 67/73 → **73/76**（余 3 行为结构不可达守卫），已记入 `docs/limits.md`；库包覆盖率 96.86% → 97.08%。
 
 ### S53 einsum 与归一化的退化输入（计划）
 

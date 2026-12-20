@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.200] - 2026-12-19
+
+### Added
+
+- `ops/elementwise_guard_sprint52_wbtest.mbt`: elementwise refusals and
+  degenerate gradients, and the geometry guards of `conv2d` / `max_pool2d`.
+
+  `div_scalar(..., 0.0)` raises `InvalidArgument: division by zero scalar`;
+  `pow_scalar([0,2], 2)` backpropagates `[0,4]`, `log([0,2])` `[0,0.5]`,
+  `sqrt([0,4])` forward `[0,2]` and backward `[0,0.25]`, and `abs([-2,0,3])`
+  gives `[2,0,3]` with gradient `[-1,1,1]`.
+
+  `conv2d` and `max_pool2d` now validate geometry like `avg_pool2d`:
+  `stride <= 0` is refused (`conv2d stride must be positive` / `max_pool2d
+  stride must be positive`) and `max_pool2d` refuses `kernel <= 0`
+  (`max_pool2d kernel must be positive`); rank and channel mismatches are
+  pinned verbatim (`conv2d expects 4-D input and weight`, `conv2d channel
+  mismatch: 1 vs 2`, `max_pool2d expects a 4-D tensor`). Negative/zero stride
+  no longer reaches the output-size subtraction or division.
+
+- `docs/limits.md`: the structurally unreachable guards -- `conv2d`'s
+  shape-product check (same shape product on both sides), the post-division
+  `out_h <= 0 || out_w <= 0` branches of `conv2d` / `max_pool2d` (preceded by
+  the kernel/padding check and the positive stride guards), and `equal_mask`'s
+  `catch` around `tracked_output` (data length matches the shape and there are
+  no parents).
+
+### Changed
+
+- `ops/elementwise.mbt` line coverage 95/109 -> **107/109**; `ops/conv.mbt`
+  67/73 -> **73/76**. Repository coverage 81.28% -> 81.46% (6746/8300 ->
+  6764/8303); library-only 96.86% -> 97.08% (6701/6918 -> 6719/6921). Test
+  count 958 -> 961.
+
 ## [0.1.199] - 2026-12-19
 
 ### Added

@@ -11,6 +11,9 @@ pub fn conv2d(
   if input.rank() != 4 || weight.rank() != 4 {
     raise @core.InvalidArgument("conv2d expects 4-D input and weight")
   }
+  if stride <= 0 {
+    raise @core.InvalidArgument("conv2d stride must be positive")
+  }
   let n = input.shape[0]
   let c = input.shape[1]
   let h = input.shape[2]
@@ -182,7 +185,13 @@ pub fn max_pool2d(
   if input.rank() != 4 {
     raise @core.InvalidArgument("max_pool2d expects a 4-D tensor")
   }
+  if kernel <= 0 {
+    raise @core.InvalidArgument("max_pool2d kernel must be positive")
+  }
   let s = if stride == 0 { kernel } else { stride }
+  if s <= 0 {
+    raise @core.InvalidArgument("max_pool2d stride must be positive")
+  }
   let n = input.shape[0]
   let c = input.shape[1]
   let h = input.shape[2]
