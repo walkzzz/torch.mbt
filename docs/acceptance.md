@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 965/965 × native / wasm / wasm-gc / js
+moon test --target all            # 969/969 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 965/965 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6773/8303 = 81.57%；**仅库包 6728/6921 = 97.21%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 969/969 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6784/8303 = 81.71%；**仅库包 6739/6921 = 97.37%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6728/6921 = **97.21%**。
+「测试负责的代码」的成绩：剔除后是 6739/6921 = **97.37%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -1101,7 +1101,22 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 `ops/einsum.mbt` 行覆盖 105/111 → **110/111**，`ops/norm.mbt` 51/55 → **55/55**。余下 1 行是 `einsum_decompose` 里「某一维为 0 时坐标取 0」的分支：任一无量纲为 0 都会让收缩或输出的连乘结果为 0，调用前的循环根本不进入，属结构不可达，记入 [limits.md](limits.md)。
 
-## 58. 本期明确不做（不属本切片）
+## 58. 空 epoch、裁剪与无梯度参数：三个只差一个角落的行为
+
+`train_epoch` 与 `train_epoch_mse_accum` 的主体是「遍历批次、平均、报告」，三处行为只在角落上与常规路径不同，而三处都容易写错：
+
+| 用例 | 断言 |
+|---|---|
+| 零批次的 epoch | `@tensor.zeros([0, 2])` 输入配 `[0]` 标签：`train_epoch` 报 `samples=0 / batches=0 / loss=0 / accuracy=0 / grad_norm=0`；`train_epoch_mse_accum` 同样报 `samples=0 / slices=0 / loss=0 / grad_norm=0`——不是 NaN，也不需要调用方特殊判断 |
+| `clip_norm` 的度量点 | 同一批前向跑两遍（种子固定、`batch_size=10`，只有一个逻辑批），第二遍 `clip_norm=0.001`（远低于实际范数）：两次 `loss` 与 `grad_norm` 逐位相等，而 `accum_param_gap` 证明参数已分叉 |
+| 无梯度参数 | 只冻结第一层权重（`set_requires_grad(false)`），损失仍可微：`frozen.grad is None`、报告 `grad_norm > 0`（来自其余参数）、冻结权重数值不变 |
+| 续训回归曲线 | 先不带 `seed` 跑 1 epoch（覆盖不播种分支），再携 `history` + `ExponentialLR` 跑 1 epoch：曲线长度 2、首条不动、`learning_rate() == rate_at(1)`（索引是曲线长度，不是 0） |
+
+`clip_norm` 那条是本轮的重点：梯度范数必须在裁剪**之前**取。裁剪后取会得到一个永远钉在阈值上的数，于是「范数逐 epoch 上升」这一发散信号被裁剪本身掩掉——步长可以受限，观测不能。
+
+`train/accum.mbt` 行覆盖 123/132 → **130/132**，`train/epoch_run.mbt` 46/51 → **50/51**。余下 3 行（`accum.mbt:176`、`accum.mbt:425`、`epoch_run.mbt:111`）是「批次为空则跳过」的守卫：批次由 `epoch_batches` 产出，它只在 `start < stop` 时压入批次，空批次不可能出现，三者属结构不可达，记入 [limits.md](limits.md)。
+
+## 59. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

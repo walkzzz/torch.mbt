@@ -14,6 +14,45 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.202] - 2026-12-22
+
+### Added
+
+- `train/accum_epoch_run_sprint54_wbtest.mbt`: empty epochs, the measurement
+  point of `clip_norm`, parameters without gradients, and a resumed regression
+  curve.
+
+  An epoch over zero batches (`@tensor.zeros([0, 2])`) now has a test on both
+  runners: `train_epoch` reports `samples=0 / batches=0 / loss=0 / accuracy=0 /
+  grad_norm=0` and `train_epoch_mse_accum` reports `samples=0 / slices=0 /
+  loss=0 / grad_norm=0`, so an empty split is a usable report rather than NaN.
+
+  `clip_norm` is pinned as "bounds the step, not the number": two runs of one
+  logical batch differ only in `clip_norm=0.001`, and while the parameters end up
+  different the reported `grad_norm` is bit-identical to the unclipped run,
+  because the norm is taken before clipping. Measuring it after would pin the
+  number at the threshold and hide a diverging run.
+
+  A frozen weight (`set_requires_grad(false)`) is still returned by
+  `parameters()`, so the norm loop must tolerate `None`: the same case covers
+  `total_grad_norm`'s missing-gradient branch, asserts the frozen weight does not
+  move, and asserts the norm still comes from the live parameters.
+
+  `fit_regression_accum` now has its resume path covered: the curve is appended
+  to rather than replaced, the schedule is read at the curve's length (so a
+  resumed run is index 1, not 0), and the unseeded branch is taken when no seed
+  is given.
+
+### Changed
+
+- Coverage: `train/accum.mbt` 123/132 -> **130/132**, `train/epoch_run.mbt`
+  46/51 -> **50/51**. The three remaining lines are the empty-batch guards of the
+  epoch runners; `epoch_batches` only pushes a batch when `start < stop`, so an
+  empty batch cannot occur and the guards are structurally unreachable
+  (`docs/limits.md`). Warehouse coverage 6773/8303 = 81.57% -> **6784/8303 =
+  81.71%**, library-only 6728/6921 = 97.21% -> **6739/6921 = 97.37%**, tests
+  965 -> **969**.
+
 ## [0.1.201] - 2026-12-22
 
 ### Added
