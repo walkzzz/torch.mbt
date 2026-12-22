@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 984/984 × native / wasm / wasm-gc / js
+moon test --target all            # 987/987 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 984/984 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6815/8302 = 82.09%；**仅库包 6770/6920 = 97.83%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 987/987 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6817/8302 = 82.11%；**仅库包 6772/6920 = 97.86%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6770/6920 = **97.83%**。
+「测试负责的代码」的成绩：剔除后是 6772/6920 = **97.86%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -435,7 +435,7 @@ assert 方程而非「不 panic」）：
 | `conv2d` | 窗口过大 | `conv2d window larger than padded input` |
 | `max_pool2d` / `avg_pool2d` | 布局、窗口过大 | `max_pool2d expects an NCHW input`、`avg_pool2d window larger than input` |
 | `permute` / `pad` / `topk` | 参数 | `permute dims must be unique`、`pad amounts must be non-negative`、`topk k=5 outside [1, 3]` |
-| `sdpa` | 批大小 / 特征宽 / value 行 | `attention batch sizes differ`、`attention feature widths differ: 8 vs 6`、`attention value rows 5 must match key rows 4` |
+| `sdpa` | 批大小 / 特征宽 / value 行 | `attention batch sizes differ`、`attention feature widths differ: query 8, key 6, value 8`、`attention value rows 5 must match key rows 4` |
 
 两点值得记录：`Conv2d` / `Linear` / `Sdpa` 的 arity 都是 3，所以「布局错」这类用例必须把
 第三个操作数补齐，否则先撞上 arity 检查——测试里把这层顺序显式写出来，避免把 arity 报错
@@ -1198,7 +1198,23 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 
 `ops/embed.mbt` 19/20 → **20/20**、`ops/gather.mbt` 26/27 → **27/27**、`ops/select.mbt` → **42/42**。`ops/util.mbt` 的零 stride 分支与 `ops/pool.mbt` 的除法前窗口自证保持原样，两者都已在 `docs/limits.md` 登记为结构不可达。
 
-## 64. 本期明确不做（不属本切片）
+## 64. 注意力的三种形状错
+
+`scaled_dot_product_attention` 把批轴剥掉、逐批做 2-D 矩阵乘再拼回去，所以它读的三个维度各查一次：批、特征宽、`value` 的行数。三者是三种不同的 bug——批错是把样本配给了别人的头，宽错是让矩阵乘上长度不合的特征，行数错是把值挂到了错的位置。
+
+`ops/attention_guard_sprint60_wbtest.mbt`（3 条）逐条钉住文案，并给出最小的合法算例：
+
+| 用例 | 断言 |
+|---|---|
+| 批不等 | `q=[2,2,2]`、`k=[3,2,2]` → `attention batch sizes differ`；`value` 少一个样本报同一句（是哪个操作元丢了样本并不改变要修什么） |
+| 特征宽不等 | `q` 宽 4、`k` 宽 3 → `attention feature widths differ: query 4, key 3, value 4` |
+| `value` 行数 | `k=[1,5,2]`、`v=[1,4,2]` → `attention value rows 4 must match key rows 5`；`B=2, T=1` 时单点 softmax 为 1，输出逐批等于 `value`（`3, 7`） |
+
+第二条在本轮改过文案。原来的格式只打印 `d` 与 `key.shape[2]`，于是当 `value` 的宽度才是错的那一个时，报出来是「differ: 4 vs 4」——一句话里自相矛盾，调用方只能猜。现在三个宽度都点名。这是本轮唯一的行为改动，`docs/acceptance.md` 第 12 节的错误目录同步更新。
+
+`ops/attention.mbt` 24/26 → **26/26**。
+
+## 65. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

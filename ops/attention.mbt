@@ -28,7 +28,7 @@ pub fn scaled_dot_product_attention(
   }
   if key.shape[2] != d || value.shape[2] != d {
     raise @core.ShapeMismatch(
-      "attention feature widths differ: \{d} vs \{key.shape[2]}",
+      "attention feature widths differ: query \{d}, key \{key.shape[2]}, value \{value.shape[2]}",
     )
   }
   let s = key.shape[1]

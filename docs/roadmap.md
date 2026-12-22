@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.207
+版本：0.1.208
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -441,11 +441,18 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 判据：两个查表的开场都是**秩**而不是取值，而秩是最不可恢复的错——rank-1 的表没有列 stride 可乘，rank-0 的数据没有轴可读。`select` 的第二道 dtype 检查与 `check_compatible(a, b)` 同条件，前者永远排不到，留着就是一条没人验证过的文案。
 - 退出：`ops/embed.mbt` 19/20 → **20/20**、`ops/gather.mbt` 26/27 → **27/27**、`ops/select.mbt` 42/43 → **42/42**（删除死分支，总行数同步减少 1）；`ops/util.mbt` 与 `ops/pool.mbt` 的余行都是已登记的结构不可达（零 stride、除法前的窗口自证）；库包覆盖率 97.79% → 97.83%，全仓 82.05% → 82.09%，测试 982 → 984。
 
-### S60 注意力的形状拒绝面（计划）
+### S60 注意力的三种形状错（0.1.208，已完成）
 
-- 交付：拟新增测试覆盖 `ops/attention.mbt` 的批大小不等、特征宽度不等、value 行数与 key 行数不等三条 `ShapeMismatch`。
-- 判据：三条拒绝必须分别点名「批」「特征宽度」「value 行数」——多头注意力的形状 bug 通常只错其中一维，合并成一句「形状不符」会让调用方从头查起。
-- 退出：`ops/attention.mbt` 24/26 → **26/26**；随后转向 `nn/norm.mbt` 与 `train/` 的零星余行。
+- 交付：`ops/attention_guard_sprint60_wbtest.mbt`（3 条）——批大小不等（`query` 多一个样本与 `value` 少一个样本都报同一句）、特征宽度不等、`value` 行数与 `key` 行数不等三条 `ShapeMismatch` 逐字固定，并给出 `B=2, T=1` 的最小合法算例（单点 softmax 为 1，输出逐批等于 `value`）。
+- 判据：三条拒绝分属三种不同的 bug——批错是把样本配错了头、宽错是让矩阵乘上了错的特征、行数错是把值挂到了错的位置——所以各有各的文案。
+- 缺口：「特征宽不等」的文案只打印了 `d` 与 `key.shape[2]`，于是当 `value` 才是错的那一个时会写出「differ: 4 vs 4」这种自相矛盾的句子。测试在断言这一条时把它暴露出来，本轮改为同时点名 `query / key / value` 三个宽度。这是本轮唯一一处**行为改动**：错误文案变了，`docs/acceptance.md` 的错误目录同步更新。
+- 退出：`ops/attention.mbt` 24/26 → **26/26**；库包覆盖率 97.83% → 97.86%，全仓 82.09% → 82.11%，测试 984 → 987。
+
+### S61 nn 模块的 trait 接口面（计划）
+
+- 交付：拟新增测试覆盖 `MultiheadAttention::set_training`、`LayerNorm` 的 `Module::forward`、`Sequential::name`、以及 `nn/checkpoint.mbt` 的「缺 tensor 列表」拒绝。
+- 判据：这些行在库里存在但从未被调用过——用户通过 trait 拿到的是它们，而不是 `apply`；只有直接经 `Module` 调用一次，才知道 trait 分派后的路径是真的能跑。
+- 退出：`nn/attention.mbt`、`nn/norm.mbt`、`nn/sequential.mbt`、`nn/checkpoint.mbt` 的余行收口，或登记 `docs/limits.md`。
 
 ## 风险与不做的事
 
