@@ -1,0 +1,292 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index d668c83..714b488 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -14,6 +14,67 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
+ - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
+   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
+ 
++## [0.1.211] - 2026-12-22
++
++### Added
++
++- `train/edges_guard_sprint63_wbtest.mbt`: the remaining reachable edges of
++  `batches_per_epoch`, `evaluate` and `sweep_rate_accum`.
++
++  `batches_per_epoch(-1, batch_size=4)` raises `InvalidArgument:
++  batches_per_epoch: n must be non-negative` while `n=0` still yields zero
++  batches; `evaluate` on a zero-row dataset raises `InvalidArgument: evaluate
++  visited no samples`; `sweep_rate_accum` without a seed still runs a trial and
++  returns the single candidate `0.2`. The remaining lines of the training and
++  optimizer files are the already-registered unreachable empty-batch and
++  self-check guards.
++
++### Changed
++
++- `train/batching.mbt` 25/26 -> **26/26**; `train/evaluate.mbt` 28/29 ->
++  **29/29**; `train/sweep_accum.mbt` 19/20 -> **20/20**. Repository coverage
++  82.57% -> 82.61% (6855/8302 -> 6858/8302); library-only 98.41% -> 98.45%
++  (6810/6920 -> 6813/6920). Test count 1008 -> 1011.
++
++## [0.1.210] - 2026-12-22
++
++### Added
++
++- `nn/module_surface_sprint62_wbtest.mbt`,
++  `optim/scheduler_state_guard_sprint62_wbtest.mbt`,
++  `ops/take_rows_pool_guard_sprint62_wbtest.mbt`,
++  `core/shape_empty_grad_sprint62_wbtest.mbt`,
++  `tensor/buffer_cat_guard_sprint62_wbtest.mbt` and
++  `ir/exec_graph_einsum_shape_sprint62_wbtest.mbt`: default seeds of the
++  attention/recurrent cells, the remaining optimizer schedule guards, and the
++  residual copy/tensor/IR branches.
++
++  `MultiheadAttention`, `GRUCell` and `LSTMCell` default seeds match explicit
++  seeds `211/401/407`; `set_training` leaves their forward bit-identical;
++  `Init::fans([])` returns `(1, 1)`. The optimizer schedule/plateau/RMSprop
++  guards are pinned; `take_rows` handles an empty row axis and `max_pool2d`
++  pins its kernel-larger refusal; `from_owned`/`from_buffer` name wrong buffer
++  lengths; `cat` handles an empty leading tensor; `Graph::new`/`set_outputs`/
++  `execute` pin refusals; einsum rejects a repeated label; shape inference
++  covers left broadcast and negative dims. The remaining lines of
++  `core/shape.mbt`, `tensor/create.mbt`, `ir/model.mbt` and
++  `ir/shape_infer.mbt` are recorded in `docs/limits.md`.
++
++### Changed
++
++- `nn/attention.mbt` **51/51**; `nn/rnn.mbt` 43/46 -> **46/46**;
++  `nn/lstm.mbt` 50/53 -> **53/53**; `nn/init.mbt` 66/68 -> **67/68**;
++  `optim/scheduler.mbt` 45/50 -> **50/50**; `optim/plateau.mbt` 20/23 ->
++  **23/23**; `optim/rmsprop.mbt` 35/37 -> **37/37**; `optim/plateau_state.mbt`
++  71/72 -> **72/72**; `optim/schedule_trait.mbt` 8/10 -> **10/10**;
++  `ops/take_rows.mbt` 23/24 -> **24/24**; `tensor/tensor.mbt` 74/76 ->
++  **76/76**; `tensor/view.mbt` 88/89 -> **89/89**; `ir/exec.mbt` 155/156 ->
++  **156/156**; `ir/graph.mbt` 41/43 -> **43/43**; `ir/einsum.mbt` 108/110 ->
++  **110/110**; `ir/shape_infer.mbt` 248/253 -> **250/253**. Repository
++  coverage 82.19% -> 82.57% (6823/8302 -> 6855/8302); library-only 97.95% ->
++  98.41% (6778/6920 -> 6810/6920). Test count 991 -> 1008. Removed the
++  temporary `scripts/sync_s61.ps1` helper.
++
+ ## [0.1.209] - 2026-12-22
+ 
+ ### Added
+diff --git a/README.mbt.md b/README.mbt.md
+index 09e8c9b..6dfa9f4 100644
+--- a/README.mbt.md
++++ b/README.mbt.md
+@@ -7,8 +7,8 @@
+ `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
+ 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
+ 
+-- 版本：`0.1.209`；首选目标：`wasm`
+-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 991/991 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
++- 版本：`0.1.211`；首选目标：`wasm`
++- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1011/1011 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+ - 许可证：Apache-2.0
+ 
+ ## 架构分层
+@@ -30,10 +30,10 @@
+ 
+ ## 快速开始
+ 
+-已发布到 mooncakes.io（`walkzzz/torch@0.1.209`）：
++已发布到 mooncakes.io（`walkzzz/torch@0.1.211`）：
+ 
+ ```
+-moon add walkzzz/torch@0.1.209
++moon add walkzzz/torch@0.1.211
+ ```
+ 
+ 最小前向（三行；`scripts/check_quickstart.mjs` 保证它与 `examples/minimal.mbt` 逐字一致，
+@@ -173,7 +173,7 @@ pub(open) trait Backend {
+ | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs`、`scripts/check_scope.mjs`（申报范围逐条核验） |
+ | `test` / `test-release` | ubuntu / Windows × debug、release；macOS 只在 PR 与手动触发时加入（稀缺 runner 会让 `main` 连推互相排队，理由见 [docs/ci.md](docs/ci.md)） |
+ | `consumer` | 发布后在空模块里按注册表版本装一次并跑通最小程序（`6` / `1`），验证「别人装得上、算得对」 |
+-| `coverage` | native 覆盖率双门：全仓 60% + 仅库包 80%（当前 82.19% = 6823/8302，库包 **97.95%** = 6778/6920；`cmd/` 四个可执行程序不参与，理由见 [docs/acceptance.md](docs/acceptance.md)） |
++| `coverage` | native 覆盖率双门：全仓 60% + 仅库包 80%（当前 82.61% = 6858/8302，库包 **98.45%** = 6813/6920；`cmd/` 四个可执行程序不参与，理由见 [docs/acceptance.md](docs/acceptance.md)） |
+ | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + 模型包推理基准 `cmd/convbench`（`scripts/check_convbench.mjs`）+ native 内存探针 |
+ 
+ `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
+@@ -184,8 +184,8 @@ pub(open) trait Backend {
+ 
+ ```
+ moon check --deny-warn
+-moon test                  # 991/991（native）
+-moon test --target all     # 991/991 × native / wasm / wasm-gc / js
++moon test                  # 1011/1011（native）
++moon test --target all     # 1011/1011 × native / wasm / wasm-gc / js
+ moon test --target all --release
+ ```
+ 
+diff --git a/core/shape_empty_grad_sprint62_wbtest.mbt b/core/shape_empty_grad_sprint62_wbtest.mbt
+new file mode 100644
+index 0000000..863f484
+--- /dev/null
++++ b/core/shape_empty_grad_sprint62_wbtest.mbt
+@@ -0,0 +1,19 @@
++///|
++/// S62: `reduce_grad_to_shape` on an output shape with a zero axis.
++///
++/// The `out_strides[out_dim] == 0` branch (line 114) can only be reached when
++/// an output axis has length 0; at that point `out_numel` is 0 and the flat
++/// loop never runs, so the branch is unreachable and is recorded in
++/// `docs/limits.md`. This test pins the observable result of that empty sweep:
++/// the accumulator keeps the target shape, filled with zeros.
++
++///|
++test "reduce_grad_to_shape skips an empty output and returns zeros" {
++  let empty : Array[Int32] = [0, 3]
++  let out = reduce_grad_to_shape([], empty, [3])
++  assert_eq(out, [0.0, 0.0, 0.0])
++  let scalar : Array[Int32] = [0]
++  let none = reduce_grad_to_shape([], scalar, [])
++  assert_eq(none.length(), 1)
++  assert_eq(none[0], 0.0)
++}
+diff --git a/docs/acceptance.md b/docs/acceptance.md
+index 023929c..72557b9 100644
+--- a/docs/acceptance.md
++++ b/docs/acceptance.md
+@@ -26,7 +26,7 @@
+ ```bash
+ moon check --deny-warn            # 零警告
+ moon fmt && git diff --exit-code  # 无格式漂移
+-moon test --target all            # 991/991 × native / wasm / wasm-gc / js
++moon test --target all            # 1011/1011 × native / wasm / wasm-gc / js
+ moon test --target all --release  # 同上
+ moon run --target native cmd/memcheck
+ moon run --release cmd/bench
+@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
+ | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
+ | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
+ | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
+-| 测试 | `moon test --target all [--release]` | 991/991 × 4 目标 × debug/release |
+-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6823/8302 = 82.19%；**仅库包 6778/6920 = 97.95%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
++| 测试 | `moon test --target all [--release]` | 1011/1011 × 4 目标 × debug/release |
++| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6858/8302 = 82.61%；**仅库包 6813/6920 = 98.45%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+ 
+ 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
+ `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
+ 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
+ 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
+ 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
+-「测试负责的代码」的成绩：剔除后是 6778/6920 = **97.95%**。
++「测试负责的代码」的成绩：剔除后是 6813/6920 = **98.45%**。
+ 
+ 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
+ 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
+@@ -1231,7 +1231,36 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出
+ 
+ `nn/norm.mbt`、`nn/sequential.mbt`、`nn/attention.mbt`、`nn/checkpoint.mbt` 随之全部收口。
+ 
+-## 66. 本期明确不做（不属本切片）
++## 66. 循环层种子、优化器调度与张量/IR 剩余分支
++
++`MultiheadAttention` / `GRUCell` / `LSTMCell` 的默认种子与训练标志、`Init::fans` 秩 0（`nn/module_surface_sprint62_wbtest.mbt`，3 条）；调度器/平顶/RMSprop/状态读取/负 epoch（`optim/scheduler_state_guard_sprint62_wbtest.mbt`，5 条）；`take_rows` 空行轴与 `max_pool2d` 越界（`ops/take_rows_pool_guard_sprint62_wbtest.mbt`，2 条）；`from_owned`/`from_buffer` 与 `cat`（`tensor/buffer_cat_guard_sprint62_wbtest.mbt`，2 条）；`Graph`/`execute`/einsum/shape_infer（`ir/exec_graph_einsum_shape_sprint62_wbtest.mbt`，4 条）；以及 `reduce_grad_to_shape` 空输出（`core/shape_empty_grad_sprint62_wbtest.mbt`，1 条）：
++
++| 用例 | 断言 |
++|---|---|
++| 默认种子与训练标志 | `MultiheadAttention` / `GRUCell` / `LSTMCell` 的默认种子与 `seed=211/401/407` 逐参数相等；前三者经 `&Module` 调 `set_training(false/true)` 前后 `forward` 输出逐位相等 |
++| 秩 0 fan | `Init::fans([])` 返回 `(1, 1)`；`Init::tensor` 中 uniform/normal 双 `None` 的臂不可达，已记入 limits |
++| 调度守卫 | `CosineAnnealingLR(0.0, t_max=3)` → `InvalidArgument: CosineAnnealingLR base learning rate must be positive`；`WarmupCosineLR` 的 base/warmup 拒绝；`cooldown=-1` → `InvalidArgument: plateau cooldown must not be negative`；地板钳制只计一次 reduction |
++| RMSprop / 平顶状态 | `learning_rate()=0.05`、`params().length()=1`、`set_learning_rate(0.2)` 后读回 0.2；`best:"oops"` → `IoError: plateau state has no numeric field best`；负 epoch 与 epoch 0 同值 |
++| take_rows / max_pool2d | 空行轴 `[0,3]` 的空索引给 `[0,3]` 且 `numel=0`；越界正负与标量三条文案逐字；kernel 越界在带/不带 stride 下均为 `InvalidArgument: max_pool2d kernel larger than input` |
++| 构造缓冲与 cat | `from_owned([1,2],[3])` → `ShapeMismatch: data length 2 does not match shape [3] (= 3)`；`from_buffer([1,2],[3])` → `ShapeMismatch: buffer length 2 != numel 3`；`cat([zeros([0,3]), 2x3])` 逐位保留 |
++| 图 / einsum / 形状推断 | `Graph::new(0/-2)`、`set_outputs([1/-1])`、`execute` 输入 0/2 个给对应文案；einsum 重复标签错误；`Add`/`Mul` 低秩广播与 `DimMean`/`Transpose` 负轴结果断言 |
++| 空梯度 | `reduce_grad_to_shape([], [0,3], [3])` → `[0,0,0]`；零 stride 分支不可达登记 limits |
++
++`nn/attention.mbt` **51/51**（默认 seed 分支补齐）、`nn/rnn.mbt` 43/46 → **46/46**、`nn/lstm.mbt` 50/53 → **53/53**、`nn/init.mbt` 66/68 → **67/68**（余 1 行为不可达 `None` 分支）、`optim/scheduler.mbt` 45/50 → **50/50**、`optim/plateau.mbt` 20/23 → **23/23**、`optim/rmsprop.mbt` 35/37 → **37/37**、`optim/plateau_state.mbt` 71/72 → **72/72**、`optim/schedule_trait.mbt` 8/10 → **10/10**、`ops/take_rows.mbt` 23/24 → **24/24**、`tensor/tensor.mbt` 74/76 → **76/76**、`tensor/view.mbt` 88/89 → **89/89**、`ir/exec.mbt` 155/156 → **156/156**、`ir/graph.mbt` 41/43 → **43/43**、`ir/einsum.mbt` 108/110 → **110/110**、`ir/shape_infer.mbt` 248/253 → **250/253**（余 3 行不可达）；`core/shape.mbt` 62/63、`tensor/create.mbt` 66/67、`ir/model.mbt` 108/112 的余行已登记 limits。
++
++## 67. 训练辅助函数的剩余可达边界
++
++`batches_per_epoch` 的负样本数拒绝、`evaluate` 的零行数据集拒绝、`sweep_rate_accum` 的无 seed 分支本轮收口（`train/edges_guard_sprint63_wbtest.mbt`，3 条）：
++
++| 用例 | 断言 |
++|---|---|
++| batches_per_epoch | `batches_per_epoch(-1, batch_size=4)` → `InvalidArgument: batches_per_epoch: n must be non-negative`；`n=0` 返回 0 批 |
++| evaluate | 零行 `[0,2]` 输入配零目标 → `InvalidArgument: evaluate visited no samples` |
++| sweep_rate_accum | 省略 `seed` 跑 1 个速率：`length()=1`、`rate=0.2`、`best_index()=0` |
++
++`train/batching.mbt` 25/26 → **26/26**、`train/evaluate.mbt` 28/29 → **29/29**、`train/sweep_accum.mbt` 19/20 → **20/20**；`train/accum.mbt` 130/132、`train/regress.mbt` 93/94、`train/epoch_run.mbt` 50/51 的空批 `continue`、`train/confusion.mbt` 69/70、`train/training_state.mbt` 118/121、`optim/sgd.mbt` 76/77 的余行均为已登记不可达。
++
++## 68. 本期明确不做（不属本切片）
+ 
+ ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
+ 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 915f641..9c0584a 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -493,4 +493,4 @@ optimizer is sgd`），而不是模糊的形状错误。`optim.OptimizerState` t
+ | `examples` | `mlp.mbt`、`cnn.mbt`、`graph_wbtest.mbt`、`attention.mbt`、`resume.mbt`、`binary.mbt`、`export.mbt` | 19 项：训练损失下降、余弦退火端到端（首末学习率 + 收敛）、CNN 推理、784-128-10 + 交叉熵的 MNIST 形态收敛、卷积核梯度、MLP 的 IR 图与 eager 逐位一致、按计划执行跨后端边界后仍逐位一致、F16 图推理落在容差内、GRU 序列分类从 ≤65% 训练到 ≥90%（任务需整段序列才能判定）、步数与建模时不符被拒、二分类在可分的教师投影上从 ≤75% 训练到 ≥95% 且损失减半（断言真正下降而不只是数值一致）、更长的训练不会比更短的差、训练后的模型经模型包往返仍给出逐位相同的预测（布局跨 `[out,in]` / `[in,out]` 由导出端一次性对齐）、不同训练步数导出的是各自的权重 |
+ 
+ `moon check --deny-warn` 作为 CI 门禁；`moon test --target all` 在
+-native / wasm / wasm-gc / js 四个目标下均为 991/991 通过，`--release` 复测通过。
++native / wasm / wasm-gc / js 四个目标下均为 1011/1011 通过，`--release` 复测通过。
+diff --git a/docs/ci.md b/docs/ci.md
+index d13ca4c..da24088 100644
+--- a/docs/ci.md
++++ b/docs/ci.md
+@@ -14,7 +14,7 @@ quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布
+                             声明范围 / 形式化证明 / 快速开始防漂移 / 边界页 / 错误速查
+    ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
+    ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
+-   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 82.19% / 97.95%）
++   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 82.61% / 98.45%）
+    └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
+ ```
+ 
+diff --git a/docs/limits.md b/docs/limits.md
+index 7db2c23..a5b5810 100644
+--- a/docs/limits.md
++++ b/docs/limits.md
+@@ -27,7 +27,9 @@
+ | `conv2d` / `max_pool2d` 的输出尺寸下界 | `out_h <= 0 || out_w <= 0` 不可达：kernel 大于输入（或 padded input）已在除法前拒绝，`stride` 也已被正数守卫拦截，`(side - kernel) / s + 1 >= 1`；保留为除法前的自证 | `ops/elementwise_guard_sprint52_wbtest.mbt` |
+ | `equal_mask` 的 `catch` 分支 | `tracked_output(data, out_shape, F32, device, [], ...)` 的 `data` 长度就是 `numel_of(out_shape)` 且没有父节点，`from_data` 的长度校验不会失败；该 `catch` 保留为防御 | `ops/elementwise_guard_sprint52_wbtest.mbt` |
+ | `broadcast_index_map` 的零 stride 分支 | `out_strides[od] == 0` 只在输出轴长为 0 时出现，而那时 `numel_of` 为 0、循环一次也不进；该分支保留为除零防护 | `ops/broadcast_sprint20_wbtest.mbt` |
++| `reduce_grad_to_shape` 的零 stride 分支 | `out_strides[out_dim] == 0` 只在输出轴长为 0 时出现，而那时 `out_numel` 为 0、`flat` 循环一次也不进；该分支保留为除零防护 | `core/shape_empty_grad_sprint62_wbtest.mbt` |
+ | `Tensor::max_value` / `min_value` | 这两者签名不 `raise`，空张量上仍会 panic；守卫只能加在 `ops` 层，不要在裸 `Tensor` 上先调再判空 | `ops/reduce.mbt` |
++| `Init::tensor` 的最终 `None` 分支 | `uniform_bound` 与 `normal_std` 同时返回 `None` 不可达：`Default` / `XavierUniform` / `KaimingUniform` 给出 uniform，`XavierNormal` / `KaimingNormal` 给出 normal，`Normal` 与 `Zeros` 在 `match` 早臂返回；该臂保留为新增策略时的防御 | `nn/module_surface_sprint62_wbtest.mbt` |
+ 
+ ## 3. 训练语义
+ 
+diff --git a/docs/roadmap.md b/docs/roadmap.md
+index fb7479e..d7fe5a3 100644
+--- a/docs/roadmap.md
++++ b/docs/roadmap.md
+@@ -1,6 +1,6 @@
+ # 路线图与 Sprint 计划
+ 
+-版本：0.1.209
++版本：0.1.211
+ 
+ 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
+ 
+@@ -454,11 +454,23 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 =
+ - 判据：这些方法只能在 `&Module` 上被调到，而层层嵌套时用户正是这样拿的——`Sequential` 里的 `LayerNorm` 走 `forward` 而不是 `apply`，套娃的 `Sequential` 由 `name` 命名。没有一条测试直接经过 trait，就等于没人确认分派之后的路能跑。
+ - 退出：`nn/norm.mbt`、`nn/sequential.mbt`、`nn/attention.mbt`、`nn/checkpoint.mbt` 全部收口；库包覆盖率 97.86% → 97.95%，全仓 82.11% → 82.19%，测试 987 → 991。`nn/init.mbt:180`（`None` 分支）与循环层的 `set_training` 仍未覆盖，前者按构造不可达、后者留给 S62。
+ 
+-### S62 循环层的 trait 面（计划）
++### S62 循环层、优化器与张量/IR 剩余分支（0.1.210，已完成）
+ 
+-- 交付：拟新增测试覆盖 `GRUCell` 与 `LSTMCell` 的 `Module::set_training`，并把 `nn/init.mbt` 的 `None` 分支登记进 `docs/limits.md`。
+-- 判据：循环层没有 dropout，`set_training` 只能是空操作；空操作也必须被调用过，否则它是不是 panic 没人知道。
+-- 退出：`nn/rnn.mbt`、`nn/lstm.mbt` 的余行收口，`nn/` 只在 `init.mbt` 保留一条已登记的结构不可达。
++- 交付：`nn/module_surface_sprint62_wbtest.mbt`（3 条）、`optim/scheduler_state_guard_sprint62_wbtest.mbt`（5 条）、`ops/take_rows_pool_guard_sprint62_wbtest.mbt`（2 条）、`core/shape_empty_grad_sprint62_wbtest.mbt`（1 条）、`tensor/buffer_cat_guard_sprint62_wbtest.mbt`（2 条）、`ir/exec_graph_einsum_shape_sprint62_wbtest.mbt`（4 条）——默认种子与训练标志、`Init::fans` 秩 0、调度器/平顶/RMSprop/状态/负 epoch、`take_rows` 空行轴与 `max_pool2d` 越界、`from_owned`/`from_buffer` 与 `cat`、`Graph`/`execute`/einsum/shape_infer；复核确认 `ir/model.mbt` 4 行与 `ir/shape_infer.mbt` 3 行不可达。
++- 判据：默认种子与显式基准种子逐参数相等；`GRUCell`/`LSTMCell` 的 `set_training` 经 `&Module` 调用前后输出不变（无 dropout 的空操作）；四条构造/执行拒绝逐字断言；`cat([零行, 两行])` 数值逐位保留。
++- 退出：`nn/attention.mbt` **51/51**（默认 seed 分支补齐），`nn/rnn.mbt` 43/46 → **46/46**，`nn/lstm.mbt` 50/53 → **53/53**，`nn/init.mbt` 66/68 → **67/68**（余 1 行为不可达 `None` 分支），`optim/scheduler.mbt` 45/50 → **50/50**，`optim/plateau.mbt` 20/23 → **23/23**，`optim/rmsprop.mbt` 35/37 → **37/37**，`optim/plateau_state.mbt` 71/72 → **72/72**，`optim/schedule_trait.mbt` 8/10 → **10/10**，`ops/take_rows.mbt` 23/24 → **24/24**，`tensor/tensor.mbt` 74/76 → **76/76**，`tensor/view.mbt` 88/89 → **89/89**，`ir/exec.mbt` 155/156 → **156/156**，`ir/graph.mbt` 41/43 → **43/43**，`ir/einsum.mbt` 108/110 → **110/110**，`ir/shape_infer.mbt` 248/253 → **250/253**（余 3 行不可达）；`core/shape.mbt` 62/63、`tensor/create.mbt` 66/67 的余行已登记不可达；库包覆盖率 97.95% → 98.41%。
++
++### S63 训练辅助函数的剩余可达边界（0.1.211，已完成）
++
++- 交付：`train/edges_guard_sprint63_wbtest.mbt`（3 条）——`batches_per_epoch(-1)` 的拒绝、零行数据集经 `evaluate` 的「visited no samples」拒绝、`sweep_rate_accum` 省略 `seed` 的分支。
++- 判据：三条文案逐字固定；`n=0` 仍返回 0 批；无 seed 的扫描仍返回 1 条 rate 试次并恢复参数。
++- 退出：`train/batching.mbt` 25/26 → **26/26**、`train/evaluate.mbt` 28/29 → **29/29**、`train/sweep_accum.mbt` 19/20 → **20/20**；`train/accum.mbt` 130/132、`train/regress.mbt` 93/94、`train/epoch_run.mbt` 50/51 的空批 `continue`、`train/confusion.mbt` 69/70、`train/training_state.mbt` 118/121、`optim/sgd.mbt` 76/77 的余行均为已登记不可达；库包覆盖率 98.41% → 98.45%。
++
++### S64 算子内核、数值库与示例剩余分支（计划）
++
++- 交付：拟补 `ops/topk.mbt`、`ops/elementwise.mbt`、`ops/exp_kernel.mbt`、`ops/math_kernel.mbt`、`numerics/fastmath.mbt`、`nn/conv.mbt`、`nn/transformer.mbt`、`ir/op.mbt`、`ir/planner.mbt`、`gradcheck/ops_check.mbt` 与 `examples/` 的剩余分支测试，并复核已登记不可达行。
++- 判据：每个拒绝/退化分支逐字或逐值断言，不可达行登记 `docs/limits.md`。
++- 退出：列出的文件剩余未覆盖行收口或登记 `docs/limits.md`。
+ 
+ ## 风险与不做的事
+ 
