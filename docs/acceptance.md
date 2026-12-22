@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 961/961 × native / wasm / wasm-gc / js
+moon test --target all            # 965/965 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 961/961 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6764/8303 = 81.46%；**仅库包 6719/6921 = 97.08%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 965/965 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6773/8303 = 81.57%；**仅库包 6728/6921 = 97.21%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6719/6921 = **97.08%**。
+「测试负责的代码」的成绩：剔除后是 6728/6921 = **97.21%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -1086,7 +1086,22 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 `ops/elementwise.mbt` 行覆盖 95/109 → **107/109**，`ops/conv.mbt` 67/73 → **73/76**；余下 `equal_mask` 的不可达 `catch`、`conv2d` 的形状乘积守卫以及 `conv2d` / `max_pool2d` 除法后的输出下界守卫均记入 [limits.md](limits.md)。
 
-## 57. 本期明确不做（不属本切片）
+## 57. einsum 与归一化的退化输入与拒绝文案
+
+`einsum` 的 spec 在算术之前解析，而「spec 写错了」至少有五种完全不同的错法：操作元个数、标签不是字母、两个操作元 dtype 不同、输出标签谁都不带、连 `->` 都没写。合成一句「坏 spec」等于让调用方自己猜——spec 常常是拼出来的，猜不出。两个归一化的错法更隐蔽：`layer_norm` / `batch_norm` 的 affine 参数长度是契约，长度不对会被广播成「只缩放前几个通道」，训练照样跑、损失照样降，只是模型少了一半参数。
+
+本轮补齐这两块的拒绝面（`ops/einsum_norm_guard_sprint53_wbtest.mbt`，4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| `einsum` 操作元计数 | `"ij->ji"` → `InvalidArgument: einsum accepts exactly two operands, got one`；`"ij,jk,kl->il"` → `... got more`；无箭头 `"ij,jk"` → `InvalidArgument: einsum needs an explicit "->", got ij,jk`（先于计数判定） |
+| 标签 / dtype / 输出标签 | `"i1,jk->ik"` → `InvalidArgument: einsum label '1' is not an ASCII letter`；f32 × i32 → `DTypeMismatch: einsum requires equal dtypes`（不隐式提升，f32 的累加顺序才是可复现的部分）；`"ij,jk->iz"` → `InvalidArgument: einsum output label 'z' is not in any operand` |
+| `layer_norm` | rank-0 输入 → `InvalidArgument: layer_norm expects at least a rank-1 tensor`；`[2,3]` 输入配长度 2 的 gamma → `ShapeMismatch: layer_norm affine parameters must match the last dim`；同形状配长度 3 的 `gamma=1` / `beta=0` 正常通过，首行为 `[-1/√(2/3), 0, +1/√(2/3)]` |
+| `batch_norm` | `[2,2]` 输入 → `InvalidArgument: batch_norm expects a 4-D tensor`；`[1,2,2,1]` 配长度 1 的 gamma → `ShapeMismatch: batch_norm affine parameters must match channels`；长度 2 时两通道各被中心化为 `∓1`（把 `-0.99999875` 与 `-1` 的差留给 `eps`） |
+
+`ops/einsum.mbt` 行覆盖 105/111 → **110/111**，`ops/norm.mbt` 51/55 → **55/55**。余下 1 行是 `einsum_decompose` 里「某一维为 0 时坐标取 0」的分支：任一无量纲为 0 都会让收缩或输出的连乘结果为 0，调用前的循环根本不进入，属结构不可达，记入 [limits.md](limits.md)。
+
+## 58. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

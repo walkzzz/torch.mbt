@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.201] - 2026-12-22
+
+### Added
+
+- `ops/einsum_norm_guard_sprint53_wbtest.mbt`: the refusal surface of
+  `einsum`, `layer_norm` and `batch_norm`.
+
+  `einsum` now names each of the five ways a spec can be wrong instead of
+  collapsing them: `"ij->ji"` raises `einsum accepts exactly two operands, got
+  one`, `"ij,jk,kl->il"` `... got more`, a missing arrow `einsum needs an
+  explicit "->"` (checked first), a digit label `einsum label '1' is not an
+  ASCII letter`, an f32 x i32 pair `DTypeMismatch: einsum requires equal dtypes`
+  (no implicit promotion, so the f32 accumulation order stays the contract), and
+  an output-only label `einsum output label 'z' is not in any operand`.
+
+  `layer_norm` refuses a rank-0 input and affine parameters whose length differs
+  from the last dimension (`ShapeMismatch: layer_norm affine parameters must
+  match the last dim`); `batch_norm` refuses a non-4-D input and parameters whose
+  length differs from the channel count. Both lengths would otherwise broadcast
+  and scale only the leading channels while training looks normal.
+
+### Changed
+
+- Coverage: `ops/einsum.mbt` 105/111 -> **110/111**, `ops/norm.mbt` 51/55 ->
+  **55/55**. The single remaining line is the zero-dimension branch of
+  `einsum_decompose`, which no spec can reach (a zero dimension already forces
+  the loop product to zero) and is recorded in `docs/limits.md`. Warehouse
+  coverage 6764/8303 = 81.46% -> **6773/8303 = 81.57%**, library-only
+  6719/6921 = 97.08% -> **6728/6921 = 97.21%**, tests 961 -> **965**.
+
 ## [0.1.200] - 2026-12-19
 
 ### Added

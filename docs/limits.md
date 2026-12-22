@@ -59,6 +59,7 @@
 | 内存峰值 | `cmd/memcheck` 读 OS 工作集，仅在 native 目标有意义 | `cmd/memcheck` |
 | 图节点越界守卫 | `Graph::infer_shapes` 里「读到尚未定义的值」的检查是第二道防线：`Graph::add_node` 先以 `IndexOutOfBounds: node input N is not yet defined` 拒绝，故该分支不可达 | `ir/shape_refusal_sprint30_wbtest.mbt` |
 | 池化窗口 | `max_pool2d` 与 `avg_pool2d` 均在除法前比较窗口与输入（整数除法向零截断，否则越界窗口会推成 `out=1`）；`oh<1` 后的守卫因此不可达 | `ir/shape_infer.mbt` |
+| einsum 零维分解 | `einsum_decompose` 里「某一维为 0 时坐标取 0」的分支不可达：任一无量纲为 0 都会让收缩或输出的连乘结果为 0，调用前的循环不进入 | `ops/einsum_norm_guard_sprint53_wbtest.mbt` |
 
 ## 5. 文档与示例
 
