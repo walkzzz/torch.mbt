@@ -14,6 +14,37 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.204] - 2026-12-22
+
+### Added
+
+- `train/history_finite_sprint56_wbtest.mbt`: non-finite numbers in a history
+  document, which JSON cannot write but can still produce.
+
+  `1e999` is a well-formed literal that overflows to infinity, so a hand-written
+  record can carry one without being a syntax error. Each column is now pinned by
+  name: `{"loss":1e999}` raises `IoError: history row 0 has a non-finite loss`,
+  and the `metric` and `epoch` columns report their own name the same way. A
+  literal `inf` stays a *parse* error (`invalid history json:`), so the two kinds
+  of mistake remain distinguishable -- reporting an overflow as a syntax error
+  sends the caller looking for a brace that is not missing.
+
+  The writer's guard is the first line of defence and is pinned too:
+  `append(loss=1/0)` raises `InvalidArgument: history loss must be finite, got
+  Infinity`, `append(..., metric=1/0)` the same for the metric, while a finite
+  curve (including a loss-only row) still round-trips. The reader's check exists
+  for documents this writer would not have produced.
+
+### Changed
+
+- Coverage: `train/history_json.mbt` 53/55 -> **55/55**. The three remaining lines
+  of `train/training_state.mbt` are recorded in `docs/limits.md` as unreachable:
+  the two embedding `catch` handlers need the writers to emit strings their own
+  reader rejects (and `append` already refuses non-finite values), and
+  `_checkpoint_of`'s missing-tensor branch is pre-empted by `peek`'s identical
+  guard. Warehouse coverage 6800/8303 = 81.90% -> **6802/8303 = 81.92%**,
+  library-only 6755/6921 = 97.60% -> **6757/6921 = 97.63%**, tests 973 -> **975**.
+
 ## [0.1.203] - 2026-12-22
 
 ### Added

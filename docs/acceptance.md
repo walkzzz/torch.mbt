@@ -1,7 +1,7 @@
 # 首期交付验收对照（V0.1 / 本期赛期范围）
 
 本文件把「首期交付目标」的每一项落到可执行命令、可检查文件与可复现数据上，供评审与申报引用。
-所有命令均在仓库根目录（`torch.mbt/`）执行，工具链 `moon 0.1.20361126` / `moonc v1.0.0-rc1+3c0520448`。
+所有命令均在仓库根目录（`torch.mbt/`）执行，工具链 `moon 0.1.20461126` / `moonc v1.0.0-rc1+3c0520448`。
 
 ## 1. 总览
 
@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 973/973 × native / wasm / wasm-gc / js
+moon test --target all            # 975/975 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 973/973 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6800/8303 = 81.90%；**仅库包 6755/6921 = 97.60%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 975/975 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6802/8303 = 81.92%；**仅库包 6757/6921 = 97.63%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6755/6921 = **97.60%**。
+「测试负责的代码」的成绩：剔除后是 6757/6921 = **97.63%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -1133,7 +1133,23 @@ CSV 的两个空列是同一件事：`History` 可以只带 loss（回归驱动�
 
 `train/fit_early.mbt` 37/39 → **39/39**、`train/fit_plateau.mbt` 40/43 → **43/43**、`train/validate.mbt` 77/81 → **81/81**、`train/regress_validated.mbt` 71/78 → **78/78**，四个文件收口到满覆盖。
 
-## 60. 本期明确不做（不属本切片）
+## 60. 历史 JSON 里的「写不出来但能得到」的数
+
+JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出现非有限值。这条直觉是错的：`1e999` 是合法的数字字面量，解析后溢出成 `Infinity`。手写或手改过的历史文档因此可以携带一个非有限值，而它**不是**语法错误——报成「invalid history json」会把调用方送去查一个并不存在的括号。
+
+本轮把这道检查逐列钉住（`train/history_finite_sprint56_wbtest.mbt`，2 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 溢出数按列名拒绝 | `{"loss":1e999}` → `IoError: history row 0 has a non-finite loss`；`{"metric":1e999}` → `... has a non-finite metric`；`{"epoch":1e999}` → `... has a non-finite epoch`（三列走同一个 helper，报错带自己的列名） |
+| 溢出与字面量的区别 | `{"loss":inf}` → `IoError: invalid history json:`（字面量不是数字，属语法错误，两种错误必须可分辨） |
+| 写入端的第一道防线 | `append(loss=1/0)` → `InvalidArgument: history loss must be finite, got Infinity`；`append(loss=1, metric=1/0)` → `history metric must be finite, got Infinity`；有限曲线（含只有 loss 的行）仍能往返 |
+
+第二条断言的意义在于责任划分：写入端拒绝非有限值，读者这一层是给**不是这个写入端产出的**文档准备的。少了任何一层，要么会写出无法读回的文档，要么会把一个溢出的损失报成格式错误。
+
+`train/history_json.mbt` 53/55 → **55/55**。`train/training_state.mbt` 剩余 3 行（`save` 里两处嵌入 `try` 的 `catch`、`_checkpoint_of` 的缺 `tensors` 分支）分析为不可达：前两者要 `History::to_json_string()` 或 `state_json()` 产出自己解析不了的字符串，而 `append` 已拒绝非有限值；后者被 `load` → `peek` 的同名守卫先拦截。三者记入 [limits.md](limits.md)。
+
+## 61. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
