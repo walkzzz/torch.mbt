@@ -1,7 +1,7 @@
 # 首期交付验收对照（V0.1 / 本期赛期范围）
 
 本文件把「首期交付目标」的每一项落到可执行命令、可检查文件与可复现数据上，供评审与申报引用。
-所有命令均在仓库根目录（`torch.mbt/`）执行，工具链 `moon 0.1.20461126` / `moonc v1.0.0-rc1+3c0520448`。
+所有命令均在仓库根目录（`torch.mbt/`）执行，工具链 `moon 0.1.20561126` / `moonc v1.0.0-rc1+3c0520448`。
 
 ## 1. 总览
 
@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 975/975 × native / wasm / wasm-gc / js
+moon test --target all            # 979/979 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 975/975 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6802/8303 = 81.92%；**仅库包 6757/6921 = 97.63%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 979/979 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6808/8303 = 81.99%；**仅库包 6763/6921 = 97.72%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6757/6921 = **97.63%**。
+「测试负责的代码」的成绩：剔除后是 6763/6921 = **97.72%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -1149,7 +1149,25 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 
 `train/history_json.mbt` 53/55 → **55/55**。`train/training_state.mbt` 剩余 3 行（`save` 里两处嵌入 `try` 的 `catch`、`_checkpoint_of` 的缺 `tensors` 分支）分析为不可达：前两者要 `History::to_json_string()` 或 `state_json()` 产出自己解析不了的字符串，而 `append` 已拒绝非有限值；后者被 `load` → `peek` 的同名守卫先拦截。三者记入 [limits.md](limits.md)。
 
-## 61. 本期明确不做（不属本切片）
+## 61. 空输入、形状对与无 bias 的线性层
+
+两种二元交叉熵都按元素求和再除以 `n`，`n=0` 就是除零：结果的 NaN 不会停在损失上，它会穿过反向传播进梯度、进参数，把一个空批次变成一次模型污染。`matmul` 的两个拒绝同理属于「必须点名」的一类：广播会让 rank-3 操作元看起来能用，而内维不等是最常见的形状 bug，报错只说「形状不对」等于让调用方自己二分。
+
+本轮把这两块补齐（`ops/bce_matmul_guard_sprint57_wbtest.mbt`，4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 空输入 | `bce_loss([0], [0])` → `InvalidArgument: bce_loss needs at least one element`；`bce_with_logits_loss([0], [0])` → `... needs at least one element` |
+| `[1]` 的对照 | `bce_loss(0.5, 1) = ln2`（误差 <1e-4）；`bce_with_logits_loss(0, 0.5) = softplus(0) = ln2`（误差 <1e-6）——守卫拒的是空，不是 `[1]` |
+| 目标数不符 | `bce_loss([2], [3])` → `ShapeMismatch: bce_loss expects one target per prediction, got 2 and 3`；logits 形式同句但写 `per logit` |
+| `matmul` 形状 | `matmul([2,2,2], [2,2])` → `InvalidArgument: matmul expects rank-2 tensors, got [2, 2, 2] and [2, 2]`；`matmul([2,3], [2,2])` → `ShapeMismatch: matmul inner dimensions differ: 3 vs 2`；`[2,3]x[3,4]` 正常给出 `[2,4]` 全零 |
+| `linear` | `bias=None` 时与 `matmul` 逐元素相等；`bias=[10,20]` 时四元素为 `11/22/13/24` |
+
+最后一条不是形状守卫，而是「可选参数不该改变语义」：无 bias 的 `linear` 必须与直接 `matmul` 完全一致，否则 `nn.Linear` 与手写乘法会在同一模型里给出两种结果。
+
+`ops/bce.mbt` 40/43 → **43/43**、`ops/matmul.mbt` 37/40 → **40/40**，两文件收口到满覆盖。
+
+## 62. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

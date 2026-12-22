@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.204
+版本：0.1.205
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -393,41 +393,47 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 判据：折叠指数必须逐值相等（错误折叠不会抛错，只会返回像样的数）；一般幂在 `x≥0` 与 `x<0` 两条路径都给出正确符号与幅值。
 - 退出：`ops/math_kernel.mbt` 行覆盖 5/18 → **16/18**；余 2 行为 `#cfg(not(target="native"))` 的 `fast_tanh` / `fast_pow` 转发，已记入 `docs/limits.md`；库包覆盖率 96.70% → 96.86%。
 
-### S52 逐元素与卷积的剩余守卫（0.1.204，已完成）
+### S52 逐元素与卷积的剩余守卫（0.1.205，已完成）
 
 - 交付：`ops/elementwise_guard_sprint52_wbtest.mbt`（3 条）——`div_scalar(0)` 拒绝、`pow`/`log`/`sqrt` 的零输入梯度分支与 `abs` 的符号梯度、`conv2d`/`max_pool2d` 的秩/通道/kernel/stride 拒绝（新增 `stride`/`kernel` 正数守卫，与 `avg_pool2d` 对齐）。
 - 判据：每条守卫逐字断言，空分支返回定义值而非 panic；负/零 stride 不得进入除法或产生静默截断输出。
-- 退出：`ops/elementwise.mbt` 行覆盖 95/109 → **107/109**（余 2 行为 `equal_mask` 的不可达 `catch`），`ops/conv.mbt` 67/73 → **73/76**（余 3 行为结构不可达守卫），已记入 `docs/limits.md`；库包覆盖率 96.86% → 97.63%。
+- 退出：`ops/elementwise.mbt` 行覆盖 95/109 → **107/109**（余 2 行为 `equal_mask` 的不可达 `catch`），`ops/conv.mbt` 67/73 → **73/76**（余 3 行为结构不可达守卫），已记入 `docs/limits.md`；库包覆盖率 96.86% → 97.72%。
 
-### S53 einsum 与归一化的退化输入（0.1.204，已完成）
+### S53 einsum 与归一化的退化输入（0.1.205，已完成）
 
 - 交付：`ops/einsum_norm_guard_sprint53_wbtest.mbt`（4 条）——`einsum` 的操作元计数（1 个 / 3 个）、缺 `->`、非字母标签、dtype 不一致、输出标签无人携带五类拒绝逐字断言；`layer_norm` 的 rank-0 输入与末维 affine 长度、`batch_norm` 的非 4-D 输入与通道 affine 长度两类拒绝，并在同一用例里给出合法调用的数值对照。
 - 判据：五类 einsum 拒绝不得合并成一句「坏 spec」——spec 通常由字符串拼装，报错必须指明是数量、字符、dtype 还是输出标签；归一化的 affine 长度错配会静默只缩放前几个通道，必须拒绝而非广播。
-- 退出：`ops/einsum.mbt` 行覆盖 105/111 → **110/111**（余 1 行为零维分解的结构不可达分支），`ops/norm.mbt` 51/55 → **55/55**；不可达分支记入 `docs/limits.md`；库包覆盖率 97.08% → 97.63%，全仓 81.46% → 81.92%，测试 961 → 975。
+- 退出：`ops/einsum.mbt` 行覆盖 105/111 → **110/111**（余 1 行为零维分解的结构不可达分支），`ops/norm.mbt` 51/55 → **55/55**；不可达分支记入 `docs/limits.md`；库包覆盖率 97.08% → 97.72%，全仓 81.46% → 81.99%，测试 961 → 979。
 
-### S54 累积训练的剩余守卫（0.1.204，已完成）
+### S54 累积训练的剩余守卫（0.1.205，已完成）
 
 - 交付：`train/accum_epoch_run_sprint54_wbtest.mbt`（4 条）——零批次的空 epoch 报告（`train_epoch` 与 `train_epoch_mse_accum` 两端均报 loss/accuracy/`grad_norm` 全 0）、`clip_norm` 只改步长不改报告（同一批前向、裁剪前后 `grad_norm` 逐位相等而参数已分叉）、冻结参数不进梯度范数（`total_grad_norm` 的 `None` 分支，冻结权重仍在 `parameters()` 里且数值不动）、续训回归曲线（`history` 追加而非替换、`schedule` 按曲线长度取 `rate_at(1)`、无 `seed` 的不播种分支）。
 - 判据：空端必须返回可用的零报告而不是 NaN；`grad_norm` 必须是裁剪前的度量（裁剪后取会被钉死在阈值上，发散跑看起来平静）；无梯度参数既不能算 0 也不能 panic。
-- 退出：`train/accum.mbt` 123/132 → **130/132**、`train/epoch_run.mbt` 46/51 → **50/51**；余下 3 行（`accum.mbt:176`、`accum.mbt:425`、`epoch_run.mbt:111`）都是「批次为空则跳过」的守卫，而 `epoch_batches` 从不产生空批次，属结构不可达，记入 `docs/limits.md`；库包覆盖率 97.21% → 97.63%，全仓 81.57% → 81.92%，测试 965 → 975。
+- 退出：`train/accum.mbt` 123/132 → **130/132**、`train/epoch_run.mbt` 46/51 → **50/51**；余下 3 行（`accum.mbt:176`、`accum.mbt:425`、`epoch_run.mbt:111`）都是「批次为空则跳过」的守卫，而 `epoch_batches` 从不产生空批次，属结构不可达，记入 `docs/limits.md`；库包覆盖率 97.21% → 97.72%，全仓 81.57% → 81.99%，测试 965 → 979。
 
-### S55 早停、平台与验证驱动的剩余守卫（0.1.204，已完成）
+### S55 早停、平台与验证驱动的剩余守卫（0.1.205，已完成）
 
 - 交付：`train/validated_guards_sprint55_wbtest.mbt`（4 条）——`fit_early` 的负 epoch 拒绝（且学习率零位移）与携历史追加、`fit_plateau` 的播种分支 + `rate_at` 越界文案 + 缺 metric 的 CSV 空列、`fit_validated` 的 rank-1 / 负 epoch / 零行切分三条拒绝与 `to_csv` 空列、`fit_regression_validated` 的同三条拒绝 + `restore_best=false` 的「不还原」路径（含 `schedule` 取 `rate_at(0)`）。
 - 判据：三个驱动共用同一套开场（拒绝不可训练的输入、再继承曲线），但每个都必须单独断言——守卫必须落在第一步之前，否则调用方改了参数重试时模型已经动过；CSV 里「没有 accuracy」与「accuracy 为 0」必须是两种写法。
-- 退出：`train/fit_early.mbt` 37/39 → **39/39**、`train/fit_plateau.mbt` 40/43 → **43/43**、`train/validate.mbt` 77/81 → **81/81**、`train/regress_validated.mbt` 71/78 → **78/78**；库包覆盖率 97.37% → 97.63%，全仓 81.71% → 81.92%，测试 969 → 975。
+- 退出：`train/fit_early.mbt` 37/39 → **39/39**、`train/fit_plateau.mbt` 40/43 → **43/43**、`train/validate.mbt` 77/81 → **81/81**、`train/regress_validated.mbt` 71/78 → **78/78**；库包覆盖率 97.37% → 97.72%，全仓 81.71% → 81.99%，测试 969 → 979。
 
-### S56 历史 JSON 的非有限数值拒绝面（0.1.204，已完成）
+### S56 历史 JSON 的非有限数值拒绝面（0.1.205，已完成）
 
 - 交付：`train/history_finite_sprint56_wbtest.mbt`（2 条）——手写载荷里的 `1e999`（JSON 合法、解析后溢出为 `Infinity`）在 `loss` / `metric` / `epoch` 三列各报「history row 0 has a non-finite <列名>」；字面量 `inf` 仍是解析错误并与之区分；写入端 `append` 对非有限 loss/metric 直接拒绝（`history loss must be finite, got Infinity`），而有限曲线仍可往返。
 - 判据：非有限的数在标准 JSON 里写不出来，但可以**溢出得到**（`1e999`），所以读者必须有这道检查；报错要指名列而不是判成语法错误——否则调用方会去找一个并不存在的括号。
-- 退出：`train/history_json.mbt` 53/55 → **55/55**；`train/training_state.mbt` 的三行（两处嵌入 `try` 的 `catch`、`_checkpoint_of` 的缺 `tensors` 分支）分析为不可达并记入 `docs/limits.md`；库包覆盖率 97.60% → 97.63%，全仓 81.90% → 81.92%，测试 973 → 975。
+- 退出：`train/history_json.mbt` 53/55 → **55/55**；`train/training_state.mbt` 的三行（两处嵌入 `try` 的 `catch`、`_checkpoint_of` 的缺 `tensors` 分支）分析为不可达并记入 `docs/limits.md`；库包覆盖率 97.60% → 97.72%，全仓 81.90% → 81.99%，测试 973 → 979。
 
-### S57 bce 与 matmul 的剩余守卫（计划）
+### S57 bce 与 matmul 的剩余守卫（0.1.205，已完成）
 
-- 交付：拟新增测试覆盖 `ops/bce.mbt` 与 `ops/matmul.mbt` 的退化输入与拒绝文案。
-- 判据：空预测、目标数不符、批维不匹配的报错逐字固定。
-- 退出：两文件剩余未覆盖行收口，或登记 `docs/limits.md`。
+- 交付：`ops/bce_matmul_guard_sprint57_wbtest.mbt`（4 条）——两种 BCE 的空输入拒绝（并给出 `[1]` 的可算对照：`bce_loss(0.5, 1)=ln2`、`bce_with_logits(0, 0.5)=ln2`）、两种 BCE 的「目标数 vs 预测数」报错逐字固定、`matmul` 的 rank-3 与内维不等报错（带两个形状）、`linear` 无 bias 时等于 `matmul`、有 bias 时整体平移。
+- 判据：BCE 在 `n=0` 时会除以零并返回 NaN，而 NaN 会穿过整步训练把模型污染掉——只有拒绝是诚实的答案；`matmul` 的广播会让 rank-3 操作元「看起来可用」，内维不等是最高频的形状 bug，报错必须点名形状。
+- 退出：`ops/bce.mbt` 40/43 → **43/43**、`ops/matmul.mbt` 37/40 → **40/40**；库包覆盖率 97.63% → 97.72%，全仓 81.92% → 81.99%，测试 975 → 979。
+
+### S58 scatter、pad 与 bmm 的剩余守卫（计划）
+
+- 交付：拟新增测试覆盖 `ops/scatter.mbt`、`ops/pad.mbt`、`ops/bmm.mbt` 的退化输入与拒绝文案。
+- 判据：索引越界、填充宽度为负、批维不等的报错逐字固定，且拒绝发生在写入之前。
+- 退出：三文件剩余未覆盖行收口，或登记 `docs/limits.md`。
 
 ## 风险与不做的事
 

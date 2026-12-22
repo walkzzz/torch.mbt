@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.205] - 2026-12-22
+
+### Added
+
+- `ops/bce_matmul_guard_sprint57_wbtest.mbt`: the empty end of both binary cross
+  entropies, `matmul`'s shape refusals, and `linear` without a bias.
+
+  Both BCE forms reduce over every element, so `n = 0` divides by zero; the NaN
+  does not stay in the loss, it travels through backward into the gradients and
+  the parameters, turning one empty batch into a corrupted model. Empty inputs now
+  raise `InvalidArgument: bce_loss needs at least one element` /
+  `bce_with_logits_loss needs at least one element`, with `[1]` cases alongside
+  proving the guard rejects emptiness rather than shape (`bce_loss(0.5, 1) = ln 2`,
+  `bce_with_logits_loss(0, 0.5) = ln 2`).
+
+  `matmul` names both shapes when the ranks are wrong
+  (`matmul expects rank-2 tensors, got [2, 2, 2] and [2, 2]`) and both inner
+  dimensions when they differ (`matmul inner dimensions differ: 3 vs 2`), because
+  broadcasting makes a rank-3 operand look usable and "which side is wrong" depends
+  on which operand the caller meant to transpose.
+
+  `linear` with `bias=None` is now pinned to be element-wise identical to
+  `matmul`, with the biased form shifting by the bias: an optional argument must
+  not change what the layer computes, or `nn.Linear` and a hand-written product
+  would disagree inside one model.
+
+### Changed
+
+- Coverage: `ops/bce.mbt` 40/43 -> **43/43**, `ops/matmul.mbt` 37/40 -> **40/40**.
+  Warehouse coverage 6802/8303 = 81.92% -> **6808/8303 = 81.99%**, library-only
+  6757/6921 = 97.63% -> **6763/6921 = 97.72%**, tests 975 -> **979**.
+
 ## [0.1.204] - 2026-12-22
 
 ### Added
