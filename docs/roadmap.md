@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.208
+版本：0.1.209
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -448,11 +448,17 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 缺口：「特征宽不等」的文案只打印了 `d` 与 `key.shape[2]`，于是当 `value` 才是错的那一个时会写出「differ: 4 vs 4」这种自相矛盾的句子。测试在断言这一条时把它暴露出来，本轮改为同时点名 `query / key / value` 三个宽度。这是本轮唯一一处**行为改动**：错误文案变了，`docs/acceptance.md` 的错误目录同步更新。
 - 退出：`ops/attention.mbt` 24/26 → **26/26**；库包覆盖率 97.83% → 97.86%，全仓 82.09% → 82.11%，测试 984 → 987。
 
-### S61 nn 模块的 trait 接口面（计划）
+### S61 nn 模块的 trait 接口面（0.1.209，已完成）
 
-- 交付：拟新增测试覆盖 `MultiheadAttention::set_training`、`LayerNorm` 的 `Module::forward`、`Sequential::name`、以及 `nn/checkpoint.mbt` 的「缺 tensor 列表」拒绝。
-- 判据：这些行在库里存在但从未被调用过——用户通过 trait 拿到的是它们，而不是 `apply`；只有直接经 `Module` 调用一次，才知道 trait 分派后的路径是真的能跑。
-- 退出：`nn/attention.mbt`、`nn/norm.mbt`、`nn/sequential.mbt`、`nn/checkpoint.mbt` 的余行收口，或登记 `docs/limits.md`。
+- 交付：`nn/trait_surface_sprint61_wbtest.mbt`（4 条）——`LayerNorm` 经 `&Module` 的 `forward` 与它自己的 `apply` 逐元素一致（并验证逐行归零）、`Sequential::name` 固定为 `"Sequential"` 且不展开子模块、`MultiheadAttention::set_training(false)` 前后同一输入的前向逐位不变（注意力没有 dropout 与 running stats）、`load_parameters` 对「有 format 标签但没有 tensor 列表」的载荷报 `checkpoint has no tensor list`。
+- 判据：这些方法只能在 `&Module` 上被调到，而层层嵌套时用户正是这样拿的——`Sequential` 里的 `LayerNorm` 走 `forward` 而不是 `apply`，套娃的 `Sequential` 由 `name` 命名。没有一条测试直接经过 trait，就等于没人确认分派之后的路能跑。
+- 退出：`nn/norm.mbt`、`nn/sequential.mbt`、`nn/attention.mbt`、`nn/checkpoint.mbt` 全部收口；库包覆盖率 97.86% → 97.95%，全仓 82.11% → 82.19%，测试 987 → 991。`nn/init.mbt:180`（`None` 分支）与循环层的 `set_training` 仍未覆盖，前者按构造不可达、后者留给 S62。
+
+### S62 循环层的 trait 面（计划）
+
+- 交付：拟新增测试覆盖 `GRUCell` 与 `LSTMCell` 的 `Module::set_training`，并把 `nn/init.mbt` 的 `None` 分支登记进 `docs/limits.md`。
+- 判据：循环层没有 dropout，`set_training` 只能是空操作；空操作也必须被调用过，否则它是不是 panic 没人知道。
+- 退出：`nn/rnn.mbt`、`nn/lstm.mbt` 的余行收口，`nn/` 只在 `init.mbt` 保留一条已登记的结构不可达。
 
 ## 风险与不做的事
 

@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 987/987 × native / wasm / wasm-gc / js
+moon test --target all            # 991/991 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 987/987 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6817/8302 = 82.11%；**仅库包 6772/6920 = 97.86%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 991/991 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6823/8302 = 82.19%；**仅库包 6778/6920 = 97.95%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6772/6920 = **97.86%**。
+「测试负责的代码」的成绩：剔除后是 6778/6920 = **97.95%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -1214,7 +1214,24 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 
 `ops/attention.mbt` 24/26 → **26/26**。
 
-## 65. 本期明确不做（不属本切片）
+## 65. 只能从 `&Module` 调到的那些方法
+
+库里的每一层都有一个具体的 `apply`，训练代码调它；同时还有一套 `Module` 实现，用户手里拿着 `&Module` 时调到的是它。后者此前没有任何一条测试直接经过——`forward`、`set_training`、`name` 这三条在 `nn/` 里是最后几个没被执行过的行。
+
+这不是覆盖率洁癖：`Sequential` 里的 `LayerNorm` 走的是 `forward` 而**不是** `apply`，套娃的 `Sequential` 由 `name` 命名。分派之后的路没跑过，就等于没人确认它能跑。
+
+`nn/trait_surface_sprint61_wbtest.mbt`（4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| `LayerNorm` | 经 `&Module` 的 `forward` 与自身 `apply` 逐元素差 `< 1e-7`；`[1,2]` / `[3,4]` 两行归一化后各自求和为 0 |
+| `Sequential` | `name()` 恒为 `"Sequential"`，不展开子模块（否则深栈的名字会随层数增长），`length()` 仍为 2 |
+| `MultiheadAttention` | `set_training(false)` 前后同一输入的前向逐位相同（注意力没有 dropout 与 running stats），`name()` 为 `MultiheadAttention(h=2, d_head=2)` |
+| `load_parameters` | 带正确 `format` 标签但缺 `tensors` 的载荷 → `checkpoint has no tensor list` |
+
+`nn/norm.mbt`、`nn/sequential.mbt`、`nn/attention.mbt`、`nn/checkpoint.mbt` 随之全部收口。
+
+## 66. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
