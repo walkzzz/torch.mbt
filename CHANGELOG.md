@@ -14,6 +14,32 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.206] - 2026-12-22
+
+### Added
+
+- `ops/scatter_pad_bmm_guard_sprint58_wbtest.mbt`: `pad` on partly named axes, and
+  the degenerate ends of `scatter_add` and `bmm`.
+
+  `pad` reads its amounts from the last axis backwards, and every earlier test
+  named every axis, so the branch where an axis keeps its own stride had never run
+  -- yet that is exactly what a single-axis pad in a CNN exercises, and getting it
+  wrong misplaces only the unnamed axes while the named ones look correct. A [2, 2]
+  input with `pads=[1, 1]` now pins the eight output values and the all-ones
+  gradient of the crop.
+
+  `scatter_add` refuses a rank-0 target (`scatter_add needs at least one axis`) and
+  a dtype mismatch (`scatter_add requires equal dtypes`), with a repeated-index case
+  proving the "add" variant accumulates (`[1, 32]`, not `[1, 20]`). `bmm` refuses an
+  empty batch (`bmm needs at least one batch entry`).
+
+### Changed
+
+- Coverage: `ops/scatter.mbt` 16/18 -> **18/18**, `ops/pad.mbt` 36/38 ->
+  **38/38**, `ops/bmm.mbt` 14/15 -> **15/15**. Warehouse coverage 6808/8303 =
+  81.99% -> **6813/8303 = 82.05%**, library-only 6763/6921 = 97.72% ->
+  **6768/6921 = 97.79%**, tests 979 -> **982**.
+
 ## [0.1.205] - 2026-12-22
 
 ### Added
