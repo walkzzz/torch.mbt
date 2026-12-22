@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 982/982 × native / wasm / wasm-gc / js
+moon test --target all            # 984/984 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 982/982 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6813/8303 = 82.05%；**仅库包 6768/6921 = 97.79%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 984/984 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6815/8302 = 82.09%；**仅库包 6770/6920 = 97.83%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6768/6921 = **97.79%**。
+「测试负责的代码」的成绩：剔除后是 6770/6920 = **97.83%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -1183,7 +1183,22 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 
 `ops/scatter.mbt` 16/18 → **18/18**、`ops/pad.mbt` 36/38 → **38/38**、`ops/bmm.mbt` 14/15 → **15/15**，三文件满覆盖。
 
-## 63. 本期明确不做（不属本切片）
+## 63. 表的秩与死掉的分支
+
+两个查表算子的开场都是**秩**，不是取值：`embedding_gather` 要求权重是 `[num_embeddings, dim]`，`gather` 要求数据至少一轴。秩错是最不可恢复的一类——rank-1 的表没有列 stride 可乘，rank-0 的数据没有轴可读，任何「尽力而为」的实现都只能猜。
+
+`ops/embed_gather_guard_sprint59_wbtest.mbt`（2 条）把它们与健康路径钉在一起：
+
+| 用例 | 断言 |
+|---|---|
+| `embedding_gather` | rank-1 权重 → `InvalidArgument: embedding weight must be rank 2 [num_embeddings, dim], got rank 1`；健康路径上 `[1,2]` 下标 → `[1,2,2]` 输出，两行都指向同一行权重，反向后该行梯度为 2、另一行为 0 |
+| `gather` | rank-0 数据 → `InvalidArgument: gather needs at least one axis`；健康路径上传 `dim=-1`，输出逐值为 `2,1,3,4`（负轴从右数，结果的形状取下标） |
+
+同一轮里删掉了 `select` 的第二道 dtype 检查。`check_compatible(condition, a)`、`(condition, b)`、`(a, b)` 三句已经覆盖了 `a` 与 `b` 的 dtype 与 device 一致，第四句 `if a.dtype != b.dtype` 永远排不到——它是一条**从未执行过的错误文案**。覆盖率把它标红时，正确的处理不是补一个测试去够它，而是承认它不可能发生：删掉之后 `ops/select.mbt` 从 42/43 变成 42/42。
+
+`ops/embed.mbt` 19/20 → **20/20**、`ops/gather.mbt` 26/27 → **27/27**、`ops/select.mbt` → **42/42**。`ops/util.mbt` 的零 stride 分支与 `ops/pool.mbt` 的除法前窗口自证保持原样，两者都已在 `docs/limits.md` 登记为结构不可达。
+
+## 64. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

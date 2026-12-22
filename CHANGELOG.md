@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.207] - 2026-12-22
+
+### Added
+
+- `ops/embed_gather_guard_sprint59_wbtest.mbt`: the rank precondition of both table
+  lookups, and the dead branch it exposed in `select`.
+
+  `embedding_gather` opens by requiring a rank-2 weight and `gather` by requiring at
+  least one axis of data. A rank check is the one guard a lookup cannot recover
+  from: a rank-1 table has no column stride to multiply by, and a rank-0 datum has
+  no axis to read along, so any "best effort" would be guessing which dimension the
+  caller meant. Both are pinned with the exact message text and a healthy
+  counterpart -- a `[1, 2]` index tensor yielding `indices.shape ++ [dim]`, and a
+  negative `dim` counting from the right.
+
+### Removed
+
+- The second dtype check in `select`. `check_compatible(condition, a)`,
+  `(condition, b)` and `(a, b)` already establish that `a` and `b` agree, so the
+  following `if a.dtype != b.dtype` could never be the branch that raised: it was an
+  error message nobody had ever seen. Coverage flagged it as unreached, and the
+  honest fix is to delete it rather than write a test reaching for a condition that
+  cannot occur.
+
+### Changed
+
+- Coverage: `ops/embed.mbt` 19/20 -> **20/20**, `ops/gather.mbt` 26/27 ->
+  **27/27**, `ops/select.mbt` 42/43 -> **42/42**. Warehouse coverage 6813/8303 =
+  82.05% -> **6815/8302 = 82.09%**, library-only 6768/6921 = 97.79% ->
+  **6770/6920 = 97.83%**, tests 982 -> **984**.
+- `docs/roadmap.md`: the per-sprint release labels are restored. A blanket version
+  rewrite had made S52 through S58 all claim the current release, which erased the
+  record of when each shipped; they now read 0.1.200 through 0.1.206, with the exit
+  numbers each sprint actually measured.
+
 ## [0.1.206] - 2026-12-22
 
 ### Added

@@ -13,12 +13,12 @@ pub fn select(
   a : @tensor.Tensor,
   b : @tensor.Tensor,
 ) -> @tensor.Tensor raise @core.TorchError {
+  // `check_compatible` already rejects a dtype or device mismatch on every pair,
+  // so `a` and `b` agreeing with each other is implied by the line below rather
+  // than a second condition to test for.
   check_compatible(condition, a)
   check_compatible(condition, b)
   check_compatible(a, b)
-  if a.dtype != b.dtype {
-    raise @core.DTypeMismatch("select requires equal dtypes for both branches")
-  }
   let out_shape = @core.broadcast_shape(
     @core.broadcast_shape(condition.shape, a.shape),
     b.shape,
