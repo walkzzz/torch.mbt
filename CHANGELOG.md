@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.203] - 2026-12-22
+
+### Added
+
+- `train/validated_guards_sprint55_wbtest.mbt`: the shared opening of the
+  early-stop, plateau and validation-driven drivers, and the CSV columns they
+  leave blank.
+
+  `fit_early` refuses `epochs=-1` before the first step (the learning rate is
+  unchanged afterwards, so the refusal is a refusal rather than a partial run)
+  and appends to a carried curve instead of replacing it.
+
+  `fit_plateau` now has its seeded branch covered; `rate_at(2)` on a 2-epoch run
+  raises `rate row 2 is out of range for 2 epochs`, and a report whose curve
+  carries no metric exports `0,0.5,,0.1` -- an absent accuracy, not a zero one.
+
+  `fit_validated` and `fit_regression_validated` each pin three refusals: a rank-1
+  input, a negative epoch count, and a split that leaves both sides empty (a
+  zero-row dataset). `fit_regression_validated` also covers the
+  `restore_best=false` path together with a schedule, so `restored()` is false and
+  the rate used is `rate_at(0)`.
+
+### Changed
+
+- Coverage: `train/fit_early.mbt` 37/39 -> **39/39**, `train/fit_plateau.mbt`
+  40/43 -> **43/43**, `train/validate.mbt` 77/81 -> **81/81**,
+  `train/regress_validated.mbt` 71/78 -> **78/78**. Warehouse coverage 6784/8303
+  = 81.71% -> **6800/8303 = 81.90%**, library-only 6739/6921 = 97.37% ->
+  **6755/6921 = 97.60%**, tests 969 -> **973**.
+
 ## [0.1.202] - 2026-12-22
 
 ### Added

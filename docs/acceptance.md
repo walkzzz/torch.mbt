@@ -1,7 +1,7 @@
 # 首期交付验收对照（V0.1 / 本期赛期范围）
 
 本文件把「首期交付目标」的每一项落到可执行命令、可检查文件与可复现数据上，供评审与申报引用。
-所有命令均在仓库根目录（`torch.mbt/`）执行，工具链 `moon 0.1.20261126` / `moonc v1.0.0-rc1+3c0520448`。
+所有命令均在仓库根目录（`torch.mbt/`）执行，工具链 `moon 0.1.20361126` / `moonc v1.0.0-rc1+3c0520448`。
 
 ## 1. 总览
 
@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 969/969 × native / wasm / wasm-gc / js
+moon test --target all            # 973/973 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 969/969 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6784/8303 = 81.71%；**仅库包 6739/6921 = 97.37%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 973/973 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6800/8303 = 81.90%；**仅库包 6755/6921 = 97.60%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6739/6921 = **97.37%**。
+「测试负责的代码」的成绩：剔除后是 6755/6921 = **97.60%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -1116,7 +1116,24 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 `train/accum.mbt` 行覆盖 123/132 → **130/132**，`train/epoch_run.mbt` 46/51 → **50/51**。余下 3 行（`accum.mbt:176`、`accum.mbt:425`、`epoch_run.mbt:111`）是「批次为空则跳过」的守卫：批次由 `epoch_batches` 产出，它只在 `start < stop` 时压入批次，空批次不可能出现，三者属结构不可达，记入 [limits.md](limits.md)。
 
-## 59. 本期明确不做（不属本切片）
+## 59. 三个驱动的共用开场与 CSV 的空列
+
+`fit_early`、`fit_plateau`、`fit_validated`、`fit_regression_validated` 的开场是同一个形状：先拒绝不可训练的输入（负 epoch、rank-1 输入、切分后一侧为空），再继承调用方给的曲线。形状共用不等于可以共用测试——守卫必须落在第一步**之前**：放在循环之后的守卫照样会报错，但模型已经动过一次，调用方改正参数重试时会从一个不同的起点开始训练。
+
+本轮把四个驱动的拒绝面与三个隐性分支补齐（`train/validated_guards_sprint55_wbtest.mbt`，4 条）：
+
+| 用例 | 断言 |
+|---|---|
+| `fit_early` | `epochs=-1` → `InvalidArgument: fit_early epochs must be non-negative, got -1`，且 `learning_rate()` 未变；携一条历史跑 1 epoch → 曲线长度 2、`loss_at(0)=1.25`、`metric_at(0)=0.5` 均未被改写 |
+| `fit_plateau` | 带 `seed` 跑 2 epoch → `rate_at(0)=0.2`、`epochs_run=2`；`rate_at(2)` → `InvalidArgument: rate row 2 is out of range for 2 epochs`；曲线无 metric 时 `to_csv` 为 `epoch,loss,accuracy,rate` / `0,0.5,,0.1` |
+| `fit_validated` | rank-1 输入 → `fit_validated expects an [N, ...] input, got rank 1`；`epochs=-1` → `fit_validated epochs must be non-negative, got -1`；零行数据集 → `fit_validated split left 0 training and 0 validation rows`；无 metric 时 CSV 末列为空 |
+| `fit_regression_validated` | 同三条拒绝逐字固定；`restore_best=false` + `ExponentialLR` 跑通 1 epoch → `restored()==false`、`rate_at(0)` 生效 |
+
+CSV 的两个空列是同一件事：`History` 可以只带 loss（回归驱动就是如此），此时分类驱动的 `to_csv` 必须留空而不是写 `0.0`——「没有准确率」和「准确率为零」是两个不同的事实，混在一起就再也读不出来。
+
+`train/fit_early.mbt` 37/39 → **39/39**、`train/fit_plateau.mbt` 40/43 → **43/43**、`train/validate.mbt` 77/81 → **81/81**、`train/regress_validated.mbt` 71/78 → **78/78**，四个文件收口到满覆盖。
+
+## 60. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
