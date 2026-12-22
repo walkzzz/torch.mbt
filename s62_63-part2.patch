@@ -1,0 +1,559 @@
+diff --git a/docs/usage.md b/docs/usage.md
+index f1151cb..af2af1d 100644
+--- a/docs/usage.md
++++ b/docs/usage.md
+@@ -4,12 +4,12 @@
+ 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
+ `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
+ 
+-版本：`0.1.209`。模块名 `walkzzz/torch`。
++版本：`0.1.211`。模块名 `walkzzz/torch`。
+ 
+ ## 1. 安装与接入
+ 
+ ```
+-moon add walkzzz/torch@0.1.209
++moon add walkzzz/torch@0.1.211
+ ```
+ 
+ 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
+diff --git a/ir/exec_graph_einsum_shape_sprint62_wbtest.mbt b/ir/exec_graph_einsum_shape_sprint62_wbtest.mbt
+new file mode 100644
+index 0000000..7a50d38
+--- /dev/null
++++ b/ir/exec_graph_einsum_shape_sprint62_wbtest.mbt
+@@ -0,0 +1,74 @@
++///|
++/// S62: graph construction/output guards, execute's input count, the repeated
++/// label of einsum's second operand, and two reachable branches of shape
++/// inference (left-hand broadcast and negative dimension).
++///
++/// The three remaining lines of `ir/shape_infer.mbt` (the pool lower bounds
++/// and the pre-definition node read) are the ones already recorded in
++/// `docs/limits.md`; the earlier count included the two branches below, which
++/// turn out to be reachable and are covered here.
++
++///|
++fn sprint61_ir_error(f : () -> Unit raise @core.TorchError) -> String {
++  try {
++    f()
++    ""
++  } catch {
++    e => e.to_str()
++  }
++}
++
++///|
++test "Graph::new and set_outputs refuse impossible input or output slots" {
++  assert_eq(
++    sprint61_ir_error(() => ignore(Graph::new(0))),
++    "InvalidArgument: graph requires at least one input",
++  )
++  assert_eq(
++    sprint61_ir_error(() => ignore(Graph::new(-2))),
++    "InvalidArgument: graph requires at least one input",
++  )
++  let g = Graph::new(1)
++  assert_eq(
++    sprint61_ir_error(() => g.set_outputs([1])),
++    "IndexOutOfBounds: graph output 1 is not defined",
++  )
++  assert_eq(
++    sprint61_ir_error(() => g.set_outputs([-1])),
++    "IndexOutOfBounds: graph output -1 is not defined",
++  )
++}
++
++///|
++test "execute refuses a wrong number of inputs" {
++  let g = Graph::new(1)
++  ignore(g.add_node(Relu, [0], [2]))
++  assert_eq(
++    sprint61_ir_error(() => ignore(execute(g, []))),
++    "InvalidArgument: graph expects 1 inputs, got 0",
++  )
++  assert_eq(
++    sprint61_ir_error(() => {
++      ignore(execute(g, [@tensor.ones([2]), @tensor.ones([2])]))
++    }),
++    "InvalidArgument: graph expects 1 inputs, got 2",
++  )
++}
++
++///|
++test "einsum rejects a repeated label inside the second operand" {
++  assert_eq(
++    sprint61_ir_error(() => {
++      ignore(Einsum.infer_shape([[2], [2, 2]], einsum_attrs("i,ii->i")))
++    }),
++    "InvalidArgument: einsum operand repeats a label; diagonal form is not supported",
++  )
++}
++
++///|
++test "shape inference broadcasts a lower-rank left operand and accepts negative dims" {
++  assert_eq(Add.infer_shape([[3], [2, 3]], []), [2, 3])
++  assert_eq(Mul.infer_shape([[2, 3], [3]], []), [2, 3])
++  assert_eq(DimMean.infer_shape([[2, 3]], [-1.0, 0.0]), [2])
++  assert_eq(Transpose.infer_shape([[2, 3]], [-1.0, 0.0]), [3, 2])
++}
+diff --git a/moon.mod b/moon.mod
+index e45f7dc..4ed6e21 100644
+--- a/moon.mod
++++ b/moon.mod
+@@ -11,7 +11,7 @@
+ 
+ name = "walkzzz/torch"
+ 
+-version = "0.1.209"
++version = "0.1.211"
+ 
+ readme = "README.mbt.md"
+ 
+diff --git a/nn/module_surface_sprint62_wbtest.mbt b/nn/module_surface_sprint62_wbtest.mbt
+new file mode 100644
+index 0000000..ac10441
+--- /dev/null
++++ b/nn/module_surface_sprint62_wbtest.mbt
+@@ -0,0 +1,76 @@
++///|
++/// S62: the default-seed branches of the attention/recurrent constructors and the
++/// rank-0 fan fallback.
++///
++/// The default-seed branches of `MultiheadAttention`, `GRUCell` and `LSTMCell`
++/// were never taken (every test passed an explicit seed), and `GRUCell` /
++/// `LSTMCell`'s `set_training` impls had never been called through `&Module`.
++/// Each default is pinned against its explicit base seed so it cannot drift into
++/// a second, untested policy.
++
++///|
++test "default-seeded attention matches its explicit base and ignores training" {
++  let default_mha = MultiheadAttention::new(4, 2)
++  let explicit_mha = MultiheadAttention::new(4, 2, seed=211)
++  let dm : &Module = default_mha
++  let em : &Module = explicit_mha
++  let p1 = dm.parameters()
++  let p2 = em.parameters()
++  assert_eq(p1.length(), 8)
++  assert_eq(p2.length(), 8)
++  for i in 0..<p1.length() {
++    assert_eq(p1[i].data, p2[i].data)
++  }
++  let x = @tensor.ones([1, 2, 4])
++  let before = dm.forward(x)
++  dm.set_training(false)
++  let during = dm.forward(x)
++  dm.set_training(true)
++  let after = dm.forward(x)
++  assert_eq(during.data, before.data)
++  assert_eq(after.data, before.data)
++}
++
++///|
++test "default-seeded recurrent cells match their explicit base and ignore training" {
++  let default_gru = GRUCell::new(3, 5)
++  let explicit_gru = GRUCell::new(3, 5, seed=401)
++  let dg : &Module = default_gru
++  let eg : &Module = explicit_gru
++  let gp1 = dg.parameters()
++  let gp2 = eg.parameters()
++  assert_eq(gp1.length(), 4)
++  assert_eq(gp2.length(), 4)
++  for i in 0..<gp1.length() {
++    assert_eq(gp1[i].data, gp2[i].data)
++  }
++  let x = @tensor.ones([2, 3])
++  let gb = dg.forward(x)
++  dg.set_training(false)
++  let gd = dg.forward(x)
++  dg.set_training(true)
++  assert_eq(gd.data, gb.data)
++  let default_lstm = LSTMCell::new(3, 5)
++  let explicit_lstm = LSTMCell::new(3, 5, seed=407)
++  let dl : &Module = default_lstm
++  let el : &Module = explicit_lstm
++  let lp1 = dl.parameters()
++  let lp2 = el.parameters()
++  assert_eq(lp1.length(), 4)
++  assert_eq(lp2.length(), 4)
++  for i in 0..<lp1.length() {
++    assert_eq(lp1[i].data, lp2[i].data)
++  }
++  let lb = dl.forward(x)
++  dl.set_training(false)
++  let ld = dl.forward(x)
++  dl.set_training(true)
++  assert_eq(ld.data, lb.data)
++}
++
++///|
++test "init fans falls back to one on a rank-zero shape" {
++  let (fi, fo) = Init::fans([])
++  assert_eq(fi, 1)
++  assert_eq(fo, 1)
++}
+diff --git a/ops/take_rows_pool_guard_sprint62_wbtest.mbt b/ops/take_rows_pool_guard_sprint62_wbtest.mbt
+new file mode 100644
+index 0000000..8f174f3
+--- /dev/null
++++ b/ops/take_rows_pool_guard_sprint62_wbtest.mbt
+@@ -0,0 +1,43 @@
++///|
++/// S62: the empty-row branch of `take_rows` and the exact pool refusal.
++///
++/// `take_rows` divides `t.numel()` by its row count to size a row, so an empty
++/// leading axis must take the `0` fallback rather than dividing by zero. The
++/// refusals are pinned verbatim and `max_pool2d`'s kernel-larger sentence is
++/// checked with and without an explicit stride.
++
++///|
++test "take_rows handles an empty row axis and pins its refusals" {
++  let empty_rows : @tensor.Tensor = @tensor.zeros([0, 3])
++  let none : Array[Int32] = []
++  let y = take_rows(empty_rows, none)
++  assert_eq(y.shape, [0, 3])
++  assert_eq(y.numel(), 0)
++  let x = @tensor.zeros([2, 3])
++  assert_eq(
++    ops_guard_message(() => ignore(take_rows(x, [0, 2]))),
++    "IndexOutOfBounds: take_rows index 2 outside [0, 2)",
++  )
++  assert_eq(
++    ops_guard_message(() => ignore(take_rows(x, [-1]))),
++    "IndexOutOfBounds: take_rows index -1 outside [0, 2)",
++  )
++  let scalar = @tensor.Tensor::from_data([1.0], [])
++  assert_eq(
++    ops_guard_message(() => ignore(take_rows(scalar, [0]))),
++    "InvalidArgument: take_rows needs at least one axis",
++  )
++}
++
++///|
++test "max_pool2d kernel-larger refusal is pinned verbatim too" {
++  let x = @tensor.ones([1, 1, 2, 2])
++  assert_eq(
++    ops_guard_message(() => ignore(max_pool2d(x, 3))),
++    "InvalidArgument: max_pool2d kernel larger than input",
++  )
++  assert_eq(
++    ops_guard_message(() => ignore(max_pool2d(x, 3, stride=3))),
++    "InvalidArgument: max_pool2d kernel larger than input",
++  )
++}
+diff --git a/optim/scheduler_state_guard_sprint62_wbtest.mbt b/optim/scheduler_state_guard_sprint62_wbtest.mbt
+new file mode 100644
+index 0000000..ef3e8d6
+--- /dev/null
++++ b/optim/scheduler_state_guard_sprint62_wbtest.mbt
+@@ -0,0 +1,100 @@
++///|
++/// S62: the remaining optimizer schedule/state guards and accessors.
++///
++/// `CosineAnnealingLR` and `WarmupCosineLR` still had constructor guards that
++/// were never reached (bad base rate, bad warmup), `ReduceLROnPlateau`'s
++/// negative-cooldown guard and `base_lr` accessor were unexercised, `RMSprop`'s
++/// `learning_rate` / `params` accessors had no direct test, the plateau state
++/// reader's missing-numeric-field branch was untested, and the
++/// `WarmupCosineLR` trait forwarding was never called through `&LrSchedule`.
++
++///|
++fn optim_guard_message(f : () -> Unit raise @core.TorchError) -> String {
++  try {
++    f()
++    ""
++  } catch {
++    e => e.to_str()
++  }
++}
++
++///|
++test "the remaining scheduler guards name their bad base or warmup" {
++  assert_eq(
++    optim_guard_message(() => ignore(CosineAnnealingLR::new(0.0, t_max=3))),
++    "InvalidArgument: CosineAnnealingLR base learning rate must be positive",
++  )
++  assert_eq(
++    optim_guard_message(() => {
++      ignore(WarmupCosineLR::new(0.0, warmup=1, t_max=3))
++    }),
++    "InvalidArgument: WarmupCosineLR base learning rate must be positive",
++  )
++  assert_eq(
++    optim_guard_message(() => {
++      ignore(WarmupCosineLR::new(0.2, warmup=0, t_max=3))
++    }),
++    "InvalidArgument: WarmupCosineLR warmup must be at least 1",
++  )
++}
++
++///|
++test "plateau cooldown guard and base_lr accessor" {
++  assert_eq(
++    optim_guard_message(() => ignore(ReduceLROnPlateau::new(1.0, cooldown=-1))),
++    "InvalidArgument: plateau cooldown must not be negative",
++  )
++  let plateau = ReduceLROnPlateau::new(0.5, factor=0.5, patience=1)
++  assert_true(plateau.base_lr() == 0.5)
++  ignore(plateau.observe(1.0))
++  ignore(plateau.observe(1.0))
++  ignore(plateau.observe(1.0))
++  assert_true(plateau.lr() < plateau.base_lr())
++  assert_true(plateau.base_lr() == 0.5)
++  // A reduction that would cross the floor clamps to min_lr and counts once.
++  let floored = ReduceLROnPlateau::new(1.0, factor=0.5, patience=0, min_lr=0.6)
++  ignore(floored.observe(1.0))
++  ignore(floored.observe(1.0))
++  assert_true(floored.lr() == 0.6)
++  assert_eq(floored.reductions(), 1)
++  ignore(floored.observe(1.0))
++  assert_true(floored.lr() == 0.6)
++  assert_eq(floored.reductions(), 1)
++}
++
++///|
++test "rmsprop accessors expose the rate and parameter list" {
++  let w = @tensor.Tensor::from_data([2.0], [1])
++  let opt = RMSprop::new([w], lr=0.05)
++  assert_true(opt.learning_rate() == 0.05)
++  assert_eq(opt.params().length(), 1)
++  assert_eq(opt.params()[0].data[0], 2.0)
++  opt.set_learning_rate(0.2)
++  assert_true(opt.learning_rate() == 0.2)
++}
++
++///|
++test "a plateau document with a non-numeric field is refused at that field" {
++  let sched = ReduceLROnPlateau::new(1.0)
++  let doc =
++    #|{"format":"mtorch-plateau/1","base":1,"factor":0.1,"patience":2,"min_lr":0,"cooldown":0,"current":1,"best":"oops","bad":0,"cooldown_left":0,"seen":0,"reductions":0}
++  assert_eq(
++    optim_guard_message(() => sched.load_state_json(doc)),
++    "IoError: plateau state has no numeric field best",
++  )
++}
++
++///|
++test "WarmupCosineLR forwards LrSchedule to its inherent lr" {
++  let concrete = WarmupCosineLR::new(0.3, warmup=2, t_max=4, min_lr=0.03)
++  let plan : &LrSchedule = concrete
++  // Negative epochs clamp to the first warmup step in both warmup schedules.
++  let warmup = LinearWarmup::new(0.4, warmup=4)
++  assert_true(warmup.lr(-2) == warmup.lr(0))
++  assert_true(concrete.lr(-1) == concrete.lr(0))
++  for epoch in [0, 1, 2, 3, 4, 5] {
++    assert_true(plan.rate_at(epoch) == concrete.lr(epoch))
++  }
++  assert_true(plan.rate_at(0) == 0.15)
++  assert_true(plan.rate_at(4) == 0.03)
++}
+diff --git a/pkg.generated.mbti b/pkg.generated.mbti
+index 89b316b..91e9f8e 100644
+--- a/pkg.generated.mbti
++++ b/pkg.generated.mbti
+@@ -2,7 +2,7 @@
+ package "walkzzz/torch"
+ 
+ // Values
+-pub const VERSION : String = "0.1.209"
++pub const VERSION : String = "0.1.211"
+ 
+ pub fn operator_groups() -> Array[String]
+ 
+diff --git a/scripts/sync_s61.ps1 b/scripts/sync_s61.ps1
+deleted file mode 100644
+index 6222e7a..0000000
+--- a/scripts/sync_s61.ps1
++++ /dev/null
+@@ -1,49 +0,0 @@
+-# sync_s61.ps1 — 在本地 torch.mbt 仓库根目录运行
+-$ErrorActionPreference = "Stop"
+-
+-function Run-Git {
+-  param([string[]]$GitArgs)
+-  & git @GitArgs
+-  if ($LASTEXITCODE -ne 0) {
+-    throw ("git " + ($GitArgs -join " ") + " exited with code $LASTEXITCODE")
+-  }
+-}
+-
+-$dirty = & git status --porcelain
+-if ($LASTEXITCODE -ne 0) {
+-  throw "Not a git repository, or git status failed."
+-}
+-if ($dirty) {
+-  throw "Working tree is not clean. Commit or stash your changes before running this script."
+-}
+-
+-Run-Git -GitArgs @("fetch", "origin", "--prune")
+-Run-Git -GitArgs @("checkout", "-B", "finish-s61", "origin/main")
+-
+-Run-Git -GitArgs @("restore", "--source=origin/sync-s61-patch", "--", "s61-part1.patch", "s61-part2.patch", "s61-part3.patch")
+-Run-Git -GitArgs @("apply", "--whitespace=nowarn", "s61-part1.patch")
+-Run-Git -GitArgs @("apply", "--whitespace=nowarn", "s61-part2.patch")
+-Run-Git -GitArgs @("apply", "--whitespace=nowarn", "s61-part3.patch")
+-Remove-Item -Force "s61-part1.patch", "s61-part2.patch", "s61-part3.patch"
+-
+-Run-Git -GitArgs @("add", "-A")
+-Run-Git -GitArgs @(
+-  "commit",
+-  "-m", "sync: apply S53-S61 (v0.1.209) from cloud workspace",
+-  "-m", "Co-Authored-By: OpenSeek <seekmoon@moonbitlang.com>"
+-)
+-
+-# 推送前先跑本地质量门禁；如不需要可注释掉下面三行
+-& powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\quality_gate.ps1"
+-if ($LASTEXITCODE -ne 0) {
+-  throw "quality_gate.ps1 failed; not pushing."
+-}
+-
+-Run-Git -GitArgs @("push", "origin", "finish-s61:main")
+-Run-Git -GitArgs @("push", "origin", "--delete", "sync-s61-patch")
+-
+-Run-Git -GitArgs @("checkout", "main")
+-Run-Git -GitArgs @("pull", "--ff-only", "origin", "main")
+-Run-Git -GitArgs @("branch", "-D", "finish-s61")
+-
+-Write-Host "Done: S53-S61 pushed to origin/main, version 0.1.209."
+\ No newline at end of file
+diff --git a/tensor/buffer_cat_guard_sprint62_wbtest.mbt b/tensor/buffer_cat_guard_sprint62_wbtest.mbt
+new file mode 100644
+index 0000000..e72581e
+--- /dev/null
++++ b/tensor/buffer_cat_guard_sprint62_wbtest.mbt
+@@ -0,0 +1,50 @@
++///|
++/// S62: buffer-length checks of the two tensor constructors and the zero-row
++/// branch of `cat`.
++///
++/// `from_owned` and `from_buffer` both assume the caller supplied one value
++/// per element; a wrong buffer must name both the supplied length and the
++/// shape/product instead of producing a tensor whose data and shape disagree.
++/// `cat` divides by the first tensor's row count to compute the per-row chunk
++/// size, so an empty leading tensor must take the `1` fallback rather than
++/// dividing by zero.
++
++///|
++fn sprint61_tensor_error(f : () -> Unit raise @core.TorchError) -> String {
++  try {
++    f()
++    ""
++  } catch {
++    e => e.to_str()
++  }
++}
++
++///|
++test "from_owned and from_buffer refuse a buffer of the wrong length" {
++  assert_eq(
++    sprint61_tensor_error(() => ignore(Tensor::from_owned([1.0, 2.0], [3]))),
++    "ShapeMismatch: data length 2 does not match shape [3] (= 3)",
++  )
++  assert_eq(
++    sprint61_tensor_error(() => {
++      ignore(Tensor::from_owned([1.0, 2.0, 3.0], [2, 2]))
++    }),
++    "ShapeMismatch: data length 3 does not match shape [2, 2] (= 4)",
++  )
++  assert_eq(
++    sprint61_tensor_error(() => ignore(Tensor::from_buffer([1.0, 2.0], [3]))),
++    "ShapeMismatch: buffer length 2 != numel 3",
++  )
++}
++
++///|
++test "cat handles an empty leading tensor without dividing by zero" {
++  let empty_rows = zeros([0, 3])
++  let rows = Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
++  let joined = cat([empty_rows, rows])
++  assert_eq(joined.shape, [2, 3])
++  assert_eq(joined.data, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
++  let both_empty = cat([empty_rows, zeros([0, 3])])
++  assert_eq(both_empty.shape, [0, 3])
++  assert_eq(both_empty.numel(), 0)
++}
+diff --git a/torch.mbt b/torch.mbt
+index 1a64aa6..49b5527 100644
+--- a/torch.mbt
++++ b/torch.mbt
+@@ -11,7 +11,7 @@
+ /// - `walkzzz/torch/optim`: `SGD`, `Adam`, `AdamW`, gradient clipping
+ /// - `walkzzz/torch/ir`: vendor-neutral graph IR, `Backend` trait, planner
+ /// - `walkzzz/torch/examples`: end-to-end demos
+-pub const VERSION : String = "0.1.209"
++pub const VERSION : String = "0.1.211"
+ 
+ ///|
+ pub fn version() -> String {
+diff --git a/train/edges_guard_sprint63_wbtest.mbt b/train/edges_guard_sprint63_wbtest.mbt
+new file mode 100644
+index 0000000..170acac
+--- /dev/null
++++ b/train/edges_guard_sprint63_wbtest.mbt
+@@ -0,0 +1,66 @@
++///|
++/// S63: the remaining reachable edges of the training helpers.
++///
++/// `batches_per_epoch` validates `n` in the same order as `shuffled_indices`,
++/// `evaluate` must refuse a zero-row dataset instead of dividing by zero, and
++/// `sweep_rate_accum`'s no-seed branch must still run a trial. The other
++/// remaining lines in these files are the already-registered empty-batch
++/// `continue` guards and the unreachable self-checks recorded in `docs/limits.md`.
++
++///|
++fn sprint63_error(f : () -> Unit raise @core.TorchError) -> String {
++  try {
++    f()
++    ""
++  } catch {
++    e => e.to_str()
++  }
++}
++
++///|
++test "batches_per_epoch rejects a negative sample count" {
++  assert_eq(
++    sprint63_error(() => ignore(batches_per_epoch(-1, batch_size=4))),
++    "InvalidArgument: batches_per_epoch: n must be non-negative",
++  )
++  // Zero is still legal and yields no batches.
++  assert_eq(batches_per_epoch(0, batch_size=4), 0)
++}
++
++///|
++test "evaluate refuses a dataset with no rows" {
++  let empty_inputs : @tensor.Tensor = @tensor.zeros([0, 2])
++  let empty_targets : @tensor.Tensor = @tensor.zeros(
++    [0],
++    dtype=@core.DType::I32,
++  )
++  let model = eval_model(901)
++  let m : &@nn.Module = model
++  assert_eq(
++    sprint63_error(() => {
++      ignore(evaluate(m, empty_inputs, empty_targets, batch_size=2))
++    }),
++    "InvalidArgument: evaluate visited no samples",
++  )
++}
++
++///|
++test "sweep_rate_accum runs without an explicit seed" {
++  let (inputs, targets) = accum_dataset()
++  let model = accum_model(902)
++  let net : &@nn.Module = model
++  let sweep = sweep_rate_accum(
++    net,
++    inputs,
++    targets,
++    [0.2],
++    epochs=2,
++    micro_batch=2,
++    every=4,
++    patience=3,
++    batch_size=5,
++  )
++  assert_eq(sweep.length(), 1)
++  assert_eq(sweep.trial_at(0).rate(), 0.2)
++  assert_eq(sweep.best_index(), 0)
++}
