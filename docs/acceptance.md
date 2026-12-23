@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1093/1093 × native / wasm / wasm-gc / js
+moon test --target all            # 1099/1099 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1093/1093 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1099/1099 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -902,7 +902,7 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 | 入口 | 断言 |
 |---|---|
-| `is_leaf` | 创建出来的张量是叶子、算子输出不是；`copy()` 保留 `requires_grad` 但不挂闭包，所以副本**是**叶子、梯度在此止步——`x.grad` 保持 `None`，`copied.grad` 收到 `3.0` |
+| `is_leaf` | 创建出来的张量是叶子、算子输出不是；`copy()` 自 0.1.219 起与前一行不同：它挂上闭包，所以副本**不是**叶子、梯度继续传回源张量（`x.grad` 与 `copied.grad` 都是 `3.0`）——此前副本是叶子，梯度在此止步且 `x.grad` 保持 `None` |
 | `grad_tensor` | `backward` 之前为 `None`（缺失，不是零张量）；之后给出的快照 `requires_grad=false`，`zero_grad` 后回到 `None` 且旧快照不被清空（材料化是拷贝） |
 | 缓冲区不匹配 | `set_grad` 是逃生口，可以塞进长度不符的数组；`grad_tensor` 此时降级成 `None` 而不 panic（这正是 `from_data` 那条 `catch` 存在的理由）；长度正确时 `set_grad` 自身拷贝，改动调用方数组不回流 |
 | 常量上的 `backward` | 报 `InvalidArgument: backward() called on a tensor that does not require grad`，且**在遍历图之前**拒绝，种子没有写入 |
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 135/135，全量 1093/1093 通过。
+`core` 包 32/32、`nn` 包 135/135，全量 1099/1099 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1468,7 +1468,49 @@ device 三处前置拒绝；结果经 `tracked_output` 建，反向按前向写�
 成文件——`PanicError` 会终止整个测试可执行文件，同文件里的其它断言会被一起吃掉）、
 `ops/cat_grad_sprint69_wbtest.mbt`（2 条）。
 
-## 71. 本期明确不做（不属本切片）
+## 71. 副本与索引：两个「类型对、链路错」
+
+**其一，`Tensor::copy` 声称要梯度却不接链路。** 四个存储/链路入口里，`detach`（共享缓冲、断链）
+与 `contiguous`（独立缓冲、断链）都明确断链，`to`（独立缓冲、同设备也能用、接链路）明确接链，
+只有 `copy` 取了两头最坏的组合——保留 `requires_grad=true`，却不挂闭包：
+
+```
+x = from_data([1,2,3], [3], requires_grad=true)
+x.copy()           -> requires_grad=true, graph_size=1（叶子）
+sum(x.copy()).backward()  -> 副本的 grad 是 some，x.grad 是 none
+x.to(CPU)          -> graph_size=2，x.grad=[1,1,1]
+x.reshape([3,1])   -> graph_size=2，x.grad=[1,1,1]
+```
+
+`backward()` 不报错（副本确实 `requires_grad`），副本自己收下梯度，然后谁也拿不到——训练「跑起来了」，
+参数不动。这不是文档化的直通估计：同文件的 `straight_through` 才是那种写法，它用 `tracked_output`
+显式给出零梯度闭包。0.1.219 起 `copy` 与 `to` 一致：独立缓冲 + 接链路，`no_grad` 下不记录。
+
+**其二，`argmax` 把下标存进输入的 dtype。** 下标是整数，用浮点存会在两处说谎：
+
+```
+argmax(bool[0, 0, 1])          -> dtype=bool  idx=1     （最大值在 2；bool 把非零折成 1）
+argmax(f16[4100 个], 最大在 4099) -> dtype=f16   idx=4100  （f16 超过 2048 只能存偶数，4099 进位成 4100，
+                                                            比最后一个合法下标 4099 还大）
+```
+
+`topk` 的下标一直是 `i32`，`row_argmax` 返回 `Array[Int32]`，`argmax` 是唯一的例外。0.1.219 起
+`argmax` 返回 `i32` 的 rank-0 张量：`.data[0]` 仍是下标本身，只是不再随输入 dtype 一起漂移。
+
+| 用例 | 断言 |
+|---|---|
+| `copy` 接链路 | 副本 `requires_grad=true` 且 `graph_size=2`、源仍是叶子 |
+| `copy` 的梯度 | `sum(x.copy()).backward()` 使 `x.grad=[1,1,1]`；`sum(mul(x.copy(), w))` 回填 `[10,20]` |
+| `no_grad` 下 | 副本 `requires_grad=false`、`graph_size=1`（与 `to` 同口径） |
+| 独立缓冲 | 改副本不回流源（`copy` 不是 `detach` 的别名） |
+| `argmax` 的 dtype | `bool` / `f16` / `i32` / `f32` 输入一律回 `i32` |
+| `argmax` 的值 | `bool[0,0,1]` 回 2（不再是 1）；f16 4100 元素、最大在 4099 回 4099（不再是 4100） |
+
+`tensor/copy_tape_sprint70_wbtest.mbt`（3 条）、`ops/copy_grad_sprint70_wbtest.mbt`（2 条）、
+`ops/argmax_index_sprint70_wbtest.mbt`（1 条）；`tensor/autograd_sprint39_wbtest.mbt` 的
+`copy()` 断言随之改写（它此前钉住的是旧语义）。
+
+## 72. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

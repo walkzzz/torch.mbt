@@ -68,20 +68,22 @@ fn straight_through(h : Tensor) -> Tensor raise @core.TorchError {
 }
 
 ///|
-test "is_leaf separates created tensors from op outputs, and a copy is a leaf" {
+test "is_leaf separates created tensors from op outputs, and a copy keeps the tape" {
   let x = Tensor::from_data([1.0, 2.0], [2], requires_grad=true)
   assert_true(x.is_leaf())
   let activated = mask_positive(x)
   assert_false(activated.is_leaf())
   assert_true(activated.requires_grad)
-  // copy() keeps requires_grad but attaches no closure: a new leaf.
+  // 0.1.219 changed this: `copy` links the tape the way `to` does (see
+  // docs/limits.md). It used to keep `requires_grad` and attach no closure, so
+  // the copy was a leaf that collected the gradient and handed it to nobody --
+  // `backward()` succeeded, the optimizer saw zeros, nothing raised.
   let copied = x.copy()
   assert_true(copied.requires_grad)
-  assert_true(copied.is_leaf())
-  // Being a leaf means the gradient stops: the copy collects it, x gets nothing.
+  assert_false(copied.is_leaf())
   let loss = times_three(copied)
   loss.backward()
-  assert_true(x.grad is None)
+  assert_eq(x.grad.unwrap()[0], 3.0)
   assert_eq(copied.grad.unwrap()[0], 3.0)
 }
 

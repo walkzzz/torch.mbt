@@ -136,7 +136,14 @@ pub fn min(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
 }
 
 ///|
-/// Index of the global maximum, as a rank-0 tensor.
+/// Index of the global maximum, as a rank-0 `i32` tensor.
+///
+/// The index is an integer, so it is not stored in the input's dtype: `bool`
+/// folds every nonzero value to 1 (`argmax([0, 0, 1])` used to answer 1, a
+/// position that does not hold the maximum) and `f16` holds consecutive integers
+/// exactly only up to 2048 (a 4100-element tensor whose maximum sits at 4099 used
+/// to answer 4100, one past the end). `topk` returns its indices as `i32` for the
+/// same reason.
 ///
 /// The first NaN wins, matching `Tensor::max_value`: comparisons cannot rank a
 /// NaN, so leaving it to `>` would make the reported index depend on where the
@@ -164,7 +171,7 @@ pub fn argmax(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
   @tensor.Tensor::from_data(
     [best.to_double()],
     [],
-    dtype=t.dtype,
+    dtype=@core.I32,
     device=t.device,
   )
 }

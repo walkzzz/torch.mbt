@@ -320,14 +320,28 @@ pub fn Tensor::to(
 }
 
 ///|
+/// Copy the values into a fresh buffer, staying on the autograd tape.
+///
+/// A copy is not a detach: the result is the identity of its source as far as
+/// gradients are concerned, so `sum(x.copy()).backward()` fills `x.grad`. Losing
+/// the link while keeping `requires_grad` is the one combination a caller cannot
+/// detect -- the copy says it wants gradients, `backward()` accepts it, and the
+/// source silently never learns anything.
+///
+/// Inside `no_grad` the copy records nothing (`to` settles it the same way); use
+/// `detach` when the plain, unlinked buffer is what you want.
 pub fn Tensor::copy(self : Tensor) -> Tensor raise @core.TorchError {
   let out = Tensor::from_data(
     self.data.copy(),
     self.shape,
     dtype=self.dtype,
     device=self.device,
-    requires_grad=self.requires_grad,
+    requires_grad=self.requires_grad && @core.is_grad_enabled(),
   )
+  if out.requires_grad {
+    out.parents = [self]
+    out.grad_fn = Some(fn(g) { acc_grad(self, g) })
+  }
   out.name = self.name
   out
 }

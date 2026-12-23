@@ -28,6 +28,7 @@
 | 比较原语的非有限口径 | `allclose` / `Tolerance::allows` / `max_abs_diff` 先判「两个值相等」再判容差：`±inf` 与自己相等算通过，`+inf` 与 `-inf` 不通过，`NaN` 与任何值（含自己）都不通过，`-0` 与 `0` 相等。容差带 `atol + rtol*|b|` 在 `b` 为无穷时本身也是无穷，靠它判无穷会把异号无穷判成相等；两个相等的无穷相减是 `NaN`，靠它判相等会把真相等的无穷判成不等——所以非有限值必须在容差带之外单独裁决（0.1.214 之前这两条都反着来） | `tensor/compare_nonfinite_wbtest.mbt`、`core/tolerance_nonfinite_wbtest.mbt` |
 | `max_abs_diff` 的 `NaN` 位 | 一处带 `NaN` 或一处不等无穷，`max_abs_diff` 返回 `Infinity` 而不是 `0`：`NaN > worst` 恒假，只求最大值的循环会把全 `NaN` 的缓冲报成 0 差——那是唯一一个读起来像「完全一致」的错答案。两个相等的无穷仍报 `0`（值相等，虽然 `inf - inf` 不是数）。`max_relative_error` 同口径 | `tensor/compare_nonfinite_wbtest.mbt`、`core/tolerance_nonfinite_wbtest.mbt` |
 | `uniform` 的采样区间 | 生成器要求 `min < max`，所以区间先由 `uniform` 自己裁决，不把参数错误留给 `PanicError`：非有限边界（`NaN` / `±inf`）先拒——`NaN` 让顺序比较两边都假，`[Infinity, Infinity]` 又能通过顺序检查；`low > high` 之后拒，文案带两侧取值；`low == high` 是合法的单点区间，返回常量且不消耗随机流。判定先于空形状早退：参数错与有没有人听无关。合法区间的流与 `rand` 同种子逐位相同（0.1.215 之前三种输入都以 `PanicError`（`0xc0000409`）结束进程） | `tensor/uniform_bounds_sprint67_wbtest.mbt`、`tensor/create.mbt` |
+| `argmax` 的下标 dtype | 下标是整数，所以不随输入 dtype 漂移：`argmax` 自 0.1.219 起返回 `i32` 的 rank-0 张量（此前用输入 dtype 存下标，`bool` 把非零折成 1，`argmax([0,0,1])` 答 1 而最大值在 2；`f16` 超过 2048 只能存偶数，4100 元素、最大在 4099 时答 4100，比最后一个合法下标还大）。`topk` 的下标一直是 `i32`、`row_argmax` 返回 `Array[Int32]`，`argmax` 原是唯一例外。`.data[0]` 仍是下标本身 | `ops/argmax_index_sprint70_wbtest.mbt` |
 
 ## 2. 形状与空输入
 
@@ -71,6 +72,8 @@
 | `train_epoch_mse` 的空批跳过 | `count == 0 → continue` 不可达：`epoch_batches` 对空数据集返回空列表（已测），短尾批至少 1 个样本，`drop_last` 直接丢弃该批而非产出空批 | `train/regress_guards_sprint43_wbtest.mbt` |
 | 混淆矩阵的预测类守卫 | `confusion_matrix` 的 pair 循环里 `predicted < 0 或 predicted >= classes` 不可达：`row_argmax` 只返回 `[0, logits.shape[1])` 内的下标，而 `classes` 就是该 `shape[1]`；保留为索引前的自证 | `train/confusion_guard_sprint44_wbtest.mbt` |
 | 逐参数裁剪的缺失梯度分支 | `clip_grad_norm_per_param` 的 `if norm > max_norm` 内 `None => ()` 不可达：`grad_norms` 对无梯度参数报告 `0.0`，而入口已拒绝非正 `max_norm`，`0.0 > max_norm` 恒假；该臂保留为防御 | `optim/sgd_none_grad_sprint49_wbtest.mbt` |
+
+| 副本与链路 | 四个存储入口按「是否独立缓冲 / 是否接链路」分工，不再有两头最坏的组合：`detach` 共享缓冲、断链；`contiguous` 独立缓冲、断链；`to` 独立缓冲、接链路（同设备也可用）；`copy` 自 0.1.219 起独立缓冲、接链路。此前 `copy` 保留 `requires_grad=true` 却不挂闭包，副本是个「声称要梯度的叶子」——`backward()` 不报错、副本收下梯度、源张量什么也拿不到（`x.copy()` 后 `sum(...).backward()` 使 `x.grad` 保持 `None`）。`no_grad` 下 `copy` / `to` 都不记录；要独立缓冲且断链用 `detach().copy()`，直通估计用 `tracked_output` | `tensor/copy_tape_sprint70_wbtest.mbt`、`ops/copy_grad_sprint70_wbtest.mbt` |
 
 ## 4. 部署与后端
 
