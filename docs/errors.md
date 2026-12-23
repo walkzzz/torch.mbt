@@ -38,6 +38,9 @@
 | `needs \{N} elements, above the` | 形状的元素乘积超出 `Int32`（完整文案 `shape [...] needs N elements, above the 2147483647 limit`）：`zeros([65536, 65536])`、广播出 `[65536, 65536]` 的逐元素运算、声明该形状的图节点 | 张量用 `Int32` 寻址，超过就没有合法下标。缩小某一轴，或把数据切开分批处理；`0` 轴仍然合法（`[65536, 65536, 0]` 是空张量） | `core/shape.mbt`、`ir/graph.mbt` |
 | `uniform expects finite bounds, got low=` | `uniform` 的 `low` 或 `high` 是 `NaN` / `±Infinity`（完整文案带两侧取值） | 取有限边界；无穷区间没有可采样的分布。有限性先于大小顺序判定，因为 `NaN` 会让顺序比较两边都假 | `tensor/create.mbt` |
 | `uniform expects low <= high, got low=` | `uniform` 的 `low > high`（完整文案带两侧取值） | 交换两个边界；`low == high` 是合法的单点区间，返回常量 | `tensor/create.mbt` |
+| `cat needs at least one axis` | `cat` 收到 rank-0 输入 | 标量没有可拼接的轴；用 `concat` 或先 `unsqueeze` 补一维 | `tensor/view.mbt` |
+| `cat requires equal dtypes` | `cat` 的输入 dtype 不同（如 `i32` 块拼 `f32` 块） | 结果只取第一个块的 dtype，混拼会静默截断（3.7 → 3）；先 `to_dtype` 对齐 | `tensor/view.mbt` |
+| `cat requires equal devices` | `cat` 的输入分处不同设备 | 结果只落在第一个块的设备上，搬过去的块不再有来源；先 `to_device` 对齐 | `tensor/view.mbt` |
 
 ## 排查顺序
 

@@ -190,22 +190,52 @@ pub fn Tensor::squeeze(self : Tensor) -> Tensor raise @core.TorchError {
 
 ///|
 /// Concatenate tensors along dimension 0.
+///
+/// Every input must agree on dtype and device: the result takes both from the
+/// first tensor, and copying an `f32` chunk into an `i32` result truncates it
+/// silently (3.7 becomes 3) while still looking like a deliberate `i32` join.
+///
+/// The result is a new buffer on the autograd tape. Each chunk is a contiguous
+/// run of rows, so the backward pass slices the incoming gradient at the same
+/// offsets the forward pass wrote the data to.
 pub fn cat(tensors : Array[Tensor]) -> Tensor raise @core.TorchError {
   if tensors.length() == 0 {
     raise @core.InvalidArgument("cat expects at least one tensor")
   }
   let first = tensors[0]
+  let rank = first.rank()
+  if rank == 0 {
+    // A scalar has no axis to join along. Indexing `shape[0]` before this check
+    // reads past the end of an empty shape array, which panics.
+    raise @core.InvalidArgument("cat needs at least one axis")
+  }
+  // One chunk's rows are contiguous, so the offset of chunk `k` is
+  // `trailing * (leading sizes before it)`. The trailing product is taken from
+  // the shape rather than from `numel / shape[0]`: that division needs a
+  // special case when `shape[0]` is 0, and the natural-looking `numel / 1`
+  // gives 0, which collapses every later offset to 0 -- later chunks then
+  // overwrite their predecessors and the tail stays zero.
+  let mut trailing : Int64 = 1
+  for d in 1..<rank {
+    trailing = trailing * first.shape[d].to_int64()
+  }
   let mut total = 0
   for t in tensors {
-    if t.rank() != first.rank() {
+    if t.rank() != rank {
       raise @core.ShapeMismatch("cat requires equal ranks")
+    }
+    if t.dtype != first.dtype {
+      raise @core.DTypeMismatch("cat requires equal dtypes")
+    }
+    if t.device != first.device {
+      raise @core.InvalidArgument("cat requires equal devices")
     }
     // Only dimension 0 may differ. Checking the rank alone is not enough: the
     // copy below walks each tensor's whole buffer, so a differing trailing
     // dimension would either run off the end of the destination or leave a
     // column of zeros behind while still returning a well-shaped tensor.
     let mut d = 1
-    while d < first.rank() {
+    while d < rank {
       if t.shape[d] != first.shape[d] {
         raise @core.ShapeMismatch("cat requires equal trailing dimensions")
       }
@@ -215,17 +245,29 @@ pub fn cat(tensors : Array[Tensor]) -> Tensor raise @core.TorchError {
   }
   let out_shape = first.shape.copy()
   out_shape[0] = total
-  let mut offset = 0
-  let chunk = first.numel() /
-    (if first.shape[0] == 0 { 1 } else { first.shape[0] })
+  let chunk = trailing.to_int()
   let data = Array::make(numel_of(out_shape), 0.0)
-  for t in tensors {
-    let mut i = 0
-    while i < t.data.length() {
-      data[offset + i] = t.data[i]
-      i = i + 1
+  let offsets = Array::make(tensors.length(), 0)
+  let mut offset = 0
+  for i, t in tensors {
+    offsets[i] = offset
+    let mut j = 0
+    while j < t.data.length() {
+      data[offset + j] = t.data[j]
+      j = j + 1
     }
     offset = offset + chunk * t.shape[0]
   }
-  Tensor::from_data(data, out_shape, dtype=first.dtype, device=first.device)
+  tracked_output(data, out_shape, first.dtype, first.device, tensors, fn(g) {
+    for i, t in tensors {
+      let len = chunk * t.shape[0]
+      let slice = Array::make(len, 0.0)
+      let mut j = 0
+      while j < len {
+        slice[j] = g[offsets[i] + j]
+        j = j + 1
+      }
+      acc_grad(t, slice)
+    }
+  })
 }

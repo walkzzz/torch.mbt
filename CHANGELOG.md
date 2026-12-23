@@ -14,6 +14,24 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.218] - 2026-12-23
+
+### Fixed
+
+- **`cat` 在首块为空时静默拼错值**：块偏量是 `chunk * 前序轴 0 之和`，而 `chunk` 取自
+  `first.numel() / first.shape[0]`——唯一保护是「`shape[0] == 0` 时除以 1」，于是
+  `cat([zeros([0, 3]), ones([1, 3]), twos([1, 3])])` 的偏量全是 0：最后一块胜出、前面被覆盖、
+  尾部留 0，返回 `[2, 3]` 却装着 `2,2,2,0,0,0`。现在尾部乘积直接由形状算（与轴 0 大小无关），
+  四块连拼也逐块落位。
+- **`cat` 不接受 rank-0 输入，而是越界读 `shape[0]`**：空形状数组的 `[0]` 以 `PanicError` 结束
+  进程（`0xc0000409`，`catch` 不到）。现在报 `InvalidArgument: cat needs at least one axis`。
+- **`cat` 不校验 dtype / device，且不参与自动微分**：结果取第一个块的 dtype，把 `f32` 的 3.7
+  静默截成 3（现报 `DTypeMismatch: cat requires equal dtypes`），跨设备输入被当作「已经在那儿」
+  （现报 `cat requires equal devices`）；更严重的是它走 `Tensor::from_data` 而不是
+  `tracked_output`，`requires_grad` 恒为 false——用 `cat` 拼批次的模型被无声切断，
+  `backward()` 抛 `backward() called on a tensor that does not require grad`。同一对输入
+  `concat` 给每个元素 2，`cat` 一个梯度都给不到；现在两者一致，反向按前向写数据的同一组偏量切片。
+
 ## [0.1.217] - 2026-12-23
 
 ### Fixed

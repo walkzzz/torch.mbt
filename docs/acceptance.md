@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1086/1086 × native / wasm / wasm-gc / js
+moon test --target all            # 1093/1093 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1086/1086 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1093/1093 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 135/135，全量 1086/1086 通过。
+`core` 包 32/32、`nn` 包 135/135，全量 1093/1093 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1419,7 +1419,56 @@ from_data(Array::make(65536), [65536, 65537])  -> 通过（长度校验用的是
 | 广播 | `add` / `mul` 在 `[65536,1]`×`[1,65536]` 上报同一句；合法的 `[65536,1]`×`[1,2]` 照旧得 `[65536,2]` |
 | 图 | `add_node` 拒绝；手写文档带 `[65536, 65536]` 节点时 `graph_from_json_string` 拒绝；合法图照旧执行 |
 
-## 70. 本期明确不做（不属本切片）
+## 70. 拼接的三个静默
+
+`cat` 是库里唯一沿轴 0 的拼接口，也是唯一一个「只给值、不给语义」的：同族的 `concat` 与
+`stack` 都校验 dtype、都跟踪梯度，只有它三件事一起漏。
+
+**其一，首块为空时偏量塌成 0。** 块偏量按 `chunk * 前序轴 0 之和` 递推，`chunk` 取
+`first.numel() / first.shape[0]`，唯一保护是「`shape[0] == 0` 时除以 1」：
+
+```
+cat([zeros([0, 3]), ones([1, 3]), twos([1, 3])])
+  -> shape=[2, 3]  data=2,2,2,0,0,0     （应为 1,1,1,2,2,2）
+cat([zeros([0, 2]), 7, 8, 9])
+  -> data=9,9,0,0,0,0                   （应为 7,7,8,8,9,9）
+```
+
+形状永远正确，值悄悄错——这是最难在事后发现的一类：长度一致、dtype 一致、`numel` 一致。
+
+**其二，rank-0 输入读越界。** `first.shape[0]` 在空形状数组上取值，`PanicError` 结束进程
+（`0xc0000409`），调用方 `catch` 不到。
+
+**其三，不校验 dtype/device，也不上梯度带。** 结果 dtype 取第一个块，`i32` 拼 `f32` 把 3.7
+截成 3；跨设备输入直接当「已经在那儿」；最重的是它走 `Tensor::from_data` 而不是
+`tracked_output`——`requires_grad` 恒为 false，用 `cat` 拼批次的模型被无声切断：
+
+```
+x = from_data([1,2,3], [3], requires_grad=true)
+cat([x, x]).requires_grad                    -> false
+sum(cat([x, x])).backward()                  -> InvalidArgument: backward() called on a tensor
+                                                that does not require grad
+concat(x, x)                                 -> rg=true，grad=2,2,2
+```
+
+修法：尾部乘积改由形状直接算（与轴 0 大小无关，`[0, 3]` 的尾部乘积是 3 而不是 0）；秩、dtype、
+device 三处前置拒绝；结果经 `tracked_output` 建，反向按前向写数据的同一组偏量切片累加。
+
+| 用例 | 断言 |
+|---|---|
+| 空首块 | 两块与四块两种布局逐元素落位；`[0, 3]` 首块的尾部乘积是 3 |
+| rank-0 | `InvalidArgument: cat needs at least one axis`，不再是 `PanicError` |
+| dtype | `DTypeMismatch: cat requires equal dtypes`（`i32` 块 + `f32` 块） |
+| device | `InvalidArgument: cat requires equal devices`（CPU 块 + WASM 块） |
+| 梯度标记 | `cat([x, x]).requires_grad` 为真 |
+| 梯度值 | `sum(cat([x, x]))` 对 `x` 的梯度是 `2,2,2`（与 `concat` 一致） |
+| 梯度分片 | 两块各带不同权重时，梯度按块切分回填（`10,20` 与 `30,40`） |
+
+`tensor/cat_chunks_sprint69_wbtest.mbt`（4 条）、`tensor/cat_scalar_sprint69_wbtest.mbt`（1 条，独立
+成文件——`PanicError` 会终止整个测试可执行文件，同文件里的其它断言会被一起吃掉）、
+`ops/cat_grad_sprint69_wbtest.mbt`（2 条）。
+
+## 71. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
