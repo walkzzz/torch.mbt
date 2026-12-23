@@ -1,21 +1,21 @@
 {
-  "at": "2026-12-23T09:15:30Z",
-  "task": "S72",
+  "at": "2026-12-23T09:34:04Z",
+  "task": "S73",
   "proposals": [
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-9389: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
+      "action": "记录问题 ISS-issuesjsonl-547: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
       "id": "PROP-001",
-      "at": "2026-12-23T09:15:30Z",
+      "at": "2026-12-23T09:34:04Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-6054: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
+      "action": "记录问题 ISS-issuesjsonl-9980: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
       "id": "PROP-002",
-      "at": "2026-12-23T09:15:30Z",
+      "at": "2026-12-23T09:34:04Z",
       "status": "ok"
     }
   ],
@@ -23,17 +23,17 @@
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-9389: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
+      "action": "记录问题 ISS-issuesjsonl-547: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
       "id": "PROP-001",
-      "at": "2026-12-23T09:15:30Z",
+      "at": "2026-12-23T09:34:04Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-6054: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
+      "action": "记录问题 ISS-issuesjsonl-9980: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
       "id": "PROP-002",
-      "at": "2026-12-23T09:15:30Z",
+      "at": "2026-12-23T09:34:04Z",
       "status": "ok"
     }
   ],

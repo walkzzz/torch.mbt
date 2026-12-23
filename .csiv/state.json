@@ -173,6 +173,23 @@
         "Embedding::load_table 与 best/sweep 快照回写两处绕过 cast_value（S71 遗留 minor/open，本轮未动）"
       ],
       "published": "0.1.221"
+    },
+    {
+      "round": 13,
+      "task_id": "S73",
+      "scope": "裁剪在它唯一该起作用的地方失灵：inf 梯度被 max_norm/(inf+1e-6) 缩放成 NaN，连带毁掉同批里有限的元素",
+      "closed": [
+        "clip_grad_norm：范数为 inf 时缩放因子是 0，inf*0=NaN、有限元素*0=0——既没压进 max_norm 又毁掉好的那部分 → 只在 norm > max_norm && !norm.is_inf() 时缩放",
+        "clip_grad_norm_per_param：同一场景下按 max_norm 记账，返回值声称已裁到 1 → 非有限项不缩放、按实际 inf 记账",
+        "四例见证入库：inf 不缩放且如实返回范数 / per_param 不谎报 / NaN 原样穿过（既有行为刻画）/ 有限照旧裁",
+        "docs/limits.md §3 补边界行、docs/acceptance.md 第 74 节记失败与取舍、docs/architecture.md 测试行补 4 项"
+      ],
+      "deferred": [
+        "四个训练驱动入口 ignore(clip_grad_norm(...)) 丢弃范数：修复后爆炸批次会写 ±inf 权重（minor/open，属行为变更，需单独一轮）",
+        "formal/MTorch/Clip.lean 未覆盖\"非有限不缩放\"的不动点（nit/open）",
+        "S72 遗留：numerics 两处「~」精度口径偏差、numerics/tanh.mbt docstring 字面 \\n、Embedding::load_table 与 best/sweep 快照回写绕过 cast_value（均未动）"
+      ],
+      "published": "0.1.222"
     }
   ],
   "retrospective": {
@@ -181,16 +198,16 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 7,
-      "nit": 1
+      "minor": 8,
+      "nit": 2
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 27,
+      "major": 28,
       "minor": 9,
       "nit": 3
     },
-    "total_all": 49
+    "total_all": 52
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
