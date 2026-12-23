@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1099/1099 × native / wasm / wasm-gc / js
+moon test --target all            # 1101/1101 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1099/1099 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1101/1101 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 135/135，全量 1099/1099 通过。
+`core` 包 32/32、`nn` 包 141/141，全量 1101/1101 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1510,7 +1510,36 @@ argmax(f16[4100 个], 最大在 4099) -> dtype=f16   idx=4100  （f16 超过 204
 `ops/argmax_index_sprint70_wbtest.mbt`（1 条）；`tensor/autograd_sprint39_wbtest.mbt` 的
 `copy()` 断言随之改写（它此前钉住的是旧语义）。
 
-## 72. 本期明确不做（不属本切片）
+## 72. 形状对，值域错：checkpoint 把 f32 的值装进 f16 参数
+
+`load_parameters` 的校验清单一直是「张量个数 → 每个形状 → 格式标签」，写回时却把载荷里的
+`Double` 直接赋给活参数的 `data`。形状只是数字要满足的一个条件，不是全部：一个 `dtype=f16`
+的参数只能装 `f16` 表示得出的值，库里其它每一条写入路径（`from_data` / `from_owned` /
+`set_at` / 优化器步进 / 运行统计）都过 `DType::cast_value`，只有检查点装载不过。
+
+```
+src   = 参数 [0.1, 0.2] 的 f32 模型        -> save_parameters
+dst   = 参数 dtype=f16 的模块              -> load_parameters(dst, payload)
+dst.p.dtype                                -> f16
+dst.p.data                                 -> [0.1, 0.2]          （0.1 在 f16 里是 0.0999755859375）
+save_parameters(dst)                       -> "data":[0.1, 0.2]   （f16 标签下的 f32 值）
+再装进一个 f16 模块                         -> "data":[0.0999755859375, 0.199951171875]
+```
+
+不报错，而且损伤要晚一步才看得见：`f16` 标签下的 `0.1` 存出去、再装回来就被舍入，
+于是「存 → 装 → 再存」不是不动点——同一份检查点每过一轮就变一次。0.1.220 起装载走
+`target.dtype.cast_value`：载荷的 dtype 不必等于参数 dtype（`f32` 训练、`f16` 部署是常规用法，
+对应 PyTorch 的 `copy_` 语义），但落进 `data` 的值一定是参数 dtype 表示得出的那个。
+
+| 用例 | 断言 |
+|---|---|
+| 值落在参数 dtype 的值域内 | f32 的 0.1/0.2 装进 f16 参数后是 0.0999755859375 / 0.199951171875 |
+| 存 → 装 → 再存是不动点 | 装载后的模块再存出的文档，与把它装进另一个同 dtype 模块再存出的文档逐字节相同 |
+
+`nn/checkpoint_dtype_sprint71_wbtest.mbt`（2 条，用文件内自定义的 `F16Holder` 模块提供
+非 `f32` 参数，因为库内置的层都只造 `f32` 参数）。
+
+## 73. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

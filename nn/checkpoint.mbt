@@ -31,6 +31,15 @@ pub fn save_parameters(model : &Module) -> String {
 /// state that already points at them stays valid — that is what makes this
 /// usable for resuming a run rather than only for inference.
 ///
+/// The dtype in the payload does not have to equal the parameter's: a value is
+/// converted into the parameter's dtype on the way in, the way `copy_` does in
+/// PyTorch, so a checkpoint trained in `f32` can be deployed into an `f16`
+/// module. That conversion goes through `DType::cast_value`, because that is what
+/// keeps a tensor's `data` inside the set of numbers its `dtype` can represent.
+/// Writing the payload's `Double` straight in would leave an `f16` parameter
+/// holding an `f32` value; saving that back out and loading it again rounds it,
+/// so the round trip would not be a fixed point.
+///
 /// Returns the number of tensors restored.
 pub fn load_parameters(
   model : &Module,
@@ -86,7 +95,7 @@ pub fn load_parameters(
   for i, target in params {
     let tensor = loaded[i]
     for j in 0..<target.numel() {
-      target.data[j] = tensor.data[j]
+      target.data[j] = target.dtype.cast_value(tensor.data[j])
     }
     restored = restored + 1
   }

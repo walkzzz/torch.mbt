@@ -75,6 +75,8 @@
 
 | 副本与链路 | 四个存储入口按「是否独立缓冲 / 是否接链路」分工，不再有两头最坏的组合：`detach` 共享缓冲、断链；`contiguous` 独立缓冲、断链；`to` 独立缓冲、接链路（同设备也可用）；`copy` 自 0.1.219 起独立缓冲、接链路。此前 `copy` 保留 `requires_grad=true` 却不挂闭包，副本是个「声称要梯度的叶子」——`backward()` 不报错、副本收下梯度、源张量什么也拿不到（`x.copy()` 后 `sum(...).backward()` 使 `x.grad` 保持 `None`）。`no_grad` 下 `copy` / `to` 都不记录；要独立缓冲且断链用 `detach().copy()`，直通估计用 `tracked_output` | `tensor/copy_tape_sprint70_wbtest.mbt`、`ops/copy_grad_sprint70_wbtest.mbt` |
 
+| 检查点的 dtype | `load_parameters` 只要求张量个数与形状一致，dtype 可以不同：值按参数自己的 dtype 落盘（`f32` 训练 → `f16` 部署是常规用法，等同 PyTorch 的 `copy_`）。落进 `data` 的值经 `DType::cast_value` 舍入，所以 `f16` 参数里不会留下 `f32` 才表示得出的数——0.1.220 之前正是这样：形状对、不报错，但「存 → 装 → 再存」每轮都把 0.1 舍成 0.0999755859375，检查点不是不动点 | `nn/checkpoint_dtype_sprint71_wbtest.mbt` |
+
 ## 4. 部署与后端
 
 | 边界 | 行为 | 证据 |
