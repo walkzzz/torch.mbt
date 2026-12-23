@@ -14,5 +14,8 @@ bench-wasm.txt
 bench-native.txt
 bench-wasm.md
 memcheck.txt
+bench-wasm-*.txt
+bench-native-*.txt
+convbench-*.txt
 coverage-summary.txt
 *.log
