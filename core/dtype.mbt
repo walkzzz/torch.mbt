@@ -59,14 +59,25 @@ pub fn DType::cast_value(self : DType, value : Double) -> Double {
 }
 
 ///|
+/// Rounds a value to the mantissa width of a binary format.
+///
+/// `NaN` and the infinities pass through untouched: they have no mantissa to
+/// round, and computing a step for them would go through `log2` of an infinity,
+/// which is an infinity again — `round(inf / inf) * inf` is `NaN`, so a low
+/// precision tensor would turn an overflow into "not a number" while the same
+/// value in `F32` kept it. The exponent range is deliberately *not* clamped here
+/// (see `docs/limits.md`): this function only answers "how many mantissa bits".
 fn round_to_bits(value : Double, mantissa_bits : Int32) -> Double {
-  if value == 0.0 {
+  if value == 0.0 || value != value {
+    return value
+  }
+  let magnitude = value.abs()
+  if magnitude / 2.0 == magnitude {
     return value
   }
   let sign = if value < 0.0 { -1.0 } else { 1.0 }
-  let v = value.abs()
-  let e = @math.floor(@math.log2(v))
+  let e = @math.floor(@math.log2(magnitude))
   let step = @math.pow(2.0, e - mantissa_bits.to_double())
-  let q = @math.round(v / step) * step
+  let q = @math.round(magnitude / step) * step
   sign * q
 }

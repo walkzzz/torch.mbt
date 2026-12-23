@@ -19,6 +19,8 @@ pub fn eye(Int32, dtype? : @core.DType, device? : @core.Device) -> Tensor raise 
 
 pub fn full(Array[Int32], Double, dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Tensor raise @core.TorchError
 
+pub fn json_double(@json.Json) -> Double?
+
 pub fn load_tensor(String) -> Tensor raise @core.TorchError
 
 pub fn ones(Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Tensor raise @core.TorchError

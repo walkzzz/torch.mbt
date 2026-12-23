@@ -93,6 +93,67 @@ fn require_field(
 }
 
 ///|
+/// The `NaN` this build produces, kept in a function so no compiler is tempted to
+/// fold it into a literal at the call site.
+fn not_a_number() -> Double {
+  let zero : Double = 0.0
+  zero / zero
+}
+
+///|
+fn positive_infinity() -> Double {
+  let one : Double = 1.0
+  let zero : Double = 0.0
+  one / zero
+}
+
+///|
+fn negative_infinity() -> Double {
+  let one : Double = 1.0
+  let zero : Double = 0.0
+  -one / zero
+}
+
+///|
+/// Reads a JSON node that stands for a double.
+///
+/// JSON numbers cannot carry `NaN` or the infinities, so `stringify` writes them
+/// as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`. A reader that only
+/// accepts `Number` therefore cannot read back what this writer wrote, which is
+/// what made a diverged tensor — the one case where saving matters most —
+/// unserializable. Those three spellings are the only strings accepted; anything
+/// else returns `None` so the caller can keep its own message.
+pub fn json_double(value : @json.Json) -> Double? {
+  match value {
+    Number(n, ..) => Some(n)
+    String("NaN") => Some(not_a_number())
+    String("Infinity") => Some(positive_infinity())
+    String("-Infinity") => Some(negative_infinity())
+    _ => None
+  }
+}
+
+///|
+/// Compares a recorded checksum with the sum the loaded data produces.
+///
+/// A finite checksum is compared with the usual relative tolerance. A non-finite
+/// one has no tolerance to apply: the sum of a tensor that holds `NaN` is `NaN`,
+/// and the sum of a tensor that holds only one sign of infinity is that infinity.
+/// The match is therefore exact, with `NaN` matching `NaN` because both sides say
+/// the same thing — this tensor has no finite sum. Treating `NaN` as a miss would
+/// refuse every diverged tensor; treating it as an unconditional hit would accept
+/// any document that claims one.
+fn checksum_matches(stored : Double, computed : Double) -> Bool {
+  if stored != stored {
+    computed != computed
+  } else if stored.abs() == positive_infinity() {
+    stored == computed
+  } else {
+    (stored - computed).abs() <= 1.0e-3 * (1.0 + stored.abs())
+  }
+}
+
+///|
 /// Inverse of `serialize`. Verifies the checksum recorded at save time.
 pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
   let parsed = @json.parse(input) catch {
@@ -137,7 +198,7 @@ pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
   }
   let data : Array[Double] = []
   for v in data_json {
-    if v is Number(n, ..) {
+    if json_double(v) is Some(n) {
       data.push(n)
     } else {
       raise @core.IoError("data entries must be numbers")
@@ -149,14 +210,14 @@ pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
     dtype=dtype_from_str(dtype_str),
     device=device_from_str(device_str),
   )
-  let checksum_field = require_field(obj, "checksum")
-  let checksum = if checksum_field is Number(c, ..) {
-    c
-  } else {
-    tensor.sum_all()
+  let computed = tensor.sum_all()
+  let checksum = match json_double(require_field(obj, "checksum")) {
+    Some(c) => c
+    // A checksum field that is not a number at all falls back to the data in
+    // front of it: a document written before the sentinels existed still loads.
+    None => computed
   }
-  let diff = (checksum - tensor.sum_all()).abs()
-  if diff > 1.0e-3 * (1.0 + checksum.abs()) {
+  if !checksum_matches(checksum, computed) {
     raise @core.IoError("checksum mismatch on load: tensor is corrupted")
   }
   tensor

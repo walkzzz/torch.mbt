@@ -1,5 +1,5 @@
 {
-  "task_id": "torch-empty-dim-guards",
+  "task_id": "torch-nonfinite-roundtrip",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "VERIFY->RELEASE (G3/G4/G5 通过)",
@@ -40,6 +40,20 @@
       "deferred": [
         "技能侧：事后复盘.py 不读 status，已关闭的历史问题仍算作「阻断自我迭代」（已记 issues.jsonl，提案 PROP-001 只改 references/经验库.md）"
       ]
+    },
+    {
+      "round": 4,
+      "task_id": "S64",
+      "scope": "非有限值的写读口径：序列化、checksum、dtype 存取、优化器动量",
+      "closed": [
+        "serialize/deserialize 对 NaN/±inf 不对称（data entries must be numbers）",
+        "checksum 对非有限张量被静默重算，等于不校验",
+        "F16/BF16 的 cast_value(±inf) 变 NaN（round_to_bits 的 log2 步长）",
+        "优化器动量缓冲读端只认 Number，跑飞后无法 resume"
+      ],
+      "deferred": [
+        "F16/BF16 指数范围不钳制（已写入 docs/limits.md 并由测试钉住，不改语义）"
+      ]
     }
   ],
   "retrospective": {
@@ -53,11 +67,11 @@
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 10,
+      "major": 14,
       "minor": 7,
-      "nit": 1
+      "nit": 2
     },
-    "total_all": 20
+    "total_all": 25
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",

@@ -168,7 +168,10 @@ fn state_buffers(
     if row is Array(cells) {
       let values : Array[Double] = []
       for cell in cells {
-        if cell is Number(n, ..) {
+        // Moments are written with the tensor encoder, which spells the values a
+        // JSON number cannot carry ("NaN", "Infinity", "-Infinity"). Reading only
+        // `Number` here refused exactly the moments a divergence leaves behind.
+        if @tensor.json_double(cell) is Some(n) {
           values.push(n)
         } else {
           raise @core.IoError(

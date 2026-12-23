@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1034/1034 × native / wasm / wasm-gc / js
+moon test --target all            # 1045/1045 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1034/1034 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6976/8502 = 82.05%；**仅库包 6931/7075 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 1045/1045 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6931/7075 = **97.96%**。
+「测试负责的代码」的成绩：剔除后是 6954/7099 = **97.96%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -925,10 +925,29 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 | 全 dtype 往返 | `f32 / f16 / bf16 / i32 / i64 / bool` 六个逐一双向走过：读回后的 `dtype.to_str()` 与写入端一致，数值一致（样本取 0/1/2，在 f16/bf16 下精确） |
 | wasm 设备 | `to(WASM)` 的张量写盘后读回仍是 `wasm`，再搬回 CPU 又写又读仍是 `cpu`——设备名是格式的一部分，不只是运行时的 |
 | 未知词表 | 手写 `"dtype":"f8"` → `InvalidArgument: unknown dtype 'f8'`；`"device":"tpu"` → `InvalidArgument: unknown device 'tpu'`（错误里带原字符串，便于定位是哪个文件） |
-| 校验和 | 改动 `data` 后 `IoError: checksum mismatch on load: tensor is corrupted`；**缺少 `checksum` 字段被拒绝**（`missing field 'checksum'`），而字段存在但不是数字时退化为重算——守卫的是「被改过」，不是字段类型 |
+| 校验和 | 改动 `data` 后 `IoError: checksum mismatch on load: tensor is corrupted`；**缺少 `checksum` 字段被拒绝**（`missing field 'checksum'`），而字段存在但不是数字时退化为重算（`"NaN"` / `"Infinity"` / `"-Infinity"` 三个哨兵除外，0.1.213 起按 §44.1 严格比较）——守卫的是「被改过」，不是字段类型 |
 
 第四行是实测发现的语义细节：`checksum` 走 `require_field`，所以「没有校验和」并不等于「不校验」，
 而是文件不合规。`tensor/format.mbt` 行覆盖 108/114 → **114/114 满覆盖**。
+
+## 44.1 非有限值的往返：写得出就要读得回
+
+JSON 数字承载不了 `NaN` 与 `±inf`，`stringify` 把它们写成字符串 `"NaN"` / `"Infinity"` /
+`"-Infinity"`。写端一直如此，读端却只认 `Number`——于是**跑飞的张量恰恰存不下来**，报错还是
+关于文档形状的 `data entries must be numbers`（0.1.213 修复，`tensor/nonfinite_roundtrip_wbtest.mbt`，5 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 跑飞的张量往返 | `[NaN, inf, -inf, 2.5]` 的 `serialize`→`deserialize` 后 `describe()` 一致，`data[0]` 仍是 `NaN`、`data[1..2]` 仍是 `±inf` |
+| 三种浮点 dtype | `f16` / `f32` / `bf16` 各存 `[inf, -inf]` 后读回 `dtype.to_str()` 不变、两个值都还是 `±inf`（0.1.213 之前 `f16`/`bf16` 在 `cast_value` 这一步就变成 `NaN`） |
+| `checksum` 的 NaN 不可互换 | 有限张量的文档把 `"checksum":3` 改成 `"NaN"` → `IoError: checksum mismatch on load: tensor is corrupted`；`NaN` 张量的文档把 `"checksum":"NaN"` 改成 `1` → 同样拒绝。判据是「同为 NaN 才算匹配」，不是「NaN 一律放过」 |
+| 未知字符串仍拒 | 手写 `"data":["inf"]` → `IoError: data entries must be numbers`：哨兵只有三个拼写，别的一律不是数 |
+
+`NaN` 之和仍是 `NaN`，所以含 `NaN` 的张量**无法靠 `checksum` 检出篡改**（改掉其中一个有限元素，
+和依然是 `NaN`）。这条边界写在 `docs/limits.md`：要逐元素校验请自己算指纹。
+
+优化器状态走同一套编码：`Adam` 的 `m` / `v`、`SGD` 的 `velocity` 在跑飞后可以
+`state_json` → `load_state_json` 原样恢复（`optim/nonfinite_state_wbtest.mbt`，3 条，含「非数字缓冲仍拒」）。
 
 ## 45. 算子表里「一行失败」不拖垮整张表
 

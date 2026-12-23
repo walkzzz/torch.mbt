@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.213] - 2026-12-23
+
+### Fixed
+
+- **`F16` / `BF16` 把无穷存成 `NaN`**：`DType::cast_value` 的取整步长由
+  `log2(|value|)` 算出，无穷的 `log2` 还是无穷，于是 `round(inf / inf) * inf`
+  得 `NaN`——同一个溢出在 `F32` 里是 `Infinity`，在低精度里变成「不是数」。
+  `round_to_bits` 现在让 `NaN` 与 `±inf` 直接通过（它们没有尾数可舍入），
+  溢出与 `0 * inf` 不再由 dtype 决定。
+- **跑飞的张量存不下来**：`serialize` 一直把 `NaN` / `±inf` 写成字符串
+  `"NaN"` / `"Infinity"` / `"-Infinity"`（JSON 数字无法承载它们），而
+  `deserialize` 只接受 `Number`，于是「写得出、读不回」，报错还是关于文档
+  形状的 `data entries must be numbers`。现在读回接受这三种拼写，失败对象
+  仍是真正的非数字（`"inf"`、`1e999` 之外的字符串）。
+- **`checksum` 对非有限张量被静默跳过**：读端只认 `Number` 的 `checksum`，
+  非有限时改以重算的 `sum_all()` 兜底，等于不校验。现在非有限 `checksum`
+  要求与数据求和完全一致（`NaN` 配 `NaN`，`±inf` 同号），并新增
+  `tensor::json_double` 作为读写两侧唯一的解码口径。
+- **优化器动量读不回**：`Adam` 的 `m` / `v`、`SGD` 的 `velocity`、`RMSprop` 的
+  `square_avg` 都是裸 `Double` 缓冲，写端用同一套编码、读端却只认 `Number`，
+  跑飞后的状态无法 resume。现在与张量数据共用 `@tensor.json_double`。
+
+### Added
+
+- `tensor::json_double`：把 `Number` 与三种非有限哨兵解码为 `Double`，是本库
+  写读两侧唯一的口径，供 `tensor` / `optim` 使用。
+- `core/nonfinite_cast_wbtest.mbt`（3）、`tensor/nonfinite_roundtrip_wbtest.mbt`（5）、
+  `optim/nonfinite_state_wbtest.mbt`（3）：非有限值的 dtype 存取、张量往返、
+  `checksum` 校验与优化器状态往返，共 11 条。
+- `docs/limits.md`：新增 `F16` / `BF16` 指数范围、序列化非有限值、非有限和的
+  完整性检查、优化器动量四条边界。
+
 ## [0.1.212] - 2026-12-23
 
 ### Fixed

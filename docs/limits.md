@@ -21,6 +21,10 @@
 | 索引张量必须是整数 | `gather` / `embedding_gather` 的索引张量存整数：`3.5`、`-0.5`、`NaN` 抛 `InvalidArgument: … is not an integer`；`+inf` 仍报 `IndexOutOfBounds`。不用 `to_int` 的截断兜底：它把 `3.5` 读成第 3 行、把 `NaN` 读成第 0 行，反向再把梯度累加到那一行 | `ops/embed_index_wbtest.mbt` |
 | 排序类接口的 `NaN` | `topk` / `row_topk` 是**比较排序**，不参与 NaN 传播：含 NaN 的行按类索引顺序退化排列，不要用它做 NaN 检测（用 `max` 或 `allclose`）。这条与上面的归约口径不同，是刻意留下的边界 | `ops/topk_edges_sprint13_wbtest.mbt` |
 | 掩码的 dtype | `select` / `masked_fill` 把掩码与数据一起做 `check_compatible`，三者必须同 dtype：`BOOL` 掩码 + `F32` 数据抛 `DTypeMismatch: operands have different dtypes: bool vs f32`。掩码请用 `equal_mask` 产出的 `F32` `0/1` 张量（或 `1.0`/`0.0` 常量张量） | `ops/mask_dtype_wbtest.mbt` |
+| `F16` / `BF16` 的指数范围 | `cast_value` 只按尾数位取整，不钳制指数：`f16(1e-9)` 保留 `1.000444171950221e-9`（真实 f16 下溢应为 `0`）、`bf16(1e39)` 保留约 `1e39`（真实 bf16 上溢应为 `inf`）；`F32` 走真正的 `Float`，所以 `f32(1e-320)` 是 `0`、`f32(1e39)` 是 `Infinity`。`NaN` 与 `±inf` 三种浮点 dtype 都原样保留（0.1.213 之前 `f16(inf)` 会变成 `NaN`：取整步长由 `log2(inf)` 算出，`inf / inf` 是 `NaN`） | `core/nonfinite_cast_wbtest.mbt` |
+| 序列化里的非有限值 | `NaN` / `±inf` 在 JSON 里没有数字拼写，`serialize` 写成字符串 `"NaN"` / `"Infinity"` / `"-Infinity"`，`deserialize` 接受这三种拼写（其它字符串仍报 `data entries must be numbers`）。`checksum` 有限时按相对容差比较，非有限时要求完全相等（`NaN` 配 `NaN`），所以跑飞的权重能存能读 | `tensor/nonfinite_roundtrip_wbtest.mbt` |
+| 非有限和的完整性检查 | `checksum` 是求和，含 `NaN` 的张量其和恒为 `NaN`：这类文档只能校验出「数据里仍有 NaN」，改掉其中一个有限元素查不出来。要逐元素校验请自己算指纹，不要依赖 `checksum` | `tensor/nonfinite_roundtrip_wbtest.mbt` |
+| 优化器动量里的非有限值 | `Adam` 的 `m` / `v`、`SGD` 的 `velocity`、`RMSprop` 的 `square_avg` 与张量数据用同一套编码，跑飞后的状态可以 `state_json` → `load_state_json` 原样恢复（`NaN` 与 `±inf` 都在），继续 resume | `optim/nonfinite_state_wbtest.mbt` |
 
 ## 2. 形状与空输入
 
