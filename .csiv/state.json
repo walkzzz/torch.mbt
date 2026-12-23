@@ -2,7 +2,7 @@
   "task_id": "torch-nonfinite-roundtrip",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (G0-G5 通过；0.1.228 已发布)",
+  "state": "RELEASE (G0-G5 通过；0.1.229 已发布，PC-3 记环境漂移并按 G5 接受)",
   "rounds": [
     {
       "round": 1,
@@ -289,6 +289,23 @@
         "PC-3 第一批在 39% 负载上红两项、第二批全绿：基线缺机器状态前置条件（已记 issues.jsonl）"
       ],
       "published": "0.1.228"
+    },
+    {
+      "round": 20,
+      "task_id": "S80",
+      "scope": "指标读标签：accuracy / top_k_accuracy / confusion_matrix 仍 to_int 直读，截断把 -0.5 算成一次命中",
+      "closed": [
+        "accuracy / top_k_accuracy / confusion_matrix 用 to_int 直读：-0.5 截成第 0 类且 accuracy 返回 1.0（一次不存在的命中）",
+        "1.5 静默成为第 1 类、top_k_accuracy 的 -0.25 同理；confusion_matrix 是真正可达的一处（它只读 logits，前面没有损失）",
+        "三个读者共用私有助手 whole_class（整性先判、Int32 上界防御、范围交给知道类别数的人），ops.class_index 不公开",
+        "epoch_run.mbt::targets_i32 判为保留直读并补注释：三个调用者都先在同一批标签上算过损失"
+      ],
+      "deferred": [
+        "check_errors 看不见以插值开头的错误消息（第一个 \\{ 之前的静态前缀是空串），三条新消息一条都没进名单（project/minor，已记 issues.jsonl）",
+        "PC-3 reference 连跑 7 批未全绿、每批点名不同项；同机 A/B（v0.1.228 worktree，中位 0.997）判为环境漂移，基线未重录，按 G5 接受（并入既有 open 条）",
+        ".csiv 的文本文件在上一轮 ledger 提交后被整份改成 LF，diff 变成全文件翻转（project/minor，已记 issues.jsonl）"
+      ],
+      "published": "0.1.229"
     }
   ],
   "retrospective": {
@@ -297,16 +314,16 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 10,
+      "minor": 11,
       "nit": 1
     },
     "closed_counts": {
       "blocker": 2,
       "major": 30,
-      "minor": 23,
+      "minor": 24,
       "nit": 5
     },
-    "total_all": 71
+    "total_all": 73
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
@@ -346,12 +363,12 @@
     "numerics/tanh.mbt docstring 字面 \\n": "open (nit)"
   },
   "evidence": {
-    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0；round6: sdpa(zeros([0,2,2])×3) 使测试进程 exit 0xc0000409（PanicError）；round7: uniform([2],3.0,1.0) → PanicError(Rand::double: min must be less than max)，进程 exit 0xc0000409；ir/transpose_negative_axis_sprint67_wbtest.mbt 2 条失败（声明 [2,3] 与推断 [3,2] 不符、文档往返 ShapeMismatch）；round8: zeros([65536, 65536]) -> shape=[65536, 65536] numel=0 data=0、zeros([65536, 65537]) -> numel=65536、from_data(Array::make(65536), [65536, 65537]) 通过；core 2 / tensor 3 / ir 2 条新测试失败（ops 首版因包内误用 zeros 裸名编译失败，改 @tensor.zeros 后通过）；round9: cat([zeros([0,3]), ones([1,3]), twos([1,3])]) -> shape=[2,3] data=2,2,2,0,0,0，四块版 -> 9,9,0,0,0,0；cat([scalar, scalar]) -> PanicError / exit 0xc0000409；cat([i32[1,2], f32[3.7,4.2]]) -> dtype=i32 data=1,2,3,4；cat([x,x]).requires_grad=false 且 sum(...).backward() 抛 InvalidArgument（concat 对照 rg=true grad=2,2,2）；新测试 tensor 4 条 + ops 2 条失败，rank-0 用例单独成文件后才拿到其余四条的红 | round12: 旧口径下同一份 HEAD 连跑三轮有两轮红（PC-1.softmax.native 2.98x 跌破下界 3.0；PC-3 七项 1.39–1.86x，重复性 1.35–1.55x）；采样 3 份 vs 基线 5 份时判定系统性偏红；门禁自测中 noiseCapHit 与 systemicRun 两条必须判不可判定；round15: moon test -p walkzzz/torch/train → Total tests: 210, passed: 207, failed: 3（「a zeroed batch lets the momentum carry the weights」/「weight decay still pulls a weight whose gradient was zeroed」/「an Adam step on a zeroed gradient decays the moments and moves the weight」三条红；SkipBatch 对照绿）；round16: moon test -p walkzzz/torch/numerics → Total tests: 16, passed: 14, failed: 2（approx_exp 1.61e-7 > 声明的 1.2e-7、fast_tanh 6.20e-8 > 声明的 5e-8；接缝与 fast_exp 两条绿）; round18: moon test -p walkzzz/torch/train → Total tests: 214, passed: 211, failed: 3（「a snapshot refuses a parameter with the same count but another shape」msg 为空而非 InvalidArgument、「an anchor refuses a transposed model and says so through matches」`matches` 对转置模型答 true、「restoring casts into the target dtype」得 0.10000000149011612 而非 0.0999755859375；第 4 条对照用例第一次自己也红，断言写成 `== 0.1` 字面量，改比源值）; round19: moon test -p walkzzz/torch/ops → Total tests: 221, passed: 217, failed: 4（分数目标 `1.5` 不报错、`-0.5` 返回第 0 类的 1.4076、nll_loss 同两条、NaN 目标不报错；第 5 条对照用例先因手写的 f64 解析值 1.4076059644443801 与 f32 落地值 1.4076060056686401 不符而红，改成两条路径相互比较 + 1e-6 容差）",
-    "green": "round12: 新口径三轮完整门禁（每轮 5 wasm + 5 native + memcheck）reference rc=0/0/0；ci 档 rc=0/0/0；self-test 14/14；cmd/bench 单测 9/9；四目标 1103/1103 debug+release；check --deny-warn x4 rc=0；coverage 7066/8597=82.19%（lib 7013/7156=98.00%）；errors/limits/formal/quickstart/release_ready/scope 全 rc=0；memcheck OS peak 13.18 MiB；round15: 修后同命令 210/210；反向对照 fill_zero_grads 改回 p.zero_grad() → passed 207 / failed 3（同三条）；round16: 改 docstring + 断言改成实测上限（1.7e-7 / 6.5e-8 / 1e-11）→ 17/17 绿（numerics 包）; round18: 实现改完后同命令 214/214；sweep_guard_sprint46 的旧消息句改成形状口径；全量 moon test --target all 1131/1131 × 4 目标 debug+release; round19: 共用 `class_index` 后同命令 221/221；全量 moon test --target all 1136/1136 × 4 目标 debug+release",
+    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0；round6: sdpa(zeros([0,2,2])×3) 使测试进程 exit 0xc0000409（PanicError）；round7: uniform([2],3.0,1.0) → PanicError(Rand::double: min must be less than max)，进程 exit 0xc0000409；ir/transpose_negative_axis_sprint67_wbtest.mbt 2 条失败（声明 [2,3] 与推断 [3,2] 不符、文档往返 ShapeMismatch）；round8: zeros([65536, 65536]) -> shape=[65536, 65536] numel=0 data=0、zeros([65536, 65537]) -> numel=65536、from_data(Array::make(65536), [65536, 65537]) 通过；core 2 / tensor 3 / ir 2 条新测试失败（ops 首版因包内误用 zeros 裸名编译失败，改 @tensor.zeros 后通过）；round9: cat([zeros([0,3]), ones([1,3]), twos([1,3])]) -> shape=[2,3] data=2,2,2,0,0,0，四块版 -> 9,9,0,0,0,0；cat([scalar, scalar]) -> PanicError / exit 0xc0000409；cat([i32[1,2], f32[3.7,4.2]]) -> dtype=i32 data=1,2,3,4；cat([x,x]).requires_grad=false 且 sum(...).backward() 抛 InvalidArgument（concat 对照 rg=true grad=2,2,2）；新测试 tensor 4 条 + ops 2 条失败，rank-0 用例单独成文件后才拿到其余四条的红 | round12: 旧口径下同一份 HEAD 连跑三轮有两轮红（PC-1.softmax.native 2.98x 跌破下界 3.0；PC-3 七项 1.39–1.86x，重复性 1.35–1.55x）；采样 3 份 vs 基线 5 份时判定系统性偏红；门禁自测中 noiseCapHit 与 systemicRun 两条必须判不可判定；round15: moon test -p walkzzz/torch/train → Total tests: 210, passed: 207, failed: 3（「a zeroed batch lets the momentum carry the weights」/「weight decay still pulls a weight whose gradient was zeroed」/「an Adam step on a zeroed gradient decays the moments and moves the weight」三条红；SkipBatch 对照绿）；round16: moon test -p walkzzz/torch/numerics → Total tests: 16, passed: 14, failed: 2（approx_exp 1.61e-7 > 声明的 1.2e-7、fast_tanh 6.20e-8 > 声明的 5e-8；接缝与 fast_exp 两条绿）; round18: moon test -p walkzzz/torch/train → Total tests: 214, passed: 211, failed: 3（「a snapshot refuses a parameter with the same count but another shape」msg 为空而非 InvalidArgument、「an anchor refuses a transposed model and says so through matches」`matches` 对转置模型答 true、「restoring casts into the target dtype」得 0.10000000149011612 而非 0.0999755859375；第 4 条对照用例第一次自己也红，断言写成 `== 0.1` 字面量，改比源值）; round19: moon test -p walkzzz/torch/ops → Total tests: 221, passed: 217, failed: 4（分数目标 `1.5` 不报错、`-0.5` 返回第 0 类的 1.4076、nll_loss 同两条、NaN 目标不报错；第 5 条对照用例先因手写的 f64 解析值 1.4076059644443801 与 f32 落地值 1.4076060056686401 不符而红，改成两条路径相互比较 + 1e-6 容差）; round20: moon test -p walkzzz/torch/train → Total tests: 219, passed: 215, failed: 4（accuracy 对 -0.5 与 1.5 各返回 \"\" 而非 InvalidArgument、top_k_accuracy 对 -0.25 不报错、confusion_matrix 对 -0.5 不报错；第 5 条对照用例绿）",
+    "green": "round12: 新口径三轮完整门禁（每轮 5 wasm + 5 native + memcheck）reference rc=0/0/0；ci 档 rc=0/0/0；self-test 14/14；cmd/bench 单测 9/9；四目标 1103/1103 debug+release；check --deny-warn x4 rc=0；coverage 7066/8597=82.19%（lib 7013/7156=98.00%）；errors/limits/formal/quickstart/release_ready/scope 全 rc=0；memcheck OS peak 13.18 MiB；round15: 修后同命令 210/210；反向对照 fill_zero_grads 改回 p.zero_grad() → passed 207 / failed 3（同三条）；round16: 改 docstring + 断言改成实测上限（1.7e-7 / 6.5e-8 / 1e-11）→ 17/17 绿（numerics 包）; round18: 实现改完后同命令 214/214；sweep_guard_sprint46 的旧消息句改成形状口径；全量 moon test --target all 1131/1131 × 4 目标 debug+release; round19: 共用 `class_index` 后同命令 221/221；全量 moon test --target all 1136/1136 × 4 目标 debug+release; round20: 三个读者改走 whole_class 后同命令 219/219；全量 moon test --target all 1141/1141 × 4 目标 debug+release",
     "probe": "round7 用逐例隔离探针（python 每个用例写一个单 test 文件 → moon test --target native <pkg> → 删除）：uniform 三种非法区间均以 0xc0000409 退出；IR 图上 Transpose(d0=-1) 声明 [2,3] 后执行抛 InvalidArgument；at/set_at/flat_index 越界与 narrow 越界都是可 catch 的 TorchError，narrow(-1)/softmax(-2)/stack(-1)/sum_dim 在零维轴上都正常，排除；round8 逐例隔离探针排除了 14 个候选：at/set_at/flat_index/narrow/gather 越界都是可 catch 的 TorchError，reshape 长度不符、softmax([2,0])、epoch_batches(batch_size<=0)、pad 负值、Linear(3,0)/BatchNorm2d(0)/Linear(0,4) 都可控（其中三个空缓冲区用例的 panic 是探针自己读 data[0] 越界，非库缺陷）；round9 探针（一例一进程）先排除了一批候选：concat/stack/cat 的空数组、permute 重复维、narrow 负长度、pad 奇偶与负值、conv2d/pool 的 stride/kernel 0 与窗口大于输入、topk k 越界、scatter/gather rank-0 都已有守卫并给出可 catch 的 TorchError；命中点在 cat 的值/秩/dtype/梯度四处",
-    "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0；round15: check ×4 --deny-warn errors=0；moon test --target all debug+release 各 1118/1118（wasm/wasm-gc/js/native）；文档自测七连 rc=0（release_ready 读到 0.1.224）；round16: check ×4 --deny-warn errors=0；moon test --target all debug+release 各 1122/1122；文档自测七连 rc=0（release_ready 读到 0.1.225）; round18: check ×4 --deny-warn errors=0；moon test --target all 1131/1131 ×4 debug+release；覆盖 7121/8664 = 82.19%（库 7068/7223 = 97.85%）；errors/limits/formal/quickstart/release_ready/scope 七连 rc=0（release_ready 读到 0.1.227）; round19: check ×4 --deny-warn errors=0；1136/1136 ×4 debug+release；覆盖 7126/8669 = 82.2%（库 7073/7228 = 97.86%）；errors 门首次 rc=1（补 docs/errors.md 一行后 26 条 ok）；limits/formal/quickstart/release_ready/scope 与两个 self-test 全 rc=0（release_ready 读到 0.1.228）",
-    "coverage": "round19: 7126/8669 = 82.2%，库 7073/7228 = 97.86%，check_coverage rc=0",
-    "perf": "round19: 第一批 reference rc=1（PC-3 wasm/conv2d 1.45× 且本项重复性 3.81× 超 2× 补偿上限、wasm/IR execute 1.41× > 1.36×，判「本轮不可判定」）；降负载重跑第二批 rc=0：PC-1 add 4.39/4.29、matmul 7.21/7.90、softmax 4.32/4.09；PC-2 15 项最差 randn 2.59×；PC-3 62 项全绿；PC-4 12.82 MiB（图构建 7.64 MiB）；PC-5 31+31"
+    "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0；round15: check ×4 --deny-warn errors=0；moon test --target all debug+release 各 1118/1118（wasm/wasm-gc/js/native）；文档自测七连 rc=0（release_ready 读到 0.1.224）；round16: check ×4 --deny-warn errors=0；moon test --target all debug+release 各 1122/1122；文档自测七连 rc=0（release_ready 读到 0.1.225）; round18: check ×4 --deny-warn errors=0；moon test --target all 1131/1131 ×4 debug+release；覆盖 7121/8664 = 82.19%（库 7068/7223 = 97.85%）；errors/limits/formal/quickstart/release_ready/scope 七连 rc=0（release_ready 读到 0.1.227）; round19: check ×4 --deny-warn errors=0；1136/1136 ×4 debug+release；覆盖 7126/8669 = 82.2%（库 7073/7228 = 97.86%）；errors 门首次 rc=1（补 docs/errors.md 一行后 26 条 ok）；limits/formal/quickstart/release_ready/scope 与两个 self-test 全 rc=0（release_ready 读到 0.1.228）; round20: check ×4 --deny-warn errors=0；1141/1141 ×4 debug+release；覆盖 7130/8674 = 82.2%（库 7077/7233 = 97.84%）；errors/limits/formal/quickstart/release_ready/scope 七连 rc=0（release_ready 读到 0.1.229）；check_errors rc=0 但未检出三条新消息（锚点为空串，已记台账）",
+    "coverage": "round20: 7130/8674 = 82.2%，库 7077/7233 = 97.84%，check_coverage rc=0",
+    "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31"
   },
-  "window_note": "第 19 轮（S79）把「截断后再判断」这一类错误又收了一处：损失函数的类别下标。同一轮还第一次让 errors 门红了一次（新增 raise 字面量必须登记），并第一次遇到 PC-3 两批结论相反（39% 负载 vs 降负载后全绿）。"
+  "window_note": "第 20 轮（S80）把上一轮写在「边界」里的三处 train 侧标签读取收掉了（其中 targets_i32 判定为不必修并写明理由），并第一次遇到 reference 档连跑 7 批全红：靠 v0.1.228 worktree 的同机 A/B 判定为环境漂移，基线刻意未重录。"
 }
