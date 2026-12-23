@@ -1,0 +1,101 @@
+{
+  "schema": "perf-baseline@1",
+  "generated": "2026-12-23T02:39:26.774Z",
+  "sampling": "min-of-3",
+  "samples": 3,
+  "env": {
+    "os": "Windows 11 x86_64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12600KF",
+    "cores": 16,
+    "moon": "0.1.20261126",
+    "node": "v22.23.2",
+    "note": "同一台机器、同一 build target 才可比；跨机请只比 PC-1/PC-2"
+  },
+  "regression_max_ratio": 1.35,
+  "cross_backend_max_ratio": 5,
+  "cross_backend_min_native_ms": 0.5,
+  "memory_max_mib": 24,
+  "scaling": {
+    "add": [
+      2.8,
+      6.5
+    ],
+    "matmul": [
+      4,
+      12.5
+    ],
+    "softmax": [
+      3,
+      7.5
+    ]
+  },
+  "reference": {
+    "wasm": {
+      "elementwise add [256, 1024]": 1.36,
+      "matmul 128x784 @ 784x128": 5.25,
+      "Linear 32x784 -> 128 (fwd)": 2.81,
+      "MLP 784-128-10 train step (bs=32)": 7.95,
+      "MLP 784-128-10 epoch, batch 64": 12.52,
+      "MLP 784-128-10 epoch, batch 64 in 4 slices": 21.35,
+      "conv2d 3x32x32 -> 8x32x32 k3": 0.806,
+      "max_pool2d 8x32x32 k2": 0.0718,
+      "BatchNorm2d running stats 4x8x16x16": 0.0444,
+      "BatchNorm2d train (norm + running stats)": 0.2093,
+      "softmax [256, 1024] dim=1": 4.81,
+      "log_softmax [256, 1024] dim=1": 4.63,
+      "randn [256, 1024] (setup cost)": 14.7,
+      "exp [256, 1024]": 3.85,
+      "log [256, 1024]": 3.82,
+      "tanh [256, 1024]": 6.69,
+      "pow^2 [256, 1024]": 1.55,
+      "pow^1.5 [256, 1024]": 10.43,
+      "IR execute 6 nodes (bs=32)": 0.1656,
+      "infer_shapes + verify (20 nodes)": 0.0084,
+      "plan, DP (20 nodes, 2 backends)": 0.0089,
+      "compile = shapes + verify + plan": 0.0202,
+      "prune, dead-node elimination (20 -> 1)": 0.0018,
+      "plan on the pruned graph": 0.0014,
+      "ir execute (20 nodes)": 0.0208,
+      "ir execute_with_plan (segments=20)": 0.0485,
+      "ir execute_with_plan (segments=1)": 0.0232,
+      "mlp graph: verify (5 inputs, 3 nodes)": 0.0019,
+      "mlp graph: retarget to batch 64": 0.0028,
+      "mlp graph: execute (batch 16)": 0.032,
+      "nn forward (same shapes)": 0.0409
+    },
+    "native": {
+      "elementwise add [256, 1024]": 1.02,
+      "matmul 128x784 @ 784x128": 4.02,
+      "Linear 32x784 -> 128 (fwd)": 2.2,
+      "MLP 784-128-10 train step (bs=32)": 6.4,
+      "MLP 784-128-10 epoch, batch 64": 10.93,
+      "MLP 784-128-10 epoch, batch 64 in 4 slices": 17.39,
+      "conv2d 3x32x32 -> 8x32x32 k3": 0.5226,
+      "max_pool2d 8x32x32 k2": 0.0209,
+      "BatchNorm2d running stats 4x8x16x16": 0.0091,
+      "BatchNorm2d train (norm + running stats)": 0.0474,
+      "softmax [256, 1024] dim=1": 2.68,
+      "log_softmax [256, 1024] dim=1": 2.73,
+      "randn [256, 1024] (setup cost)": 5.48,
+      "exp [256, 1024]": 2.97,
+      "log [256, 1024]": 2.67,
+      "tanh [256, 1024]": 5.54,
+      "pow^2 [256, 1024]": 1.02,
+      "pow^1.5 [256, 1024]": 16.23,
+      "IR execute 6 nodes (bs=32)": 0.1171,
+      "infer_shapes + verify (20 nodes)": 0.0026,
+      "plan, DP (20 nodes, 2 backends)": 0.0031,
+      "compile = shapes + verify + plan": 0.0057,
+      "prune, dead-node elimination (20 -> 1)": 0.0006,
+      "plan on the pruned graph": 0.0006,
+      "ir execute (20 nodes)": 0.012,
+      "ir execute_with_plan (segments=20)": 0.0238,
+      "ir execute_with_plan (segments=1)": 0.0122,
+      "mlp graph: verify (5 inputs, 3 nodes)": 0.0005,
+      "mlp graph: retarget to batch 64": 0.0008,
+      "mlp graph: execute (batch 16)": 0.0155,
+      "nn forward (same shapes)": 0.0238
+    }
+  },
+  "memory_observed_mib": 13.13
+}

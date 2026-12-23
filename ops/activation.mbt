@@ -85,6 +85,21 @@ pub fn softmax(
   let dim_size = t.shape[d]
   let st = t.strides
   let inner = st[d]
+  // A zero-width axis has no slice to normalise, and `numel / (dim_size *
+  // inner)` would divide by zero there -- an integer trap, not a `TorchError`,
+  // so it kills the process instead of raising. The guard comes before the
+  // division and follows the elementwise contract: empty in, empty out, same
+  // shape and dtype, with a zero-length gradient on the way back.
+  if dim_size == 0 {
+    return @tensor.tracked_output(
+      Array::make(t.numel(), 0.0),
+      t.shape,
+      t.dtype,
+      t.device,
+      [t],
+      fn(g) { @tensor.acc_grad(t, Array::make(g.length(), 0.0)) },
+    )
+  }
   let outer = t.numel() / (dim_size * inner)
   let tdata = t.data
   let data = Array::make(t.numel(), 0.0)
@@ -167,6 +182,18 @@ pub fn log_softmax(
   let d = resolve_dim(dim, t.rank())
   let dim_size = t.shape[d]
   let inner = t.strides[d]
+  // Same zero-width guard as `softmax`, for the same reason: the division below
+  // would trap before any error could be raised.
+  if dim_size == 0 {
+    return @tensor.tracked_output(
+      Array::make(t.numel(), 0.0),
+      t.shape,
+      t.dtype,
+      t.device,
+      [t],
+      fn(g) { @tensor.acc_grad(t, Array::make(g.length(), 0.0)) },
+    )
+  }
   let outer = t.numel() / (dim_size * inner)
   let tdata = t.data
   let data = Array::make(t.numel(), 0.0)

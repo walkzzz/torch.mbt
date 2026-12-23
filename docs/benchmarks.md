@@ -47,6 +47,11 @@ moon run --target native --release cmd/bench  # native CPU 口径
 Windows x86_64，单线程；每个目标各取 3–5 次独立进程运行的最小值。实测同一构建的两次
 运行可差 30% 以上，因此本表只用于判断量级，回归对比一律在同一会话内做 A/B。
 
+本表不是门禁基线：参与门禁的数值在 `docs/perf-baseline.json`（单次采集、由
+`node scripts/check_perf_commit.mjs --record` 生成，禁止手抄），承诺条款与门槛见
+[docs/perf-commitment.md](perf-commitment.md)。两张表的采集口径不同（本表取多次最小值），
+数值不必相等，也不要互相引用做回归判断。
+
 | 项 | wasm（默认目标） | native | native/wasm |
 | --- | --- | --- | --- |
 | elementwise add `[256, 1024]` | 1.89 | 1.37 | 0.72 |

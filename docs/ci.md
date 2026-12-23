@@ -14,7 +14,7 @@ quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布
                             声明范围 / 形式化证明 / 快速开始防漂移 / 边界页 / 错误速查
    ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
    ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
-   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 82.19% / 97.95%）
+   ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（当前 81.67% / 97.81%）
    └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
 ```
 
@@ -51,8 +51,13 @@ macOS 只在 PR 与手动触发时进入矩阵。原因是 macOS runner 是这�
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 低于门槛或解析不到 `Total:` |
 | 基准 | `scripts/check_bench.mjs bench-*.txt` | 出现 `failed` 条目、度量数 < 15、缺关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute） |
 | 内存 | `moon run --target native cmd/memcheck` | 进程非 0 退出 |
+| 性能承诺 | `node scripts/check_perf_commit.mjs --profile=ci --wasm=bench-wasm.txt --native=bench-native.txt --mem=memcheck.txt` | 复杂度增长比出带（PC-1）/ wasm 相对 native 劣化 > 4×（PC-2）/ 内存峰值 > 24 MiB（PC-4）/ 关键项缺失或 `failed`（PC-5）。条款见 `docs/perf-commitment.md` |
 
-基准不断言耗时阈值：GitHub runner 抖动可达数倍，耗时只写进 step summary 与 artifact 供人对比。
+基准不断言**绝对耗时**阈值：GitHub runner 抖动可达数倍，绝对毫秒只写进 step summary 与
+artifact 供人对比。可断言的是与机器无关的三类：复杂度增长比（PC-1）、跨后端比（PC-2）、
+内存上限（PC-4），它们由 `check_perf_commit.mjs --profile=ci` 执行；PC-3 的回归预算
+（≤ 基线 1.35×）只在参考机档 `--profile=reference` 生效，换机不与基线比。新增基准项时
+必须同时更新 `docs/perf-baseline.json`（用 `--record`，禁止手抄数字），否则 PC-3 报缺测。
 
 ## 3. 本地等价命令
 
@@ -67,10 +72,21 @@ moon test --enable-coverage --target native
 moon coverage report -f summary | tee coverage-summary.txt
 node scripts/check_coverage.mjs coverage-summary.txt --min=60 --min-lib=80
 
-moon run --release cmd/bench > bench-wasm.txt 2>&1
-moon run --target native --release cmd/bench > bench-native.txt 2>&1
-node scripts/check_bench.mjs bench-wasm.txt
-moon run --target native cmd/memcheck
+for i in 1 2 3; do
+  moon run --release cmd/bench > bench-wasm-$i.txt 2>&1
+  moon run --target native --release cmd/bench > bench-native-$i.txt 2>&1
+done
+node scripts/check_bench.mjs bench-wasm-1.txt
+moon run --target native cmd/memcheck | tee memcheck.txt
+node scripts/check_perf_commit.mjs --self-test
+node scripts/check_perf_commit.mjs \
+  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt \
+  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt \
+  --mem=memcheck.txt   # 参考机档，含 PC-3
+node scripts/check_perf_commit.mjs --profile=ci \
+  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt \
+  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt \
+  --mem=memcheck.txt
 ```
 
 ### 覆盖率报告报 `conflicting trace metadata`
@@ -113,7 +129,13 @@ git tag v0.1.2 && git push origin main --tags
 | `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验版本，`--self-test` 自检解析器 |
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
+| `scripts/check_errors.mjs` | 错误速查双向绑定（`errors-gate@2`）：文档消息须仍在源码（正向），diff 新增的 `raise` 消息须进文档（反向） |
 | `scripts/bump_version.mjs` | 版本号对齐 `moon.mod` 与 README 安装命令 |
+
+`check_errors.mjs` 的反向半程需要一个可比的基线，`quality` 作业因此 `fetch-depth: 0`（浅克隆没有
+`origin/main`）。基线依次尝试 `--since`、`ERRORS_GATE_BASE`、`origin/$GITHUB_BASE_REF`、`origin/main`、
+`main`、`HEAD`，全部缺失时脚本**报错退出**而不是跳过反向校验；本地只想跑正向时显式加 `--no-reverse`。
+它只比对新增行里的消息，不追存量文案——`docs/errors.md` 是最常见错误的精选表。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。

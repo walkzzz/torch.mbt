@@ -4,6 +4,11 @@
 逐字找到，`scripts/check_errors.mjs` 在 CI 里核对这件事：**文档里的消息不再存在于源码时，
 构建失败**——否则读者按报错搜索会搜到一条早已改写的提示。
 
+反方向同样被核：**本次改动新增的 `raise` 消息必须出现在本表里**（`errors-gate@2` 用
+`git diff` 只看新增行）。本表是「最常见」的精选，不是全量清单，所以门禁不追历史文案；
+新增一条面向使用者的拒绝时，顺手在上表加一行，CI 才放行。带 `\{...}` 插值的消息按静态
+前缀匹配，前缀短于 12 字符不参与判定。
+
 消息在错误值里的完整形式是 `InvalidArgument: <消息>` 或 `ShapeMismatch: <消息>`，
 `e.to_str()` 输出带前缀；`catch` 里用 `e.to_str().contains(...)` 做分支时不要带前缀匹配。
 
@@ -15,6 +20,11 @@
 | `max_pool2d kernel and stride must be >= 1` | 池化窗口或步长为 0 / 负数 | 窗口与步长都取正整数；要「不缩小」时用窗口 1 | `ir/shape_infer.mbt` |
 | `permute dims must be unique` | 置换参数里有重复维度 | 写成一个排列，例如 `[1, 0, 2]` | `ir/shape_infer.mbt` |
 | `cross_entropy expects [N, C] logits` | 交叉熵收到非 2 秩 logits | 先 `reshape([N, C])`，不要传 `[N, C, 1]` | `ops/loss.mbt` |
+| `cross_entropy needs at least one sample` | 空批次（`N = 0`）上没有可平均的损失 | 空验证集不要算损失；要占位就返回 0 并跳过 `backward` | `ops/loss.mbt` |
+| `cross_entropy needs at least one class` | `C = 0`：既没有 softmax 可取，也没有 `data[0]` 可读 | 检查 collate 后的类别轴；`[N, 0]` 通常意味着标签被一次过滤掉了 | `ops/loss.mbt` |
+| `nll_loss needs at least one sample` | 空批次上算 NLL | 同 `cross_entropy`：跳过这一步，不要在空集上取平均 | `ops/loss.mbt` |
+| `nll_loss needs at least one class` | `C = 0` 的 log-probabilities | 同 `cross_entropy`：先确认类别轴非空 | `ops/loss.mbt` |
+| `nll_loss expects one target per sample` | `target` 长度与 `N` 不一致（短 target 以前会越界读） | 校验 `target.numel() == logits.shape[0]`；`[N]` 标签不要带多余轴 | `ops/loss.mbt` |
 | `batch_norm expects a 4-D tensor` | `BatchNorm2d` 收到非 4 秩输入 | 一维特征用 `BatchNorm1d`，它内部补轴 | `ops/norm.mbt` |
 | `layer_norm expects at least a rank-1 tensor` | `LayerNorm` 收到 rank-0 输入 | 至少给一维；标量没有「末维」可归一 | `ops/norm.mbt` |
 | `topk needs at least one axis` | rank-0 张量上调用 `topk` | `topk` 只在末轴取值，rank-0 没有末轴 | `ops/topk.mbt` |

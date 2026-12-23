@@ -74,14 +74,49 @@ export function parseMoonMod(text) {
 
 const MEDIA = /\.(png|jpe?g|gif|webp|bmp|tiff?|mp4|mov|pdf|zip|7z|tar|gz)$/i;
 
-async function walk(dir, acc = []) {
+// 本地缓存目录（编辑器附件、会话产物等）常被 .gitignore / .git/info/exclude 排除，
+// 永远不会进仓库；把它们算作「仓库含二进制素材」是假红（真实案例：.openseek/ 下的
+// 附件缓存把一个 zip 报成违规）。这里用 git 自己的忽略规则判定，git 不可用时退回原行为。
+const ignoredDirs = async (dirs) => {
+  if (dirs.length === 0) return new Set();
+  try {
+    const { execFileSync } = await import('node:child_process');
+    const out = execFileSync('git', ['check-ignore', '--stdin'], {
+      cwd: ROOT,
+      input: dirs.join('\n'),
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    return new Set(out.split('\n').map((s) => s.trim()).filter(Boolean));
+  } catch (e) {
+    // git check-ignore 在「没有任何路径被忽略」时以 1 退出，属正常情况。
+    if (e?.stdout) return new Set(String(e.stdout).split('\n').map((s) => s.trim()).filter(Boolean));
+    return new Set();
+  }
+};
+
+const PRUNE = new Set(['.git', '_build', '.mooncakes', 'node_modules']);
+
+async function listDirs(dir, acc = []) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.name === '.git' || entry.name === '_build' || entry.name === '.mooncakes' || entry.name === 'node_modules') {
-      continue;
-    }
+    if (!entry.isDirectory() || PRUNE.has(entry.name)) continue;
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) await walk(full, acc);
-    else acc.push(full);
+    acc.push(full);
+    await listDirs(full, acc);
+  }
+  return acc;
+}
+
+async function walk(dir, acc = [], ignored = new Set()) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (PRUNE.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (ignored.has(path.relative(ROOT, full).split(path.sep).join('/'))) continue;
+      await walk(full, acc, ignored);
+    } else {
+      acc.push(full);
+    }
   }
   return acc;
 }
@@ -185,7 +220,7 @@ async function main() {
       }
     }
   }
-  const DOCS = ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md', 'docs/roadmap.md', 'docs/formal.md'];
+  const DOCS = ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md', 'docs/roadmap.md', 'docs/formal.md', 'docs/perf-commitment.md'];
   for (const rel of DOCS) {
     if (!(await exists(rel))) problems.push(`文档 ${rel} 缺失`);
   }
@@ -204,13 +239,17 @@ async function main() {
   facts.docVersions = docVersions;
 
   // 仓库卫生：源码树里不允许带二进制素材（这类文件曾被误打进发布包）。
+  // 先排除 git 忽略的本地缓存目录，再判定——只看会进仓库的东西。
+  const dirRels = (await listDirs(ROOT)).map((d) => path.relative(ROOT, d).split(path.sep).join('/'));
+  const ignored = await ignoredDirs(dirRels);
   const stray = [];
-  for (const file of await walk(ROOT)) {
+  for (const file of await walk(ROOT, [], ignored)) {
     const rel = path.relative(ROOT, file).split(path.sep).join('/');
     if (MEDIA.test(rel)) stray.push(rel);
   }
   if (stray.length > 0) problems.push(`仓库含二进制素材：${stray.join(', ')}`);
   facts.strayMedia = stray.length;
+  facts.ignoredDirs = ignored.size;
 
   if (tag) {
     const r = await checkTag(tag);

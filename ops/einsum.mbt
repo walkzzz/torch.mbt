@@ -194,8 +194,11 @@ pub fn einsum(
       sizes.push((label, size))
     }
   }
+  // `-1` is the "no such label" answer, not `0`: a label whose size really is
+  // zero is present, and treating the two the same made a zero-sized operand
+  // look like a typo in the spec.
   let size_of = fn(label : Char) -> Int32 {
-    let mut found = 0
+    let mut found = -1
     for pair in sizes {
       if pair.0 == label {
         found = pair.1
@@ -203,8 +206,9 @@ pub fn einsum(
     }
     found
   }
+  let has_label = fn(label : Char) -> Bool { size_of(label) >= 0 }
   for label in out_labels {
-    if size_of(label) == 0 {
+    if !has_label(label) {
       raise @core.InvalidArgument(
         "einsum output label '\{einsum_char_str(label)}' is not in any operand",
       )

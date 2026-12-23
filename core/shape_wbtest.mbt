@@ -40,6 +40,27 @@ test "broadcast aligns trailing dimensions and widens ones" {
 }
 
 ///|
+/// A zero dimension is not a missing one. Broadcasting follows the rule that
+/// `1` defers to the other side -- and `0` is a side, so `0` against `1` is
+/// `0`, not `1`. Reading it as a maximum silently *expands* an empty tensor
+/// into a non-empty one, and every index computed against the empty operand is
+/// then out of bounds. NumPy and PyTorch both keep the zero.
+test "broadcast keeps a zero dimension instead of widening it to one" {
+  assert_true(broadcast_shape([2, 0], [1]) == [2, 0])
+  assert_true(broadcast_shape([1], [2, 0]) == [2, 0])
+  assert_true(broadcast_shape([0, 3], [3]) == [0, 3])
+  assert_true(broadcast_shape([2, 0], [2, 1]) == [2, 0])
+  assert_true(broadcast_shape([0, 0], [1, 1]) == [0, 0])
+  // Zero against a genuine mismatch is still a mismatch, not a silent zero.
+  let mut rejected = false
+  ignore(broadcast_shape([0, 3], [4, 3])) catch {
+    ShapeMismatch(_) => rejected = true
+    _ => ()
+  }
+  assert_true(rejected)
+}
+
+///|
 test "broadcast reports the pair it could not reconcile" {
   let mut message = ""
   let mut kind_is_shape = false

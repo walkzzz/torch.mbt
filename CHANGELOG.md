@@ -67,6 +67,80 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - Coverage: `ops/attention.mbt` 24/26 -> **26/26**. Warehouse coverage 6815/8302 =
   82.09% -> **6817/8302 = 82.11%**, library-only 6770/6920 = 97.83% ->
   **6772/6920 = 97.86%**, tests 984 -> **987**.
+## [Unreleased]
+
+### Added
+
+- `docs/perf-commitment.md` + `scripts/check_perf_commit.mjs` + `docs/perf-baseline.json`:
+  the performance commitments are now executable gates rather than prose. PC-1 bounds
+  the scaling of add (4x elements), matmul (8x FLOPs) and softmax (4x elements); PC-2
+  bounds wasm-vs-native degradation to 5x on metrics above 0.5 ms; PC-3 enforces a
+  1.35x regression budget against the recorded baseline on the reference machine; PC-4
+  caps the OS peak working set at 24 MiB; PC-5 refuses incomplete benchmark output.
+  The first four are machine-independent and run in CI, the fifth (`--profile=ci`) skips
+  PC-3 because public runners are not the reference machine.
+- `cmd/bench`: a `scaling` section printing the big/small ratio for add, matmul and
+  softmax, with the ratio — not the absolute milliseconds — declared as the commitment.
+
+### Fixed
+
+- `ops/activation.mbt`: `softmax` and `log_softmax` divided by `numel / (dim_size * inner)`
+  before looking at the size, so a zero-width axis divided by zero. That is an integer
+  trap, not a `TorchError`: the process died with `0xc0000094` and no `try` around the
+  call could catch it. Reachable from a direct `ops` call, from `nn.SoftmaxLayer` and from
+  an IR `Softmax` node (`ir/exec.mbt`). Both kernels now return an empty tensor of the
+  same shape and dtype -- the elementwise contract, and the same zero-dimension guard
+  `topk` and `take_rows` already carry -- with a zero-length gradient on the way back.
+- `ops/loss.mbt`: `cross_entropy` and `nll_loss` returned a `NaN` scalar for an empty
+  batch (`loss / 0.0`), which then spread through every parameter on the next backward
+  pass without raising. Both now refuse the empty set with `needs at least one sample`
+  or `needs at least one class`, matching `bce_loss`'s existing
+  `needs at least one element`. `nll_loss` also indexed `target.data[i]` for `i < N`
+  without checking the target length, so a short target walked off its buffer; the length
+  check now raises `expects one target per sample` first.
+- `docs/limits.md` / `docs/errors.md`: three boundaries the public surface had never
+  stated -- zero-width normalisation, non-finite input to a normalisation, and empty
+  losses -- plus the `log` floor at `-1e30` (deliberately not `-inf`, unlike PyTorch).
+  These messages are constant strings rather than interpolated ones, so they can be
+  quoted verbatim in `docs/errors.md` and found with `git grep`, the way
+  `scripts/check_errors.mjs` requires.
+- `core/shape.mbt`, `ir/shape_infer.mbt`: `broadcast_shape` merged dimensions by taking
+  the larger side, so `0` broadcast against `1` became **1**. An empty tensor was widened
+  into a non-empty output and the kernel then indexed past its buffer -- `PanicError`,
+  reachable through any elementwise op on mixed empty/singleton shapes
+  (`add(zeros([2,0]), zeros([1]))`). The rule now matches NumPy/PyTorch: `0` with `1` is
+  `0`. The IR carries its own copy of the same function with the same bug; both are
+  fixed, and `ir/empty_broadcast_wbtest.mbt` compares the two shape by shape so the
+  copies cannot drift apart again.
+- `ops/norm.mbt`: `layer_norm` on an empty batch (`[0,D]`) crashed for the same reason --
+  subtracting the row mean is a `[N,D] - [N,1]` broadcast with `N = 0`. It now returns
+  `[0,D]`; `batch_norm` on `[0,C,H,W]` likewise returns an empty tensor. A zero last
+  dimension is still refused (`cannot infer shape [-1, 0]`), because there is no row to
+  normalise.
+- `ops/einsum.mbt`: `size_of` used `0` as its "label not found" sentinel, which is
+  indistinguishable from a label whose dimension really is zero, so
+  `einsum("ij,jk->ik", [0,3], [3,4])` reported `output label 'i' is not in any operand`.
+  The sentinel is now `-1` and existence is a separate predicate. A contracted axis of
+  size zero yields the sum's additive identity (all zeros), matching `sum` over an empty
+  set and PyTorch; a free axis of size zero yields an empty output.
+- `scripts/check_errors.mjs`: the catalogue gate is now bidirectional
+  (`errors-gate@2`). The forward half still requires every documented message to exist in
+  the source; the reverse half requires every `raise` message *added by this change* to
+  appear in `docs/errors.md`. Only added lines are inspected, so the catalogue stays a
+  curated shortlist instead of an exhaustive transcript. The base ref is resolved from
+  `--since` / `ERRORS_GATE_BASE` / `origin/$GITHUB_BASE_REF` / `origin/main` / `main` /
+  `HEAD`, and a total failure to resolve is an error rather than a silent skip; CI's
+  `quality` job therefore checks out with `fetch-depth: 0`.
+
+### Changed
+
+- The `bench` job samples three runs per target (`bench-{wasm,native}-{1,2,3}.txt`) and
+  judges on the per-metric minimum. A single run varies up to 1.5x (2.1x on sub-millisecond
+  rows), so a snapshot-based regression gate only produced false reds; `--record` now
+  refuses to rebuild the baseline from fewer than three samples.
+- `scripts/check_release_ready.mjs` asks git which directories are ignored before
+  scanning for binary assets. Local caches such as `.openseek/` never reach the
+  repository, and flagging them turned the hygiene check red for files no reader can see.
 
 ## [0.1.207] - 2026-12-22
 

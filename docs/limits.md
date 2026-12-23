@@ -12,6 +12,8 @@
 | 非浮点 `softmax` | `I32` / `BOOL` 输入抛 `InvalidArgument: softmax expects a float dtype, got i32`，不做静默截断 | `ops/bf16_dtype_wbtest.mbt` |
 | 存储饱和 | `1e39` 存进 f32 变 `Infinity`，不做 clamp | `ops/stable_at_scale_wbtest.mbt` |
 | 跨后端 `exp` | `wasm`/`js` 的快速实现比 native libm 低 1 个 f32 ulp，故 softmax 断言宽度取 `1.5e-7` | `ops/stable_at_scale_wbtest.mbt` |
+| `log` 的下限 | 非正输入返回有限下限 `-1e30`（f32 存成 `-1.0000000150474662e30`），**不是** `-inf`，与 PyTorch 不同：`-inf` 会让后续减法立刻变 `NaN`，有限下限让算术保持有定义 | `ops/empty_norm_wbtest.mbt`、`ops/elementwise.mbt` |
+| 非有限输入的归一化 | `Infinity` 进入 `softmax` / `log_softmax` 时该切片全为 `NaN`（`max = Infinity`，`Inf - Inf` 不是数），不做 clamp；`log_softmax` 的 `exp` 饱和同理 | `ops/empty_norm_wbtest.mbt`、`ops/stable_at_scale_wbtest.mbt` |
 
 ## 2. 形状与空输入
 
@@ -20,6 +22,11 @@
 | 形状推断的拒绝面 | 每个算子的拒绝文案前缀（`InvalidArgument` 取值非法 / `ShapeMismatch` 形状不符）与触发顺序：arity 先于布局，布局先于窗口；`avg_pool2d` 用 `k > side` 提前拒绝，`max_pool2d` 用输出尺寸判断 | `ir/shape_reject_sprint17_wbtest.mbt` |
 | 空张量归约 | `mean` / `mean_dim` / `max` / `min` / `argmax` 抛带形状文案的 `InvalidArgument`；`sum` 返回加法单位元 `0` | `ops/empty_input_wbtest.mbt` |
 | rank-0 张量 | 不能用 `get1(0)`（会 `IndexOutOfBounds`），改用 `sum_all()` 或 `rank()` 断言 | `ops/empty_input_wbtest.mbt` |
+| 零宽维度的归一化 | `softmax` / `log_softmax` 的 `dim` 轴长为 0 时返回**同形空张量**（`[3,0]` → `[3,0]`，`F16` 保持 `f16`，反向梯度长度 0），不做除零；`ops` 直调、`nn.SoftmaxLayer`、IR `Softmax` 节点三条路径行为一致 | `ops/empty_norm_wbtest.mbt`、`nn/empty_softmax_wbtest.mbt`、`ir/empty_softmax_wbtest.mbt` |
+| 零维广播 | `0` 与 `1` 广播得 `0`（不是 `1`）：空张量参与逐元素运算后仍为空，`[0,3]` 加 `[3]` 仍是 `[0,3]`；把 `0` 当最大值读会把空输入放大成非空输出并越界。`core/shape.mbt` 与 `ir/shape_infer.mbt` 各有一份规则，由 `ir/empty_broadcast_wbtest.mbt` 逐形状对齐 | `core/shape_wbtest.mbt`、`ops/empty_broadcast_wbtest.mbt`、`ir/empty_broadcast_wbtest.mbt` |
+| 空批次归一化 | `layer_norm` 对 `[0,D]` 返回 `[0,D]`（逐行减均值是一条零维广播）；`batch_norm` 对 `[0,C,H,W]` 返回同形空张量。`layer_norm` 的末维为 0 仍拒绝：`ShapeMismatch: cannot infer shape [-1, 0]` | `ops/empty_broadcast_wbtest.mbt` |
+| `einsum` 的零尺寸标签 | 标签存在但尺寸为 0 时正常计算：自由轴为 0 得空输出（`[0,3]×[3,4]` → `[0,4]`），收缩轴为 0 得全 0（`[2,0]×[0,4]` → `[2,4]` 全零，与 `sum` 空集的加法单位元一致）；「标签不存在」是另一件事，文案保持 `output label 'z' is not in any operand` | `ops/einsum_empty_wbtest.mbt` |
+| 损失的空集 | `cross_entropy` / `nll_loss` 对 `[0,C]` 抛 `InvalidArgument: … needs at least one sample`，对 `[N,0]` 抛 `… needs at least one class`，与 `bce_loss` 的 `needs at least one element` 同属“标量输出拒绝空集”；`nll_loss` 另校验 `target` 长度（`ShapeMismatch: … one target per sample`），不再越界读 | `ops/loss_empty_wbtest.mbt`、`ops/bce.mbt` |
 | `topk` 的并列与满 k | 并列时低索引在前（稳定插入排序），两个方向都如此；`k == 行长` 返回整行有序 | `ops/topk_edges_sprint13_wbtest.mbt` |
 | `topk` 的不可达守卫 | `k` 范围检查先于空行检查，`[2,0]` 上任何 `k` 都被拒；前导轴为 0 时 `outer` 恒为 0，`size == 0` 的坐标分支不执行 | `ops/topk_edges_sprint13_wbtest.mbt` |
 | `avg_pool2d` 的不可达守卫 | `kernel <= h`、`kernel <= w` 已先行拦截，`s >= 1` 时 `out_h = (h - kernel) / s + 1 >= 1`，故 `out_h <= 0` 那一支永不执行；它保留为除法前的自证 | `ops/avg_pool_sprint19_wbtest.mbt` |

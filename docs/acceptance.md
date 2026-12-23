@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 991/991 × native / wasm / wasm-gc / js
+moon test --target all            # 1006/1006 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 991/991 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6823/8302 = 82.19%；**仅库包 6778/6920 = 97.95%**（`cmd/` 四个可执行程序合计 1382 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 1006/1006 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6834/8368 = 81.67%；**仅库包 6789/6941 = 97.81%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6778/6920 = **97.95%**。
+「测试负责的代码」的成绩：剔除后是 6789/6941 = **97.81%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -413,6 +413,22 @@ assert 方程而非「不 panic」）：
 
 脚本先跑 `--self-test`：用一段最小样例验证行解析器能取出「消息 + 路径」，否则正则写坏会
 表现为「一条都没解析到」而不是「全部通过」。CI `quality` 作业新增 `Error catalogue` 步骤。
+
+这道门禁现在是**双向**的（`errors-gate@2`，见 `## [Unreleased]`）：正向仍是「文档里的消息必须还在源码里」，
+反向是「本次改动新增的 `raise` 消息必须写进速查」。反向用 `git diff --unified=0` 取
+`*.mbt` 的新增行，只认新增、不追存量——速查是「最常见文案」的精选（162 条里收 20 条），
+要求全量收录会退化成抄写，反而没人维护。因此 CI 的 `quality` 作业改成 `fetch-depth: 0`：
+浅克隆没有 `origin/main`，反向半程就没法比。基线依次尝试 `--since`、`ERRORS_GATE_BASE`、
+`origin/$GITHUB_BASE_REF`、`origin/main`、`main`、`HEAD`，**全部不可用时直接报错**而不是
+静默跳过——「跳过了」比「没做过」更难发现。短于 12 字符的前缀不参与判定（插值消息只能
+比对静态前缀，太短的碎片几乎必然命中）。
+
+| 反向核对项 | 失败条件 |
+|---|---|
+| 新消息进文档 | 新增行里的 `raise "…"` 消息在 `docs/errors.md` 里找不到静态前缀 |
+| 内外部写法都认 | 包外 `raise @core.X(` 与 `core/` 内部的 `raise X(` 同等对待（负例曾因只认前者而漏检） |
+| 删除不误判 | 只读 `+` 行；被删消息（`-` 行）不要求仍在文档里 |
+| 非错误字符串免疫 | 普通字符串字面量不触发，除非紧跟在 `raise` 之后 |
 
 ## 21. 形状推断的拒绝集合：每句文案一条断言
 

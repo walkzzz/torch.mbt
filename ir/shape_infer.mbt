@@ -43,7 +43,11 @@ fn broadcast_shape(
         "cannot broadcast \{@core.shape_to_str(a)} with \{@core.shape_to_str(b)}",
       )
     }
-    out[i] = if da > db { da } else { db }
+    // Kept in step with `@core.broadcast_shape`: `1` defers to the other side,
+    // and `0` is a side, so `0` against `1` stays `0`. `ir/empty_broadcast_wbtest.mbt`
+    // compares this copy against the core one over a table that includes the
+    // empty cases, because two copies of one rule drift silently.
+    out[i] = if da == 1 { db } else { da }
   }
   out
 }

@@ -7,7 +7,7 @@
 - 参赛仓库：https://github.com/walkzzz/torch.mbt（MoonBit 模块名 `walkzzz/torch`）
 - 本期赛事：2026 年十二月 MoonBit 月度黑客松（报名与验收截至 2026-12-31 23:59）
 - 许可证：Apache-2.0
-- 当前状态：v0.1.0 工程骨架（moon.mod / 三 OS CI workflow / LICENSE / githooks）与《MTorch 需求规格说明书》V1.0 评审稿（1228 行）已就绪；main 分支暂无代码提交，按当期规则新项目可零提交申报，下述首期目标于验收前交付
+- 当前状态：`walkzzz/torch@0.1.207` 已发布 mooncakes.io；16 个包、`moon test --target all` 1006/1006 通过（native / wasm / wasm-gc / js，debug 与 release 各一轮）、`moon check --deny-warn` 零警告；三 OS CI 六个作业（质量 / 测试 / release / 消费端安装 / 覆盖率 / 基准与内存）全绿；首期交付目标已全部落地，并已补齐本版新增的《性能承诺》（见下节，`docs/perf-commitment.md`）
 
 **项目简介**
 
@@ -46,6 +46,43 @@ v0.1.2）打通的昇腾路径。与 tonyfettes/torch 模块命名空间不同�
 - CPU 与 WASM 跨后端一致性测试；三 OS CI（已有 workflow）；README 与使用文档；
   验收前发布 mooncakes.io
 
+**性能承诺**（本轮按初审意见补充，全文见仓库 `docs/perf-commitment.md`）
+
+不承诺跨机器的绝对毫秒（同一构建两次运行可差 1.5×，wasm 与 native 差 1.2–3.4×），而承诺
+**与机器无关、任何评审机都能复现的比值**，外加一条参考机口径的回归预算。每条承诺都绑定
+一条命令和一道会失败的 CI 门禁（`scripts/check_perf_commit.mjs`，`perf-commit@1`）；
+所有数值取 N=3 次运行的最小值（单次快照的抖动可达 1.5×，亚毫秒项 2×以上）。
+
+| 编号 | 承诺 | 门槛 | 参考机实测（2026-12-23，最小-of-3） | 是否与机器无关 |
+| --- | --- | --- | --- | --- |
+| PC-1 | 复杂度不超线性增长 | add 4× 元素 ≤ 6.5×；matmul 8× FLOPs ≤ 12.5×；softmax 4× 元素 ≤ 7.5× | add 4.27×/3.67×、matmul 5.78×/7.53×、softmax 3.87×/3.92×（wasm/native） | 是 |
+| PC-2 | 默认目标劣化有上界 | native ≥ 0.5 ms 的项，wasm/native ≤ 5.0× | 15 项参与，最差 `randn` 2.62×（计算类 ≤ 2.2×） | 是 |
+| PC-3 | 同机同目标不回归 | 每项 ≤ 基线 × 1.35 | 31 + 31 项全部在预算内 | 否（限参考机档） |
+| PC-4 | 训练与图构建内存有上界 | OS 峰值工作集 ≤ 24 MiB | 13.13 MiB | 是 |
+| PC-5 | 基准必须跑全 | 关键项齐全、无 `failed`、每目标 ≥ 12 条度量 | 31 + 31 条 | 是 |
+
+参考机：Windows 11 x86_64 / i5-12600KF / 16 逻辑核 / 32 GB，moon 0.1.20261126，单线程。
+派生吞吐（native）：`matmul ≈ 6.4 GFLOP/s`、`Linear ≈ 2.9 GFLOP/s`、`conv2d ≈ 0.85 GFLOP/s`、
+`add ≈ 257 Melem/s`、`softmax ≈ 98 Melem/s`、`MLP 784-128-10 训练步 ≈ 125 步/秒（bs=32）`。
+
+复现（任何机器，PC-1/2/4/5）：
+
+```bash
+for i in 1 2 3; do
+  moon run --release cmd/bench                 > bench-wasm-$i.txt 2>&1
+  moon run --target native --release cmd/bench > bench-native-$i.txt 2>&1
+done
+moon run --target native cmd/memcheck > memcheck.txt 2>&1
+node scripts/check_perf_commit.mjs --profile=ci \
+  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt \
+  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt \
+  --mem=memcheck.txt
+```
+
+**明确不承诺**：跨机绝对毫秒、GPU / 昇腾 CANN / ONNX 后端性能（尚未落地，没有可测对象
+就不给数字）、多线程加速、并发吞吐与长时间稳定性。违约处置固定为「先定位内核、再改实现、
+最后才允许用 `--record` 重建基线」，不允许放宽门槛、删度量或跳过门禁。
+
 **长期愿景（V1.0 方向，验收不以此为准）**
 
 分层 IR 完整化、图优化与 Backend Planner、ONNX 导出、libtorch native、昇腾
@@ -81,10 +118,11 @@ API 风格与张量 / 自动微分语义，不移植其源码；昇腾侧接口�
 **已有基础**
 
 《MTorch 需求规格说明书》V1.0 评审稿（1228 行，含 IR / 多后端 / CANN 后端完整
-设计）、moon.mod / moon.pkg 工程骨架、三 OS CI workflow（check --deny-warn /
-fmt / test --target all / release test）、.githooks、Apache-2.0 LICENSE；
-姊妹项目 walkzzz/cann@0.1.2 已发布 mooncakes.io 并通过同规范 CI 门禁，验证了
-本作者的 FFI / Mock / 测试工程路径。
+设计）、`walkzzz/torch@0.1.207` 已发布 mooncakes.io 的完整实现（tensor / core / ops / nn /
+optim / ir / train / numerics / gradcheck / examples / cmd 共 16 包）、三 OS CI
+workflow（check --deny-warn / fmt / test --target all / release test / 消费端安装 / 覆盖率
+双门 / 基准与内存 / 性能承诺门）、Apache-2.0 LICENSE；姊妹项目 walkzzz/cann@0.1.2 已发布
+mooncakes.io 并通过同规范 CI 门禁，验证了本作者的 FFI / Mock / 测试工程路径。
 
 **AI 使用说明**
 

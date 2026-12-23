@@ -1,0 +1,59 @@
+{
+  "task_id": "torch-empty-dim-guards",
+  "level": "M",
+  "project": "D:\\forMoonbit\\torch.mbt",
+  "state": "VERIFY->RELEASE (G3/G4/G5 通过)",
+  "rounds": [
+    {
+      "round": 1,
+      "scope": "零维归一化与损失空集",
+      "closed": [
+        "softmax/log_softmax 零宽维度整数除零",
+        "cross_entropy/nll_loss 空批次 NaN 与 target 长度",
+        "limits/errors 边界与文案"
+      ],
+      "deferred": [
+        "check_errors.mjs 单向校验"
+      ]
+    },
+    {
+      "round": 2,
+      "scope": "把上一轮延后的 minor 关闭，并扫清所有算子在空形状/零维上的崩溃点",
+      "closed": [
+        "core/ir 两份 broadcast_shape 把 0 与 1 合成 1（空张量被放大后越界 PanicError）",
+        "layer_norm 空批次（同一条广播，[N,D]-[N,1]，N=0）",
+        "einsum 用 0 当缺失标签哨兵，与尺寸为 0 的标签混淆",
+        "check_errors.mjs 反向门禁首版正则漏检 core/ 内不带限定的 raise",
+        "check_errors.mjs 单向校验（升 errors-gate@2，含 CI 接线）"
+      ]
+    }
+  ],
+  "retrospective": {
+    "status": "blocked",
+    "issues_path": ".csiv/issues.json",
+    "counts": {
+      "blocker": 2,
+      "major": 4,
+      "minor": 2,
+      "nit": 0
+    }
+  },
+  "dispositions": {
+    "softmax/log_softmax 零宽维度整数除零": "closed",
+    "cross_entropy / nll_loss 空批次 NaN 与缺 target 长度校验": "closed",
+    "limits/errors 未记录空维归一化与损失空集": "closed",
+    "broadcast_shape 0x1 合并错误（core + ir 两份）": "closed",
+    "layer_norm 空批次崩溃": "closed",
+    "einsum 零尺寸标签与缺失标签混淆": "closed",
+    "check_errors.mjs 单向校验": "closed",
+    "反向门禁正则漏检不带限定的 raise": "closed"
+  },
+  "evidence": {
+    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409",
+    "green": "moon test --target all -> 1006/1006 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
+    "probe": "cmd/probe 81 用例逐进程扫描，修后 CRASHED=0 / NaN=0，剩余 ERR 均为已立约定的拒绝；探针已删除",
+    "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0",
+    "coverage": "全仓 6834/8368 = 81.67%；库包 6789/6941 = 97.81%（测试 1006）"
+  },
+  "window_note": "docs/errors.md 的反向校验只覆盖本次 diff 新增，不追历史 162 条文案——速查是精选表，全量收录会退化成抄写。这是主动设定的边界，不是遗漏。"
+}

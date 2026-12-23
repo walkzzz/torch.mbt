@@ -43,7 +43,11 @@ pub fn broadcast_shape(
         "cannot broadcast shapes \{shape_to_str(a)} and \{shape_to_str(b)}",
       )
     }
-    out[rank - i] = if da > db { da } else { db }
+    // `1` defers to the other side, and `0` *is* a side: `0` against `1` is
+    // `0`, not `1`. Taking the larger number here read an empty dimension as a
+    // one-wide one, which declared a non-empty output for an empty input and
+    // left every index into the empty operand out of bounds.
+    out[rank - i] = if da == 1 { db } else { da }
     i = i + 1
   }
   out

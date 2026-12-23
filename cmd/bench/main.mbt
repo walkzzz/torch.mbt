@@ -23,6 +23,10 @@ fn main {
   bench_all() catch {
     _ => println("throughput section failed")
   }
+  println("\nscaling (big/small ratio is the commitment; absolute ms is not)")
+  scaling_section() catch {
+    _ => println("scaling section failed")
+  }
   println(
     "\nlatency distribution (\{SAMPLE_COUNT} samples, no warm-up inside the loop)",
   )
@@ -401,4 +405,69 @@ fn report_model_graph() -> Unit {
   if !ok {
     println("model graph measurement failed")
   }
+}
+
+///|
+/// Complexity commitment (docs/perf-commitment.md PC-1..PC-3). A millisecond
+/// figure only means something on one machine, but the *growth ratio* between
+/// two workload sizes does not: an O(n) kernel that turns O(n²) shows up as a
+/// ratio far above the size multiplier. Each row prints `ratio=<big/small>x`,
+/// which is what `scripts/check_perf_commit.mjs` asserts against a band.
+fn scaling_section() -> Unit raise {
+  let a_small = @tensor.ones([256, 1024])
+  let b_small = @tensor.ones([256, 1024])
+  let a_big = @tensor.ones([512, 2048])
+  let b_big = @tensor.ones([512, 2048])
+  // 4x elements: two reads and one write per element stay 4x.
+  ratio_row(
+    "scaling add, 4x elements",
+    () => ignore(@ops.add(a_small, b_small)),
+    () => ignore(@ops.add(a_big, b_big)),
+  )
+  // 8x flops (2·64³ -> 2·128³): tiled matmul stays near 8x, naive triple loop
+  // would also be ~8x, but a bad blocking policy regresses to memory-bound 16x+.
+  let m1 = @tensor.randn([64, 64], seed=41)
+  let m2 = @tensor.randn([64, 64], seed=42)
+  let n1 = @tensor.randn([128, 128], seed=43)
+  let n2 = @tensor.randn([128, 128], seed=44)
+  ratio_row("scaling matmul, 8x flops", () => ignore(@ops.matmul(m1, m2)), () => {
+    ignore(@ops.matmul(n1, n2))
+  })
+  // 4x elements, three passes per row: the reduction stays O(n).
+  let s_small = @tensor.randn([256, 1024], seed=45)
+  let s_big = @tensor.randn([512, 2048], seed=46)
+  ratio_row(
+    "scaling softmax, 4x elements",
+    () => ignore(@ops.softmax(s_small, dim=1)),
+    () => ignore(@ops.softmax(s_big, dim=1)),
+  )
+}
+
+///|
+/// Time two sizes with the same harness as the throughput rows and print only
+/// their ratio, so the number survives a change of machine.
+fn ratio_row(
+  name : String,
+  small : () -> Unit raise,
+  big : () -> Unit raise,
+) -> Unit {
+  let result = try {
+    let ts = measure(small)
+    let tb = measure(big)
+    match (ts, tb) {
+      (Some(s), Some(b)) => if s > 0.0 { Some(b / s) } else { None }
+      _ => None
+    }
+  } catch {
+    _ => None
+  }
+  match result {
+    Some(r) => println("\{name}: ratio=\{format_ratio(r)}x")
+    None => println("\{name}: failed")
+  }
+}
+
+///|
+fn format_ratio(r : Double) -> String {
+  ((r * 100.0).round() / 100.0).to_string()
 }

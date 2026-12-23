@@ -19,6 +19,16 @@ pub fn cross_entropy(
   }
   let n = logits.shape[0]
   let c = logits.shape[1]
+  // A scalar output has no mean of zero terms: `loss / n` would be `0.0 / 0.0`
+  // and hand back a NaN that spreads through every parameter on the next
+  // backward pass without raising anything. `bce_loss` and the reductions
+  // already refuse the empty set, so these two losses follow the same rule.
+  if n == 0 {
+    raise @core.InvalidArgument("cross_entropy needs at least one sample")
+  }
+  if c == 0 {
+    raise @core.InvalidArgument("cross_entropy needs at least one class")
+  }
   if target.numel() != n {
     raise @core.ShapeMismatch("cross_entropy expects one target per sample")
   }
@@ -88,6 +98,18 @@ pub fn nll_loss(
   }
   let n = log_probs.shape[0]
   let c = log_probs.shape[1]
+  // Same contract as `cross_entropy`, plus the length check it already had:
+  // `target.data[i]` is read for every sample below, so a short target used to
+  // walk off the end of its buffer instead of raising.
+  if n == 0 {
+    raise @core.InvalidArgument("nll_loss needs at least one sample")
+  }
+  if c == 0 {
+    raise @core.InvalidArgument("nll_loss needs at least one class")
+  }
+  if target.numel() != n {
+    raise @core.ShapeMismatch("nll_loss expects one target per sample")
+  }
   let mut loss = 0.0
   for i in 0..<n {
     let cls = target.data[i].to_int()

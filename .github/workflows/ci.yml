@@ -26,7 +26,12 @@ jobs:
     name: Quality gates (fmt / check / mbti / release-ready)
     runs-on: ubuntu-latest
     steps:
+      # `check_errors.mjs` compares against `origin/main` to see which error
+      # messages this change *adds*; a shallow clone has no such ref and the gate
+      # would have to skip its reverse half.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install MoonBit toolchain
         uses: ./.github/actions/setup-moonbit
@@ -88,6 +93,9 @@ jobs:
           node scripts/check_limits.mjs --self-test
           node scripts/check_limits.mjs
 
+      # 错误速查是双向绑定的：文档里的消息必须仍在源码里（正向），本次改动新增的
+      # 消息也必须写进文档（反向）。反向只查 diff，不管历史文案——速查是精选表，
+      # 不是全量清单。
       - name: Error catalogue
         run: |
           node scripts/check_errors.mjs --self-test
@@ -199,21 +207,26 @@ jobs:
         run: moon update
 
       # 两个目标都跑：只测 wasm 会漏掉 native-only 构建错误，只测 native 会漏掉默认目标。
+      # 每个目标采 3 次：单次运行的抖动可达 1.5×（亚毫秒项 2×），承诺门按最小-of-3 判定。
       - name: Bench (wasm, module default target)
         run: |
-          moon run --release cmd/bench > bench-wasm.txt 2>&1
-          cat bench-wasm.txt
+          for i in 1 2 3; do
+            moon run --release cmd/bench > bench-wasm-$i.txt 2>&1
+          done
+          cat bench-wasm-1.txt
 
       - name: Bench (native)
         run: |
-          moon run --target native --release cmd/bench > bench-native.txt 2>&1
-          cat bench-native.txt
+          for i in 1 2 3; do
+            moon run --target native --release cmd/bench > bench-native-$i.txt 2>&1
+          done
+          cat bench-native-1.txt
 
       - name: Bench structure gate
         run: |
           node scripts/check_bench.mjs --self-test
-          node scripts/check_bench.mjs bench-wasm.txt --summary=bench-wasm.md
-          node scripts/check_bench.mjs bench-native.txt
+          node scripts/check_bench.mjs bench-wasm-1.txt --summary=bench-wasm.md
+          node scripts/check_bench.mjs bench-native-1.txt
 
       # 模型包推理：同一模型、同一输入，三个目标下的绝对耗时与比率。
       - name: Bundle inference bench (wasm + native)
@@ -224,6 +237,32 @@ jobs:
 
       - name: Memory probe (native)
         run: moon run --target native cmd/memcheck | tee memcheck.txt
+
+      # 性能承诺（docs/perf-commitment.md PC-1..PC-5）。公共 runner 与参考机不同，
+      # 因此这里只执行与机器无关的承诺：复杂度增长比、跨后端比、内存上限、结构完备；
+      # PC-3 的绝对毫秒回归预算属于 reference 档，在参考机上跑。
+      - name: Performance commitment gate
+        run: |
+          node scripts/check_perf_commit.mjs --self-test
+          node scripts/check_perf_commit.mjs --profile=ci \
+            --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt \
+            --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt \
+            --mem=memcheck.txt \
+            > perf-commit.json
+          cat perf-commit.json
+      - name: Performance commitment summary
+        if: always()
+        run: |
+          {
+            echo "## Performance commitment (PC-1..PC-5)"
+            node -e '
+              const fs = require("fs");
+              let r; try { r = JSON.parse(fs.readFileSync("perf-commit.json", "utf8")); } catch { console.log("_perf gate output missing_"); process.exit(0); }
+              console.log("| 编号 | 承诺 | 结果 | 实测 |");
+              console.log("| --- | --- | --- | --- |");
+              for (const c of r.checks ?? []) console.log(`| ${c.id} | ${c.name} | ${c.ok ? "PASS" : "FAIL"} | ${c.detail} |`);
+            '
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Step summary
         if: always()
@@ -239,8 +278,13 @@ jobs:
         with:
           name: bench-and-memory
           path: |
-            bench-wasm.txt
-            bench-native.txt
+            bench-wasm-1.txt
+            bench-wasm-2.txt
+            bench-wasm-3.txt
+            bench-native-1.txt
+            bench-native-2.txt
+            bench-native-3.txt
             convbench-wasm.txt
             convbench-native.txt
             memcheck.txt
+            perf-commit.json
