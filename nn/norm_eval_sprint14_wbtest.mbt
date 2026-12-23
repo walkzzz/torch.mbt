@@ -35,15 +35,17 @@ test "eval mode applies the running statistics to the input it is given" {
 ///|
 test "training folds the batch into the running buffers with the momentum" {
   let bn = BatchNorm2d::new(1, eps=0.0, momentum=0.5)
-  // Batch [2, 6]: mean 4, population variance 4.
+  // Batch [2, 6]: mean 4. The forward pass normalizes with the population
+  // variance (4), but the running buffer holds the unbiased reading (8) -- the
+  // two are different numbers on purpose, see `nn/norm.mbt::update_running`.
   let _ = bn.apply(bn_input(2.0, 6.0))
   // 0.5 * old + 0.5 * batch, with old mean 0 and old var 1.
   assert_eq(bn.running_mean.data, [2.0])
-  assert_eq(bn.running_var.data, [2.5])
+  assert_eq(bn.running_var.data, [4.5])
   // A second identical batch moves both again, in the same direction.
   let _ = bn.apply(bn_input(2.0, 6.0))
   assert_eq(bn.running_mean.data, [3.0])
-  assert_eq(bn.running_var.data, [3.25])
+  assert_eq(bn.running_var.data, [6.25])
 }
 
 ///|
@@ -63,8 +65,9 @@ test "eval output is deterministic and moves only when the buffers move" {
   let _ = other.apply(x)
   other.train(false)
   let shifted = other.apply(x)
-  // Batch mean 2, variance 2/3: the eval pass is now (x - 2) / sqrt(2/3).
-  let denom = (2.0 / 3.0).sqrt()
+  // Batch mean 2, population variance 2/3; the buffer holds the unbiased
+  // reading, 3/2 of it = 1.0, so the eval pass is exactly (x - 2) / 1.
+  let denom = 1.0
   for i, v in [1.0, 2.0, 3.0] {
     assert_true((shifted.data[i] - (v - 2.0) / denom).abs() < 1.0e-6)
   }

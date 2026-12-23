@@ -81,6 +81,7 @@
 
 | 非有限梯度的处置 | 四个训练驱动 + 11 个 `fit*` 包装都接受 `on_nonfinite~ : NonfiniteGrad`，取值 `Step`（默认，0.1.222 及之前的行为：照走，权重被污染）/ `SkipBatch`（不 step，该批不进 `loss`/`accuracy`/`grad_norm`/`samples`/`batches`，`skipped` 计数）/ `ZeroGrads`（把梯度**元素**清零后 step：该批统计照记，无动量时权重不动，动量/二阶矩照常衰减、weight decay 照常拉权重）。两个代价都在明面上：`SkipBatch` 让 `loss` 曲线出现"平的一段"，`ZeroGrads` 让优化器状态自己走一步。0.1.223 起报告的 `batches` 是**真正走过的步数**，不再等于批数。注意 0.1.223 那一版的 `ZeroGrads` 实际调的是 `@tensor.zero_grads`（把 `grad` 置空、优化器整段跳过），所以"动量照常衰减"当时并不成立，0.1.224 修复 | `train/nonfinite_policy_sprint74_wbtest.mbt`、`train/zerograds_momentum_sprint75_wbtest.mbt` |
 | 清零与清空的区别 | `Tensor::zero_grads` / `Tensor::zero_grad` 把 `grad` 置 `None`（每批复位用，优化器会跳过该参数）；`Tensor::zero_grad_values` 把已有梯度的**值**填 0、`grad` 仍存在（"这一步梯度为零"用）。两者对动量、weight decay、Adam 矩的影响完全不同，混用会静默改变训练语义 | `tensor/autograd.mbt` |
+| BatchNorm 的两个方差 | 前向归一化用**有偏**方差（除以 `count = N*H*W`），`running_var` 存**无偏**估计（除以 `count - 1`，与 `torch.nn.BatchNorm2d` 的 "running estimates ... unbiased variance estimate" 一致）。0.1.226 之前两处共用有偏那一份，`eval` 态激活因此被放大 `sqrt(count/(count-1))`（`count=2` 时 41%）。`count == 1` 无无偏估计，该批只折均值、不动 `running_var`（参考实现直接拒收整批） | `nn/batchnorm_unbiased_sprint77_wbtest.mbt` |
 
 ## 4. 部署与后端
 

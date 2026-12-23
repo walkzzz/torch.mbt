@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1122/1122 × native / wasm / wasm-gc / js
+moon test --target all            # 1127/1127 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1122/1122 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1127/1127 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 141/141，全量 1122/1122 通过。
+`core` 包 32/32、`nn` 包 146/146，全量 1127/1127 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1749,7 +1749,44 @@ RED：这 4 条先按**原 docstring 的数**写 → `Total tests: 16, passed: 1
 顺带关掉一个 nit：`numerics/tanh.mbt` 首段 docstring 里有个字面 `\n` 文本残留（0.1.214 就记下了），
 本轮随这段重写一起清掉。
 
-## 78. 本期明确不做（不属本切片）
+## 78. 两个方差只算了一个（0.1.226）
+
+`BatchNorm2d` 每一步要算两个方差，它们看起来是同一个数，其实不是：
+
+- **归一化**用的方差除以 `count`（有偏）：被归一化的这一批就是这一步的总体，除以 `count - 1` 会让
+  输出取决于这批里恰好有几个样本；
+- **滑动估计** `running_var` 要的是总体方差的无偏估计，除以 `count - 1`——参考实现
+  `torch.nn.BatchNorm2d` 的文档原话是 "the running estimates are computed using the unbiased
+  variance estimate"。
+
+`nn/norm.mbt::update_running` 只算了一个数（`accs / count`），两处共用。后果不是四舍五入级别：
+`eval` 态按 `sqrt(running_var + eps)` 归一化，所以每个 eval 激活相对训练态被放大
+`sqrt(count / (count - 1))`——`count = 2` 时 41%，`count = 16` 时 3.3%，`count = 256` 时 0.2%。
+评估批次小的时候，模型等于被另一个统计量归一化了，而 API 里没有一点提示。
+
+第二半是 `count == 1`：`count - 1` 为 0，无偏估计不存在（`0 / 0`）。原来把有偏的 `0` 折进去，等于
+用一个样本断言"这个通道没有散布"，并且把 `running_var` 往 0 拖——正是让 eval 激活爆掉的方向。
+参考实现在这种情况下直接拒收整批；这里保留前向，但只折均值、不动方差。
+
+| 用例 | 断言 |
+|---|---|
+| 无偏口径 | `[3, 5]`（`count=2`，有偏 1.0）→ `running_mean = 4`、`running_var = 2.0` |
+| eval 分母 | 同一批之后 `train(false)`：`(3-4)/sqrt(2)`、`(5-4)/sqrt(2)`，即 `∓0.7071` |
+| momentum 混 | 旧值 1.0、`momentum=0.5`、无偏 2.0 → `1.5`（有偏会得 1.0） |
+| `count == 1` | 输入 `[7]`、`momentum=1.0`：均值折成 7，`running_var` 保持 1.0（原来会被写成 0） |
+| 两个读数确实不同 | `[1,2,3,4]`：无偏 `5/3`，与有偏 `1.25` 差 > 0.1 |
+
+RED 记录：这 5 条先写、先在 0.1.225 上跑 → `Total tests: 142, passed: 137, failed: 5`，每条都报出
+的是**具体的错数**（`[1] != [2]`、`[0] != [1]`、`[1] != [1.5]`）。改完实现后有 4 条既有用例跟着红，
+它们把旧语义分别钉在 `nn/nn_wbtest.mbt`（`5.25`）、`nn/norm_eval_sprint14_wbtest.mbt`（`2.5`/`3.25`、
+`(2/3)^0.5` 的分母）、`nn/batchnorm1d_wbtest.mbt`（`channel_stats` 只给有偏读数）——按新口径逐条改到
+无偏值（`6.0`、`4.5`/`6.25`、分母 1.0、`channel_stats(unbiased=)` 双读数），这是本轮唯一"改别人断言"
+的地方，理由与 S70 的 `copy` 同构：被钉住的是错误语义。
+
+**边界**：`ops.batch_norm`（前向归一化）仍用有偏方差，`LayerNorm` 不变；`BatchNorm1d` 走的是
+`BatchNorm2d` 的同一个 `update_running`，所以一并修好。
+
+## 79. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

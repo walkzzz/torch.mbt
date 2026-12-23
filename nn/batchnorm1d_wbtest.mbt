@@ -2,7 +2,20 @@
 /// Channel-wise mean and variance over `N * L` for a `[N, C, L]` tensor,
 /// computed the slow obvious way so the layer has something independent to be
 /// measured against.
-fn channel_stats(x : @tensor.Tensor) -> (Array[Double], Array[Double]) {
+
+///|
+/// Channel statistics of a `[N, C, L]` input.
+///
+/// The forward pass normalizes with the **biased** variance (`count`), while the
+/// running buffer holds the **unbiased** one (`count - 1`). Both readings come
+/// from the same sums, so the helper computes them here and the caller says
+/// which one it is comparing against -- `unbiased=false` for the batch
+/// statistics the output is built from, the default for the running buffers.
+/// See `nn/norm.mbt::update_running`.
+fn channel_stats(
+  x : @tensor.Tensor,
+  unbiased~ : Bool = true,
+) -> (Array[Double], Array[Double]) {
   let n = x.shape[0]
   let c = x.shape[1]
   let l = x.shape[2]
@@ -28,7 +41,7 @@ fn channel_stats(x : @tensor.Tensor) -> (Array[Double], Array[Double]) {
     }
   }
   for ci in 0..<c {
-    var_[ci] = var_[ci] / count
+    var_[ci] = var_[ci] / (if unbiased { count - 1.0 } else { count })
   }
   (mean, var_)
 }
@@ -47,7 +60,7 @@ test "batch norm 1d normalises each channel over N and L" {
   let bn = BatchNorm1d::new(c)
   let y = bn.apply(x)
   assert_eq(y.shape, [n, c, l])
-  let (mean, var_) = channel_stats(x)
+  let (mean, var_) = channel_stats(x, unbiased=false)
   let eps = 1.0e-5
   // gamma is one and beta is zero at construction, so the expected output is
   // the textbook expression with no free parameters to reason about.

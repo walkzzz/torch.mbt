@@ -64,6 +64,23 @@ pub fn BatchNorm2d::apply(
 /// `4x8x16x16` batch is a cache miss per element for no reason. Two passes
 /// rather than one `E[x^2] - E[x]^2` keeps the variance non-negative for
 /// near-constant channels.
+///
+/// The summary it writes is the **unbiased** variance, `accs / (count - 1)`,
+/// while `ops.batch_norm` normalizes with the **biased** one, `accs / count`.
+/// The two are not interchangeable and both are deliberate: normalization
+/// divides by the batch it is looking at, whereas the running estimate is meant
+/// to estimate the population variance, which is what the reference
+/// implementation stores (`torch.nn.BatchNorm2d`: "the running estimates are
+/// computed using the unbiased variance estimate"). Using one number for both
+/// inflated every `eval` activation by `sqrt(count / (count - 1))` -- 41% at
+/// `count = 2`, 3.3% at `count = 16`.
+///
+/// `count == 1` has no unbiased estimate (`0 / 0`), so that batch folds its mean
+/// and leaves `running_var` alone. Writing the biased `0` there would claim a
+/// spread from a single sample, and it drags `running_var` toward the value that
+/// blows eval activations up. The reference implementation refuses the batch
+/// outright; keeping the forward pass running is the softer of the two, and it
+/// no longer invents a number.
 pub fn BatchNorm2d::update_running(
   self : BatchNorm2d,
   x : @tensor.Tensor,
@@ -102,14 +119,18 @@ pub fn BatchNorm2d::update_running(
   }
   for ci in 0..<c {
     let mu = means[ci]
-    let variance = accs[ci] / count.to_double()
     self.running_mean.data[ci] = self.running_mean.dtype.cast_value(
       (1.0 - self.momentum) * self.running_mean.data[ci] + self.momentum * mu,
     )
-    self.running_var.data[ci] = self.running_var.dtype.cast_value(
-      (1.0 - self.momentum) * self.running_var.data[ci] +
-      self.momentum * variance,
-    )
+    // The unbiased reading, `count - 1` in the denominator; `count == 1` has
+    // none, so that batch leaves the variance where it was.
+    if count > 1 {
+      let variance = accs[ci] / (count - 1).to_double()
+      self.running_var.data[ci] = self.running_var.dtype.cast_value(
+        (1.0 - self.momentum) * self.running_var.data[ci] +
+        self.momentum * variance,
+      )
+    }
   }
 }
 

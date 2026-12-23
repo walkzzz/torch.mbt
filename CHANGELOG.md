@@ -14,6 +14,22 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.226] - 2026-12-23
+
+### Fixed
+
+- `BatchNorm2d` 把**有偏**方差（`accs / count`）折进了 `running_var`，而有偏那一份只该用于前向归一化：
+  `running_var` 要的是总体方差的无偏估计（`accs / (count - 1)`，`torch.nn.BatchNorm2d` 的
+  "running estimates ... unbiased variance estimate"）。`eval` 按 `sqrt(running_var + eps)` 归一化，
+  所以 eval 激活相对训练态被放大 `sqrt(count/(count-1))`——`count=2` 时 41%、`count=16` 时 3.3%。
+  `count == 1` 时无偏估计不存在（`0/0`），原来折进去的 `0` 等于用一个样本断言"没有散布"，现在
+  只折均值、`running_var` 保持原值。`BatchNorm1d` 走同一个 `update_running`，一并修好。
+
+### Docs
+
+- `docs/acceptance.md` 第 78 节记下两条方差口径、放大倍数与 `count == 1` 的处置；`docs/limits.md`
+  训练语义表新增「BatchNorm 的两个方差」一行；`docs/architecture.md` 的 `nn` 测试行补 5 项。
+
 ## [0.1.225] - 2026-12-23
 
 ### Fixed

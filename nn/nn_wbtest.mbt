@@ -144,6 +144,9 @@ fn bn_batch() -> @tensor.Tensor raise @core.TorchError {
 
 ///|
 /// Channel-first reference: walks one channel at a time, unlike the module sweep.
+/// Returns the mean and the **unbiased** variance the running buffers hold
+/// (`count - 1` in the denominator), not the `count` division the forward pass
+/// normalizes with.
 fn bn_reference(x : @tensor.Tensor, channel : Int32) -> (Double, Double) {
   let n = x.shape[0]
   let c = x.shape[1]
@@ -162,7 +165,7 @@ fn bn_reference(x : @tensor.Tensor, channel : Int32) -> (Double, Double) {
       acc = acc + d * d
     }
   }
-  (mu, acc / (n * hw).to_double())
+  (mu, acc / (n * hw - 1).to_double())
 }
 
 ///|
@@ -178,7 +181,8 @@ test "batchnorm running stats match a channel-first reference" {
   }
   assert_true((bn.running_mean.data[0] - 3.5).abs() < 1.0e-9)
   assert_true((bn.running_mean.data[1] - 13.5).abs() < 1.0e-9)
-  assert_true((bn.running_var.data[0] - 5.25).abs() < 1.0e-9)
+  // 8 values, so the unbiased reading is 8/7 of the population one: 5.25 -> 6.0.
+  assert_true((bn.running_var.data[0] - 6.0).abs() < 1.0e-9)
 }
 
 ///|
