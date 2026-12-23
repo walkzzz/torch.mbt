@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1127/1127 × native / wasm / wasm-gc / js
+moon test --target all            # 1131/1131 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1127/1127 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1131/1131 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 146/146，全量 1127/1127 通过。
+`core` 包 32/32、`nn` 包 146/146，全量 1131/1131 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1786,7 +1786,40 @@ RED 记录：这 5 条先写、先在 0.1.225 上跑 → `Total tests: 142, pass
 **边界**：`ops.batch_norm`（前向归一化）仍用有偏方差，`LayerNorm` 不变；`BatchNorm1d` 走的是
 `BatchNorm2d` 的同一个 `update_running`，所以一并修好。
 
-## 79. 本期明确不做（不属本切片）
+## 79. 快照说的是形状，查的是元素个数（0.1.227）
+
+`BestWeights` 和 `ParameterAnchor` 两处 docstring 各自写着同一句话：回写前先查参数**形状**，
+"否则另一个形状的模型快照会被写到恰好对上的那片内存里"。两处代码查的都是 `numel`。
+
+元素个数不是形状。`[2, 3]` 与 `[3, 2]` 都装六个值，所以一个转置过的模型能通过检查，拿到一份
+**按错的顺序铺进去的**参数：大小对、dtype 对、含义错。`ParameterAnchor::matches` 也一样——它正是
+`RateSweep` 用来问"这个起点还能不能放回去"的那句问话，对转置模型答"能"。
+
+第二半是写回本身不走 `DType::cast_value`。快照里存的是 `Double`，回写直接赋值给 `data[j]`。同一
+形状跨 dtype 的交接（`f32` 训练、`f16` 部署）因此会把 `0.1` 写进 `f16` 参数——那个 dtype 表示不了
+它，下一次存盘/读盘就变成 `0.0999755859375`。这正是 S71 给 `load_parameters` 立的规矩（"dtype
+装不下的值不许进缓冲"），只是这两条路当时被评估为"快照值本来就来自同一批参数，惰性"，而跨 dtype
+交接让它变成可达。
+
+| 用例 | 断言 |
+|---|---|
+| 转置的张量 | `[2,3]` 快照 → `[3,2]` 参数：`InvalidArgument: best snapshot tensor 0 is [2, 3] but the parameter is [3, 2]`，且目标缓冲仍是全 0（拒绝发生在散播之前） |
+| anchor 的同一句 | `[2,3]` → `[3,2]`：`anchor tensor 0 is [2, 3] but the model is [3, 2]`；`matches` 同时答 `false` |
+| 跨 dtype 回写 | `f32` 快照 `0.1` → `f16` 参数：落地值为 `0.0999755859375`（不止 `BestWeights`，anchor 同） |
+| 同形状仍逐位相等 | 同形状回写后目标与源 `==`（不比字面量：字面量 `0.1` 是 f64，`from_data` 存的是它的 f32 邻居） |
+
+RED 记录：这 4 条先写、先在 0.1.226 上跑 → `Total tests: 214, passed: 211, failed: 3`（第 4 条是
+对照，第一次自己也红，因为断言写成了 `== 0.1` 这个字面量而不是读回来的源值——测试自己的前提错，
+改法是比源值，不是改实现）。修完 `train/sweep_guard_sprint46_wbtest.mbt` 里一句旧消息跟着改：
+`anchor tensor 0 covers 4 values but the model has 6` → `anchor tensor 0 is [2, 2] but the model is [3, 2]`
+（拒绝行为没变，只是句子开始说形状）。
+
+**边界**：`BestWeights`/`ParameterAnchor` 的字段由 `sizes : Array[Int32]` 改为
+`shapes : Array[Array[Int32]]`（公开结构体字段，0.x 内的接口变化，已写进 CHANGELOG）；快照里存的是
+形状的私有副本，调用方之后改 `Tensor::shape` 的数组不会影响快照。`nn/embedding.mbt` 的
+`load_table` 仍是同一族里未修的第三处（`Embedding::new` 没有 dtype 参数，当前不可达）。
+
+## 80. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

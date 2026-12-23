@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.227] - 2026-12-23
+
+### Fixed
+
+- `BestWeights::restore` 与 `ParameterAnchor::restore`/`matches` 校验的是**元素个数**，而两处 docstring
+  写的是"checks the parameter shapes"。`[2, 3]` 与 `[3, 2]` 都装 6 个值，所以转置过的模型能通过检查，
+  拿到一份按错顺序铺进去的参数——大小对、dtype 对、含义错；`matches` 正是 `RateSweep` 用来问"这个
+  起点还能不能放回去"的那句话，对转置模型答"能"。现在两处都逐轴比较形状，错误消息给出两侧的形状
+  （`best snapshot tensor 0 is [2, 3] but the parameter is [3, 2]` /
+  `anchor tensor 0 is [2, 3] but the model is [3, 2]`）。
+- 两条回写路径都把快照里的 `Double` 直接赋给 `data[j]`，不走 `DType::cast_value`。同形状跨 dtype 的
+  交接（`f32` 训练 → `f16` 部署）因此会把 `0.1` 写进 `f16` 参数，而那个 dtype 表示不了它，下一次
+  存盘/读盘就变成 `0.0999755859375`。这与 0.1.220 给 `load_parameters` 立的规矩同源。
+- **接口变化**：`BestWeights.sizes` / `ParameterAnchor.sizes : Array[Int32]` →
+  `shapes : Array[Array[Int32]]`（公开结构体字段）。
+
+### Docs
+
+- `docs/acceptance.md` 第 79 节记下"个数不是形状"与跨 dtype 回写、RED 记录与那条测试自己的前提错；
+  `docs/limits.md` 训练语义表新增「快照回写要认形状」一行；`docs/architecture.md` 的 `train` 测试行
+  补 4 项（17 → 21）。
+
 ## [0.1.226] - 2026-12-23
 
 ### Fixed

@@ -110,7 +110,7 @@ pub struct BestWeights {
   mut seen : Int32
   mut have_best : Bool
   mut values : Array[Double]
-  mut sizes : Array[Int32]
+  mut shapes : Array[Array[Int32]]
 }
 pub fn BestWeights::best_epoch(Self) -> Int32
 pub fn BestWeights::best_loss(Self) -> Double
@@ -232,7 +232,7 @@ pub fn NonfiniteGrad::name(Self) -> String
 
 pub struct ParameterAnchor {
   values : Array[Double]
-  sizes : Array[Int32]
+  shapes : Array[Array[Int32]]
 }
 pub fn ParameterAnchor::matches(Self, Array[@tensor.Tensor]) -> Bool
 pub fn ParameterAnchor::numel(Self) -> Int32

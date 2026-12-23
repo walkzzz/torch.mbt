@@ -37,7 +37,8 @@ test "an anchor refuses a different tensor count and a different value count" {
     count, "InvalidArgument: anchor covers 2 tensors but the model has 0",
   )
   // Same tensor count (weight + bias) but [2, 2] vs [3, 2] weight: the old
-  // sentence would have said "covers 2 tensors but the model has 2".
+  // sentence would have said "covers 2 tensors but the model has 2". Since S78
+  // the sentence names the shape, which is what the check is really about.
   let size = try {
     ignore(start.restore(mw.parameters()))
     ""
@@ -45,7 +46,7 @@ test "an anchor refuses a different tensor count and a different value count" {
     e => e.to_str()
   }
   assert_eq(
-    size, "InvalidArgument: anchor tensor 0 covers 4 values but the model has 6",
+    size, "InvalidArgument: anchor tensor 0 is [2, 2] but the model is [3, 2]",
   )
 }
 

@@ -7,24 +7,26 @@
 /// re-running with another seed, measuring a change -- has to hold the values
 /// itself. `anchor` copies them; `restore` writes them back after checking the
 /// shapes, because a snapshot from a differently shaped model would otherwise be
-/// scattered into whatever memory lines up.
+/// scattered into whatever memory lines up. Element count alone is not the
+/// check: a `[2, 3]` weight and a `[3, 2]` weight both hold six values, and
+/// putting one into the other is a silent transposition, not a restore.
 pub struct ParameterAnchor {
   values : Array[Double]
-  sizes : Array[Int32]
+  shapes : Array[Array[Int32]]
 }
 
 ///|
 /// Copies the current values of `params`.
 pub fn anchor(params : Array[@tensor.Tensor]) -> ParameterAnchor {
   let values : Array[Double] = []
-  let sizes : Array[Int32] = []
+  let shapes : Array[Array[Int32]] = []
   for p in params {
-    sizes.push(p.numel())
+    shapes.push(copy_shape(p.shape))
     for v in p.data {
       values.push(v)
     }
   }
-  { values, sizes, }
+  { values, shapes, }
 }
 
 ///|
@@ -39,11 +41,11 @@ pub fn ParameterAnchor::matches(
   self : ParameterAnchor,
   params : Array[@tensor.Tensor],
 ) -> Bool {
-  if params.length() != self.sizes.length() {
+  if params.length() != self.shapes.length() {
     return false
   }
   for i, p in params {
-    if p.numel() != self.sizes[i] {
+    if !same_dims(p.shape, self.shapes[i]) {
       return false
     }
   }
@@ -51,27 +53,28 @@ pub fn ParameterAnchor::matches(
 }
 
 ///|
-/// Writes the anchored values back into `params`.
+/// Writes the anchored values back into `params`, casting each value to its
+/// parameter's dtype.
 pub fn ParameterAnchor::restore(
   self : ParameterAnchor,
   params : Array[@tensor.Tensor],
 ) -> Unit raise @core.TorchError {
-  if self.sizes.length() != params.length() {
+  if self.shapes.length() != params.length() {
     raise @core.InvalidArgument(
-      "anchor covers \{self.sizes.length()} tensors but the model has \{params.length()}",
+      "anchor covers \{self.shapes.length()} tensors but the model has \{params.length()}",
     )
   }
   for i, p in params {
-    if p.numel() != self.sizes[i] {
+    if !same_dims(p.shape, self.shapes[i]) {
       raise @core.InvalidArgument(
-        "anchor tensor \{i} covers \{self.sizes[i]} values but the model has \{p.numel()}",
+        "anchor tensor \{i} is \{@core.shape_to_str(self.shapes[i])} but the model is \{@core.shape_to_str(p.shape)}",
       )
     }
   }
   let mut at = 0
   for p in params {
     for j in 0..<p.numel() {
-      p.data[j] = self.values[at]
+      p.data[j] = p.dtype.cast_value(self.values[at])
       at = at + 1
     }
   }
