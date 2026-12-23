@@ -8,6 +8,23 @@ fn numel_of(shape : Array[Int32]) -> Int32 {
 }
 
 ///|
+/// Resolve an axis against `rank` the way the rest of the library does: `-1` is
+/// the last axis, `-rank` the first. No range check here -- each caller keeps its
+/// own refusal text, because "transpose dimension out of range" and "flatten
+/// start out of range" tell the caller different things.
+///
+/// This mirrors `dim_of` in `ir/shape_infer.mbt`. The graph already accepted
+/// negative axes, so leaving the eager side strict meant a serialized graph could
+/// infer fine and then raise at execution.
+fn resolve_axis(axis : Int32, rank : Int32) -> Int32 {
+  if axis < 0 {
+    axis + rank
+  } else {
+    axis
+  }
+}
+
+///|
 /// Reshape with PyTorch `-1` inference. The result shares the input buffer and
 /// stays linked to the autograd graph.
 pub fn Tensor::reshape(
@@ -57,18 +74,19 @@ pub fn Tensor::flatten_from(
   self : Tensor,
   start : Int32,
 ) -> Tensor raise @core.TorchError {
-  if start < 0 || start >= self.rank() {
+  let s = resolve_axis(start, self.rank())
+  if s < 0 || s >= self.rank() {
     raise @core.InvalidArgument("flatten start out of range")
   }
-  let target = Array::make(start + 1, 0)
-  for i in 0..<start {
+  let target = Array::make(s + 1, 0)
+  for i in 0..<s {
     target[i] = self.shape[i]
   }
   let mut tail = 1
-  for i in start..<self.rank() {
+  for i in s..<self.rank() {
     tail = tail * self.shape[i]
   }
-  target[start] = tail
+  target[s] = tail
   self.reshape(target)
 }
 
@@ -110,19 +128,21 @@ pub fn Tensor::transpose(
   d0 : Int32,
   d1 : Int32,
 ) -> Tensor raise @core.TorchError {
-  if d0 < 0 || d0 >= self.rank() || d1 < 0 || d1 >= self.rank() {
+  let a0 = resolve_axis(d0, self.rank())
+  let a1 = resolve_axis(d1, self.rank())
+  if a0 < 0 || a0 >= self.rank() || a1 < 0 || a1 >= self.rank() {
     raise @core.InvalidArgument("transpose dimension out of range")
   }
   let out_shape = self.shape.copy()
-  out_shape[d0] = self.shape[d1]
-  out_shape[d1] = self.shape[d0]
+  out_shape[a0] = self.shape[a1]
+  out_shape[a1] = self.shape[a0]
   let out = tracked_output(
-    permute_data(self.data, self.shape, d0, d1),
+    permute_data(self.data, self.shape, a0, a1),
     out_shape,
     self.dtype,
     self.device,
     [self],
-    fn(g) { acc_grad(self, permute_data(g, out_shape, d0, d1)) },
+    fn(g) { acc_grad(self, permute_data(g, out_shape, a0, a1)) },
   )
   out
 }
@@ -142,12 +162,15 @@ pub fn Tensor::unsqueeze(
   self : Tensor,
   dim : Int32,
 ) -> Tensor raise @core.TorchError {
-  if dim < 0 || dim > self.rank() {
+  // The result has one more axis than the input, so the legal window is
+  // `[-rank-1, rank]`: `-rank-1` and `0` both prepend.
+  let d = resolve_axis(dim, self.rank() + 1)
+  if d < 0 || d > self.rank() {
     raise @core.InvalidArgument("unsqueeze dimension out of range")
   }
   let out_shape = Array::make(self.rank() + 1, 1)
   for i in 0..<self.rank() {
-    let src = if i < dim { i } else { i + 1 }
+    let src = if i < d { i } else { i + 1 }
     out_shape[src] = self.shape[i]
   }
   self.reshape(out_shape)

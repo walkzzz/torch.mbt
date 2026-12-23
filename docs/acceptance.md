@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1060/1060 × native / wasm / wasm-gc / js
+moon test --target all            # 1071/1071 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1060/1060 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1071/1071 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -866,7 +866,7 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 | 用例 | 断言 |
 |---|---|
-| `transpose` 轴号 | `-1` 与 `2`（秩 2）同一句 `InvalidArgument: transpose dimension out of range`——负轴与越界在调用者侧是同一个错误：下标不存在；合法对调 `[2,2]` 后 `data[1]=3`、`data[2]=2` |
+| `transpose` 轴号 | `-3` 与 `2`（秩 2）同一句 `InvalidArgument: transpose dimension out of range`——越界在调用者侧是同一个错误：下标不存在；合法对调 `[2,2]` 后 `data[1]=3`、`data[2]=2`。负轴自 0.1.216 起从右数（`-1` 即末轴），见第 68 节 |
 | `t()` | 秩 3 → `InvalidArgument: t() expects a rank-2 tensor`（不是 `transpose` 的特例：调用者要的是矩阵转置，而手里不是矩阵）；`[2,3]` → `[3,2]`，第 0 行等于源第 0 列 |
 | `arange` | `[0,3)` → 3 个元素；`[0,1)` 步长 `0.25` → **4** 个（计数取 `ceil`，末值 `0.75` 而非 `1.0`）；`2→2` 与 `5→2` 都是零长度而不是报错；`step=0` → `arange step must be positive` |
 | `eye` | `eye(3)` 对角线 1、其余 0；`eye(0)` 合法，形状 `[0,0]`、长度 0（循环一次不进） |
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 135/135，全量 1060/1060 通过。
+`core` 包 32/32、`nn` 包 135/135，全量 1071/1071 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1338,7 +1338,49 @@ epoch。所以修法不是加一句「请勿传空批次」，而是让它和别
 `S = 0`（没有键）在改动之前就是好的，这轮把它一并钉住：`softmax` 在零宽轴上返回同形空张量，
 所以 `[B,T,D]` 照旧。
 
-## 68. 本期明确不做（不属本切片）
+## 68. 采样区间的边界与负轴的两种口径
+
+两件都属于「调用方写得出、库却接不住」的那类：
+
+**`uniform` 的区间。** 采样器 `@random.Rand::double` 的前提是 `min < max`，而 `uniform` 直接把
+`low`/`high` 递了下去。于是三种输入都以 `PanicError` 结束进程（`0xc0000409`），而不是抛一个能
+catch 的 `TorchError`：
+
+| 输入 | 改动前 | 改动后 |
+|---|---|---|
+| `uniform([2], 3.0, 1.0)` | `Rand::double: min must be less than max` → 进程退出 | `InvalidArgument: uniform expects low <= high, got low=3, high=1` |
+| `uniform([2], NaN, 1.0)` | 同上（`NaN` 让顺序比较两边都假） | `InvalidArgument: uniform expects finite bounds, got low=NaN, high=1` |
+| `uniform([2], 2.5, 2.5)` | 同上（单点区间也被生成器拒绝） | 合法：返回常量 `2.5`，不消耗随机流（PyTorch 的 `uniform_(c, c)` 同样） |
+
+判定顺序是**有限性先于大小顺序**：`[Infinity, Infinity]` 通过 `low <= high`，只能靠有限性拦下。
+`low == high` 走常量分支，`dtype` / `device` / `requires_grad` 与采样路径一致；`uniform` 此前是唯一
+不带 `device~` 的构造器（`rand` / `randn` / `zeros` / `full` 都带），这轮补齐，签名位移已记入
+`tensor/pkg.generated.mbti`。
+
+**负轴的两种口径。** `narrow`、`softmax`、`mean_dim`、`sum_dim`、`concat`、`stack`、`gather` 一直
+把 `-1` 读成末轴；IR 的 `dim_of`（`ir/shape_infer.mbt`）也先把负轴加上秩再查范围。但
+`Tensor::transpose` / `unsqueeze` / `flatten_from` 直接拒绝 `dim < 0`。于是同一份图**声明得通、执行
+不通**：`Transpose(d0=-1)` 推断出 `[3,2]`，执行时把裸 `-1` 递给 eager 核，抛
+`InvalidArgument: transpose dimension out of range`。这轮统一为「负轴从右数」，越界文案不变。
+
+`tensor/uniform_bounds_sprint67_wbtest.mbt`（5 条）、`tensor/view_negative_axis_sprint67_wbtest.mbt`
+（3 条）、`ops/transpose_negative_axis_grad_sprint67_wbtest.mbt`（1 条）与
+`ir/transpose_negative_axis_sprint67_wbtest.mbt`（2 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 反向区间 | 报错带两侧取值；对空形状同样先校验（参数错与有没有人听无关） |
+| 非有限边界 | `NaN` / `±Infinity` 一律 `finite bounds`；`[Infinity, Infinity]` 也被拦下 |
+| 单点区间 | `[3]` 全为 `2.5`；`F16` 常量保持 `f16`；空形状仍是空张量 |
+| 合法区间 | `uniform(0,1,seed=7)` 与 `rand(seed=7)` 逐位相同；`uniform(2,4)` 落在 `[2,4)` 且同种子可复现 |
+| `device` 补位 | `uniform(..., device=WASM)` 的张量落在 `wasm` 上 |
+| `transpose` 负轴 | `(-1,0)` 与 `(1,0)` 逐位相同；`(-2,-1)` 与 `(0,1)` 相同；`-3`（秩 2）仍报原句 |
+| 负轴梯度 | `sum(transpose(-1,0)(x) * w)` 对 `x` 的梯度是 `w^T`，形状回到 `[2,3]` |
+| `unsqueeze` / `flatten_from` | 合法窗口扩到 `[-rank-1, rank]` / `[-rank, rank-1]`；越界一句不变 |
+| 图上的负轴 | 声明 `[2,3]` 的 `[-1,0]` 转置在回读时被 `ShapeMismatch` 拒绝（证明推断真的解析了负轴） |
+| 图上执行与往返 | 声明 `[3,2]` 的图执行结果等于 eager；`[-2,-1]` 经文档往返后仍能执行 |
+
+## 69. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

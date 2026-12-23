@@ -2,11 +2,17 @@
 /// S37: the two shape-view refusals, and the edges of the range constructors.
 ///
 /// `transpose` and `t` are the cheapest way to get a shape wrong, and both fail
-/// before building anything. The refusal text is the whole contract: a negative
-/// axis and an axis past the rank are the same mistake from the caller's side
-/// (an index that does not exist), and `t()` on anything but rank 2 is not a
-/// special case of it -- it is the wrong operation, since the caller wanted a
-/// matrix transpose and does not have a matrix.
+/// before building anything. The refusal text is the whole contract: an axis past
+/// the rank and an axis past the rank *from the right* are the same mistake from
+/// the caller's side (an index that does not exist), and `t()` on anything but
+/// rank 2 is not a special case of it -- it is the wrong operation, since the
+/// caller wanted a matrix transpose and does not have a matrix.
+///
+/// S67 changed which side of that line `-1` falls on: a negative axis is now read
+/// from the right, as `narrow` / `softmax` / `concat` / `stack` and the IR's
+/// `dim_of` already did, so `-1` on rank 2 is the legal last axis and `-3` is the
+/// out-of-range one. See `view_negative_axis_sprint67_wbtest.mbt` for the
+/// behaviour and `ir/transpose_negative_axis_sprint67_wbtest.mbt` for why.
 ///
 /// The constructors are checked on their edges rather than in the middle: an
 /// empty range is legal and must produce a zero-length tensor instead of
@@ -16,8 +22,9 @@
 ///|
 test "transpose refuses an axis that does not exist, whichever side it comes from" {
   let m = Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2])
+  // `-3` on rank 2 resolves to `-1`: past the rank from the right.
   let negative = try {
-    ignore(m.transpose(-1, 0))
+    ignore(m.transpose(-3, 0))
     ""
   } catch {
     e => e.to_str()

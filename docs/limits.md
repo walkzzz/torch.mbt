@@ -27,6 +27,7 @@
 | 优化器动量里的非有限值 | `Adam` 的 `m` / `v`、`SGD` 的 `velocity`、`RMSprop` 的 `square_avg` 与张量数据用同一套编码，跑飞后的状态可以 `state_json` → `load_state_json` 原样恢复（`NaN` 与 `±inf` 都在），继续 resume | `optim/nonfinite_state_wbtest.mbt` |
 | 比较原语的非有限口径 | `allclose` / `Tolerance::allows` / `max_abs_diff` 先判「两个值相等」再判容差：`±inf` 与自己相等算通过，`+inf` 与 `-inf` 不通过，`NaN` 与任何值（含自己）都不通过，`-0` 与 `0` 相等。容差带 `atol + rtol*|b|` 在 `b` 为无穷时本身也是无穷，靠它判无穷会把异号无穷判成相等；两个相等的无穷相减是 `NaN`，靠它判相等会把真相等的无穷判成不等——所以非有限值必须在容差带之外单独裁决（0.1.214 之前这两条都反着来） | `tensor/compare_nonfinite_wbtest.mbt`、`core/tolerance_nonfinite_wbtest.mbt` |
 | `max_abs_diff` 的 `NaN` 位 | 一处带 `NaN` 或一处不等无穷，`max_abs_diff` 返回 `Infinity` 而不是 `0`：`NaN > worst` 恒假，只求最大值的循环会把全 `NaN` 的缓冲报成 0 差——那是唯一一个读起来像「完全一致」的错答案。两个相等的无穷仍报 `0`（值相等，虽然 `inf - inf` 不是数）。`max_relative_error` 同口径 | `tensor/compare_nonfinite_wbtest.mbt`、`core/tolerance_nonfinite_wbtest.mbt` |
+| `uniform` 的采样区间 | 生成器要求 `min < max`，所以区间先由 `uniform` 自己裁决，不把参数错误留给 `PanicError`：非有限边界（`NaN` / `±inf`）先拒——`NaN` 让顺序比较两边都假，`[Infinity, Infinity]` 又能通过顺序检查；`low > high` 之后拒，文案带两侧取值；`low == high` 是合法的单点区间，返回常量且不消耗随机流。判定先于空形状早退：参数错与有没有人听无关。合法区间的流与 `rand` 同种子逐位相同（0.1.215 之前三种输入都以 `PanicError`（`0xc0000409`）结束进程） | `tensor/uniform_bounds_sprint67_wbtest.mbt`、`tensor/create.mbt` |
 
 ## 2. 形状与空输入
 
@@ -49,6 +50,7 @@
 | `equal_mask` 的 `catch` 分支 | `tracked_output(data, out_shape, F32, device, [], ...)` 的 `data` 长度就是 `numel_of(out_shape)` 且没有父节点，`from_data` 的长度校验不会失败；该 `catch` 保留为防御 | `ops/elementwise_guard_sprint52_wbtest.mbt` |
 | `broadcast_index_map` 的零 stride 分支 | `out_strides[od] == 0` 只在输出轴长为 0 时出现，而那时 `numel_of` 为 0、循环一次也不进；该分支保留为除零防护 | `ops/broadcast_sprint20_wbtest.mbt` |
 | `Tensor::max_value` / `min_value` | 这两者签名不 `raise`，空张量上仍会 panic；守卫只能加在 `ops` 层，不要在裸 `Tensor` 上先调再判空 | `ops/reduce.mbt` |
+| 负轴的口径 | 负轴一律从右数（`-1` 即末轴，`-rank` 即首轴）：`narrow` / `softmax` / `mean_dim` / `sum_dim` / `concat` / `stack` / `gather` 一直如此，`transpose` / `unsqueeze` / `flatten_from` 自 0.1.216 起补齐。`unsqueeze` 的窗口是 `[-rank-1, rank]`（`-rank-1` 与 `0` 都是前置）。越界文案不变。IR 的 `dim_of` 本来就是这么解析的，此前 eager 侧拒绝负轴会让「图声明得通、执行不通」：`Transpose(d0=-1)` 推断出 `[3,2]`，执行抛 `transpose dimension out of range` | `tensor/view_negative_axis_sprint67_wbtest.mbt`、`ops/transpose_negative_axis_grad_sprint67_wbtest.mbt`、`ir/transpose_negative_axis_sprint67_wbtest.mbt` |
 
 ## 3. 训练语义
 

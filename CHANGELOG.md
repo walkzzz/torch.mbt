@@ -14,6 +14,30 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.216] - 2026-12-23
+
+### Fixed
+
+- **`uniform` 的非法区间直接结束进程**：采样器 `@random.Rand::double` 的前提是
+  `min < max`，而 `uniform` 把 `low`/`high` 原样递下去，于是 `uniform([2], 3.0, 1.0)`、
+  `uniform([2], NaN, 1.0)` 与 `uniform([2], 2.5, 2.5)` 都以 `PanicError`（`0xc0000409`）
+  结束进程——不是 `TorchError`，调用方 catch 不到。现在三种输入都在采样前裁决：非有限
+  边界先拒（`NaN` 会让顺序比较两边都假，`[Infinity, Infinity]` 又能通过顺序检查），
+  `low > high` 之后拒且文案带两侧取值，`low == high` 是合法的单点区间、返回常量且不消耗
+  随机流。参数校验先于空形状早退。
+- **`uniform` 缺 `device~`**：它是唯一不带这个参数的构造器（`rand` / `randn` / `zeros` /
+  `full` 都带），`device~` 已补齐；`.mbti` 的位移是这一处。
+
+### Changed
+
+- **负轴从右数，视图算子补齐**：`transpose` / `unsqueeze` / `flatten_from` 此前拒绝
+  `dim < 0`，而 `narrow` / `softmax` / `mean_dim` / `sum_dim` / `concat` / `stack` /
+  `gather` 一直把 `-1` 读成末轴，IR 的 `dim_of` 也先加秩再查范围。于是同一份图
+  **声明得通、执行不通**：`Transpose(d0=-1)` 推断出 `[3,2]`，执行时把裸 `-1` 递给 eager
+  核并抛 `InvalidArgument: transpose dimension out of range`。三个视图算子现在统一为负轴
+  从右数（`unsqueeze` 的窗口是 `[-rank-1, rank]`），越界文案不变，梯度按解析后的轴路由。
+  这是本库第一处**语义变更**：`transpose(-1, 0)` 在 0.1.215 及之前是报错，现在是合法调用。
+
 ## [0.1.215] - 2026-12-23
 
 ### Fixed

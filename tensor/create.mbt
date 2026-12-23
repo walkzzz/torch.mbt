@@ -171,19 +171,53 @@ pub fn randn(
 
 ///|
 /// Uniform samples in [low, high).
+///
+/// The generator behind this call requires `min < max`, and reaching it with a
+/// reversed range, a non-finite bound or `low == high` used to end the process
+/// with `PanicError` instead of raising -- an input mistake a caller cannot catch
+/// or recover from. So the bounds are judged here, before any sampling:
+///
+///   - non-finite bounds are refused first, because `NaN` defeats the ordering
+///     test and `[Infinity, Infinity]` passes it;
+///   - `low > high` is refused with both bounds named;
+///   - `low == high` is a one-point range, which is legal and fills a constant
+///     without touching the generator (PyTorch's `uniform_(c, c)` does the same).
+///
+/// A legal range draws exactly the stream `rand` draws from the same seed.
 pub fn uniform(
   shape : Array[Int32],
   low : Double,
   high : Double,
   dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
   requires_grad~ : Bool = false,
   seed~ : Int32 = -1,
 ) -> Tensor raise @core.TorchError {
+  // `is_nan` and `is_inf` rather than `is_finite`: the latter takes a Float.
+  if low.is_nan() || high.is_nan() || low.is_inf() || high.is_inf() {
+    raise @core.InvalidArgument(
+      "uniform expects finite bounds, got low=\{low}, high=\{high}",
+    )
+  }
+  if low > high {
+    raise @core.InvalidArgument(
+      "uniform expects low <= high, got low=\{low}, high=\{high}",
+    )
+  }
   let n = @core.numel(shape)
+  if low == high {
+    return Tensor::from_owned(
+      Array::make(n, low),
+      shape,
+      dtype~,
+      device~,
+      requires_grad~,
+    )
+  }
   let rng = new_rand(seed)
   let data = Array::make(n, 0.0)
   for i in 0..<n {
     data[i] = rng.double(min=low, max=high)
   }
-  Tensor::from_owned(data, shape, dtype~, requires_grad~)
+  Tensor::from_owned(data, shape, dtype~, device~, requires_grad~)
 }

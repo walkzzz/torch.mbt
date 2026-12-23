@@ -33,7 +33,7 @@ pub fn scalar(Double, dtype? : @core.DType, requires_grad? : Bool) -> Tensor rai
 
 pub fn tracked_output(Array[Double], Array[Int32], @core.DType, @core.Device, Array[Tensor], (Array[Double]) -> Unit) -> Tensor raise @core.TorchError
 
-pub fn uniform(Array[Int32], Double, Double, dtype? : @core.DType, requires_grad? : Bool, seed? : Int32) -> Tensor raise @core.TorchError
+pub fn uniform(Array[Int32], Double, Double, dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool, seed? : Int32) -> Tensor raise @core.TorchError
 
 pub fn zero_grads(Array[Tensor]) -> Unit
 
