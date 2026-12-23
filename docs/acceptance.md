@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1071/1071 × native / wasm / wasm-gc / js
+moon test --target all            # 1086/1086 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1071/1071 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1086/1086 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 135/135，全量 1071/1071 通过。
+`core` 包 32/32、`nn` 包 135/135，全量 1086/1086 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1380,7 +1380,46 @@ catch 的 `TorchError`：
 | 图上的负轴 | 声明 `[2,3]` 的 `[-1,0]` 转置在回读时被 `ShapeMismatch` 拒绝（证明推断真的解析了负轴） |
 | 图上执行与往返 | 声明 `[3,2]` 的图执行结果等于 eager；`[-2,-1]` 经文档往返后仍能执行 |
 
-## 69. 本期明确不做（不属本切片）
+## 69. 装不下的形状
+
+`numel` 把各轴在 `Int32` 里连乘。乘积回绕时不报错，`[65536, 65536]`（正是 `2^32`）回绕成 **0**，于是：
+
+```
+zeros([65536, 65536])          -> shape=[65536, 65536]  numel=0  data=0
+zeros([65536, 65537])          -> shape=[65536, 65537]  numel=65536  data=65536
+from_data(Array::make(65536), [65536, 65537])  -> 通过（长度校验用的是同一个回绕值）
+```
+
+这不是「少分配一点」，是**同一个对象里形状与缓冲区不一致**：按形状算的字节数是 17 GB，实际缓冲为空。
+读端要么越界、要么静默读到空；而 `from_data` 的长度校验拿回绕后的数比，两处错误正好抵消，所以查不出来。
+
+同一条路径还能被两个都合法的张量踩到：`zeros([65536, 1])` 与 `zeros([1, 65536])` 各 65536 个元素，
+广播结果是 `[65536, 65536]`——`broadcast_shape` 只合并轴、从不乘，越限在逐元素核里才发生，
+`Array::make` 拿到的就是回绕值。
+
+修法只有一句：**乘积必须落在 `Int32` 内**（`data` 用 `Int32` 寻址，超过就没有合法下标）。检查放在
+`numel` 里，因为所有构造路径（`zeros` / `full` / `from_data` / `from_buffer` / `reshape`）都要经过它：
+
+| 位置 | 行为 |
+|---|---|
+| `numel` | `Int64` 累乘；越限抛 `InvalidArgument: shape [65536, 65536] needs 4294967296 elements, above the 2147483647 limit`。累乘在越限后停止增长，避免荒唐秩下 `Int64` 自己溢出；`0` 轴短路为 `0`，`[65536, 65536, 0]` 仍是合法空张量；负轴仍是第一句拒绝 |
+| `broadcast_shape` | 返回前调一次 `numel`，同一句文案（广播结果才是装不下的那个形状）；不兼容仍是 `ShapeMismatch`，两种错不混 |
+| `Graph::add_node` | 声明处就拒（`ignore(@core.numel(shape))`）——文档是要被存下来和交付的，没有一个节点能存在的文档不该能加载 |
+
+`core/numel_limit_sprint68_wbtest.mbt`（6 条）、`tensor/numel_limit_sprint68_wbtest.mbt`（4 条）、
+`ops/broadcast_limit_sprint68_wbtest.mbt`（2 条）、`ir/numel_limit_sprint68_wbtest.mbt`（3 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 回绕乘积 | `[65536, 65536]` → 报错且带真实乘积 `4294967296`；`[46341, 46341]` 越限一分也不放过 |
+| 上限之下 | `[46340, 46340]` = `2147395600` 照常返回（不分配，只算数）；`[]` = 1 |
+| 0 轴优先 | `[65536, 65536, 0]` 与 `[0, 65536, 65536]` 都是 0，且空张量仍可 `reshape([0])` |
+| 构造器 | `zeros([65536,65537])` 报 `4295032832`（回绕成 65536 的那个 nasty 例）；`from_data` 先报形状、真长度不符仍报长度 |
+| `reshape` | `zeros([0]).reshape([65536, 65536])` 被拒：本地元素数校验过了，拒绝来自下面的缓冲区构造 |
+| 广播 | `add` / `mul` 在 `[65536,1]`×`[1,65536]` 上报同一句；合法的 `[65536,1]`×`[1,2]` 照旧得 `[65536,2]` |
+| 图 | `add_node` 拒绝；手写文档带 `[65536, 65536]` 节点时 `graph_from_json_string` 拒绝；合法图照旧执行 |
+
+## 70. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

@@ -51,6 +51,7 @@
 | `broadcast_index_map` 的零 stride 分支 | `out_strides[od] == 0` 只在输出轴长为 0 时出现，而那时 `numel_of` 为 0、循环一次也不进；该分支保留为除零防护 | `ops/broadcast_sprint20_wbtest.mbt` |
 | `Tensor::max_value` / `min_value` | 这两者签名不 `raise`，空张量上仍会 panic；守卫只能加在 `ops` 层，不要在裸 `Tensor` 上先调再判空 | `ops/reduce.mbt` |
 | 负轴的口径 | 负轴一律从右数（`-1` 即末轴，`-rank` 即首轴）：`narrow` / `softmax` / `mean_dim` / `sum_dim` / `concat` / `stack` / `gather` 一直如此，`transpose` / `unsqueeze` / `flatten_from` 自 0.1.216 起补齐。`unsqueeze` 的窗口是 `[-rank-1, rank]`（`-rank-1` 与 `0` 都是前置）。越界文案不变。IR 的 `dim_of` 本来就是这么解析的，此前 eager 侧拒绝负轴会让「图声明得通、执行不通」：`Transpose(d0=-1)` 推断出 `[3,2]`，执行抛 `transpose dimension out of range` | `tensor/view_negative_axis_sprint67_wbtest.mbt`、`ops/transpose_negative_axis_grad_sprint67_wbtest.mbt`、`ir/transpose_negative_axis_sprint67_wbtest.mbt` |
+| 元素数的上限 | 形状的元素乘积必须落在 `Int32` 内（`2^31 - 1`）：`data` 用 `Int32` 寻址，超过就没有合法下标，也不可能有正确的缓冲区。`numel` 用 `Int64` 累乘并在越限时抛 `InvalidArgument: shape [...] needs N elements, above the 2147483647 limit`，与 `negative dimension in shape` 同属构造前的拒绝。0 轴优先：`[65536, 65536, 0]` 仍是合法的空张量。广播也走这条：两个各 65536 元素的张量相加会声明 `[65536, 65536]`，`broadcast_shape` 在返回前问一次 `numel`。图上同一句话在 `add_node` 处就拒绝（0.1.216 之前乘积在 `Int32` 里回绕，`[65536, 65536]` 变成 `0`，得到「形状说四十亿、缓冲区为空」的张量，而 `from_data` 的长度校验用的是同一个回绕值所以查不出来） | `core/numel_limit_sprint68_wbtest.mbt`、`tensor/numel_limit_sprint68_wbtest.mbt`、`ops/broadcast_limit_sprint68_wbtest.mbt`、`ir/numel_limit_sprint68_wbtest.mbt` |
 
 ## 3. 训练语义
 

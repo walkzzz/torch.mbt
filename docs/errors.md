@@ -35,6 +35,7 @@
 | `graph requires at least one input` | `Graph::new(0)` | 常量图也至少声明一个输入槽 | `ir/graph.mbt` |
 | `is not an integer` | 索引张量里放了 `3.5` 或 `NaN`：`gather` 与 `embedding_gather` 都拒绝（完整文案 `gather index 3.5 is not an integer` / `embedding index NaN is not an integer`） | 索引张量存整数：`Double::to_int` 会把 `3.5` 截成 3、把 `NaN` 变成 0，等于静默读到另一行 | `ops/gather.mbt`、`ops/embed.mbt` |
 | `planning requires at least one backend` | 规划时传入空后端列表 | 至少给 `CpuRefBackend`，否则没有可分配的目标 | `ir/planner.mbt` |
+| `needs \{N} elements, above the` | 形状的元素乘积超出 `Int32`（完整文案 `shape [...] needs N elements, above the 2147483647 limit`）：`zeros([65536, 65536])`、广播出 `[65536, 65536]` 的逐元素运算、声明该形状的图节点 | 张量用 `Int32` 寻址，超过就没有合法下标。缩小某一轴，或把数据切开分批处理；`0` 轴仍然合法（`[65536, 65536, 0]` 是空张量） | `core/shape.mbt`、`ir/graph.mbt` |
 | `uniform expects finite bounds, got low=` | `uniform` 的 `low` 或 `high` 是 `NaN` / `±Infinity`（完整文案带两侧取值） | 取有限边界；无穷区间没有可采样的分布。有限性先于大小顺序判定，因为 `NaN` 会让顺序比较两边都假 | `tensor/create.mbt` |
 | `uniform expects low <= high, got low=` | `uniform` 的 `low > high`（完整文案带两侧取值） | 交换两个边界；`low == high` 是合法的单点区间，返回常量 | `tensor/create.mbt` |
 

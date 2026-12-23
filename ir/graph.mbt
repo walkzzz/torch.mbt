@@ -86,6 +86,10 @@ pub fn Graph::add_node(
       raise @core.InvalidArgument("negative dimension in node shape")
     }
   }
+  // A node whose shape cannot be indexed is not a node any backend can run, and a
+  // document is something people store and ship: refuse it while the caller still
+  // holds the offending shape, not later from inside a tensor constructor.
+  ignore(@core.numel(shape))
   let id = self.input_count + self.nodes.length()
   self.nodes.push({ id, op, inputs, shape, attrs, text, })
   id

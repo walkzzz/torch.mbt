@@ -1,14 +1,46 @@
 ///|
-/// Product of all dimensions. Raises on negative dimensions.
+/// The largest element count a tensor can address, i.e. `Int32` max.
+let numel_limit : Int64 = 2147483647L
+
+///|
+/// Product of all dimensions. Raises on negative dimensions, and on a product
+/// that does not fit in `Int32`.
+///
+/// The second refusal is not about memory: `Tensor.data` is indexed by `Int32`,
+/// so a shape above `2^31 - 1` elements has no valid index and no buffer can be
+/// the right size. Letting the multiply wrap was worse than an error -- `[65536,
+/// 65536]` is 2^32 and wrapped to `0`, so the caller got an empty buffer under a
+/// shape claiming four billion elements, and `from_data`'s length check agreed
+/// with it because both sides used the same wrapped number.
+///
+/// The accumulation is widened to `Int64` and stops growing once past the limit:
+/// stopping early keeps the value exact for the refusal it triggers (the product
+/// through the first offending axis) and stops the multiply from overflowing
+/// `Int64` on an absurd rank. A `0` axis short-circuits to `0` regardless of the
+/// other axes, so `[65536, 65536, 0]` stays a legal empty tensor.
 pub fn numel(shape : Array[Int32]) -> Int32 raise TorchError {
-  let mut n = 1
+  let mut n : Int64 = 1
+  let mut empty = false
   for dim in shape {
     if dim < 0 {
       raise InvalidArgument("negative dimension in shape")
     }
-    n = n * dim
+    if dim == 0 {
+      empty = true
+    }
+    if n <= numel_limit {
+      n = n * dim.to_int64()
+    }
   }
-  n
+  if empty {
+    return 0
+  }
+  if n > numel_limit {
+    raise InvalidArgument(
+      "shape \{shape_to_str(shape)} needs \{n} elements, above the \{numel_limit} limit",
+    )
+  }
+  n.to_int()
 }
 
 ///|
@@ -50,6 +82,11 @@ pub fn broadcast_shape(
     out[rank - i] = if da == 1 { db } else { da }
     i = i + 1
   }
+  // Two small operands can still describe a result that cannot be built: 65536
+  // rows against 65536 columns is 2^32 elements, and the wrapped count would
+  // become the allocation size of the elementwise kernel. `numel` owns the
+  // sentence (and the widening) for that refusal, so ask it.
+  ignore(numel(out))
   out
 }
 
