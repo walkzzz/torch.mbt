@@ -37,6 +37,14 @@ pub fn scaled_dot_product_attention(
       "attention value rows \{value.shape[1]} must match key rows \{s}",
     )
   }
+  // An empty batch is a legitimate input — a drained loader, a filtered eval set.
+  // Every other operator in the library answers `N = 0` with an empty tensor of
+  // the declared shape, and this kernel has to as well: the loop below starts
+  // from `heads[0]`, and with `B = 0` there is no slice 0, so the join used to
+  // reach into an empty array and take the process down with a `PanicError`.
+  if b == 0 {
+    return @tensor.zeros([0, t, d], dtype=query.dtype, device=query.device)
+  }
   let scale = 1.0 / d.to_double().sqrt()
   let heads : Array[@tensor.Tensor] = []
   let mut i = 0

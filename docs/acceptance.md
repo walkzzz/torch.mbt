@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1056/1056 × native / wasm / wasm-gc / js
+moon test --target all            # 1060/1060 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1056/1056 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1060/1060 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,9 +1300,45 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 135/135，全量 1056/1056 通过。
+`core` 包 32/32、`nn` 包 135/135，全量 1060/1060 通过。
 
-## 67. 本期明确不做（不属本切片）
+## 67. 空批次不是致命错误
+
+`scaled_dot_product_attention` 把批轴剥掉，一批一批地做 2-D 矩阵乘，再把结果拼回去。拼接从
+`heads[0]` 开始——于是 `B = 0` 时它去读一个空数组的第 0 个元素，进程以 `PanicError` 结束。
+
+这不是「返回错值」，是**没有返回**：`PanicError` 不是一个 `TorchError`，调用方 catch 不到，
+一段 eval 循环里混进一个空批次就足以让整个进程消失。库里其它算子在同一个输入上都是空张量：
+
+| 算子 | `N`/`B` = 0 时的回答 |
+|---|---|
+| `conv2d` / `max_pool2d` / `avg_pool2d` | `[0, C, H', W']` |
+| `matmul` / `softmax` / `concat` / `stack` | 同形空张量 |
+| `batch_norm` / `layer_norm` | `[0, C, H, W]` / `[0, D]` |
+| `GRUCell` / `LSTMCell` | `[0, H]` |
+| `MultiheadAttention` / `TransformerBlock` / `Embedding` / `mse_loss` | 带形状文案的 `TorchError`（各自的既定边界） |
+| **`scaled_dot_product_attention`** | **`PanicError`，进程退出** |
+
+空批次是合法输入：dataloader 被抽干的那一批、过滤后为空的评测集、`drop_last=false` 的最后一个
+epoch。所以修法不是加一句「请勿传空批次」，而是让它和别的算子一样回答空张量。
+
+第二层是 IR：图里的 `Sdpa` 节点由 eager 核执行，同一个形状在图上同样可达。图文档是调用方
+交付的形态，「eager 能跑、解释器崩」是两条路径之间最坏的一种分叉，所以两条都钉住。
+
+`ops/attention_empty_batch_sprint66_wbtest.mbt`（2 条）与
+`ir/attention_empty_batch_sprint66_wbtest.mbt`（2 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 空批注意力 | `[0,2,3] × [0,4,3] × [0,4,3]` → `[0,2,3]`，`numel = 0` |
+| dtype 跟随 | 输入 `F16` → 输出仍是 `F16`（否则空输出会静默降成默认精度） |
+| 图上的空批 | `Sdpa` 节点声明 `[0,2,3]`，`cpu-ref` 计划执行后输出 `[0,2,3]` |
+| 文档往返 | 空形状经 `to_json_string` → `graph_from_json_string` 仍为 `[0,2,3]` |
+
+`S = 0`（没有键）在改动之前就是好的，这轮把它一并钉住：`softmax` 在零宽轴上返回同形空张量，
+所以 `[B,T,D]` 照旧。
+
+## 68. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

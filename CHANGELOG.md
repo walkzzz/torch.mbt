@@ -14,6 +14,18 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.215] - 2026-12-23
+
+### Fixed
+
+- **空批次的注意力直接结束进程**：`scaled_dot_product_attention` 逐批计算后从 `heads[0]`
+  开始拼接，`B = 0` 时读的是空数组的第 0 个元素，进程以 `PanicError` 退出——不是
+  `TorchError`，调用方 catch 不到。其它算子（`conv2d`、两种池化、`matmul`、`softmax`、
+  `batch_norm`、`layer_norm`、`concat`、`stack`、GRU/LSTM 单元）对同一个输入都返回空张量，
+  现在注意力也返回 `[0, T, D]`，dtype 跟随 query。
+- **同一个形状在图上同样可达**：IR 的 `Sdpa` 节点由 eager 核执行，空批次在图上也会崩；
+  现在形状推断接受 `0` 批、执行返回空张量、图文档往返后形状不变。
+
 ## [0.1.214] - 2026-12-23
 
 ### Fixed

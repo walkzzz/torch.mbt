@@ -67,6 +67,20 @@
       "deferred": [
         "PC-1 下界在负载机上假红（已记 issues.jsonl，属门禁侧提案，未改脚本）"
       ]
+    },
+    {
+      "round": 6,
+      "task_id": "S66",
+      "scope": "空批次（B=0）在各算子上的一致性：注意力直接结束进程",
+      "closed": [
+        "scaled_dot_product_attention 的 B=0 走 heads[0]，以 PanicError 结束进程",
+        "IR 图上的 Sdpa 节点同一形状同样可达（eager 核共用）",
+        "负轴口径不一致（登记，未改语义）"
+      ],
+      "deferred": [
+        "PC-3 绝对值基线缺机器状态前置（已重录基线并记 issues.jsonl）",
+        "transpose/unsqueeze 负轴（登记为已知不一致，单列后续）"
+      ]
     }
   ],
   "retrospective": {
@@ -75,16 +89,16 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 2,
+      "minor": 3,
       "nit": 0
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 15,
+      "major": 16,
       "minor": 7,
-      "nit": 2
+      "nit": 3
     },
-    "total_all": 28
+    "total_all": 31
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
@@ -103,15 +117,18 @@
     "事后复盘.py 不读 status（技能侧）": "open（提案 PROP-001，仅文档）",
     "allclose / allows 对无穷的两个反向错误": "closed",
     "max_abs_diff / max_relative_error 对全 NaN 报 0": "closed",
-    "PC-1 下界在负载机上假红（技能/门禁侧）": "open（提案未落地）"
+    "PC-1 下界在负载机上假红（技能/门禁侧）": "open（提案未落地）",
+    "空批注意力 PanicError（heads[0] 读空数组）": "closed",
+    "PC-3 绝对值基线缺机器状态前置": "open（已重录基线，门禁设计待改）",
+    "transpose/unsqueeze 负轴口径": "open（登记为已知不一致，单列后续）"
   },
   "evidence": {
-    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0",
-    "green": "moon test --target all -> 1056/1056 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
+    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0；round6: sdpa(zeros([0,2,2])×3) 使测试进程 exit 0xc0000409（PanicError）",
+    "green": "moon test --target all -> 1060/1060 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
     "probe": "cmd/probe 81 用例逐进程扫描（round1/2）；round3 用 gradcheck 的 40 行数值导数表 + ops 内的 NaN 排列用例代替一次性探针，探针文件已删除",
     "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0",
-    "coverage": "全仓 7011/8538 = 82.12%；库包 6966/7111 = 97.96%（测试 1056）",
-    "perf": "PC-1 add 3.91x / matmul 7.62x / softmax 4.37x（空载轮）；PC-3 31 项全在 1.35x 内；PC-4 13.16 MiB"
+    "coverage": "全仓 7013/8540 = 82.12%；库包 6968/7113 = 97.96%（测试 1060）",
+    "perf": "PC-1 add 3.91x / matmul 7.62x / softmax 4.37x；PC-3 重录基线后全绿；PC-4 13.15 MiB"
   },
   "window_note": "docs/errors.md 的反向校验只覆盖本次 diff 新增，不追历史 162 条文案——速查是精选表，全量收录会退化成抄写。这是主动设定的边界，不是遗漏。"
 }
