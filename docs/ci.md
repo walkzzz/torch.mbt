@@ -72,7 +72,7 @@ moon test --enable-coverage --target native
 moon coverage report -f summary | tee coverage-summary.txt
 node scripts/check_coverage.mjs coverage-summary.txt --min=60 --min-lib=80
 
-for i in 1 2 3; do
+for i in 1 2 3 4 5; do
   moon run --release cmd/bench > bench-wasm-$i.txt 2>&1
   moon run --target native --release cmd/bench > bench-native-$i.txt 2>&1
 done
@@ -80,14 +80,18 @@ node scripts/check_bench.mjs bench-wasm-1.txt
 moon run --target native cmd/memcheck | tee memcheck.txt
 node scripts/check_perf_commit.mjs --self-test
 node scripts/check_perf_commit.mjs \
-  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt \
-  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt \
-  --mem=memcheck.txt   # 参考机档，含 PC-3
+  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt,bench-wasm-4.txt,bench-wasm-5.txt \
+  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt,bench-native-4.txt,bench-native-5.txt \
+  --mem=memcheck.txt   # 参考机档，含 PC-3；份数必须与基线 samples 相同（当前 5）
 node scripts/check_perf_commit.mjs --profile=ci \
   --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt \
   --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt \
   --mem=memcheck.txt
 ```
+
+CI 里两个 bench 目标各只采 **3** 份：公共 runner 与参考机不同机，PC-3 被 `--profile=ci`
+显式跳过，PC-1/PC-2 又都取中位数（3 份足够）；参考机档要判绝对值，才需要 5 份把最小值的
+左尾压下去，且必须与 `docs/perf-baseline.json` 的 `samples` 对齐——不一致时门禁拒判。
 
 ### 覆盖率报告报 `conflicting trace metadata`
 

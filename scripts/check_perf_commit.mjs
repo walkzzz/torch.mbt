@@ -13,7 +13,8 @@
 // 检查项（对应 docs/perf-commitment.md 的 PC-1..PC-5）：
 //   PC-1 复杂度缩放：add 4x / matmul 8x / softmax 4x 的 big/small 比落在承诺带内（与机器无关）
 //   PC-2 跨后端：同一指标 wasm/native 比不超过上限（默认 5.0）
-//   PC-3 回归预算：reference 档下每项耗时不超过基线 ×1.35（同机同目标、两侧同为最小-of-N）
+//   PC-3 回归预算：reference 档下每项耗时不超过基线 ×1.35；单项阈值随该行实测
+//        重复性（本次 N 份输出的 max/min）抬高，抬不过 noise_compensation_max_ratio
 //   PC-4 内存峰值：memcheck 的 OS peak working set 不超过承诺上限
 //   PC-5 结构完备：关键指标齐全、无 failed 条目
 //
@@ -64,6 +65,39 @@ const minOf = (maps) => {
   return out;
 };
 
+// 比值（PC-1 的 big/small、PC-2 的 wasm/native）不能取最小值：某个比值天然
+// 有下界，取最小等于把噪声单向翻译成"跌破承诺带"。三项指标连跑三次实测 2.98x /
+// 3.88x / 3.35x（承诺带 [3.0, 7.5]），真值 ~3.6x，取最小就是拿最坏的一次判违约。
+// 比值是标量估计，用中位数：既不带偏，也不丢"三次都低"的真违约。
+const medianOf = (maps) => {
+  const names = new Set();
+  for (const m of maps) {
+    for (const k of m.keys()) names.add(k);
+  }
+  const out = new Map();
+  for (const name of names) {
+    const vals = maps.map((m) => m.get(name)).filter((v) => v !== undefined).sort((a, b) => a - b);
+    if (vals.length === 0) continue;
+    const mid = Math.floor(vals.length / 2);
+    out.set(name, vals.length % 2 === 1 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2);
+  }
+  return out;
+};
+
+// 一项指标在本次 N 份输出里的 max/min。这是这台机器此刻对该项的**重复性**，
+// 也是 PC-3 唯一诚实的判定分辨率：噪声 1.8× 的行上，"1.35× 回归"无法与抖动分开。
+const spreadOf = (runs, name) => {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const run of runs) {
+    const v = run.metrics.get(name);
+    if (v === undefined || !(v > 0)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo > 0 && hi > 0 ? hi / lo : 1;
+};
+
 
 // memcheck 打印 `  OS peak working set      : 13.33 MiB`
 export const parsePeakMib = (text) => {
@@ -97,8 +131,8 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     metrics: minOf(nativeRuns.map((r) => r.metrics)),
     failed: [...new Set(nativeRuns.flatMap((r) => r.failed))],
   };
-  const ratioWasm = minOf(wasmTexts.map(parseRatios));
-  const ratioNative = minOf(nativeTexts.map(parseRatios));
+  const ratioWasm = medianOf(wasmTexts.map(parseRatios));
+  const ratioNative = medianOf(nativeTexts.map(parseRatios));
   const samples = `${wasmTexts.length}/${nativeTexts.length}`;
 
   // PC-5 结构完备
@@ -135,11 +169,14 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
 
   // PC-2 跨后端比率。只对 native ≥ minNativeMs 的稳定项生效：图编译这类
   // 0.00x ms 量级的数值，两边都接近计时器分辨率，比值本身就是噪声。
+  // 两侧都取中位数（比值不该带 min 那样的下偏），且都用"这台机器此刻的典型值"。
   const cap = baseline.cross_backend_max_ratio ?? 5.0;
   const minNativeMs = baseline.cross_backend_min_native_ms ?? 0.5;
+  const wasmMed = medianOf(wasmRuns.map((r) => r.metrics));
+  const nativeMed = medianOf(nativeRuns.map((r) => r.metrics));
   const worst = [];
-  for (const [name, w] of wasm.metrics) {
-    const n = native.metrics.get(name);
+  for (const [name, w] of wasmMed) {
+    const n = nativeMed.get(name);
     if (n === undefined || n < minNativeMs) continue;
     worst.push({ name, ratio: w / n });
   }
@@ -151,29 +188,83 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
 
   // PC-3 回归预算。只在 reference 档生效：CI 跑在公共 runner 上，换机后
   // 绝对值与参考机基线不可比，硬比会把环境差异误判成代码回归。
+  //
+  // 判定用三个量，缺一不可：
+  //   r      = min-of-N 现值 / 基线（与基线同一口径，两侧都是最小-of-N）
+  //   noise  = 本次 N 份输出的 max/min —— 这台机器此刻对该项的重复性
+  //   budget = max(1.35, noise, 基线记录时的噪声)，上限 noise_compensation_max_ratio
+  // 噪声大于预算时，"1.35× 回归"与抖动在数学上不可分：把阈值抬到噪声本身并
+  // 在输出里写明放宽了多少；噪声超过补偿上限（整机被别人占着）时不补偿，直接
+  // 判本轮不可信。另有一条整体性判断：超过一半的项同时超预算，说明是整机降速
+  // 而不是某个内核回归（真实回归不会同时命中互不相关的内核），按 §4 先 A/B。
   const tolerance = baseline.regression_max_ratio ?? 1.35;
+  const noiseCap = baseline.noise_compensation_max_ratio ?? 2.0;
+  const recordedNoiseAll = baseline.noise ?? {};
   if (profile === 'ci') {
     add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
       'skipped：ci 档不与参考机基线比绝对值（只在参考机跑 --profile=reference）');
+  } else if (
+    Number.isFinite(baseline.samples)
+    && (wasmRuns.length !== baseline.samples || nativeRuns.length !== baseline.samples)
+  ) {
+    // 最小-of-N 的左尾随 N 收缩：基线 5 份、判定 3 份，等于拿"best of 15"去要求
+    // "best of 9"，两次运行之间那点真实差异会被系统性算成回归。宁可拒判。
+    add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false,
+      `采样数不一致：基线 ${baseline.samples} 份，本次 wasm ${wasmRuns.length} / native ${nativeRuns.length} 份。最小-of-N 的左尾随 N 收缩，两侧必须同 N，否则判定系统性偏红或偏绿`);
   } else {
     const regressions = [];
+    const widened = [];
+    let checked = 0;
+    let over = 0;
     for (const target of ['wasm', 'native']) {
+      const runs = target === 'wasm' ? wasmRuns : nativeRuns;
       const current = target === 'wasm' ? wasm.metrics : native.metrics;
       const recorded = baseline.reference[target] ?? {};
+      const recordedNoise = recordedNoiseAll[target] ?? {};
       for (const [name, base] of Object.entries(recorded)) {
+        checked += 1;
         const now = current.get(name);
         if (now === undefined) {
           regressions.push(`${target}/${name} 缺测`);
+          over += 1;
           continue;
         }
         const r = now / base;
-        if (r > tolerance) regressions.push(`${target}/${name} ${r.toFixed(2)}x > ${tolerance}x`);
+        if (r <= tolerance) continue;
+        const noise = Math.max(1, spreadOf(runs, name), recordedNoise[name] ?? 1);
+        if (noise > noiseCap) {
+          regressions.push(
+            `${target}/${name} ${r.toFixed(2)}x 超预算，且本项重复性 ${noise.toFixed(2)}x > 补偿上限 ${noiseCap}x（本轮不可判定，先降负载重跑）`,
+          );
+          over += 1;
+          continue;
+        }
+        const budget = Math.max(tolerance, noise);
+        if (r > budget) {
+          regressions.push(
+            `${target}/${name} ${r.toFixed(2)}x > ${budget.toFixed(2)}x${budget > tolerance ? `（已按实测重复性 ${noise.toFixed(2)}x 放宽）` : ''}`,
+          );
+          over += 1;
+        } else {
+          widened.push({ target, name, budget, noise });
+        }
       }
     }
-    add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, regressions.length === 0,
-      regressions.length === 0
-        ? `${Object.keys(baseline.reference.wasm ?? {}).length} 项对照基线（两侧均为最小-of-N）`
-        : regressions.join('; '));
+    // 只在小样本之外才判"整机"：两项对照里有一项超预算不构成整机降速的证据。
+    const systemic = over > 0 && checked >= 8 && over >= Math.ceil(checked * 0.5);
+    const widenedNote = widened.length === 0
+      ? ''
+      : `；按实测重复性放宽 ${widened.length} 项（最宽 ${Math.max(...widened.map((w) => w.budget)).toFixed(2)}x）`;
+    if (systemic) {
+      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false,
+        `整机降速疑似：${over}/${checked} 项同时超预算（真实回归不会同时命中互不相关的内核）→ 本轮不可判定，按 docs/perf-commitment.md §4 在上一版 worktree 上 A/B 后再判：`
+          + regressions.join('; '));
+    } else {
+      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, regressions.length === 0,
+        regressions.length === 0
+          ? `${checked} 项对照基线（两侧均为最小-of-N，逐项阈值 ≥ 本机实测重复性）${widenedNote}`
+          : regressions.join('; '));
+    }
   }
 
   // PC-4 内存峰值
@@ -242,6 +333,16 @@ async function main() {
     }
     const w = minOf(wasm.texts.map(parseMetrics).map((r) => r.metrics));
     const n = minOf(native.texts.map(parseMetrics).map((r) => r.metrics));
+    // 记录时顺手记下每项在 N 份样本里的重复性：判定时 `max(本次噪声, 记录噪声)`
+    // 才是这台机器的真实分辨率，避免"某次录到三份恰好挨得很近"把预算收紧到不可测。
+    const noiseOf = (texts) => {
+      const runs = texts.map(parseMetrics);
+      const out = {};
+      for (const name of runs[0]?.metrics.keys() ?? []) {
+        out[name] = Number(spreadOf(runs, name).toFixed(3));
+      }
+      return out;
+    };
     const baseline = {
       schema: 'perf-baseline@1',
       generated: new Date().toISOString(),
@@ -256,10 +357,15 @@ async function main() {
         note: '同一台机器、同一 build target 才可比；跨机请只比 PC-1/PC-2',
       },
       regression_max_ratio: 1.35,
+      noise_compensation_max_ratio: 2.0,
       cross_backend_max_ratio: 5.0,
       cross_backend_min_native_ms: 0.5,
       memory_max_mib: 24,
       scaling: { add: [2.8, 6.5], matmul: [4.0, 12.5], softmax: [3.0, 7.5] },
+      noise: {
+        wasm: noiseOf(wasm.texts),
+        native: noiseOf(native.texts),
+      },
       reference: {
         wasm: Object.fromEntries(w),
         native: Object.fromEntries(n),
@@ -336,7 +442,48 @@ scaling softmax, 4x elements: ratio=4.00x
   const minPass = evaluate({ wasmText: [noisy, wasmText, noisy], nativeText, memText: mem, baseline });
   // 三份都慢，最小也超预算，必须红。
   const allSlow = evaluate({ wasmText: [noisy, noisy, noisy], nativeText: [noisy, noisy, noisy], memText: mem, baseline });
-  const pass = okRun.ok && !badRun.ok && !slowRun.ok && !memBad.ok && minPass.ok && !allSlow.ok;
+  // S72 噪声自适应：固定 1.35× 阈值在重复性差于预算的行上必然假红。阈值随实测
+  // 重复性（三份输出的 max/min）抬高，但抬不过补偿上限。
+  const withMatmul = (vals) => vals.map((v) => wasmText.replace('matmul 128x784 @ 784x128: 8.00 ms/iter', `matmul 128x784 @ 784x128: ${v.toFixed(2)} ms/iter`));
+  // 11/13/16 → 最小 11（1.375×）但本项重复性 1.45×，抬阈值后通过。
+  const noiseWidened = evaluate({ wasmText: withMatmul([11.0, 13.0, 16.0]), nativeText, memText: mem, baseline });
+  // 20/21/22 → 2.5× 且重复性 1.1×，噪声盖不住，必须红。
+  const noiseStillCaught = evaluate({ wasmText: withMatmul([20.0, 21.0, 22.0]), nativeText, memText: mem, baseline });
+  // 11/14/26 → 重复性 2.36× 超过补偿上限 2.0×，本轮不可判定，必须红。
+  const noiseCapHit = evaluate({ wasmText: withMatmul([11.0, 14.0, 26.0]), nativeText, memText: mem, baseline });
+  // 基线记录时就记下 1.45× 噪声：本次三份贴得再近也不能把预算收紧到 1.35×。
+  const recordedRespected = evaluate({
+    wasmText: withMatmul([11.0, 11.2, 11.4]),
+    nativeText,
+    memText: mem,
+    baseline: { ...baseline, noise: { wasm: { 'matmul 128x784 @ 784x128': 1.45 }, native: {} } },
+  });
+  // 整机降速：互不相关的十来个内核同时 2× 慢。真实回归不会这样，判为不可判定
+  // 而不是让人去逐个内核找死代码。
+  const kernelNames = Array.from({ length: 12 }, (_, i) => `kernel ${i}`);
+  const manyText = (v) => `${kernelNames.map((n) => `${n}: ${v.toFixed(2)} ms/iter`).join('\n')}\n`
+    + 'scaling add, 4x elements: ratio=4.00x\nscaling matmul, 8x flops: ratio=8.00x\nscaling softmax, 4x elements: ratio=4.00x\n';
+  const manyBaseline = {
+    ...baseline,
+    reference: {
+      wasm: Object.fromEntries(kernelNames.map((n) => [n, 1.0])),
+      native: Object.fromEntries(kernelNames.map((n) => [n, 1.0])),
+    },
+  };
+  const systemicRun = evaluate({ wasmText: [manyText(2.0), manyText(2.0), manyText(2.0)], nativeText: manyText(2.0), memText: mem, baseline: manyBaseline });
+  const systemicNote = systemicRun.checks.find((c) => c.id === 'PC-3')?.detail ?? '';
+  // S72 比值聚合：比值有下界，取最小值会把噪声单向翻译成"跌破承诺带"。
+  // add 的三次比值 2.10/4.10/4.30（承诺带 [2.5, 6.5] 起）：取最小会红，取中位数应绿。
+  const withAddRatio = (vals) => vals.map((v) => wasmText.replace('scaling add, 4x elements: ratio=4.10x', `scaling add, 4x elements: ratio=${v.toFixed(2)}x`));
+  const ratioMedian = evaluate({ wasmText: withAddRatio([2.1, 4.1, 4.3]), nativeText, memText: mem, baseline });
+  // 三次都低就是真违约，中位数也救不回来。
+  const ratioMedianCaught = evaluate({ wasmText: withAddRatio([1.9, 2.0, 2.1]), nativeText, memText: mem, baseline });
+  // 采样数与基线不一致：5 份基线 vs 1 份输入，拒判而不是偏红。
+  const sampleMismatch = evaluate({ wasmText, nativeText, memText: mem, baseline: { ...baseline, samples: 5 } });
+  const pass = okRun.ok && !badRun.ok && !slowRun.ok && !memBad.ok && minPass.ok && !allSlow.ok
+    && noiseWidened.ok && !noiseStillCaught.ok && !noiseCapHit.ok && recordedRespected.ok
+    && ratioMedian.ok && !ratioMedianCaught.ok && !sampleMismatch.ok
+    && systemicNote.includes('整机降速疑似');
   console.log(JSON.stringify({
     schema: 'perf-commit-selftest@1',
     cleanPass: okRun.ok,
@@ -345,6 +492,14 @@ scaling softmax, 4x elements: ratio=4.00x
     memoryCaught: !memBad.ok,
     minOfNPasses: minPass.ok,
     allSlowCaught: !allSlow.ok,
+    noiseWidenedPasses: noiseWidened.ok,
+    noiseWidenedStillCaught: !noiseStillCaught.ok,
+    noiseCapCaught: !noiseCapHit.ok,
+    recordedNoiseRespected: recordedRespected.ok,
+    ratioMedianPasses: ratioMedian.ok,
+    ratioMedianStillCaught: !ratioMedianCaught.ok,
+    sampleMismatchCaught: !sampleMismatch.ok,
+    systemicReported: systemicNote.includes('整机降速疑似'),
     ok: pass,
   }, null, 2));
   return pass;

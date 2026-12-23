@@ -4,8 +4,9 @@
 一道会失败的 CI 门禁；跑不出来的承诺不写在这里（与 `docs/limits.md` 同一纪律）。
 
 - 承诺协议：`scripts/check_perf_commit.mjs`（`perf-commit@1`）
-- 基线数据：`docs/perf-baseline.json`（`perf-baseline@1`，`sampling: min-of-3`）
+- 基线数据：`docs/perf-baseline.json`（`perf-baseline@1`，`sampling: min-of-5`，含每项实测重复性 `noise`）
 - 原始量级参考：`docs/benchmarks.md`
+- 测量程序：`cmd/bench`（`cmd/bench/metrics.mbt::plan_iterations` 决定每轮迭代数）
 
 ## 0. 承诺的是比值，不是毫秒
 
@@ -18,13 +19,30 @@
 | 复杂度增长比、跨后端比、内存上限、结构完备 | 不受 | 任何机器上 `exit 0/1` 即可判定 |
 | 绝对毫秒 | 受 | 只在参考机、同 build target 内与基线做 A/B |
 
-两条配套口径，缺一条上述承诺就不可信：
+四条配套口径，缺一条上述承诺就不可信：
 
-1. **采样取最小-of-N。** 门禁对每个指标取 N 份运行输出的最小值（默认 3 份，`--wasm=a.txt,b.txt,c.txt`）。
-   拿单次快照做回归判断，会把 1.5× 的抖动当成违约——本页第一版就是这么假红过一次
-   （同一份代码单次跑出 `IR execute` 2.42× 基线，而三次采样后的最小值只有 1.0×）。
-2. **基线也必须是最小-of-N。** `--record` 要求每个目标 ≥3 份输出，否则直接 `exit 2`，
-   避免把某一次抖动固化成基线。
+1. **轮长跟着工作量走。** `cmd/bench` 每行先做一次热身、一次标定，再按
+   `plan_iterations` 把每轮迭代数定到"至少 20 ms 的工作"（下限 5 次、上限 50000 次），
+   重复 5 轮，**报最快的一轮**。0.1.221 之前是"固定 5 次、报平均值"：`mlp graph: verify`
+   一行只值 1 µs，5 次合计 5 µs，一次调度抖动就翻倍；而 `add` 那行 5 次已经 5 ms。
+   同一个固定次数伺候不了 1 µs 和 20 ms 两端的行。
+2. **绝对值取最小-of-N，且两侧 N 必须相同。** 绝对耗时取 N 份输出的最小值（参考机 5 份），
+   基线也必须按同一 N 录（`--record` 拒绝少于 `--min-samples`）。最小值的左尾随 N 收缩，
+   基线 5 份、判定 3 份等于拿 "best of 15" 去要求 "best of 9"，门禁会系统性偏红——所以
+   采样数不一致时**拒判**（`exit 1`，提示对齐后重跑），而不是硬比。
+3. **比值取中位数。** PC-1 的 big/small、PC-2 的 wasm/native 是标量估计，取最小值等于把
+   噪声单向翻译成"跌破承诺带"。实测同一份代码三次 `scaling softmax, 4x elements (native)`
+   是 2.98× / 3.88× / 3.35×（真值约 3.6×，承诺带 [3.0, 7.5]），取最小就是拿最坏的一次判违约。
+4. **PC-3 的阈值随重复性抬高，且有天花板。** 每项的判定阈值是
+   `max(1.35, 本次 N 份的 max/min, 基线记录时的 max/min)`，上限 `noise_compensation_max_ratio`
+   （默认 2.0）。噪声大于预算时"1.35× 回归"与抖动在数学上不可分，把阈值抬到噪声本身并在
+   输出里写明放宽了几项；噪声超过上限（整机被别人占着）则不补偿、直接判"本轮不可判定"。
+   另外：超过一半的项同时超预算时判为**整机降速**（真实回归不会同时命中互不相关的内核），
+   输出会指向 §4 的 A/B 复测，而不是让人去逐个内核找不存在的死代码。
+
+本机上 PC-3 的实际分辨率（0.1.221 录制的 `noise` 字段）：native 侧 1.27–1.86×、
+wasm 侧 1.15–1.45×。比这更细的单项绝对回归在这台机器上测不出来，要靠 PC-1/PC-2
+（同进程内比值，与大范围降速无关）与 §4 的双版本 A/B。
 
 ## 1. 参考机
 
@@ -35,34 +53,37 @@
 | CPU | 12th Gen Intel(R) Core(TM) i5-12600KF，16 逻辑核 |
 | OS | Windows 11 专业版 x86_64 |
 | 工具链 | moon 0.1.20261126、node v22.23.2 |
-| 采集 | 2026-12-23，每目标 3 次独立进程运行，逐指标取最小值（31 + 31 条度量） |
+| 采集 | 2026-12-23，每目标 5 次独立进程运行，逐指标取最小值（31 + 31 条度量）；同一份输出里每行又是"5 轮取最快轮" |
 
 ```bash
-for i in 1 2 3; do
+for i in 1 2 3 4 5; do
   moon run --release cmd/bench                 > bench-wasm-$i.txt 2>&1
   moon run --target native --release cmd/bench > bench-native-$i.txt 2>&1
 done
 moon run --target native cmd/memcheck > memcheck.txt 2>&1
 node scripts/check_perf_commit.mjs \
-  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt \
-  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt \
+  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt,bench-wasm-4.txt,bench-wasm-5.txt \
+  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt,bench-native-4.txt,bench-native-5.txt \
   --mem=memcheck.txt
 ```
 
+重录基线（`--record`）用同一条命令加 `--record --min-samples=5`，并带上机器指纹
+`--os/--cpu/--cores/--moon`：基线里少了机器身份，跨机比较就没有意义。
+
 ## 2. 承诺条款
 
-| 编号 | 承诺 | 门槛 | 参考机实测（2026-12-23，最小-of-3） | 违约判定 |
+| 编号 | 承诺 | 门槛 | 参考机实测（2026-12-23，最小-of-5） | 违约判定 |
 | --- | --- | --- | --- | --- |
-| PC-1 | 逐元素、矩阵乘、softmax 的耗时不随规模超线性增长 | add 4× 元素 ≤ 6.5×；matmul 8× FLOPs ≤ 12.5×；softmax 4× 元素 ≤ 7.5×（两个目标都测，且不得低于下界，防止把没测到的工作算成加速） | add 4.27×(wasm)/3.67×(native)；matmul 5.78×/7.53×；softmax 3.87×/3.92× | 超出带宽即 `exit 1`，说明核退化（分块失效、缓存击穿）或度量失真 |
-| PC-2 | 默认目标（wasm）相对 native 的劣化有上界 | native ≥ 0.5 ms 的项，wasm/native ≤ 5.0× | 15 项参与，最差 `randn` 2.62×（计算类算子 ≤ 2.2×） | 任一项超 5× 即拦 |
-| PC-3 | 同机同目标不出现性能回归 | 每项 ≤ 基线 × 1.35（两侧同为最小-of-3） | 31 + 31 项全部在预算内 | 超预算即拦，须按 §4 处理 |
-| PC-4 | MLP 训练与图构建的内存峰值有上界 | `memcheck` 的 OS peak working set ≤ 24 MiB | 13.13 MiB（训练 30 步后峰值工作集；图构建 phase 7.86 MiB） | 超上限即拦 |
+| PC-1 | 逐元素、矩阵乘、softmax 的耗时不随规模超线性增长 | add 4× 元素 ≤ 6.5×；matmul 8× FLOPs ≤ 12.5×；softmax 4× 元素 ≤ 7.5×（两个目标都测，且不得低于下界，防止把没测到的工作算成加速；比值取 N 次的中位数） | add 4.15×(wasm)/4.17×(native)；matmul 7.20×/7.59×；softmax 4.44×/3.98× | 超出带宽即 `exit 1`，说明核退化（分块失效、缓存击穿）或度量失真 |
+| PC-2 | 默认目标（wasm）相对 native 的劣化有上界 | native ≥ 0.5 ms 的项，wasm/native ≤ 5.0×（两侧均取中位数） | 14 项参与，最差 `randn` 2.60×（计算类算子 ≤ 2.2×） | 任一项超 5× 即拦 |
+| PC-3 | 同机同目标不出现性能回归 | 每项 ≤ 基线 × max(1.35, 该项实测重复性)，重复性封顶 2.0×；两侧同为最小-of-5 | 31 + 31 项全部在预算内（本轮 0 项需要放宽） | 超预算即拦；半数以上同时超预算判"整机降速"→ 走 §4 的 A/B，不逐个内核追 |
+| PC-4 | MLP 训练与图构建的内存峰值有上界 | `memcheck` 的 OS peak working set ≤ 24 MiB | 13.18 MiB（训练 30 步后峰值工作集；图构建 phase 7.65 MiB） | 超上限即拦 |
 | PC-5 | 基准必须跑全 | 关键项（matmul / 训练步 / conv2d / softmax / IR execute）齐全、无 `failed` 行、每目标 ≥ 12 条度量 | 31 wasm + 31 native | 缺项或失败即拦 |
 
-派生吞吐（参考机 native，由基线数值换算，不构成单点保证）：`add ≈ 257 Melem/s`、
-`matmul ≈ 6.4 GFLOP/s`、`Linear ≈ 2.9 GFLOP/s`、`conv2d ≈ 0.85 GFLOP/s`、
-`softmax ≈ 98 Melem/s`、`log_softmax ≈ 96 Melem/s`、
-`MLP 784-128-10 训练步 ≈ 125 步/秒（bs=32）`。
+派生吞吐（参考机 native，由基线数值换算，不构成单点保证）：`add ≈ 232 Melem/s`、
+`matmul ≈ 5.1 GFLOP/s`、`Linear ≈ 2.6 GFLOP/s`、`conv2d ≈ 0.76 GFLOP/s`、
+`softmax ≈ 90 Melem/s`、`log_softmax ≈ 89 Melem/s`、
+`MLP 784-128-10 训练步 ≈ 141 步/秒（bs=32）`。
 
 ## 3. 承诺的边界（明确不承诺）
 
@@ -72,6 +93,10 @@ node scripts/check_perf_commit.mjs \
 - 不承诺多线程加速：当前全部单线程，基准也在单线程口径下采集。
 - 不承诺并发吞吐与长稳表现；也不承诺首版之后永不回归——只承诺每次变更都过 PC-1..PC-5。
 - 不把 setup 成本（`randn`、`memcheck` 的进程启动）算进算力数字：它们在计时区外或单列。
+- 不承诺比本机重复性更细的单项绝对回归。本机 `noise` 字段实测 1.15–1.86×，因此
+  PC-3 在这台机器上的有效分辨率就是这个量级；要卡到 1.35× 以下的单项差异，只能在
+  噪声受控的环境里跑，或按 §4 第 2 步对同一台机器上的两个版本做 A/B（比值不受降速影响）。
+  这也是为什么 PC-1/PC-2 保留为独立的、与整机速度无关的检查：它们不改口径、不随噪声放宽。
 
 ## 4. 违约处置
 
@@ -79,18 +104,25 @@ node scripts/check_perf_commit.mjs \
 
 ```
  - PC-1.add.wasm scaling add, 4x elements (wasm): ratio=16.2x，承诺带 [2.8, 6.5] ← 违约
+ - PC-3 回归预算 ≤ 1.35x 基线: native/tanh [256, 1024] 1.67x > 1.46x（已按实测重复性 1.46x 放宽）
+ - PC-3 回归预算 ≤ 1.35x 基线: 整机降速疑似：24/62 项同时超预算（真实回归不会同时命中互不相关的内核）→ 本轮不可判定
+ - PC-3 回归预算 ≤ 1.35x 基线: 采样数不一致：基线 5 份，本次 wasm 3 / native 3 份
  - PC-4 内存峰值 ≤ 24 MiB: 40 MiB，承诺 ≤ 24 MiB
 ```
 
 处置顺序固定，不允许跳步：
 
-1. **复现**：先确认不是采样噪声——重跑 3 次，用最小-of-3 再判一次（这一步能消掉绝大多数假红）。
+1. **复现**：先确认不是采样噪声——按同一 N 重跑一遍（参考机 5 份）；输出里"已按实测重复性
+   放宽"的那几项若仍在名单上，说明它们的慢是稳定的。
 2. **定位**：按被点名的指标找到对应内核（如 `ops/matmul.mbt`），同会话 A/B 对比。
+   名单是**整机降速**时不做这一步：先 `git worktree` 检出上一版 tag，在同一个门禁上跑
+   A/B——两个版本在同一台机器上对打，比值不受降速影响，能分清是环境还是代码。
 3. **修复**：优先改实现，不改门槛。
 4. **更新基线**（仅当确认是环境/工具链漂移而非代码回归）：
-   `node scripts/check_perf_commit.mjs --record --wasm=a,b,c --native=d,e,f --mem=memcheck.txt > docs/perf-baseline.json`，
-   并在 PR 描述里写明原因与新数值。
-5. **禁止**：放宽 `regression_max_ratio`、删度量、跳过门禁、用 `--profile=ci` 规避 PC-3。
+   `node scripts/check_perf_commit.mjs --record --min-samples=5 --wasm=a,b,c,d,e --native=f,g,h,i,j --mem=memcheck.txt --os=… --cpu=… --cores=… --moon=… > docs/perf-baseline.json`，
+   并在 PR 描述里写明原因与新数值。重录本身会写入该机器的 `noise` 字段，不是"把门槛调松"。
+5. **禁止**：放宽 `regression_max_ratio`、把 `noise_compensation_max_ratio` 抬到噪声以上、
+   删度量、跳过门禁、用 `--profile=ci` 规避 PC-3、用采样数不一致的输出凑通过。
 
 ## 5. 与申报/验收的对应关系
 

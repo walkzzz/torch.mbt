@@ -82,6 +82,39 @@ fn summarize(samples : Array[Double]) -> LatencySummary {
 }
 
 ///|
+/// How many calls one timed round has to contain for that round to last at
+/// least `target_us`, clamped to `[min_iters, max_iters]`.
+///
+/// A round much shorter than a scheduler slice measures the operating system as
+/// much as the kernel. `graph compilation` rows cost 1-25 us, so a fixed 5
+/// iterations timed 5-125 us in total and a single preemption moved the reported
+/// number by 2x; sizing the round to ~20 ms pushes the timer's own resolution and
+/// the scheduler's jitter two orders of magnitude below the number being
+/// reported, which is what lets a 1.35x regression budget mean something on a
+/// machine that is doing other work.
+///
+/// A non-positive or non-finite `per_call_us` cannot be used to size anything, so
+/// it falls back to the ceiling: guessing low would only make the round shorter.
+fn plan_iterations(
+  per_call_us : Double,
+  target_us : Double,
+  min_iters : Int32,
+  max_iters : Int32,
+) -> Int32 {
+  if !(per_call_us > 0.0) || !(target_us > 0.0) {
+    return max_iters
+  }
+  let want = (target_us / per_call_us).ceil()
+  if want <= min_iters.to_double() {
+    return min_iters
+  }
+  if want >= max_iters.to_double() {
+    return max_iters
+  }
+  want.to_int()
+}
+
+///|
 /// Format a duration already expressed in milliseconds.
 fn format_latency(ms : Double) -> String {
   if ms >= 1.0 {

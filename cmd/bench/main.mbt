@@ -1,7 +1,25 @@
 // Benchmark executable: phase-1 baseline models from the requirements spec.
 
 ///|
-const REPS : Int32 = 5
+/// Timed rounds per row. Each row reports the *fastest* round, so this is how
+/// many chances the machine gets to show its undisturbed cost.
+const MEASURE_ROUNDS : Int32 = 5
+
+///|
+/// Shortest round that still measures the kernel instead of the scheduler: a
+/// `graph compilation` row costs 1-25 us, and 20 ms of work puts both the timer's
+/// resolution and the machine's other work two decades below the reported number.
+const MEASURE_TARGET_US : Double = 20000.0
+
+///|
+/// Floor on iterations per round, so a row that already costs milliseconds is
+/// still timed a few times rather than once.
+const MEASURE_MIN_ITERS : Int32 = 5
+
+///|
+/// Ceiling on iterations per round, so a row that is far cheaper than expected
+/// cannot turn into a multi-second stall.
+const MEASURE_MAX_ITERS : Int32 = 50000
 
 ///|
 fn main {
@@ -9,7 +27,7 @@ fn main {
     "MTorch benchmark (phase-1 baseline: MLP 784-128-10, CIFAR-sized CNN)",
   )
   println(
-    "reps=\{REPS}; tensor creation and RNG happen in setup, outside the timed region",
+    "reps=\{MEASURE_ROUNDS} rounds per row, each sized to at least \{MEASURE_TARGET_US.to_int()} us and reported as the fastest round; tensor creation and RNG happen in setup, outside the timed region",
   )
   println(
     "note: numbers are only comparable within one build target; `moon run --release` uses the module default (wasm), pass `--target native` for the native CPU figure",
@@ -19,7 +37,7 @@ fn main {
   // this section is deliberately placed before every other workload.
   println("startup (first workload in the process)")
   report_cold_warm()
-  println("\nthroughput (mean of \{REPS} iterations)")
+  println("\nthroughput (fastest of \{MEASURE_ROUNDS} rounds per row)")
   bench_all() catch {
     _ => println("throughput section failed")
   }
@@ -213,14 +231,41 @@ fn run(name : String, body : () -> Unit raise) -> Unit {
 }
 
 ///|
+/// Per-iteration cost of `body`, reported as the fastest of `MEASURE_ROUNDS`
+/// rounds.
+///
+/// The row lengths this has to survive are 1 us (`mlp graph: verify`) to 20 ms
+/// (`randn`, setup cost). A fixed iteration count cannot serve both: five calls
+/// of a 1 us row time 5 us in total, where one preemption or one timer tick is a
+/// 2x error, while five calls of a 20 ms row already cost 100 ms. So the round is
+/// sized by a calibration call to last at least `MEASURE_TARGET_US`, and the
+/// reported number is the minimum across rounds -- the standard estimator for
+/// "how fast can this run", with upward noise removed rather than averaged in.
 fn measure(body : () -> Unit raise) -> Double? raise {
+  // Warm-up plus calibration, both outside the reported region.
   body()
-  let start = @mbench.monotonic_clock_start()
-  for _ in 0..<REPS {
-    body()
+  let probe_start = @mbench.monotonic_clock_start()
+  body()
+  let probe_us = @mbench.monotonic_clock_end(probe_start)
+  let iters = plan_iterations(
+    probe_us,
+    MEASURE_TARGET_US,
+    MEASURE_MIN_ITERS,
+    MEASURE_MAX_ITERS,
+  )
+  let mut best_us = -1.0
+  for _ in 0..<MEASURE_ROUNDS {
+    let start = @mbench.monotonic_clock_start()
+    for _ in 0..<iters {
+      body()
+    }
+    let per_call = @mbench.monotonic_clock_end(start) / iters.to_double()
+    if best_us < 0.0 || per_call < best_us {
+      best_us = per_call
+    }
   }
   // `monotonic_clock_end` reports microseconds, normalize to seconds.
-  Some(@mbench.monotonic_clock_end(start) / REPS.to_double() / 1000000.0)
+  Some(best_us / 1000000.0)
 }
 
 ///|

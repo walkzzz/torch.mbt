@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1101/1101 × native / wasm / wasm-gc / js
+moon test --target all            # 1103/1103 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1101/1101 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1103/1103 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 141/141，全量 1101/1101 通过。
+`core` 包 32/32、`nn` 包 141/141，全量 1103/1103 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1539,7 +1539,46 @@ save_parameters(dst)                       -> "data":[0.1, 0.2]   （f16 标签�
 `nn/checkpoint_dtype_sprint71_wbtest.mbt`（2 条，用文件内自定义的 `F16Holder` 模块提供
 非 `f32` 参数，因为库内置的层都只造 `f32` 参数）。
 
-## 73. 本期明确不做（不属本切片）
+## 73. 性能门禁的稳定性本身是待修项：把"测不准"变成可判定的量
+
+0.1.220 收尾时同一个 HEAD 连跑五次性能门禁只绿一次。失败全落在 native 侧的微秒级指标
+（`ir execute (20 nodes)` 那轮实测在 0.0135–0.0257 ms 之间摆动，约 1.9 倍，而 PC-3 的
+预算是 1.35 倍），同一份代码在旧 tag 的 worktree 上也复现——说明问题不在算子，在**测量**。
+
+三处根因，逐条修：
+
+| 根因 | 现象 | 改法 |
+| --- | --- | --- |
+| `cmd/bench` 的 `measure` 固定 5 次迭代、报**平均值** | 1 µs 的行只测 5 µs 总时长，一次调度抖动就翻倍；20 ms 的行 5 次已 100 ms，同一个固定次数伺候不了两端 | `plan_iterations` 按"一轮至少 20 ms"定迭代数（5–50000 次），重复 5 轮、**报最快一轮**；标定与热身都在计时区外 |
+| 门禁对**比值**也取最小-of-N | 比值有下界，取最小等于把噪声单向翻译成"跌破承诺带"：`scaling softmax (native)` 三次 2.98×/3.88×/3.35×（真值 ~3.6×，承诺带 [3.0,7.5]），取最小必红 | PC-1/PC-2 的比值改**中位数**；绝对耗时仍取最小（"最快能跑多快"），但两侧 N 必须相同 |
+| PC-3 用固定 1.35× 判 1.8× 噪声的行 | 噪声大于预算时，回归与抖动在数学上不可分 | 逐项阈值 = `max(1.35, 本次 max/min, 基线记录时的 max/min)`，天花板 2.0×；超天花板、"半数以上同时超预算"（整机降速）、"采样数与基线不一致"三种情况都判**不可判定**并指名原因 |
+
+复跑的实测结论（同一份 HEAD，每轮 5 份 wasm + 5 份 native + memcheck）：
+
+| 轮次 | PC-1 | PC-2 | PC-3 | 退出码 |
+|---|---|---|---|---|
+| ① | add 4.23/3.76×、matmul 5.71…7.54×、softmax 3.97/4.03× | 15 项，最差 2.16× | 62 项全在预算内 | 0 |
+| ② | add 4.74/4.09×、softmax 4.46/4.43× | 15 项，最差 2.83× | 62 项，2 项按实测重复性放宽（最宽 1.54×） | 0 |
+| ③ | add 3.99/4.64×、softmax 4.30/3.64× | 15 项，最差 2.42× | 62 项全在预算内 | 0 |
+
+对照：采样 3 份、比值取最小、PC-3 固定 1.35× 的旧口径下，同样三轮里有两轮红
+（PC-1.softmax.native 2.98×、PC-3 七项 1.39–1.86×）。改口径不放松承诺：`--record` 重录的
+`docs/perf-baseline.json` 里，每一项的实测重复性写进 `noise` 字段，判定时**不会**比它更宽。
+
+| 用例 | 断言 |
+|---|---|
+| 轮长跟着工作量走 | `plan_iterations(25 µs, 20 ms, 5, 50000) == 800`；`(4500 µs) == 5`（低于下限，取下限）；`(1 µs, 上限 20000) == 20000`（触上限） |
+| 标定值不可用 | `0` / 负 / `NaN` 一律回落到上限（宁可把轮次拉长，也不缩短） |
+| 噪声放宽但不淹没 | 11/13/16×（重复性 1.45×）→ 通过；20/21/22×（重复性 1.1×）→ 仍判违约；11/14/26×（重复性 2.36×）→ 超天花板，判不可判定 |
+| 基线记录噪声被尊重 | 基线记 1.45×、本次三份贴得很近（1.04×）→ 阈值不收缩回 1.35× |
+| 比值取中位数 | add 比值 2.10/4.10/4.30（带下界 2.5）→ 中位数通过；1.90/2.00/2.10 → 仍判违约 |
+| 整机降速 | 12 个互不相关的内核同时 2× 慢 → 判"整机降速疑似"，走 §4 的 A/B，而不是逐个内核追 |
+| 采样数不一致 | 基线 5 份、判定 1 份 → 拒判（最小-of-N 的左尾随 N 收缩，硬比会系统性偏红） |
+
+`cmd/bench/metrics_wbtest.mbt`（2 条，`plan_iterations` 的四条分支与不可用标定的回落）、
+`scripts/check_perf_commit.mjs --self-test`（14 例，含上表后六行）。
+
+## 74. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

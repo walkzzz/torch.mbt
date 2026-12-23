@@ -6,9 +6,9 @@
 | 段 | 测量方式 |
 | --- | --- |
 | startup | 进程内第一次推理 vs 之后 20 次连续推理的均值 |
-| throughput | 1 次预热后 5 次迭代的平均值 |
+| throughput | 每行先热身一次、标定一次，再按"一轮至少 20 ms"定迭代数（5–50000 次），重复 5 轮，**报最快的一轮**（`cmd/bench/metrics.mbt::plan_iterations`） |
 | latency distribution | 30 次单调用采样，采样区间不预热，输出 P50/P95/P99/mean/min/max |
-| graph compilation | 20 节点链图（`MatMul` + 19 个交替 `Relu`/`MatMul`）上分别取 `infer_shapes + verify`、DP `plan`、两者之和，以及 `execute` / `execute_with_plan` 的执行耗时；图与输入张量在计时区外构建 |
+| graph compilation | 20 节点链图（`MatMul` + 19 个交替 `Relu`/`MatMul`）上分别取 `infer_shapes + verify`、DP `plan`、两者之和，以及 `execute` / `execute_with_plan` 的执行耗时；图与输入张量在计时区外构建；计时口径与 throughput 相同（这一段的行只值 1–25 µs，固定迭代数会被调度抖动淹没） |
 | memory | 独立可执行 `cmd/memcheck`，读 OS 工作集（仅 native） |
 
 ```
@@ -44,13 +44,13 @@ moon run --target native --release cmd/bench  # native CPU 口径
 
 ## 参考结果
 
-Windows x86_64，单线程；每个目标各取 3–5 次独立进程运行的最小值。实测同一构建的两次
-运行可差 30% 以上，因此本表只用于判断量级，回归对比一律在同一会话内做 A/B。
+Windows x86_64，单线程；每个目标各取 5 次独立进程运行的最小值。实测同一构建的两次
+运行可差 30% 以上（0.1.221 起每行内部还取"5 轮最快轮"，见上表），因此本表只用于判断
+量级，回归对比一律在同一会话内做 A/B。
 
-本表不是门禁基线：参与门禁的数值在 `docs/perf-baseline.json`（单次采集、由
-`node scripts/check_perf_commit.mjs --record` 生成，禁止手抄），承诺条款与门槛见
-[docs/perf-commitment.md](perf-commitment.md)。两张表的采集口径不同（本表取多次最小值），
-数值不必相等，也不要互相引用做回归判断。
+本表不是门禁基线：参与门禁的数值在 `docs/perf-baseline.json`（`--record` 生成，禁止手抄），
+承诺条款与门槛见 [docs/perf-commitment.md](perf-commitment.md)。判定时逐项阈值会按该行
+实测重复性抬高（上限 2.0×），口径细节见该页 §0。
 
 | 项 | wasm（默认目标） | native | native/wasm |
 | --- | --- | --- | --- |
@@ -442,8 +442,11 @@ IR 阶段的量级值得记一笔：200 个节点的编译期开销不到 100 Ki
 
 ## 回归口径
 
-- 吞吐段每项以 3 次独立进程运行的最小值为准；延迟段以 3 次运行的中位数为准。
-- 同一构建重复运行的噪声实测可达 30%，因此阈值定在 1.5 倍：低于该幅度的差异一律按噪声处理。
+- 吞吐段每项以 5 次独立进程运行的最小值为准（每份输出内部又是"5 轮取最快轮"）；
+  延迟段以 3 次运行的中位数为准。
+- 同一构建重复运行的噪声实测可达 30%（0.1.221 实测逐项 1.15–1.86 倍），因此阈值定在
+  1.5 倍：低于该幅度的差异一律按噪声处理。门禁（PC-3）比这里更严格地执行同一原则：
+  逐项阈值 = `max(1.35, 该项实测重复性)`，上限 2.0 倍。
 - 需要判断小幅优化是否有效时，应回退实现、在同一会话内交错 A/B，而不是跨会话比绝对值。
 - 只在同一构建目标内比较；跨目标（wasm ↔ native）的比值见「参考结果」最后一列。
 - 若某项吞吐超过上表 1.5 倍，或延迟 P50 超过 2 倍，视为性能回归。

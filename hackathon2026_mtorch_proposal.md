@@ -7,7 +7,7 @@
 - 参赛仓库：https://github.com/walkzzz/torch.mbt（MoonBit 模块名 `walkzzz/torch`）
 - 本期赛事：2026 年十二月 MoonBit 月度黑客松（报名与验收截至 2026-12-31 23:59）
 - 许可证：Apache-2.0
-- 当前状态：`walkzzz/torch@0.1.220` 已发布 mooncakes.io；16 个包、`moon test --target all` 1101/1101 通过（native / wasm / wasm-gc / js，debug 与 release 各一轮）、`moon check --deny-warn` 零警告；三 OS CI 六个作业（质量 / 测试 / release / 消费端安装 / 覆盖率 / 基准与内存）全绿；首期交付目标已全部落地，并已补齐本版新增的《性能承诺》（见下节，`docs/perf-commitment.md`）
+- 当前状态：`walkzzz/torch@0.1.221` 已发布 mooncakes.io；16 个包、`moon test --target all` 1103/1103 通过（native / wasm / wasm-gc / js，debug 与 release 各一轮）、`moon check --deny-warn` 零警告；三 OS CI 六个作业（质量 / 测试 / release / 消费端安装 / 覆盖率 / 基准与内存）全绿；首期交付目标已全部落地，并已补齐本版新增的《性能承诺》（见下节，`docs/perf-commitment.md`）
 
 **项目简介**
 
@@ -58,7 +58,7 @@ v0.1.2）打通的昇腾路径。与 tonyfettes/torch 模块命名空间不同�
 | PC-1 | 复杂度不超线性增长 | add 4× 元素 ≤ 6.5×；matmul 8× FLOPs ≤ 12.5×；softmax 4× 元素 ≤ 7.5× | add 4.27×/3.67×、matmul 5.78×/7.53×、softmax 3.87×/3.92×（wasm/native） | 是 |
 | PC-2 | 默认目标劣化有上界 | native ≥ 0.5 ms 的项，wasm/native ≤ 5.0× | 15 项参与，最差 `randn` 2.62×（计算类 ≤ 2.2×） | 是 |
 | PC-3 | 同机同目标不回归 | 每项 ≤ 基线 × 1.35 | 31 + 31 项全部在预算内 | 否（限参考机档） |
-| PC-4 | 训练与图构建内存有上界 | OS 峰值工作集 ≤ 24 MiB | 13.13 MiB | 是 |
+| PC-4 | 训练与图构建内存有上界 | OS 峰值工作集 ≤ 24 MiB | 13.18 MiB | 是 |
 | PC-5 | 基准必须跑全 | 关键项齐全、无 `failed`、每目标 ≥ 12 条度量 | 31 + 31 条 | 是 |
 
 参考机：Windows 11 x86_64 / i5-12600KF / 16 逻辑核 / 32 GB，moon 0.1.20261126，单线程。
@@ -118,7 +118,7 @@ API 风格与张量 / 自动微分语义，不移植其源码；昇腾侧接口�
 **已有基础**
 
 《MTorch 需求规格说明书》V1.0 评审稿（1228 行，含 IR / 多后端 / CANN 后端完整
-设计）、`walkzzz/torch@0.1.220` 已发布 mooncakes.io 的完整实现（tensor / core / ops / nn /
+设计）、`walkzzz/torch@0.1.221` 已发布 mooncakes.io 的完整实现（tensor / core / ops / nn /
 optim / ir / train / numerics / gradcheck / examples / cmd 共 16 包）、三 OS CI
 workflow（check --deny-warn / fmt / test --target all / release test / 消费端安装 / 覆盖率
 双门 / 基准与内存 / 性能承诺门）、Apache-2.0 LICENSE；姊妹项目 walkzzz/cann@0.1.2 已发布
