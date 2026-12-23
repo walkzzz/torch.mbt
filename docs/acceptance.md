@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1114/1114 × native / wasm / wasm-gc / js
+moon test --target all            # 1118/1118 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1114/1114 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1118/1118 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 141/141，全量 1114/1114 通过。
+`core` 包 32/32、`nn` 包 141/141，全量 1118/1118 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1654,7 +1654,62 @@ optimizer.step()
 **代价**：`SkipBatch` 会跳过整整一批数据，`loss` 曲线因此出现"平的一段"；`ZeroGrads` 保留批次
 统计但优化器状态（动量/二阶矩）照常衰减。两条都由调用方选，不由库默认。
 
-## 76. 本期明确不做（不属本切片）
+> 上面这半句在 0.1.223 里**不成立**，见下一节：那一版的 `ZeroGrads` 走的是 `zero_grads`，梯度被
+> 置空而不是归零，优化器整段跳过该参数，动量根本没有衰减。
+
+## 76. 清零那一支调用的是"清空"（0.1.224）
+
+`NonfiniteGrad::ZeroGrads` 的文档从 0.1.223 起就写着"零梯度走一步：无动量时权重不动，动量/二阶矩
+照常衰减，与 PyTorch 先 `zero_grad` 再 `step` 一致"。但那一支的实现是：
+
+```moonbit
+// train/epoch_run.mbt:148、train/accum.mbt:241/506、train/regress.mbt:301（0.1.223）
+ZeroGrads => @tensor.zero_grads(params)
+```
+
+`@tensor.zero_grads` 不是"把梯度填成 0"，它是**每批开头的复位**，做的是 `p.grad = None`
+（`tensor/autograd.mbt:81`）。而所有优化器都把 `None` 读成"这个参数没参与这一批"，整段跳过：
+
+```moonbit
+match p.grad {
+  None => ()          // 动量不衰减、weight decay 不应用、Adam 一阶/二阶矩不动
+  Some(g) => { ... }
+}
+```
+
+于是"零梯度走一步"实际变成"什么也没走"，而且比"没走"更糟——`SGD::step` 与 `Adam::step` 的第一行
+都是 `self.steps = self.steps + 1`，`Adam` 还用 `t = steps` 算偏差修正：
+
+| 优化器 | 0.1.223 的真实行为 | 文档说的 |
+|---|---|---|
+| `SGD(momentum=0.9)` | 权重逐位不动（`v` 冻结） | 动量为 `0.9v`，权重移动 `lr*0.9*v` |
+| `SGD(weight_decay=0.1)` | 权重不动（L2 未应用） | 零梯度 + L2 仍是 `0 + wd*w`，权重要被拉向 0 |
+| `Adam` | 权重不动、矩冻结，但 `t` **前进了一步** | 矩按 `beta1/beta2` 衰减后仍移动权重 |
+
+第三行是真正难查的那种：一步"没发生"的步吃掉了偏差修正的下标，于是**下一次真实步**被一个不存在的
+步修正过。
+
+修法是把梯度**元素**清零，并让 `grad` 保持存在：`tensor/autograd.mbt` 新增
+`Tensor::zero_grad_values`（原地填 0，`None` 仍保持 `None`），`train/nonfinite.mbt` 新增私有
+`fill_zero_grads(params)` 在四处替换掉 `@tensor.zero_grads`。
+
+| 用例（`train/zerograds_momentum_sprint75_wbtest.mbt`，4 条） | 断言 |
+|---|---|
+| 动量真的推动权重 | 真批（梯度 `0.5`）后 `w=0.5`；溢出批按 `ZeroGrads` → `w = 0.5 - 1*0.9*0.5 = 0.05`，且 `batches=1`、`skipped=0`（统计照记） |
+| `SkipBatch` 对照 | 同一序列改 `SkipBatch` → `w` 仍是 `0.5`、`batches=0`、`skipped=1`（两个选项的差别在这里） |
+| weight decay 仍生效 | `wd=0.1`、`lr=1`：`w: 1 → 0.4 → 0.36`（第二步是 `0 + 0.1*0.4`） |
+| Adam 矩衰减且权重仍动 | 零梯度这一步 `w` 继续变小（`lr*m_hat/denom` 非零），`state_json` 变化 |
+
+RED 记录：这 4 条先写、先在 0.1.223 上跑 → `Total tests: 210, passed: 207, failed: 3`（动量、weight
+decay、Adam 三条红，`SkipBatch` 那条本就断言现状）。反向对照：把 `fill_zero_grads`
+的函数体从 `p.zero_grad_values()` 改回 `p.zero_grad()` → 同样是这 3 条红
+（`passed: 207, failed: 3`），改回即绿。
+
+**边界**：`ZeroGrads` 与 PyTorch 仍有一处差别——PyTorch 的 `zero_grad` 是把梯度张量填 0，所以
+`step` 一定走；这里 `zero_grad`（每批复位）是把梯度丢掉，只有本策略会填 0。想在别处复现这个语义，
+用 `Tensor::zero_grad_values`，不要用 `zero_grads`。
+
+## 77. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

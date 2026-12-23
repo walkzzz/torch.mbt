@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.223`。模块名 `walkzzz/torch`。
+版本：`0.1.224`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.223
+moon add walkzzz/torch@0.1.224
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -345,7 +345,9 @@ println("val mse=\{run.val_mse()} r2=\{run.val_r2()} epochs=\{run.epochs_run()}"
 - 回归导出的 CSV 只有 `epoch,train_mse,val_mse`，没有准确率列——留空列会被误填。
 - `fit_*` 系列都接受 `schedule?`（逐轮写入学习率）与 `clip_norm~`（每批按全局梯度范数裁剪一次）。
 - `on_nonfinite~` 决定梯度不是有限值的那一批怎么办：`Step`（默认，与 0.1.222 一致，照走）、
-  `SkipBatch`（丢掉这一批，`EpochReport::skipped` 计数）、`ZeroGrads`（清零后照走一步）。
+  `SkipBatch`（丢掉这一批，`EpochReport::skipped` 计数）、`ZeroGrads`（把梯度元素清零后照走一步：
+  该批统计照记，动量/二阶矩照常衰减、weight decay 照常拉权重；0.1.223 里它误用了 `zero_grads`，
+  梯度被置空、优化器整段跳过，0.1.224 起才真的是"零梯度走一步"）。
 - `cmd/main` 里对应的段落是 `[a line fitted by regression]`（mse 9.571→7.1e-15、r2 0.9999999999999987）、
   `[a regression that stops itself]`（18 轮自停、最优 9）、`[two outputs at once]`（两列同时拟合，
   val mse 5.6e-14、r2 0.9999999999999835）。

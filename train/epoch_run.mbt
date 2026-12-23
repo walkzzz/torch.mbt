@@ -145,7 +145,7 @@ pub fn train_epoch(
           skipped = skipped + 1
           continue
         }
-        ZeroGrads => @tensor.zero_grads(params)
+        ZeroGrads => fill_zero_grads(params)
       }
     }
     optimizer.step()

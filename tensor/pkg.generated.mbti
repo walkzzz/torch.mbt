@@ -97,6 +97,7 @@ pub fn Tensor::to_string(Self) -> String
 pub fn Tensor::transpose(Self, Int32, Int32) -> Self raise @core.TorchError
 pub fn Tensor::unsqueeze(Self, Int32) -> Self raise @core.TorchError
 pub fn Tensor::zero_grad(Self) -> Unit
+pub fn Tensor::zero_grad_values(Self) -> Unit
 
 // Type aliases
 

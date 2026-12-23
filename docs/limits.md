@@ -79,7 +79,8 @@
 
 | 非有限梯度上的裁剪 | `clip_grad_norm` / `clip_grad_norm_per_param` **不缩放** `inf` 梯度：`max_norm / (inf + 1e-6) = 0`，缩放会把 `inf` 变成 `NaN`、把同一张量里有限的元素抹成 `0`（`1.0 * 0 = 0`），即恰在它该救场的爆炸场景里既没把范数压进预算，又毁掉还好的那部分；`per_param` 还会把这一项按 `max_norm` 记账、谎报"已裁到 1"。0.1.222 起非有限范数原样保留、如实返回 `inf`/`NaN`，由调用方决定丢步、清零或终止；因此**若调用方忽略返回值，下一步会写出 `±inf` 权重**（此前是 `NaN`）。`NaN` 梯度本来就原样穿过 | `optim/clip_nonfinite_sprint73_wbtest.mbt` |
 
-| 非有限梯度的处置 | 四个训练驱动 + 11 个 `fit*` 包装都接受 `on_nonfinite~ : NonfiniteGrad`，取值 `Step`（默认，0.1.222 及之前的行为：照走，权重被污染）/ `SkipBatch`（不 step，该批不进 `loss`/`accuracy`/`grad_norm`/`samples`/`batches`，`skipped` 计数）/ `ZeroGrads`（零梯度后 step：该批统计照记，无动量时权重不动，动量/二阶矩照常衰减）。两个代价都在明面上：`SkipBatch` 让 `loss` 曲线出现"平的一段"，`ZeroGrads` 让优化器状态自己走一步。0.1.223 起报告的 `batches` 是**真正走过的步数**，不再等于批数 | `train/nonfinite_policy_sprint74_wbtest.mbt` |
+| 非有限梯度的处置 | 四个训练驱动 + 11 个 `fit*` 包装都接受 `on_nonfinite~ : NonfiniteGrad`，取值 `Step`（默认，0.1.222 及之前的行为：照走，权重被污染）/ `SkipBatch`（不 step，该批不进 `loss`/`accuracy`/`grad_norm`/`samples`/`batches`，`skipped` 计数）/ `ZeroGrads`（把梯度**元素**清零后 step：该批统计照记，无动量时权重不动，动量/二阶矩照常衰减、weight decay 照常拉权重）。两个代价都在明面上：`SkipBatch` 让 `loss` 曲线出现"平的一段"，`ZeroGrads` 让优化器状态自己走一步。0.1.223 起报告的 `batches` 是**真正走过的步数**，不再等于批数。注意 0.1.223 那一版的 `ZeroGrads` 实际调的是 `@tensor.zero_grads`（把 `grad` 置空、优化器整段跳过），所以"动量照常衰减"当时并不成立，0.1.224 修复 | `train/nonfinite_policy_sprint74_wbtest.mbt`、`train/zerograds_momentum_sprint75_wbtest.mbt` |
+| 清零与清空的区别 | `Tensor::zero_grads` / `Tensor::zero_grad` 把 `grad` 置 `None`（每批复位用，优化器会跳过该参数）；`Tensor::zero_grad_values` 把已有梯度的**值**填 0、`grad` 仍存在（"这一步梯度为零"用）。两者对动量、weight decay、Adam 矩的影响完全不同，混用会静默改变训练语义 | `tensor/autograd.mbt` |
 
 ## 4. 部署与后端
 

@@ -77,6 +77,25 @@ pub fn Tensor::zero_grad(self : Tensor) -> Unit {
 }
 
 ///|
+/// Fill the accumulated gradient with zeros, and keep it present.
+///
+/// `zero_grad` drops the buffer (`grad = None`), which every optimiser reads as
+/// "this parameter did not take part in the batch" and skips whole. Zeroing the
+/// elements instead keeps the parameter in the step while contributing nothing to
+/// it, which is the difference between "no gradient" and "a gradient of zero" --
+/// momentum still decays, weight decay still pulls, and the Adam moments still
+/// update. A parameter that never got a gradient stays `None`.
+pub fn Tensor::zero_grad_values(self : Tensor) -> Unit {
+  match self.grad {
+    Some(g) =>
+      for i in 0..<g.length() {
+        g[i] = 0.0
+      }
+    None => ()
+  }
+}
+
+///|
 /// Drop all accumulated gradients of the given parameters.
 pub fn zero_grads(params : Array[Tensor]) -> Unit {
   for p in params {

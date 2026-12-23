@@ -24,10 +24,30 @@ pub enum NonfiniteGrad {
   /// starts from `zero_grads` as always, so the poison does not carry over.
   SkipBatch
   /// Zero the gradient, then step. The batch still counts (its loss was real), and
-  /// the step is the one a zero gradient produces -- with plain `SGD` the weights
-  /// do not move, but a momentum or `Adam` state still advances by its decay, which
-  /// is exactly what PyTorch does when it skips a step by zeroing `grad`.
+  /// the step is the one a zero gradient produces: with plain `SGD` the weights do
+  /// not move, but a momentum or `Adam` state still decays and still moves them,
+  /// and weight decay still pulls the weight toward zero. This is what PyTorch does
+  /// when it zeroes `grad` and calls `step` -- except that PyTorch zeroes the
+  /// tensor, while `zero_grads` here *drops* it; see `fill_zero_grads`.
   ZeroGrads
+}
+
+///|
+/// Zero the gradient elements of every parameter that has one, keeping `grad`
+/// present.
+///
+/// The obvious call here is `@tensor.zero_grads(params)`, and it is wrong: that is
+/// the per-batch reset, it sets `grad = None`, and every optimiser skips a `None`
+/// parameter whole (`match p.grad { None => () ... }`). Until 0.1.224 the
+/// `ZeroGrads` branch did exactly that, so the documented "a momentum or `Adam`
+/// state still advances by its decay" was false: the momentum buffer froze, weight
+/// decay was not applied, the Adam moments did not move -- and `steps` (hence
+/// Adam's bias-correction index `t`) advanced anyway, so the *next* real step was
+/// corrected by a step that never happened.
+fn fill_zero_grads(params : Array[@tensor.Tensor]) -> Unit {
+  for p in params {
+    p.zero_grad_values()
+  }
 }
 
 ///|
