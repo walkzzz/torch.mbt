@@ -126,6 +126,21 @@
         "PC-1 下界在负载机上假红（minor/open，未改脚本）",
         "技能侧 事后复盘.py 的 status 分流提案（PROP-001，仅文档落地）"
       ]
+    },
+    {
+      "round": 10,
+      "task_id": "S70",
+      "scope": "副本与索引：`Tensor::copy` 的链路、`argmax` 的下标 dtype —— 两个「类型对、链路/值错」",
+      "closed": [
+        "copy 保留 requires_grad 但不挂闭包：副本是「声称要梯度的叶子」，backward() 不报错、副本收下梯度、源张量拿不到（现与 to 对齐：独立缓冲 + 接链路，no_grad 下不记录；detach().copy() 用于无意间独立且断链）",
+        "argmax 用输入 dtype 存下标：bool 折非零为 1（[0,0,1] 答 1 而最大值在 2）、f16 超 2048 只能存偶数且 4100 元素最大在 4099 时答 4100（现返回 i32 rank-0 张量，与 topk / row_argmax 口径一致）"
+      ],
+      "deferred": [
+        "「已由测试与文档钉住」被当成「有意设计」的口径过宽（minor/open，S70 的 copy 正是被钉住的错误语义，靠与 to / contiguous / detach 的对照才捡回）",
+        "PC-3 绝对值基线缺机器状态前置（minor/open，本轮 bench 一次通过、未出现单指标抖动）",
+        "PC-1 下界在负载机上假红（minor/open，未改脚本）",
+        "技能侧 事后复盘.py 的 status 分流提案（PROP-001，仅文档落地）"
+      ]
     }
   ],
   "retrospective": {
@@ -134,16 +149,16 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 4,
+      "minor": 5,
       "nit": 0
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 23,
+      "major": 25,
       "minor": 8,
       "nit": 3
     },
-    "total_all": 40
+    "total_all": 43
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
