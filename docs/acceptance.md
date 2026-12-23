@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1131/1131 × native / wasm / wasm-gc / js
+moon test --target all            # 1136/1136 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1131/1131 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1136/1136 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 146/146，全量 1131/1131 通过。
+`core` 包 32/32、`nn` 包 146/146，全量 1136/1136 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1819,7 +1819,50 @@ RED 记录：这 4 条先写、先在 0.1.226 上跑 → `Total tests: 214, pass
 形状的私有副本，调用方之后改 `Tensor::shape` 的数组不会影响快照。`nn/embedding.mbt` 的
 `load_table` 仍是同一族里未修的第三处（`Embedding::new` 没有 dtype 参数，当前不可达）。
 
-## 80. 本期明确不做（不属本切片）
+## 80. 标签是 3.5 时它选了第 3 类（0.1.228）
+
+`cross_entropy` 与 `nll_loss` 从目标缓冲里取类别下标，取法是 `target.data[i].to_int()`，然后对**截断后的
+整数**做范围检查。`to_int` 向零截断，于是：
+
+| 目标值 | 截断后 | 范围检查 | 结果 |
+|---|---|---|---|
+| `1.5` | `1` | 过 | 用第 1 类算损失，没有任何提示 |
+| `-0.5` | `0` | **过** | 用第 0 类算损失——一个越界标签被读成了合法类别 |
+| `NaN` | `0` | **过** | 同上 |
+
+`-0.5` 那一行是这一轮的题目：它同时越界又非整数，但检查跑在截断之后，`cls < 0` 看到的是 `0`。一个标签
+偏移半格的 bug（CSV 的浮点列直接当标签、`mean` 出来的目标、缩放过头的 one-hot）会因此训练得"看起来
+正常"：损失曲线平滑、准确率不高不低，没有任何一处报错。
+
+这不是新立的规矩。`ops/embed.mbt` 与 `ops/gather.mbt` 早就在同一件事上拒收：
+
+> an index tensor holds integers. `to_int` alone truncates 3.5 to 3 and maps NaN to 0, which reads a
+> real row on an id that names no row at all.
+
+两个损失函数是同一类下标，却没有这句话。修法是共用一个小函数 `class_index(raw, classes, what)`：
+先判 `raw != raw.floor()`（整性，`InvalidArgument`），再判 `0 <= raw < classes`（范围，`IndexOutOfBounds`），
+两次都拿**原值**比，最后才 `to_int`。两处前向与两处反向闭包共用一份校验过的 `idx` 数组，所以
+"前向校验、反向再读一次目标"这条路上不会出现第二份判断。
+
+| 用例 | 断言 |
+|---|---|
+| 分数目标 | `cross_entropy` 对 `1.5` → `InvalidArgument: cross_entropy target class 1.5 is not an integer` |
+| 负分数目标 | 对 `-0.5` → `... target class -0.5 is not an integer`（改动前返回第 0 类的 1.4076，不报错） |
+| `nll_loss` 同一句 | `2.5` 与 `-0.25` 各自报错，前缀是自己的名字 |
+| `NaN` 目标 | `... target class NaN is not an integer`（不被读成第 0 类） |
+| 整数目标照旧 | `f32` 的 `[1.0]` 与 `I32` 的 `[1.0]` 得到同一个数（`1.407606…`，损失跟 logits 的 dtype 走，故用 1e-6 容差比），越界的 `5.0` 仍是旧句子 `target class 5 outside [0, 3)` |
+
+RED 记录：5 条先写、先在 0.1.227 上跑 → `Total tests: 221, passed: 217, failed: 4`。第 5 条（整数目标照旧）
+第一次自己也红：手写的解析值 `1.4076059644443801` 是 f64，而损失按 logits 的 `f32` dtype 落地为
+`1.4076060056686401`——改成"两条路径相互比较 + 1e-6 容差对解析值"才是它该断言的东西。实现落地后又有
+两条红，因为 `-0.5` 先撞整性检查、句子是 "is not an integer" 而不是 "outside"：整性先判是 `embed`/`gather`
+的既有次序（先问"这是不是下标"，再问"这个下标有没有越界"），改的是断言文字、不是断言强度。
+
+**边界**：`train/epoch_run.mbt` 的 `targets_i32`、`train/metrics.mbt::accuracy`、`train/topk.mbt::top_k_accuracy`
+仍在用 `to_int` 读标签。驱动路径上标签会先在损失里被校验，但这三处独立调用时口径仍与损失不同，已记进
+台账等下一轮修（要先决定 `class_index` 是公开出去还是各包各留一份）。
+
+## 81. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

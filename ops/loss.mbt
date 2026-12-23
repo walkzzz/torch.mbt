@@ -9,6 +9,32 @@ pub fn mse_loss(
 }
 
 ///|
+/// Reads one class index out of a target buffer.
+///
+/// The conversion is `to_int`, which truncates toward zero and maps `NaN` to
+/// `0`, so both checks have to run on the value *before* it: `-0.5` truncated to
+/// `0` passes a range test spelled `cls < 0` and quietly trains on class 0, and
+/// `1.5` becomes class 1 with no sign that the label was not a whole number.
+/// `ops/embed.mbt` and `ops/gather.mbt` refuse the same input by the same rule.
+///
+/// The "not an integer" sentence names the loss; the "outside" sentence does not,
+/// because that one is pinned by tests from before the split and there is no
+/// reason to churn it.
+fn class_index(
+  raw : Double,
+  classes : Int32,
+  what : String,
+) -> Int32 raise @core.TorchError {
+  if raw != raw.floor() {
+    raise @core.InvalidArgument("\{what} target class \{raw} is not an integer")
+  }
+  if raw < 0.0 || raw >= classes.to_double() {
+    raise @core.IndexOutOfBounds("target class \{raw} outside [0, \{classes})")
+  }
+  raw.to_int()
+}
+
+///|
 /// Cross entropy between `[N, C]` logits and `[N]` integer class targets.
 pub fn cross_entropy(
   logits : @tensor.Tensor,
@@ -35,11 +61,17 @@ pub fn cross_entropy(
   let mut loss = 0.0
   let mut ti = 0
   let probs = Array::make(n * c, 0.0)
+  // Every target is read and validated once, up front: the backward closure needs
+  // the same class numbers, and validating twice would let a caller who rewrites
+  // the target buffer between forward and backward disagree with itself.
+  let idx = Array::make(n, 0)
   while ti < n {
-    let cls = target.data[ti].to_int()
-    if cls < 0 || cls >= c {
-      raise @core.IndexOutOfBounds("target class \{cls} outside [0, \{c})")
-    }
+    idx[ti] = class_index(target.data[ti], c, "cross_entropy")
+    ti = ti + 1
+  }
+  ti = 0
+  while ti < n {
+    let cls = idx[ti]
     let base = ti * c
     let mut max_v = logits.data[base]
     let mut j = 1
@@ -73,7 +105,7 @@ pub fn cross_entropy(
     let scale = g[0] / n.to_double()
     let mut i = 0
     while i < n {
-      let cls = target.data[i].to_int()
+      let cls = idx[i]
       let base = i * c
       let mut j = 0
       while j < c {
@@ -111,12 +143,10 @@ pub fn nll_loss(
     raise @core.ShapeMismatch("nll_loss expects one target per sample")
   }
   let mut loss = 0.0
+  let idx = Array::make(n, 0)
   for i in 0..<n {
-    let cls = target.data[i].to_int()
-    if cls < 0 || cls >= c {
-      raise @core.IndexOutOfBounds("target class \{cls} outside [0, \{c})")
-    }
-    loss = loss - log_probs.data[i * c + cls]
+    idx[i] = class_index(target.data[i], c, "nll_loss")
+    loss = loss - log_probs.data[i * c + idx[i]]
   }
   loss = loss / n.to_double()
   @tensor.tracked_output(
@@ -129,8 +159,7 @@ pub fn nll_loss(
       let gl = Array::make(n * c, 0.0)
       let scale = -g[0] / n.to_double()
       for i in 0..<n {
-        let cls = target.data[i].to_int()
-        gl[i * c + cls] = scale
+        gl[i * c + idx[i]] = scale
       }
       @tensor.acc_grad(log_probs, gl)
     },

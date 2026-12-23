@@ -14,6 +14,24 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.228] - 2026-12-23
+
+### Fixed
+
+- `cross_entropy` 与 `nll_loss` 用 `target.data[i].to_int()` 取类别下标，再对**截断后的整数**做范围检查。
+  `to_int` 向零截断，所以 `1.5` 静默变成第 1 类、`-0.5` 变成第 0 类（一个同时越界又非整数的标签通过了
+  `cls < 0`）、`NaN` 同样变成第 0 类。现在两处先判整性（`raw != raw.floor()` → `InvalidArgument:
+  cross_entropy target class 1.5 is not an integer`）、再判范围（`0 <= raw < C` → 旧的
+  `target class 5 outside [0, 3)` 一字未改），两次都拿原值比，最后才转换；前向与两个反向闭包共用一份
+  校验过的 `idx` 数组。这与 `ops/embed` / `ops/gather` 对下标的既有口径一致（"an index tensor holds
+  integers"），此前只有两个损失函数没有这条检查。
+
+### Docs
+
+- `docs/acceptance.md` 第 80 节记下三种截断后果、与 `embed`/`gather` 的关系、RED 记录（含第 5 条用例
+  自己先红的两处前提错）与 `train` 侧的残余口径；`docs/limits.md` 训练语义表新增「类别下标必须整」一行；
+  `docs/architecture.md` 的 `ops` 测试行补 4 项（67 → 71）。
+
 ## [0.1.227] - 2026-12-23
 
 ### Fixed
