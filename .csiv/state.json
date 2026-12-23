@@ -110,6 +110,22 @@
         "PC-1 下界在负载机上假红（minor/open，未改脚本）",
         "技能侧 事后复盘.py 的 status 分流提案（PROP-001，仅文档落地）"
       ]
+    },
+    {
+      "round": 9,
+      "task_id": "S69",
+      "scope": "沿轴 0 的拼接口 `cat`：值、秩、dtype/device 与梯度带四件事一起漏",
+      "closed": [
+        "首块轴 0 为空时块偏量塌成 0：后写的块覆盖先写的，尾部留 0，形状与 dtype 全对",
+        "rank-0 输入读越界以 PanicError 结束进程（0xc0000409），catch 不到",
+        "不校验 dtype（i32 拼 f32 静默截断 3.7 -> 3）与 device（跨设备当已在那儿）",
+        "绕开 tracked_output：requires_grad 恒 false，backward() 抛错，用 cat 拼批次的模型被无声切断"
+      ],
+      "deferred": [
+        "PC-3 绝对值基线缺机器状态前置（minor/open，本轮 bench 首轮有两条指标在 check_bench 里标 false 但门禁 rc=0，重跑全绿）",
+        "PC-1 下界在负载机上假红（minor/open，未改脚本）",
+        "技能侧 事后复盘.py 的 status 分流提案（PROP-001，仅文档落地）"
+      ]
     }
   ],
   "retrospective": {
@@ -123,11 +139,11 @@
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 20,
+      "major": 23,
       "minor": 8,
       "nit": 3
     },
-    "total_all": 37
+    "total_all": 40
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
@@ -156,15 +172,19 @@
     "numel 在 Int32 里连乘回绕（[65536, 65536] 变 0）": "closed（0.1.217：Int64 累乘 + 越限拒绝）",
     "广播结果的元素数从不检查": "closed（0.1.217：broadcast_shape 返回前问 numel）",
     "图上声明不可索引的形状": "closed（0.1.217：add_node 调 numel）",
-    "PC-3 单指标抖动（1.47x 不可复现）": "open（门禁侧待改：三次取最小或自动重测）"
+    "PC-3 单指标抖动（1.47x 不可复现）": "open（门禁侧待改：三次取最小或自动重测）",
+    "cat 首块为空时块偏量塌成 0": "closed（0.1.218：尾部乘积由 shape[1..] 算）",
+    "cat 的 rank-0 输入 PanicError": "closed（0.1.218：cat needs at least one axis）",
+    "cat 不校验 dtype/device": "closed（0.1.218：DTypeMismatch / cat requires equal devices）",
+    "cat 不上自动微分带": "closed（0.1.218：tracked_output + 按块切片回填）"
   },
   "evidence": {
-    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0；round6: sdpa(zeros([0,2,2])×3) 使测试进程 exit 0xc0000409（PanicError）；round7: uniform([2],3.0,1.0) → PanicError(Rand::double: min must be less than max)，进程 exit 0xc0000409；ir/transpose_negative_axis_sprint67_wbtest.mbt 2 条失败（声明 [2,3] 与推断 [3,2] 不符、文档往返 ShapeMismatch）；round8: zeros([65536, 65536]) -> shape=[65536, 65536] numel=0 data=0、zeros([65536, 65537]) -> numel=65536、from_data(Array::make(65536), [65536, 65537]) 通过；core 2 / tensor 3 / ir 2 条新测试失败（ops 首版因包内误用 zeros 裸名编译失败，改 @tensor.zeros 后通过）",
-    "green": "moon test --target all -> 1086/1086 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
-    "probe": "round7 用逐例隔离探针（python 每个用例写一个单 test 文件 → moon test --target native <pkg> → 删除）：uniform 三种非法区间均以 0xc0000409 退出；IR 图上 Transpose(d0=-1) 声明 [2,3] 后执行抛 InvalidArgument；at/set_at/flat_index 越界与 narrow 越界都是可 catch 的 TorchError，narrow(-1)/softmax(-2)/stack(-1)/sum_dim 在零维轴上都正常，排除；round8 逐例隔离探针排除了 14 个候选：at/set_at/flat_index/narrow/gather 越界都是可 catch 的 TorchError，reshape 长度不符、softmax([2,0])、epoch_batches(batch_size<=0)、pad 负值、Linear(3,0)/BatchNorm2d(0)/Linear(0,4) 都可控（其中三个空缓冲区用例的 panic 是探针自己读 data[0] 越界，非库缺陷）",
+    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0；round6: sdpa(zeros([0,2,2])×3) 使测试进程 exit 0xc0000409（PanicError）；round7: uniform([2],3.0,1.0) → PanicError(Rand::double: min must be less than max)，进程 exit 0xc0000409；ir/transpose_negative_axis_sprint67_wbtest.mbt 2 条失败（声明 [2,3] 与推断 [3,2] 不符、文档往返 ShapeMismatch）；round8: zeros([65536, 65536]) -> shape=[65536, 65536] numel=0 data=0、zeros([65536, 65537]) -> numel=65536、from_data(Array::make(65536), [65536, 65537]) 通过；core 2 / tensor 3 / ir 2 条新测试失败（ops 首版因包内误用 zeros 裸名编译失败，改 @tensor.zeros 后通过）；round9: cat([zeros([0,3]), ones([1,3]), twos([1,3])]) -> shape=[2,3] data=2,2,2,0,0,0，四块版 -> 9,9,0,0,0,0；cat([scalar, scalar]) -> PanicError / exit 0xc0000409；cat([i32[1,2], f32[3.7,4.2]]) -> dtype=i32 data=1,2,3,4；cat([x,x]).requires_grad=false 且 sum(...).backward() 抛 InvalidArgument（concat 对照 rg=true grad=2,2,2）；新测试 tensor 4 条 + ops 2 条失败，rank-0 用例单独成文件后才拿到其余四条的红",
+    "green": "moon test --target all -> 1093/1093 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
+    "probe": "round7 用逐例隔离探针（python 每个用例写一个单 test 文件 → moon test --target native <pkg> → 删除）：uniform 三种非法区间均以 0xc0000409 退出；IR 图上 Transpose(d0=-1) 声明 [2,3] 后执行抛 InvalidArgument；at/set_at/flat_index 越界与 narrow 越界都是可 catch 的 TorchError，narrow(-1)/softmax(-2)/stack(-1)/sum_dim 在零维轴上都正常，排除；round8 逐例隔离探针排除了 14 个候选：at/set_at/flat_index/narrow/gather 越界都是可 catch 的 TorchError，reshape 长度不符、softmax([2,0])、epoch_batches(batch_size<=0)、pad 负值、Linear(3,0)/BatchNorm2d(0)/Linear(0,4) 都可控（其中三个空缓冲区用例的 panic 是探针自己读 data[0] 越界，非库缺陷）；round9 探针（一例一进程）先排除了一批候选：concat/stack/cat 的空数组、permute 重复维、narrow 负长度、pad 奇偶与负值、conv2d/pool 的 stride/kernel 0 与窗口大于输入、topk k 越界、scatter/gather rank-0 都已有守卫并给出可 catch 的 TorchError；命中点在 cat 的值/秩/dtype/梯度四处",
     "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0",
-    "coverage": "全仓 7044/8570 = 82.20%；库包 6999/7143 = 97.98%（测试 1086）",
-    "perf": "PC-1/PC-2/PC-4/PC-5 全绿；PC-3 ci 与 reference rc=0（首轮 native/ir execute_with_plan 由于背景抖动报 1.47x，按 PC 违约处置第 1 步复现三轮得 1.03x，未改基线）；PC-4 13.12 MiB"
+    "coverage": "全仓 7054/8579 = 82.22%；库包 7009/7152 = 98.00%；cmd 45/1427（测试 1093）",
+    "perf": "PC-1/PC-2/PC-4/PC-5 全绿；PC-3 ci 与 reference rc=0；PC-4 12.8 MiB。首次 bench 输出里 check_bench 的两条 per-metric 标记为 false 但门禁仍 rc=0，完整重跑后无任何 false 标记、两档 perf 全 rc=0，与 S68 的抖动同源，未改基线"
   },
   "window_note": "docs/errors.md 的反向校验只覆盖本次 diff 新增，不追历史 162 条文案——速查是精选表，全量收录会退化成抄写。这是主动设定的边界，不是遗漏。"
 }
