@@ -2,7 +2,7 @@
   "task_id": "torch-nonfinite-roundtrip",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (G0-G5 通过；0.1.226 已发布)",
+  "state": "RELEASE (G0-G5 通过；0.1.227 已发布)",
   "rounds": [
     {
       "round": 1,
@@ -257,6 +257,22 @@
         "同一批数据的 per-channel 均值/方差被 ops.batch_norm 与 update_running 各算一遍（已记 issues.jsonl）"
       ],
       "published": "0.1.226"
+    },
+    {
+      "round": 18,
+      "task_id": "S78",
+      "scope": "快照回写：按元素个数校验（docstring 说形状）、且不经 cast_value",
+      "closed": [
+        "BestWeights::restore / ParameterAnchor::restore+matches 只比 numel：[2,3] 快照能写进 [3,2] 参数，参数被转置着铺进去",
+        "两条回写路径不走 DType::cast_value：f32 快照的 0.1 写进 f16 参数后不可表示，存盘/读盘一轮就变了",
+        "sprint-46 的 anchor 拒绝消息钉的是「covers 4 values but the model has 6」，跟着换口径",
+        "台账 #47 收窄：best/sweep 那条由「惰性」改成已修，只剩 Embedding::load_table 一处"
+      ],
+      "deferred": [
+        "公开结构体字段 sizes → shapes 属 PATCH 内的接口变化，「0.x 内 PATCH 可否改公开字段」没有成文约定（已记 issues.jsonl）",
+        "nn/embedding.mbt::load_table 仍是同一族里唯一未修的写入点，需要先给 Embedding 一个 dtype 构造入口才写得出诚实测试"
+      ],
+      "published": "0.1.227"
     }
   ],
   "retrospective": {
@@ -265,16 +281,16 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 7,
+      "minor": 8,
       "nit": 1
     },
     "closed_counts": {
       "blocker": 2,
       "major": 30,
-      "minor": 18,
-      "nit": 4
+      "minor": 20,
+      "nit": 5
     },
-    "total_all": 62
+    "total_all": 66
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
@@ -314,12 +330,12 @@
     "numerics/tanh.mbt docstring 字面 \\n": "open (nit)"
   },
   "evidence": {
-    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0；round6: sdpa(zeros([0,2,2])×3) 使测试进程 exit 0xc0000409（PanicError）；round7: uniform([2],3.0,1.0) → PanicError(Rand::double: min must be less than max)，进程 exit 0xc0000409；ir/transpose_negative_axis_sprint67_wbtest.mbt 2 条失败（声明 [2,3] 与推断 [3,2] 不符、文档往返 ShapeMismatch）；round8: zeros([65536, 65536]) -> shape=[65536, 65536] numel=0 data=0、zeros([65536, 65537]) -> numel=65536、from_data(Array::make(65536), [65536, 65537]) 通过；core 2 / tensor 3 / ir 2 条新测试失败（ops 首版因包内误用 zeros 裸名编译失败，改 @tensor.zeros 后通过）；round9: cat([zeros([0,3]), ones([1,3]), twos([1,3])]) -> shape=[2,3] data=2,2,2,0,0,0，四块版 -> 9,9,0,0,0,0；cat([scalar, scalar]) -> PanicError / exit 0xc0000409；cat([i32[1,2], f32[3.7,4.2]]) -> dtype=i32 data=1,2,3,4；cat([x,x]).requires_grad=false 且 sum(...).backward() 抛 InvalidArgument（concat 对照 rg=true grad=2,2,2）；新测试 tensor 4 条 + ops 2 条失败，rank-0 用例单独成文件后才拿到其余四条的红 | round12: 旧口径下同一份 HEAD 连跑三轮有两轮红（PC-1.softmax.native 2.98x 跌破下界 3.0；PC-3 七项 1.39–1.86x，重复性 1.35–1.55x）；采样 3 份 vs 基线 5 份时判定系统性偏红；门禁自测中 noiseCapHit 与 systemicRun 两条必须判不可判定；round15: moon test -p walkzzz/torch/train → Total tests: 210, passed: 207, failed: 3（「a zeroed batch lets the momentum carry the weights」/「weight decay still pulls a weight whose gradient was zeroed」/「an Adam step on a zeroed gradient decays the moments and moves the weight」三条红；SkipBatch 对照绿）；round16: moon test -p walkzzz/torch/numerics → Total tests: 16, passed: 14, failed: 2（approx_exp 1.61e-7 > 声明的 1.2e-7、fast_tanh 6.20e-8 > 声明的 5e-8；接缝与 fast_exp 两条绿）",
-    "green": "round12: 新口径三轮完整门禁（每轮 5 wasm + 5 native + memcheck）reference rc=0/0/0；ci 档 rc=0/0/0；self-test 14/14；cmd/bench 单测 9/9；四目标 1103/1103 debug+release；check --deny-warn x4 rc=0；coverage 7066/8597=82.19%（lib 7013/7156=98.00%）；errors/limits/formal/quickstart/release_ready/scope 全 rc=0；memcheck OS peak 13.18 MiB；round15: 修后同命令 210/210；反向对照 fill_zero_grads 改回 p.zero_grad() → passed 207 / failed 3（同三条）；round16: 改 docstring + 断言改成实测上限（1.7e-7 / 6.5e-8 / 1e-11）→ 17/17 绿（numerics 包）",
+    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0；round6: sdpa(zeros([0,2,2])×3) 使测试进程 exit 0xc0000409（PanicError）；round7: uniform([2],3.0,1.0) → PanicError(Rand::double: min must be less than max)，进程 exit 0xc0000409；ir/transpose_negative_axis_sprint67_wbtest.mbt 2 条失败（声明 [2,3] 与推断 [3,2] 不符、文档往返 ShapeMismatch）；round8: zeros([65536, 65536]) -> shape=[65536, 65536] numel=0 data=0、zeros([65536, 65537]) -> numel=65536、from_data(Array::make(65536), [65536, 65537]) 通过；core 2 / tensor 3 / ir 2 条新测试失败（ops 首版因包内误用 zeros 裸名编译失败，改 @tensor.zeros 后通过）；round9: cat([zeros([0,3]), ones([1,3]), twos([1,3])]) -> shape=[2,3] data=2,2,2,0,0,0，四块版 -> 9,9,0,0,0,0；cat([scalar, scalar]) -> PanicError / exit 0xc0000409；cat([i32[1,2], f32[3.7,4.2]]) -> dtype=i32 data=1,2,3,4；cat([x,x]).requires_grad=false 且 sum(...).backward() 抛 InvalidArgument（concat 对照 rg=true grad=2,2,2）；新测试 tensor 4 条 + ops 2 条失败，rank-0 用例单独成文件后才拿到其余四条的红 | round12: 旧口径下同一份 HEAD 连跑三轮有两轮红（PC-1.softmax.native 2.98x 跌破下界 3.0；PC-3 七项 1.39–1.86x，重复性 1.35–1.55x）；采样 3 份 vs 基线 5 份时判定系统性偏红；门禁自测中 noiseCapHit 与 systemicRun 两条必须判不可判定；round15: moon test -p walkzzz/torch/train → Total tests: 210, passed: 207, failed: 3（「a zeroed batch lets the momentum carry the weights」/「weight decay still pulls a weight whose gradient was zeroed」/「an Adam step on a zeroed gradient decays the moments and moves the weight」三条红；SkipBatch 对照绿）；round16: moon test -p walkzzz/torch/numerics → Total tests: 16, passed: 14, failed: 2（approx_exp 1.61e-7 > 声明的 1.2e-7、fast_tanh 6.20e-8 > 声明的 5e-8；接缝与 fast_exp 两条绿）; round18: moon test -p walkzzz/torch/train → Total tests: 214, passed: 211, failed: 3（「a snapshot refuses a parameter with the same count but another shape」msg 为空而非 InvalidArgument、「an anchor refuses a transposed model and says so through matches」`matches` 对转置模型答 true、「restoring casts into the target dtype」得 0.10000000149011612 而非 0.0999755859375；第 4 条对照用例第一次自己也红，断言写成 `== 0.1` 字面量，改比源值）",
+    "green": "round12: 新口径三轮完整门禁（每轮 5 wasm + 5 native + memcheck）reference rc=0/0/0；ci 档 rc=0/0/0；self-test 14/14；cmd/bench 单测 9/9；四目标 1103/1103 debug+release；check --deny-warn x4 rc=0；coverage 7066/8597=82.19%（lib 7013/7156=98.00%）；errors/limits/formal/quickstart/release_ready/scope 全 rc=0；memcheck OS peak 13.18 MiB；round15: 修后同命令 210/210；反向对照 fill_zero_grads 改回 p.zero_grad() → passed 207 / failed 3（同三条）；round16: 改 docstring + 断言改成实测上限（1.7e-7 / 6.5e-8 / 1e-11）→ 17/17 绿（numerics 包）; round18: 实现改完后同命令 214/214；sweep_guard_sprint46 的旧消息句改成形状口径；全量 moon test --target all 1131/1131 × 4 目标 debug+release",
     "probe": "round7 用逐例隔离探针（python 每个用例写一个单 test 文件 → moon test --target native <pkg> → 删除）：uniform 三种非法区间均以 0xc0000409 退出；IR 图上 Transpose(d0=-1) 声明 [2,3] 后执行抛 InvalidArgument；at/set_at/flat_index 越界与 narrow 越界都是可 catch 的 TorchError，narrow(-1)/softmax(-2)/stack(-1)/sum_dim 在零维轴上都正常，排除；round8 逐例隔离探针排除了 14 个候选：at/set_at/flat_index/narrow/gather 越界都是可 catch 的 TorchError，reshape 长度不符、softmax([2,0])、epoch_batches(batch_size<=0)、pad 负值、Linear(3,0)/BatchNorm2d(0)/Linear(0,4) 都可控（其中三个空缓冲区用例的 panic 是探针自己读 data[0] 越界，非库缺陷）；round9 探针（一例一进程）先排除了一批候选：concat/stack/cat 的空数组、permute 重复维、narrow 负长度、pad 奇偶与负值、conv2d/pool 的 stride/kernel 0 与窗口大于输入、topk k 越界、scatter/gather rank-0 都已有守卫并给出可 catch 的 TorchError；命中点在 cat 的值/秩/dtype/梯度四处",
-    "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0；round15: check ×4 --deny-warn errors=0；moon test --target all debug+release 各 1118/1118（wasm/wasm-gc/js/native）；文档自测七连 rc=0（release_ready 读到 0.1.224）；round16: check ×4 --deny-warn errors=0；moon test --target all debug+release 各 1122/1122；文档自测七连 rc=0（release_ready 读到 0.1.225）",
-    "coverage": "round16: 7109/8651 = 82.18%，库 7056/7210 = 97.86%，check_coverage rc=0",
-    "perf": "round16: PC-1 绿（add 4.21/4.39、matmul 7.32/7.87、softmax 4.55/4.12）；PC-2 绿（14 项，最差 randn 2.57×）；PC-3 绿（62 项全部在预算内，0 项需放宽）；PC-4 13.21 MiB（图构建 7.66 MiB）；PC-5 31+31"
+    "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0；round15: check ×4 --deny-warn errors=0；moon test --target all debug+release 各 1118/1118（wasm/wasm-gc/js/native）；文档自测七连 rc=0（release_ready 读到 0.1.224）；round16: check ×4 --deny-warn errors=0；moon test --target all debug+release 各 1122/1122；文档自测七连 rc=0（release_ready 读到 0.1.225）; round18: check ×4 --deny-warn errors=0；moon test --target all 1131/1131 ×4 debug+release；覆盖 7121/8664 = 82.19%（库 7068/7223 = 97.85%）；errors/limits/formal/quickstart/release_ready/scope 七连 rc=0（release_ready 读到 0.1.227）",
+    "coverage": "round18: 7121/8664 = 82.19%，库 7068/7223 = 97.85%，check_coverage rc=0",
+    "perf": "round18: PC-1 绿（add 4.57/4.20、matmul 6.52/7.60、softmax 4.42/4.37）；PC-2 绿（15 项，最差 randn [256,1024] 2.50×）；PC-3 绿（62 项全部在预算内，0 项需放宽）；PC-4 12.78 MiB（图构建 7.66 MiB）；PC-5 31+31"
   },
-  "window_note": "第 12 轮（S72）把「门禁的稳定性」从残余风险变成待修项：改的是测量与判定的方法学，同时用 --record 重录基线（min-of-5，含 noise 字段）说明「本轮 PC-3 通过不是代码变快」。"
+  "window_note": "第 18 轮（S78）把「docstring 说的检查」与「代码真的查了什么」对齐：两处快照回写的文档写着checks the parameter shapes，代码查的是元素个数；同一处回写还绕过了 dtype 的 cast。"
 }
