@@ -33,6 +33,7 @@
 | `dropout probability must be in [0, 1)` | `Dropout` 的 `p` 取 1 或负数 | 取 `[0, 1)`；要「全丢」请显式乘 0 | `nn/dropout.mbt` |
 | `SGD learning rate must be positive` | `SGD::new` 收到 `lr <= 0` | 学习率必须为正；暂停训练用 `set_learning_rate` 之外的手段 | `optim/sgd.mbt` |
 | `graph requires at least one input` | `Graph::new(0)` | 常量图也至少声明一个输入槽 | `ir/graph.mbt` |
+| `is not an integer` | 索引张量里放了 `3.5` 或 `NaN`：`gather` 与 `embedding_gather` 都拒绝（完整文案 `gather index 3.5 is not an integer` / `embedding index NaN is not an integer`） | 索引张量存整数：`Double::to_int` 会把 `3.5` 截成 3、把 `NaN` 变成 0，等于静默读到另一行 | `ops/gather.mbt`、`ops/embed.mbt` |
 | `planning requires at least one backend` | 规划时传入空后端列表 | 至少给 `CpuRefBackend`，否则没有可分配的目标 | `ir/planner.mbt` |
 
 ## 排查顺序

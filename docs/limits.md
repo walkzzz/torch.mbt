@@ -16,6 +16,9 @@
 | 非有限输入的归一化 | `Infinity` 进入 `softmax` / `log_softmax` 时该切片全为 `NaN`（`max = Infinity`，`Inf - Inf` 不是数），不做 clamp；`log_softmax` 的 `exp` 饱和同理 | `ops/empty_norm_wbtest.mbt`、`ops/stable_at_scale_wbtest.mbt` |
 | `NaN` 的归约语义 | 比较类归约**按 NaN 传播**：`max` / `min`（含 `Tensor::max_value` / `min_value`）、`argmax`、`row_argmax`、`max_pool2d` 只要输入里有一个 NaN 就给出 NaN（`argmax` 系列给出该 NaN 的索引），与 NaN 的位置无关。`NaN > m` 与 `NaN < m` 同时为假，只靠比较的扫描会让「同一个多重集换个顺序」得到不同的最大值（0.1.210 之前如此）；`softmax` 本来就是任意位置的 NaN 都进 `exp` 与求和，现在两边一致 | `ops/nan_best_wbtest.mbt`、`train/nan_row_argmax_wbtest.mbt` |
 | `max_pool2d` 的窗口初值 | 窗口扫描从**窗口内第一个元素**起算，不用 `-1e308` 常量：全 NaN 窗口得 `NaN`（不是被夹成 `-inf`），全 `-inf` 窗口保持 `-inf`，梯度落在窗口内第一个最大值上（并列时也如此） | `ops/nan_best_wbtest.mbt` |
+| `sqrt` 的定义域 | 负输入给 `NaN`（`sqrt(-1)`、`sqrt(-4)` 不再是 `0`），`sqrt(0) = 0` 且原点梯度取 `0`（`0.5 / sqrt(0)` 是无穷，这条零梯度是有意取的），负输入的梯度同样是 `NaN`，好让反向也暴露出定义域错误。此前的 `x <= 0 → 0` 守卫是为原点梯度写的，却把整个负半轴夹成了 `0`——一个跑飞的参数在每个开方处静默变成 0 | `ops/domain_edges_wbtest.mbt` |
+| `relu` 的 `NaN` | `relu` 就是 `max(x, 0)`，与上面的归约口径一致：`relu(NaN) = NaN`（前向与梯度都是），不再走 `else` 分支夹成 `0`。若不做这一步，`relu` 会成为整个模型里唯一能把 NaN 吃掉的地方 | `ops/domain_edges_wbtest.mbt` |
+| 索引张量必须是整数 | `gather` / `embedding_gather` 的索引张量存整数：`3.5`、`-0.5`、`NaN` 抛 `InvalidArgument: … is not an integer`；`+inf` 仍报 `IndexOutOfBounds`。不用 `to_int` 的截断兜底：它把 `3.5` 读成第 3 行、把 `NaN` 读成第 0 行，反向再把梯度累加到那一行 | `ops/embed_index_wbtest.mbt` |
 | 排序类接口的 `NaN` | `topk` / `row_topk` 是**比较排序**，不参与 NaN 传播：含 NaN 的行按类索引顺序退化排列，不要用它做 NaN 检测（用 `max` 或 `allclose`）。这条与上面的归约口径不同，是刻意留下的边界 | `ops/topk_edges_sprint13_wbtest.mbt` |
 | 掩码的 dtype | `select` / `masked_fill` 把掩码与数据一起做 `check_compatible`，三者必须同 dtype：`BOOL` 掩码 + `F32` 数据抛 `DTypeMismatch: operands have different dtypes: bool vs f32`。掩码请用 `equal_mask` 产出的 `F32` `0/1` 张量（或 `1.0`/`0.0` 常量张量） | `ops/mask_dtype_wbtest.mbt` |
 

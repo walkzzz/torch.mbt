@@ -1,7 +1,16 @@
 ///|
+/// `relu` is `max(x, 0)`, so it follows the same NaN rule as `max`, `min`,
+/// `argmax` and `max_pool2d`: a NaN comes out as NaN instead of falling through
+/// the `else` branch as `0`. Without that, `relu` -- the one activation every
+/// model has -- was the single place where a NaN in the activations vanished.
 pub fn relu(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(t, fn(x) { if x > 0.0 { x } else { 0.0 } }, fn(x, _) {
-    if x > 0.0 {
+  unary_op(t, fn(x) { if x != x { x } else if x > 0.0 { x } else { 0.0 } }, fn(
+    x,
+    _,
+  ) {
+    if x != x {
+      x
+    } else if x > 0.0 {
       1.0
     } else {
       0.0

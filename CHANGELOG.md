@@ -14,6 +14,39 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.212] - 2026-12-23
+
+### Fixed
+
+- `ops/elementwise.mbt`: `sqrt` returned `0` for every negative input. The guard
+  `if x <= 0.0 { 0.0 }` was written for the gradient at zero (`0.5 / sqrt(0)` is infinite)
+  but it also swallowed the whole negative half of the domain, so `sqrt(-1)` and `sqrt(-4)`
+  both came back as `0`. A parameter that diverged into the negative therefore turned into a
+  plausible zero at every square root instead of producing a NaN someone could see, and
+  `sqrt(NaN)` already returned NaN, so the function disagreed with itself about which
+  non-numbers it reports. Negative input now yields NaN, with a NaN gradient to match;
+  `sqrt(0)` and its zero slope at the origin are unchanged.
+- `ops/activation.mbt`: `relu(NaN)` was `0`. `relu` is `max(x, 0)`, and `max`, `min`,
+  `argmax`, `row_argmax` and `max_pool2d` all propagate a NaN since 0.1.211 -- so the one
+  activation every model has was the single place a NaN could disappear on the way through.
+  It now comes out as NaN in both the value and the gradient.
+- `ops/embed.mbt`: `embedding_gather` accepted any double as an index. `Double::to_int`
+  truncates toward zero and maps NaN to 0, so a token id of `3.5` read row 3 and a diverged
+  id of `NaN` silently read row 0 -- through the backward pass, into row 0's gradient. Its
+  sibling `gather` has refused non-integer indices since 0.1.203; the embedding lookup now
+  raises the same `InvalidArgument: embedding index … is not an integer`, while `+inf` keeps
+  reporting as out of range.
+
+### Added
+
+- `ops/domain_edges_wbtest.mbt` (5 tests): the sqrt domain in both directions, the origin
+  slope, the NaN/infinity pass-through, and relu's NaN with its gradient.
+- `ops/embed_index_wbtest.mbt` (4 tests): the fractional, NaN and negative-fraction indices,
+  the still-working whole indices, `+inf`, and the gradient landing on the rows the indices
+  named.
+- `docs/limits.md`: `sqrt`'s domain, `relu`'s NaN, and the integer rule for index tensors.
+- `docs/errors.md`: `is not an integer` for `gather` / `embedding_gather`.
+
 ## [0.1.211] - 2026-12-23
 
 ### Fixed

@@ -53,11 +53,11 @@
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 7,
-      "minor": 5,
+      "major": 10,
+      "minor": 7,
       "nit": 1
     },
-    "total_all": 15
+    "total_all": 20
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",

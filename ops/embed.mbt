@@ -25,7 +25,14 @@ pub fn embedding_gather(
   let data = Array::make(n * dim, 0.0)
   let idx = Array::make(n, 0)
   for i in 0..<n {
-    let row = indices.data[i].to_int()
+    let raw = indices.data[i]
+    // Same contract as `gather`: an index tensor holds integers. `to_int` alone
+    // truncates 3.5 to 3 and maps NaN to 0, which reads a real row on an id that
+    // names no row at all.
+    if raw != raw.floor() {
+      raise @core.InvalidArgument("embedding index \{raw} is not an integer")
+    }
+    let row = raw.to_int()
     if row < 0 || row >= rows {
       raise @core.IndexOutOfBounds(
         "embedding index \{row} outside [0, \{rows})",

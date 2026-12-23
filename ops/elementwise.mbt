@@ -184,8 +184,14 @@ pub fn abs(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
 
 ///|
 pub fn sqrt(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(t, fn(x) { if x <= 0.0 { 0.0 } else { x.sqrt() } }, fn(x, _) {
-    if x <= 0.0 {
+  // A negative input is a domain error, so it reports as NaN. The earlier
+  // `x <= 0.0 -> 0.0` guard was there for the gradient at zero -- `0.5 / sqrt(0)`
+  // is infinite -- but it also turned every negative input into a plausible `0`,
+  // which is how a diverged parameter disappears at each square root.
+  unary_op(t, fn(x) { if x < 0.0 { 0.0 / 0.0 } else { x.sqrt() } }, fn(x, _) {
+    if x < 0.0 {
+      0.0 / 0.0
+    } else if x == 0.0 {
       0.0
     } else {
       0.5 / x.sqrt()
