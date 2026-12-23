@@ -81,6 +81,20 @@
         "PC-3 绝对值基线缺机器状态前置（已重录基线并记 issues.jsonl）",
         "transpose/unsqueeze 负轴（登记为已知不一致，单列后续）"
       ]
+    },
+    {
+      "round": 7,
+      "task_id": "S67",
+      "scope": "把「调用方写得出、库接不住」的两类输入收干净：uniform 的采样区间与视图算子的负轴口径",
+      "closed": [
+        "uniform 的 low > high / NaN / ±inf / low == high 以 PanicError 结束进程（生成器前置条件未在这里判）",
+        "Transpose 的负轴在图上有解析、在 eager 上被拒（声明得通、执行不通），unsqueeze / flatten_from 同病",
+        "uniform 缺 device~（同族构造器里唯一一处遗漏）"
+      ],
+      "deferred": [
+        "PC-3 绝对值基线缺机器状态前置（已重录基线，门禁设计待改，仍为 minor/open）",
+        "PC-1 下界在负载机上假红（minor/open，未改脚本）"
+      ]
     }
   ],
   "retrospective": {
@@ -94,11 +108,11 @@
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 16,
-      "minor": 7,
+      "major": 18,
+      "minor": 8,
       "nit": 3
     },
-    "total_all": 31
+    "total_all": 34
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
@@ -120,15 +134,18 @@
     "PC-1 下界在负载机上假红（技能/门禁侧）": "open（提案未落地）",
     "空批注意力 PanicError（heads[0] 读空数组）": "closed",
     "PC-3 绝对值基线缺机器状态前置": "open（已重录基线，门禁设计待改）",
-    "transpose/unsqueeze 负轴口径": "open（登记为已知不一致，单列后续）"
+    "transpose/unsqueeze 负轴口径": "closed（0.1.216 统一为负轴从右数）",
+    "uniform 的非法采样区间（PanicError）": "closed",
+    "图上接受负轴而 eager 拒绝（transpose/unsqueeze/flatten_from）": "closed",
+    "uniform 缺 device~": "closed"
   },
   "evidence": {
-    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0；round6: sdpa(zeros([0,2,2])×3) 使测试进程 exit 0xc0000409（PanicError）",
-    "green": "moon test --target all -> 1060/1060 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
-    "probe": "cmd/probe 81 用例逐进程扫描（round1/2）；round3 用 gradcheck 的 40 行数值导数表 + ops 内的 NaN 排列用例代替一次性探针，探针文件已删除",
+    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0；round6: sdpa(zeros([0,2,2])×3) 使测试进程 exit 0xc0000409（PanicError）；round7: uniform([2],3.0,1.0) → PanicError(Rand::double: min must be less than max)，进程 exit 0xc0000409；ir/transpose_negative_axis_sprint67_wbtest.mbt 2 条失败（声明 [2,3] 与推断 [3,2] 不符、文档往返 ShapeMismatch）",
+    "green": "moon test --target all -> 1071/1071 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
+    "probe": "round7 用逐例隔离探针（python 每个用例写一个单 test 文件 → moon test --target native <pkg> → 删除）：uniform 三种非法区间均以 0xc0000409 退出；IR 图上 Transpose(d0=-1) 声明 [2,3] 后执行抛 InvalidArgument；at/set_at/flat_index 越界与 narrow 越界都是可 catch 的 TorchError，narrow(-1)/softmax(-2)/stack(-1)/sum_dim 在零维轴上都正常，排除",
     "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0",
-    "coverage": "全仓 7013/8540 = 82.12%；库包 6968/7113 = 97.96%（测试 1060）",
-    "perf": "PC-1 add 3.91x / matmul 7.62x / softmax 4.37x；PC-3 重录基线后全绿；PC-4 13.15 MiB"
+    "coverage": "全仓 7034/8560 = 82.17%；库包 6989/7133 = 97.98%（测试 1071）",
+    "perf": "PC-1/PC-2/PC-4/PC-5 全绿；PC-3 参考档 rc=0（沿用 S66 重录的基线）；PC-4 13.14 MiB"
   },
   "window_note": "docs/errors.md 的反向校验只覆盖本次 diff 新增，不追历史 162 条文案——速查是精选表，全量收录会退化成抄写。这是主动设定的边界，不是遗漏。"
 }

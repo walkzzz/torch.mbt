@@ -1,8 +1,8 @@
 {
-  "task_id": "S66",
+  "task_id": "torch-nonfinite-roundtrip",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "finished_at": "2026-12-23T06:50:35Z",
+  "finished_at": "2026-12-23T07:13:17Z",
   "counts": {
     "blocker": 0,
     "major": 0,
@@ -12,17 +12,17 @@
   "total": 3,
   "closed_counts": {
     "blocker": 2,
-    "major": 16,
-    "minor": 7,
+    "major": 18,
+    "minor": 8,
     "nit": 3
   },
-  "closed_total": 28,
-  "total_all": 31,
+  "closed_total": 31,
+  "total_all": 34,
   "blocking": false,
   "issues": [
     {
       "status": "open",
-      "id": "ISS-issuesjsonl-5604",
+      "id": "ISS-issuesjsonl-2073",
       "severity": "minor",
       "stage": "VERIFY",
       "summary": "PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
@@ -30,11 +30,11 @@
       "source": "issues.jsonl",
       "target": "skill",
       "fix_hint": "门禁脚本可加一条前置：跑基准前采一次 CPU 负载（Win32_Processor.LoadPercentage / loadavg），超过阈值时打印提示并要求重跑，而不是直接判违约；或对下界改用三份的中位数，上界仍取最小值。",
-      "at": "2026-12-23T06:50:35Z"
+      "at": "2026-12-23T07:13:17Z"
     },
     {
       "status": "open",
-      "id": "ISS-issuesjsonl-8133",
+      "id": "ISS-issuesjsonl-5550",
       "severity": "minor",
       "stage": "RETRO",
       "summary": "运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
@@ -42,11 +42,11 @@
       "source": "issues.jsonl",
       "target": "skill",
       "fix_hint": "自我迭代.py 的 run_reg 应取两次（或 N 次）的最小失败数作为基线，或先跑一次「空提案」探测稳定性再比；也可让 运行全套测试.py 输出每条用例的稳定状态供比较。",
-      "at": "2026-12-23T06:50:35Z"
+      "at": "2026-12-23T07:13:17Z"
     },
     {
       "status": "open",
-      "id": "ISS-issuesjsonl-1584",
+      "id": "ISS-issuesjsonl-547",
       "severity": "minor",
       "stage": "VERIFY",
       "summary": "PC-3 的绝对值基线没有机器状态前置条件，连续三轮整体 1.6–2.0x 超标",
@@ -54,201 +54,222 @@
       "source": "issues.jsonl",
       "target": "project",
       "fix_hint": "PC-3 若要长期可用，需要在采样时记录机器状态（CPU 负载/频率、是否降频）并在超标时先判是否环境漂移，或改用「同会话 A/B」（同一进程内跑旧 commit 的二进制）而不是跨时间的绝对值。",
-      "at": "2026-12-23T06:50:35Z"
+      "at": "2026-12-23T07:13:17Z"
     }
   ],
   "closed_issues": [
     {
-      "id": "ISS-issuesjsonl-5809",
+      "id": "ISS-issuesjsonl-3804",
       "severity": "blocker",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "softmax/log_softmax 在零宽维度上整数除零，进程崩溃（0xc0000094）"
     },
     {
-      "id": "ISS-issuesjsonl-6463",
+      "id": "ISS-issuesjsonl-2601",
       "severity": "blocker",
       "stage": "DISCOVER(round2)",
       "target": "project",
       "summary": "广播把 0 与 1 合成 1，空张量被放大成非空后越界，PanicError 整进程崩"
     },
     {
-      "id": "ISS-issuesjsonl-3887",
+      "id": "ISS-issuesjsonl-6144",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "cross_entropy / nll_loss 在空批次上返回 NaN，nll_loss 还不校验 target 长度"
     },
     {
-      "id": "ISS-issuesjsonl-63",
+      "id": "ISS-issuesjsonl-6139",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "docs/limits.md 未记录空维归一化、非有限输入归一化、损失空集三种边界"
     },
     {
-      "id": "ISS-issuesjsonl-3973",
+      "id": "ISS-issuesjsonl-6235",
       "severity": "major",
       "stage": "DISCOVER(round2)",
       "target": "project",
       "summary": "layer_norm 在空批次 [0,D] 上崩：逐行减均值是 [N,D]-[N,1] 广播，N=0 命中同一条 0×1 缺陷"
     },
     {
-      "id": "ISS-issuesjsonl-7567",
+      "id": "ISS-issuesjsonl-7583",
       "severity": "major",
       "stage": "DISCOVER(round2)",
       "target": "project",
       "summary": "einsum 用 0 当「标签不存在」哨兵，与「尺寸为 0 的标签」混淆，误报 output label 不在操作数里"
     },
     {
-      "id": "ISS-issuesjsonl-4714",
+      "id": "ISS-issuesjsonl-8891",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "max_pool2d 用 -1.0e308 当窗口最大值的初值，全 NaN 窗口被夹成 -inf，且 arg 恒指 0 让梯度落到非最大值元素"
     },
     {
-      "id": "ISS-issuesjsonl-8023",
+      "id": "ISS-issuesjsonl-3448",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "Tensor::max_value/min_value 与 argmax/row_argmax 对 NaN 是顺序相关的：同一个多重集换个顺序得到不同结果"
     },
     {
-      "id": "ISS-issuesjsonl-516",
+      "id": "ISS-issuesjsonl-4545",
       "severity": "major",
       "stage": "VERIFY",
       "target": "project",
       "summary": "把 NaN 判定直接写进池化内层循环会触发 PC-3 性能承诺门：native/max_pool2d 1.45x > 1.35x"
     },
     {
-      "id": "ISS-issuesjsonl-8122",
+      "id": "ISS-issuesjsonl-592",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "sqrt 对负输入返回 0：sqrt(-1) = 0、sqrt(-4) = 0，应有 NaN"
     },
     {
-      "id": "ISS-issuesjsonl-2368",
+      "id": "ISS-issuesjsonl-4205",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "relu(NaN) = 0，与 S62 定下的 NaN 传播口径相反"
     },
     {
-      "id": "ISS-issuesjsonl-1772",
+      "id": "ISS-issuesjsonl-4957",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "embedding_gather 用 to_int 兜底索引：3.5 读第 3 行、NaN 读第 0 行"
     },
     {
-      "id": "ISS-issuesjsonl-5934",
+      "id": "ISS-issuesjsonl-8938",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "serialize 写得出、deserialize 读不回：非有限值被当成「不是数字」"
     },
     {
-      "id": "ISS-issuesjsonl-7715",
+      "id": "ISS-issuesjsonl-3535",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "checksum 对非有限张量被静默重算，等于不校验"
     },
     {
-      "id": "ISS-issuesjsonl-1402",
+      "id": "ISS-issuesjsonl-3080",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "F16/BF16 的 cast_value 把 ±inf 变成 NaN"
     },
     {
-      "id": "ISS-issuesjsonl-3066",
+      "id": "ISS-issuesjsonl-6442",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "优化器动量缓冲读端只认 Number，跑飞后的状态无法 resume"
     },
     {
-      "id": "ISS-issuesjsonl-279",
+      "id": "ISS-issuesjsonl-2871",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "allclose / Tolerance::allows 对无穷同时反答：相等的判不等，异号的判相等"
     },
     {
-      "id": "ISS-issuesjsonl-9810",
+      "id": "ISS-issuesjsonl-4004",
       "severity": "major",
       "stage": "DISCOVER",
       "target": "project",
       "summary": "空批次的注意力用 PanicError 结束进程（heads[0] 读空数组）"
     },
     {
-      "id": "ISS-issuesjsonl-8910",
+      "id": "ISS-issuesjsonl-5934",
+      "severity": "major",
+      "stage": "DISCOVER",
+      "target": "project",
+      "summary": "uniform 的非法采样区间用 PanicError 结束进程（low > high / 非有限 / low == high）"
+    },
+    {
+      "id": "ISS-issuesjsonl-4031",
+      "severity": "major",
+      "stage": "DISCOVER",
+      "target": "project",
+      "summary": "负轴在图上被解析、在 eager 被拒绝：Transpose(d0=-1) 声明得通、执行抛 InvalidArgument"
+    },
+    {
+      "id": "ISS-issuesjsonl-7041",
       "severity": "minor",
       "stage": "DISCOVER",
       "target": "skill-or-project",
       "summary": "docs/errors.md 的校验是单向的：源码新增报错不会让门禁变红"
     },
     {
-      "id": "ISS-issuesjsonl-7535",
+      "id": "ISS-issuesjsonl-4114",
       "severity": "minor",
       "stage": "VERIFY",
       "target": "project",
       "summary": "反向门禁首版正则只认 raise @core.X(，core/ 内部不带限定的 raise 漏检（负例 rc 仍为 0）"
     },
     {
-      "id": "ISS-issuesjsonl-3445",
+      "id": "ISS-issuesjsonl-9135",
       "severity": "minor",
       "stage": "VERIFY",
       "target": "project",
       "summary": "覆盖率报告在源码行数变化后会报 counter length mismatch，必须先 moon clean"
     },
     {
-      "id": "ISS-issuesjsonl-2207",
+      "id": "ISS-issuesjsonl-1051",
       "severity": "minor",
       "stage": "SPECIFY",
       "target": "project",
       "summary": "select/masked_fill 要求掩码与数据同 dtype，BOOL 掩码被拒，但这一边界此前没有任何文档或测试"
     },
     {
-      "id": "ISS-issuesjsonl-1651",
+      "id": "ISS-issuesjsonl-4325",
       "severity": "minor",
       "stage": "RETRO",
       "target": "skill",
       "summary": "事后复盘.py 不读 issues.jsonl 的 status 字段：已关闭的历史问题仍被计入「阻断自我迭代」"
     },
     {
-      "id": "ISS-issuesjsonl-9627",
+      "id": "ISS-issuesjsonl-8052",
       "severity": "minor",
       "stage": "VERIFY",
       "target": "project",
       "summary": "新增 raise 文案未进 docs/errors.md，errors-gate@2 反向门先红"
     },
     {
-      "id": "ISS-issuesjsonl-1791",
+      "id": "ISS-issuesjsonl-3239",
       "severity": "minor",
       "stage": "VERIFY",
       "target": "project",
       "summary": "PC-3 在本机连续复跑时抖动：每次跑出不同的 1.4–1.8x 违约项，且包含 exp/log/randn/图编译等本轮未改动路径"
     },
     {
-      "id": "ISS-issuesjsonl-4176",
+      "id": "ISS-issuesjsonl-2181",
+      "severity": "minor",
+      "stage": "VERIFY",
+      "target": "project",
+      "summary": "uniform 是唯一不带 device~ 的构造器（rand / randn / zeros / full 都带）"
+    },
+    {
+      "id": "ISS-issuesjsonl-2985",
       "severity": "nit",
       "stage": "TASK",
       "target": "project",
       "summary": "梯度表对并列（tie）输入做有限差分没有意义，max_pool2d 全相等窗口的差分会误报"
     },
     {
-      "id": "ISS-issuesjsonl-9146",
+      "id": "ISS-issuesjsonl-7073",
       "severity": "nit",
       "stage": "VERIFY",
       "target": "project",
       "summary": "docs/limits.md 未记录 F16/BF16 指数范围不钳制"
     },
     {
-      "id": "ISS-issuesjsonl-3195",
+      "id": "ISS-issuesjsonl-7889",
       "severity": "nit",
       "stage": "DISCOVER",
       "target": "project",
