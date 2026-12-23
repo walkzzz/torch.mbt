@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1103/1103 × native / wasm / wasm-gc / js
+moon test --target all            # 1107/1107 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1103/1103 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1107/1107 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 141/141，全量 1103/1103 通过。
+`core` 包 32/32、`nn` 包 141/141，全量 1107/1107 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1578,7 +1578,39 @@ save_parameters(dst)                       -> "data":[0.1, 0.2]   （f16 标签�
 `cmd/bench/metrics_wbtest.mbt`（2 条，`plan_iterations` 的四条分支与不可用标定的回落）、
 `scripts/check_perf_commit.mjs --self-test`（14 例，含上表后六行）。
 
-## 74. 本期明确不做（不属本切片）
+## 74. 裁剪在它唯一该起作用的地方失灵：`inf` 梯度被 `max_norm / (inf + 1e-6)` 变成 `NaN`
+
+裁剪存在的理由是"把爆炸的一步救回来"。反向溢出时梯度里会出现 `inf`，于是全局范数是 `inf`，
+`max_norm / (inf + 1e-6)` 是 `0`，而 `inf * 0 = NaN`：
+
+```
+w.grad = [inf, 1.0]，max_norm = 1.0
+clip_grad_norm            -> 返回 norm = inf，梯度变成 [NaN, 0]
+clip_grad_norm_per_param  -> 返回 norm = 1   （谎报：实际是 NaN）
+```
+
+三件事同时错：范数没被压进 `max_norm`（文档说的是"at most `max_norm`"）、同一张量里**有限的
+那个元素被一起抹成 0**（`1.0 * 0 = 0`）、`per_param` 变体把这一项按 `max_norm` 记账，
+返回值声称"已经裁到 1"。`NaN` 梯度倒是原样穿过（`NaN > max_norm` 为假），说明这套代码
+本来就打算"非有限值不参与裁剪"，只是 `inf` 走了一条没被想到的路。
+
+0.1.222 起两者都按同一条规则办：**非有限范数不缩放，如实返回 `inf`**，由调用方决定丢步、
+清零还是终止。范数是 `inf` 这件事本身就是信号，不该被一个假的 `1` 盖住。
+
+| 用例 | 断言 |
+|---|---|
+| 全局裁剪不毁掉邻居 | `[inf, 1.0]` 裁到 1.0：返回 `inf`，梯度仍是 `[inf, 1.0]`——`inf` 留着，`1.0` 不许变 0 |
+| `per_param` 不谎报 | 同批 `[inf, 1.0]` 与 `[6, 8]`（范数 10）：合计报 `inf`（谎报会得 `sqrt(2)`），`[6,8]` 照旧裁成 `[0.6, 0.8]` |
+| `NaN` 梯度原样穿过 | 返回 `NaN`，梯度仍是 `[NaN, 1.0]`（刻画既有行为，与上一条形成对照） |
+| 有限梯度照旧裁 | `[6, 8]` 裁到 1.0 后 L2 ≤ 1 + 1e-6，且不是全零 |
+
+`optim/clip_nonfinite_sprint73_wbtest.mbt`（4 条，其中 2 条在修之前失败：`[NaN, 0]` 与谎报的 `1`）。
+
+**已知限制**：不缩放意味着，若调用方忽略返回值，下一步会写出 `±inf` 权重（此前是 `NaN`）。
+两者都是毒，这一版选择了"不毁掉同一张量里还好的元素、不谎报成功"，并把判断交回调用方——
+写进 `docs/limits.md` 的 §3 表格。
+
+## 75. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

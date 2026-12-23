@@ -77,6 +77,8 @@
 
 | 检查点的 dtype | `load_parameters` 只要求张量个数与形状一致，dtype 可以不同：值按参数自己的 dtype 落盘（`f32` 训练 → `f16` 部署是常规用法，等同 PyTorch 的 `copy_`）。落进 `data` 的值经 `DType::cast_value` 舍入，所以 `f16` 参数里不会留下 `f32` 才表示得出的数——0.1.220 之前正是这样：形状对、不报错，但「存 → 装 → 再存」每轮都把 0.1 舍成 0.0999755859375，检查点不是不动点 | `nn/checkpoint_dtype_sprint71_wbtest.mbt` |
 
+| 非有限梯度上的裁剪 | `clip_grad_norm` / `clip_grad_norm_per_param` **不缩放** `inf` 梯度：`max_norm / (inf + 1e-6) = 0`，缩放会把 `inf` 变成 `NaN`、把同一张量里有限的元素抹成 `0`（`1.0 * 0 = 0`），即恰在它该救场的爆炸场景里既没把范数压进预算，又毁掉还好的那部分；`per_param` 还会把这一项按 `max_norm` 记账、谎报"已裁到 1"。0.1.222 起非有限范数原样保留、如实返回 `inf`/`NaN`，由调用方决定丢步、清零或终止；因此**若调用方忽略返回值，下一步会写出 `±inf` 权重**（此前是 `NaN`）。`NaN` 梯度本来就原样穿过 | `optim/clip_nonfinite_sprint73_wbtest.mbt` |
+
 ## 4. 部署与后端
 
 | 边界 | 行为 | 证据 |

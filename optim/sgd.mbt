@@ -114,6 +114,14 @@ pub fn quadratic_loss(
 
 ///|
 /// Scales gradients in place so that their global L2 norm is at most `max_norm`.
+///
+/// Non-finite gradients are **not** rescaled: an infinite norm cannot be pulled
+/// under a finite budget by any finite factor, so the scale would be `0` and every
+/// element would come out `NaN` (infinite ones) or `0` (finite ones) — clipping
+/// would fail in exactly the case it exists for, and would take the finite part of
+/// the same tensor down with it. Such gradients are left as they are and the
+/// returned norm reports `inf` (or `NaN`), which is the caller's signal to drop the
+/// step, zero the gradients or stop.
 pub fn clip_grad_norm(
   params : Array[@tensor.Tensor],
   max_norm : Double,
@@ -132,7 +140,9 @@ pub fn clip_grad_norm(
     }
   }
   let norm = total.sqrt()
-  if norm > max_norm {
+  // `NaN > max_norm` already falls through; only a finite norm above budget can be
+  // scaled without manufacturing `inf * 0`.
+  if norm > max_norm && !norm.is_inf() {
     let scale = max_norm / (norm + 1.0e-6)
     for p in params {
       match p.grad {
@@ -174,6 +184,9 @@ pub fn grad_norms(params : Array[@tensor.Tensor]) -> Array[Double] {
 /// vector, `sqrt(sum_i min(norm_i, max_norm)^2)`. One exploding layer is capped
 /// without shrinking every other layer's update along with it, which is what the
 /// global variant does.
+///
+/// As in `clip_grad_norm`, a non-finite norm is not scaled and is accounted for at
+/// its real value, so the reported number never claims a clip that did not happen.
 pub fn clip_grad_norm_per_param(
   params : Array[@tensor.Tensor],
   max_norm : Double,
@@ -184,17 +197,23 @@ pub fn clip_grad_norm_per_param(
   let norms = grad_norms(params)
   let mut total = 0.0
   for i, norm in norms {
-    let capped = if norm > max_norm { max_norm } else { norm }
-    total = total + capped * capped
     if norm > max_norm {
-      let scale = max_norm / (norm + 1.0e-6)
-      match params[i].grad {
-        Some(g) =>
-          for j in 0..<g.length() {
-            g[j] = g[j] * scale
-          }
-        None => ()
+      if norm.is_inf() {
+        // 按实际范数记账（inf），不谎报成 max_norm。
+        total = total + norm * norm
+      } else {
+        total = total + max_norm * max_norm
+        let scale = max_norm / (norm + 1.0e-6)
+        match params[i].grad {
+          Some(g) =>
+            for j in 0..<g.length() {
+              g[j] = g[j] * scale
+            }
+          None => ()
+        }
       }
+    } else {
+      total = total + norm * norm
     }
   }
   total.sqrt()
