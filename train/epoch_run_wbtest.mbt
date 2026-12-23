@@ -37,6 +37,7 @@ test "an epoch trains the model it is given" {
     accuracy: 0.0,
     batches: 0,
     samples: 0,
+    skipped: 0,
     epoch: 0,
     grad_norm: 0.0,
   }

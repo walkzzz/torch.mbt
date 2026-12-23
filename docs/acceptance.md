@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1107/1107 × native / wasm / wasm-gc / js
+moon test --target all            # 1114/1114 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1107/1107 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1114/1114 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 141/141，全量 1107/1107 通过。
+`core` 包 32/32、`nn` 包 141/141，全量 1114/1114 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1594,7 +1594,7 @@ clip_grad_norm_per_param  -> 返回 norm = 1   （谎报：实际是 NaN）
 返回值声称"已经裁到 1"。`NaN` 梯度倒是原样穿过（`NaN > max_norm` 为假），说明这套代码
 本来就打算"非有限值不参与裁剪"，只是 `inf` 走了一条没被想到的路。
 
-0.1.222 起两者都按同一条规则办：**非有限范数不缩放，如实返回 `inf`**，由调用方决定丢步、
+0.1.223 起两者都按同一条规则办：**非有限范数不缩放，如实返回 `inf`**，由调用方决定丢步、
 清零还是终止。范数是 `inf` 这件事本身就是信号，不该被一个假的 `1` 盖住。
 
 | 用例 | 断言 |
@@ -1610,7 +1610,51 @@ clip_grad_norm_per_param  -> 返回 norm = 1   （谎报：实际是 NaN）
 两者都是毒，这一版选择了"不毁掉同一张量里还好的元素、不谎报成功"，并把判断交回调用方——
 写进 `docs/limits.md` 的 §3 表格。
 
-## 75. 本期明确不做（不属本切片）
+## 75. 驱动层把裁剪的返回值扔了：`ignore(clip_grad_norm(...))` 之后，爆炸批照样落地
+
+0.1.222 修了裁剪**算出什么**，这一轮修裁剪**算出的数有没有人看**。四个训练驱动的每个批都是：
+
+```moonbit
+let norm = total_grad_norm(params)
+if clip_norm > 0.0 {
+  ignore(@optim.clip_grad_norm(params, clip_norm))   // 返回的范数被丢掉
+}
+optimizer.step()
+```
+
+`norm` 就是优化器即将应用的梯度大小。非有限时 `w - lr * inf` 是 `-inf`，此后每一步都在 `inf`
+上走，训练再也回不来；`fit` 系列更远一层：`History::append` 拒绝非有限 loss，于是运行在**报账**
+那一步死掉，离造成它的梯度隔着好几帧。
+
+修法是把"接下来怎么办"变成显式入参，而不是驱动自己猜：
+
+| `on_nonfinite` | 是否 step | 权重 | 该批是否进报告 |
+|---|---|---|---|
+| `Step`（默认） | 是 | 被污染 | 是 |
+| `SkipBatch` | 否 | 逐位不动 | 否（`skipped` 计数） |
+| `ZeroGrads` | 是 | 梯度按 0 处理 | 是 |
+
+默认值保持 0.1.222 的行为，所以现有调用不会静默改变语义；要保护就得显式要。四个 epoch 驱动
+（`train_epoch` / `train_epoch_accum` / `train_epoch_mse` / `train_epoch_mse_accum`）连同 11 个
+`fit*` 包装都接受这个入参并原样透传，四个报告结构各自新增 `skipped`（区别于 `batches`：后者是
+真正走过的步数，0.1.223 起不再等于批数）。
+
+| 用例 | 断言 |
+|---|---|
+| 溢出批被丢弃 | `1e39` 输入（存储饱和成 `inf` → 梯度 `inf`）→ `batches=0`、`skipped=1`、`samples=0`、`loss=0`、权重仍 `1.0` |
+| 默认仍照走 | 同一批不传入参 → `batches=1`、`skipped=0`、权重 `-inf`（这是"为什么要有这个入参"的记录） |
+| 清零 | 同一批 `ZeroGrads` → `batches=1`、`samples=4`、`loss=inf`、权重仍 `1.0`（无动量时零梯度不动权重） |
+| `NaN` 同样拦 | 交叉熵驱动、`inf` logits → `softmax` 得 `NaN` 梯度 → 同上被丢弃 |
+| 累加按逻辑批整体丢 | `micro_batch=2` 时 `batches=0`、`skipped=1`、`slices=2`（前向发生过，步没走） |
+| `fit` 不再死在报账处 | 同一模型直接 `fit` 抛错；`SkipBatch` 后 `length=1`、`loss_at(0)=0`、权重不动 |
+
+`train/nonfinite_policy_sprint74_wbtest.mbt`（6 条）。反向对照：把 `norm_is_finite` 改成恒真，
+6 条里 5 条立刻失败（剩下那条断言的是旧行为，本来该过）。
+
+**代价**：`SkipBatch` 会跳过整整一批数据，`loss` 曲线因此出现"平的一段"；`ZeroGrads` 保留批次
+统计但优化器状态（动量/二阶矩）照常衰减。两条都由调用方选，不由库默认。
+
+## 76. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

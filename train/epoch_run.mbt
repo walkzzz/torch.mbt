@@ -25,6 +25,10 @@ pub struct EpochReport {
   batches : Int32
   /// Samples visited.
   samples : Int32
+  /// Batches dropped because their gradient was not finite (`on_nonfinite`).
+  /// They are not counted in `loss`, `accuracy`, `grad_norm`, `samples` or
+  /// `batches`: those describe the steps that were taken.
+  skipped : Int32
   /// Epoch number echoed back from the call.
   epoch : Int32
   /// Mean of the gradient norms measured before any clipping, so a caller can see
@@ -58,6 +62,13 @@ pub fn EpochReport::epoch(self : EpochReport) -> Int32 {
 }
 
 ///|
+/// Batches dropped for a non-finite gradient. Zero unless the caller asked for
+/// `on_nonfinite=SkipBatch`.
+pub fn EpochReport::skipped(self : EpochReport) -> Int32 {
+  self.skipped
+}
+
+///|
 /// The gradient norm averaged over the batches of the epoch, taken *before* any
 /// clipping. A run whose norm climbs epoch after epoch is diverging well before the
 /// loss shows it.
@@ -83,6 +94,7 @@ pub fn train_epoch(
   drop_last~ : Bool = false,
   epoch~ : Int32 = 0,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> EpochReport raise @core.TorchError {
   if inputs.rank() < 2 {
     raise @core.InvalidArgument(
@@ -105,6 +117,7 @@ pub fn train_epoch(
   let mut sum_correct = 0.0
   let mut sum_norm = 0.0
   let mut visited = 0
+  let mut skipped = 0
   for batch in batches {
     let count = batch.length()
     if count == 0 {
@@ -121,6 +134,19 @@ pub fn train_epoch(
     let norm = total_grad_norm(params)
     if clip_norm > 0.0 {
       ignore(@optim.clip_grad_norm(params, clip_norm))
+    }
+    // The norm is what the optimiser is about to apply. A non-finite one cannot be
+    // stepped: `w - lr * inf` is `-inf`, and the run never comes back. What should
+    // happen instead is the caller's call, not the driver's.
+    if !norm_is_finite(norm) {
+      match on_nonfinite {
+        Step => ()
+        SkipBatch => {
+          skipped = skipped + 1
+          continue
+        }
+        ZeroGrads => @tensor.zero_grads(params)
+      }
     }
     optimizer.step()
     sum_loss = sum_loss + loss.data[0] * count.to_double()
@@ -147,8 +173,9 @@ pub fn train_epoch(
     } else {
       sum_correct / total
     },
-    batches: batches.length(),
+    batches: batches.length() - skipped,
     samples: visited,
+    skipped,
     epoch,
     grad_norm: if visited == 0 {
       0.0

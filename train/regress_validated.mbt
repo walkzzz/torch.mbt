@@ -158,6 +158,7 @@ pub fn fit_regression_validated(
   restore_best~ : Bool = true,
   schedule? : &@optim.LrSchedule,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> RegressionValidatedReport raise @core.TorchError {
   if inputs.rank() < 2 {
     raise @core.InvalidArgument(
@@ -222,6 +223,7 @@ pub fn fit_regression_validated(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     } else {
       train_epoch_mse(
@@ -233,6 +235,7 @@ pub fn fit_regression_validated(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     }
     ignore(curve.append(loss=report.loss()))

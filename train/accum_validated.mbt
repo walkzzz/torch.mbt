@@ -26,6 +26,7 @@ pub fn fit_validated_accum(
   restore_best~ : Bool = true,
   schedule? : &@optim.LrSchedule,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> ValidatedFitReport raise @core.TorchError {
   if inputs.rank() < 2 {
     raise @core.InvalidArgument(
@@ -101,6 +102,7 @@ pub fn fit_validated_accum(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     } else {
       train_epoch_accum(
@@ -113,6 +115,7 @@ pub fn fit_validated_accum(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     }
     ignore(curve.append(loss=report.loss(), metric=report.accuracy()))

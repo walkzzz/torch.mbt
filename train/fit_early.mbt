@@ -72,6 +72,7 @@ pub fn fit_early(
   history? : History,
   schedule? : &@optim.LrSchedule,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> EarlyFitReport raise @core.TorchError {
   if epochs < 0 {
     raise @core.InvalidArgument(
@@ -104,6 +105,7 @@ pub fn fit_early(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     } else {
       train_epoch(
@@ -115,6 +117,7 @@ pub fn fit_early(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     }
     ignore(curve.append(loss=report.loss(), metric=report.accuracy()))

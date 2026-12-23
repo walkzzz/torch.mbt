@@ -85,6 +85,8 @@ pub struct RegressionEpoch {
   grad_norm : Double
   batches : Int32
   samples : Int32
+  /// Batches dropped for a non-finite gradient; zero unless `on_nonfinite=SkipBatch`.
+  skipped : Int32
   epoch : Int32
 }
 
@@ -111,6 +113,12 @@ pub fn RegressionEpoch::samples(self : RegressionEpoch) -> Int32 {
 ///|
 pub fn RegressionEpoch::epoch(self : RegressionEpoch) -> Int32 {
   self.epoch
+}
+
+///|
+/// Batches dropped for a non-finite gradient; zero unless `on_nonfinite=SkipBatch`.
+pub fn RegressionEpoch::skipped(self : RegressionEpoch) -> Int32 {
+  self.skipped
 }
 
 ///|
@@ -237,6 +245,7 @@ pub fn train_epoch_mse(
   drop_last~ : Bool = false,
   epoch~ : Int32 = 0,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> RegressionEpoch raise @core.TorchError {
   if inputs.rank() < 2 {
     raise @core.InvalidArgument(
@@ -258,6 +267,7 @@ pub fn train_epoch_mse(
   let mut sum_loss = 0.0
   let mut sum_norm = 0.0
   let mut visited = 0
+  let mut skipped = 0
   for batch in batches {
     let count = batch.length()
     if count == 0 {
@@ -278,6 +288,19 @@ pub fn train_epoch_mse(
     if clip_norm > 0.0 {
       ignore(@optim.clip_grad_norm(params, clip_norm))
     }
+    // The norm is what the optimiser is about to apply. A non-finite one cannot be
+    // stepped: `w - lr * inf` is `-inf`, and the run never comes back. What should
+    // happen instead is the caller's call, not the driver's.
+    if !norm_is_finite(norm) {
+      match on_nonfinite {
+        Step => ()
+        SkipBatch => {
+          skipped = skipped + 1
+          continue
+        }
+        ZeroGrads => @tensor.zero_grads(params)
+      }
+    }
     optimizer.step()
     sum_loss = sum_loss + loss.data[0] * count.to_double()
     sum_norm = sum_norm + norm * count.to_double()
@@ -295,8 +318,9 @@ pub fn train_epoch_mse(
     } else {
       sum_norm / total
     },
-    batches: batches.length(),
+    batches: batches.length() - skipped,
     samples: visited,
+    skipped,
     epoch,
   }
 }
@@ -325,6 +349,7 @@ pub fn fit_regression(
   history? : History,
   schedule? : &@optim.LrSchedule,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> History raise @core.TorchError {
   if epochs < 0 {
     raise @core.InvalidArgument(
@@ -352,6 +377,7 @@ pub fn fit_regression(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     } else {
       train_epoch_mse(
@@ -363,6 +389,7 @@ pub fn fit_regression(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     }
     ignore(curve.append(loss=report.loss))

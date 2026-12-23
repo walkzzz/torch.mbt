@@ -25,27 +25,27 @@ pub fn evaluate(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32
 
 pub fn evaluate_regression(&@nn.Module, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, drop_last? : Bool) -> RegressionEval raise @core.TorchError
 
-pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
+pub fn fit(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> History raise @core.TorchError
 
-pub fn fit_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
+pub fn fit_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> History raise @core.TorchError
 
-pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> EarlyFitReport raise @core.TorchError
+pub fn fit_early(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> EarlyFitReport raise @core.TorchError
 
-pub fn fit_early_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, micro_batch~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> EarlyFitReport raise @core.TorchError
+pub fn fit_early_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, micro_batch~ : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> EarlyFitReport raise @core.TorchError
 
-pub fn fit_plateau(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, base_rate~ : Double, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32, batch_size? : Int32, drop_last? : Bool, clip_norm? : Double, seed? : Int32) -> PlateauFitReport raise @core.TorchError
+pub fn fit_plateau(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, base_rate~ : Double, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32, batch_size? : Int32, drop_last? : Bool, clip_norm? : Double, on_nonfinite? : NonfiniteGrad, seed? : Int32) -> PlateauFitReport raise @core.TorchError
 
-pub fn fit_plateau_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, base_rate~ : Double, micro_batch~ : Int32, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32, batch_size? : Int32, drop_last? : Bool, clip_norm? : Double, seed? : Int32) -> PlateauFitReport raise @core.TorchError
+pub fn fit_plateau_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, base_rate~ : Double, micro_batch~ : Int32, factor? : Double, patience? : Int32, min_lr? : Double, cooldown? : Int32, batch_size? : Int32, drop_last? : Bool, clip_norm? : Double, on_nonfinite? : NonfiniteGrad, seed? : Int32) -> PlateauFitReport raise @core.TorchError
 
-pub fn fit_regression(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
+pub fn fit_regression(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> History raise @core.TorchError
 
-pub fn fit_regression_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> History raise @core.TorchError
+pub fn fit_regression_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, history? : History, schedule? : &@optim.LrSchedule, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> History raise @core.TorchError
 
-pub fn fit_regression_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> RegressionValidatedReport raise @core.TorchError
+pub fn fit_regression_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> RegressionValidatedReport raise @core.TorchError
 
-pub fn fit_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> ValidatedFitReport raise @core.TorchError
+pub fn fit_validated(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> ValidatedFitReport raise @core.TorchError
 
-pub fn fit_validated_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double) -> ValidatedFitReport raise @core.TorchError
+pub fn fit_validated_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, epochs~ : Int32, every? : Int32, patience? : Int32, min_delta? : Double, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, restore_best? : Bool, schedule? : &@optim.LrSchedule, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> ValidatedFitReport raise @core.TorchError
 
 pub fn load(&@nn.Module, &@optim.OptimizerState, String) -> TrainingState raise @core.TorchError
 
@@ -73,13 +73,13 @@ pub fn top_k_accuracy(Array[Array[Int32]], @tensor.Tensor) -> Double raise @core
 
 pub fn top_k_accuracy_of_logits(@tensor.Tensor, @tensor.Tensor, k? : Int32) -> Double raise @core.TorchError
 
-pub fn train_epoch(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> EpochReport raise @core.TorchError
+pub fn train_epoch(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> EpochReport raise @core.TorchError
 
-pub fn train_epoch_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> AccumEpochReport raise @core.TorchError
+pub fn train_epoch_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> AccumEpochReport raise @core.TorchError
 
-pub fn train_epoch_mse(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> RegressionEpoch raise @core.TorchError
+pub fn train_epoch_mse(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> RegressionEpoch raise @core.TorchError
 
-pub fn train_epoch_mse_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double) -> RegressionAccumEpoch raise @core.TorchError
+pub fn train_epoch_mse_accum(&@nn.Module, &@optim.Optimizer, @tensor.Tensor, @tensor.Tensor, batch_size? : Int32, micro_batch? : Int32, seed? : Int32, drop_last? : Bool, epoch? : Int32, clip_norm? : Double, on_nonfinite? : NonfiniteGrad) -> RegressionAccumEpoch raise @core.TorchError
 
 // Errors
 
@@ -90,6 +90,7 @@ pub struct AccumEpochReport {
   batches : Int32
   slices : Int32
   samples : Int32
+  skipped : Int32
   epoch : Int32
   grad_norm : Double
 }
@@ -99,6 +100,7 @@ pub fn AccumEpochReport::epoch(Self) -> Int32
 pub fn AccumEpochReport::grad_norm(Self) -> Double
 pub fn AccumEpochReport::loss(Self) -> Double
 pub fn AccumEpochReport::samples(Self) -> Int32
+pub fn AccumEpochReport::skipped(Self) -> Int32
 pub fn AccumEpochReport::slices(Self) -> Int32
 pub fn AccumEpochReport::to_epoch_report(Self) -> EpochReport
 
@@ -168,6 +170,7 @@ pub struct EpochReport {
   accuracy : Double
   batches : Int32
   samples : Int32
+  skipped : Int32
   epoch : Int32
   grad_norm : Double
 }
@@ -177,6 +180,7 @@ pub fn EpochReport::epoch(Self) -> Int32
 pub fn EpochReport::grad_norm(Self) -> Double
 pub fn EpochReport::loss(Self) -> Double
 pub fn EpochReport::samples(Self) -> Int32
+pub fn EpochReport::skipped(Self) -> Int32
 
 pub struct EpochRow {
   epoch : Int32
@@ -217,6 +221,14 @@ pub fn History::reset(Self) -> Unit
 pub fn History::to_csv(Self) -> String
 pub fn History::to_json_string(Self) -> String
 pub fn History::window_mean_loss(Self, Int32) -> Double? raise @core.TorchError
+
+pub enum NonfiniteGrad {
+  Step
+  SkipBatch
+  ZeroGrads
+}
+pub fn NonfiniteGrad::from_name(String) -> Self?
+pub fn NonfiniteGrad::name(Self) -> String
 
 pub struct ParameterAnchor {
   values : Array[Double]
@@ -272,6 +284,7 @@ pub struct RegressionAccumEpoch {
   batches : Int32
   slices : Int32
   samples : Int32
+  skipped : Int32
   epoch : Int32
 }
 pub fn RegressionAccumEpoch::batches(Self) -> Int32
@@ -279,6 +292,7 @@ pub fn RegressionAccumEpoch::epoch(Self) -> Int32
 pub fn RegressionAccumEpoch::grad_norm(Self) -> Double
 pub fn RegressionAccumEpoch::loss(Self) -> Double
 pub fn RegressionAccumEpoch::samples(Self) -> Int32
+pub fn RegressionAccumEpoch::skipped(Self) -> Int32
 pub fn RegressionAccumEpoch::slices(Self) -> Int32
 pub fn RegressionAccumEpoch::to_regression_epoch(Self) -> RegressionEpoch
 
@@ -287,6 +301,7 @@ pub struct RegressionEpoch {
   grad_norm : Double
   batches : Int32
   samples : Int32
+  skipped : Int32
   epoch : Int32
 }
 pub fn RegressionEpoch::batches(Self) -> Int32
@@ -294,6 +309,7 @@ pub fn RegressionEpoch::epoch(Self) -> Int32
 pub fn RegressionEpoch::grad_norm(Self) -> Double
 pub fn RegressionEpoch::loss(Self) -> Double
 pub fn RegressionEpoch::samples(Self) -> Int32
+pub fn RegressionEpoch::skipped(Self) -> Int32
 
 pub struct RegressionEval {
   mse : Double

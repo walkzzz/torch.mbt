@@ -14,6 +14,29 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.223] - 2026-12-23
+
+### Added
+
+- `on_nonfinite~ : NonfiniteGrad` 进四个 epoch 驱动（`train_epoch` / `train_epoch_accum` /
+  `train_epoch_mse` / `train_epoch_mse_accum`）与全部 11 个 `fit*` 包装：`Step`（默认，照旧 step）、
+  `SkipBatch`（丢掉该批）、`ZeroGrads`（清零后 step）。此前驱动层写的是
+  `ignore(clip_grad_norm(params, clip_norm))`——裁剪算出的范数被扔掉，等于无论梯度是不是
+  `inf`/`NaN` 都照样落地。
+- 四个报告结构新增 `skipped`（`EpochReport` / `AccumEpochReport` / `RegressionEpoch` /
+  `RegressionAccumEpoch`，各带访问器，两个 `to_*` 映射同步带上）。
+
+### Changed
+
+- 报告的 `batches` 现在是**真正走过的步数**：`train_epoch` / `train_epoch_mse` 之前报批数，
+  与 `train_epoch_accum` / `train_epoch_mse_accum` 报步数不一致。默认 `Step` 下两者相等，
+  只有 `SkipBatch` 才分叉。
+
+### Fixed
+
+- `fit` 系列在溢出批上的死法：`History::append` 拒绝非有限 loss，运行在**报账那一步**抛错，
+  离造成它的梯度隔着好几帧。`on_nonfinite=SkipBatch` 让这一轮跑完并把丢了哪几批说清楚。
+
 ## [0.1.222] - 2026-12-23
 
 ### Fixed

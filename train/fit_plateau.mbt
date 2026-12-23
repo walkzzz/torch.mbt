@@ -108,6 +108,7 @@ pub fn fit_plateau(
   batch_size~ : Int32 = 32,
   drop_last~ : Bool = false,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
   seed? : Int32,
 ) -> PlateauFitReport raise @core.TorchError {
   if epochs < 0 {
@@ -139,6 +140,7 @@ pub fn fit_plateau(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     } else {
       train_epoch(
@@ -150,6 +152,7 @@ pub fn fit_plateau(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     }
     ignore(curve.append(loss=report.loss(), metric=report.accuracy()))

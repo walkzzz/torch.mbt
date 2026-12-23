@@ -56,6 +56,9 @@ pub struct AccumEpochReport {
   slices : Int32
   /// Samples visited.
   samples : Int32
+  /// Logical batches dropped because their gradient was not finite. Not counted
+  /// in `loss`, `accuracy`, `grad_norm`, `samples`, `batches` or `slices`.
+  skipped : Int32
   /// Epoch number echoed back from the call.
   epoch : Int32
   /// Mean gradient norm measured before clipping, once per logical batch.
@@ -96,6 +99,12 @@ pub fn AccumEpochReport::epoch(self : AccumEpochReport) -> Int32 {
 }
 
 ///|
+/// Batches dropped for a non-finite gradient; zero unless `on_nonfinite=SkipBatch`.
+pub fn AccumEpochReport::skipped(self : AccumEpochReport) -> Int32 {
+  self.skipped
+}
+
+///|
 pub fn AccumEpochReport::grad_norm(self : AccumEpochReport) -> Double {
   self.grad_norm
 }
@@ -111,6 +120,7 @@ pub fn AccumEpochReport::to_epoch_report(
     accuracy: self.accuracy,
     batches: self.batches,
     samples: self.samples,
+    skipped: self.skipped,
     epoch: self.epoch,
     grad_norm: self.grad_norm,
   }
@@ -136,6 +146,7 @@ pub fn train_epoch_accum(
   drop_last~ : Bool = false,
   epoch~ : Int32 = 0,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> AccumEpochReport raise @core.TorchError {
   if inputs.rank() < 2 {
     raise @core.InvalidArgument(
@@ -168,6 +179,7 @@ pub fn train_epoch_accum(
   let mut sum_correct = 0.0
   let mut sum_norm = 0.0
   let mut visited = 0
+  let mut skipped = 0
   let mut slices = 0
   let mut steps = 0
   for batch in batches {
@@ -216,6 +228,19 @@ pub fn train_epoch_accum(
     if clip_norm > 0.0 {
       ignore(@optim.clip_grad_norm(params, clip_norm))
     }
+    // The norm is what the optimiser is about to apply. A non-finite one cannot be
+    // stepped: `w - lr * inf` is `-inf`, and the run never comes back. What should
+    // happen instead is the caller's call, not the driver's.
+    if !norm_is_finite(norm) {
+      match on_nonfinite {
+        Step => ()
+        SkipBatch => {
+          skipped = skipped + 1
+          continue
+        }
+        ZeroGrads => @tensor.zero_grads(params)
+      }
+    }
     optimizer.step()
     sum_norm = sum_norm + norm * count.to_double()
     visited = visited + count
@@ -236,6 +261,7 @@ pub fn train_epoch_accum(
     batches: steps,
     slices,
     samples: visited,
+    skipped,
     epoch,
     grad_norm: if visited == 0 {
       0.0
@@ -265,6 +291,7 @@ pub fn fit_accum(
   history? : History,
   schedule? : &@optim.LrSchedule,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> History raise @core.TorchError {
   if epochs < 0 {
     raise @core.InvalidArgument(
@@ -293,6 +320,7 @@ pub fn fit_accum(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     } else {
       train_epoch_accum(
@@ -305,6 +333,7 @@ pub fn fit_accum(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     }
     ignore(curve.append(loss=report.loss(), metric=report.accuracy()))
@@ -322,6 +351,8 @@ pub struct RegressionAccumEpoch {
   batches : Int32
   slices : Int32
   samples : Int32
+  /// Batches dropped for a non-finite gradient; zero unless `on_nonfinite=SkipBatch`.
+  skipped : Int32
   epoch : Int32
 }
 
@@ -356,6 +387,12 @@ pub fn RegressionAccumEpoch::epoch(self : RegressionAccumEpoch) -> Int32 {
 }
 
 ///|
+/// Batches dropped for a non-finite gradient; zero unless `on_nonfinite=SkipBatch`.
+pub fn RegressionAccumEpoch::skipped(self : RegressionAccumEpoch) -> Int32 {
+  self.skipped
+}
+
+///|
 /// The same numbers in the shape `train_epoch_mse` returns.
 pub fn RegressionAccumEpoch::to_regression_epoch(
   self : RegressionAccumEpoch,
@@ -365,6 +402,7 @@ pub fn RegressionAccumEpoch::to_regression_epoch(
     grad_norm: self.grad_norm,
     batches: self.batches,
     samples: self.samples,
+    skipped: self.skipped,
     epoch: self.epoch,
   }
 }
@@ -386,6 +424,7 @@ pub fn train_epoch_mse_accum(
   drop_last~ : Bool = false,
   epoch~ : Int32 = 0,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> RegressionAccumEpoch raise @core.TorchError {
   if inputs.rank() < 2 {
     raise @core.InvalidArgument(
@@ -417,6 +456,7 @@ pub fn train_epoch_mse_accum(
   let mut sum_loss = 0.0
   let mut sum_norm = 0.0
   let mut visited = 0
+  let mut skipped = 0
   let mut slices = 0
   let mut steps = 0
   for batch in batches {
@@ -453,6 +493,19 @@ pub fn train_epoch_mse_accum(
     if clip_norm > 0.0 {
       ignore(@optim.clip_grad_norm(params, clip_norm))
     }
+    // The norm is what the optimiser is about to apply. A non-finite one cannot be
+    // stepped: `w - lr * inf` is `-inf`, and the run never comes back. What should
+    // happen instead is the caller's call, not the driver's.
+    if !norm_is_finite(norm) {
+      match on_nonfinite {
+        Step => ()
+        SkipBatch => {
+          skipped = skipped + 1
+          continue
+        }
+        ZeroGrads => @tensor.zero_grads(params)
+      }
+    }
     optimizer.step()
     sum_norm = sum_norm + norm * count.to_double()
     visited = visited + count
@@ -473,6 +526,7 @@ pub fn train_epoch_mse_accum(
     batches: steps,
     slices,
     samples: visited,
+    skipped,
     epoch,
   }
 }
@@ -493,6 +547,7 @@ pub fn fit_regression_accum(
   history? : History,
   schedule? : &@optim.LrSchedule,
   clip_norm~ : Double = 0.0,
+  on_nonfinite~ : NonfiniteGrad = NonfiniteGrad::Step,
 ) -> History raise @core.TorchError {
   if epochs < 0 {
     raise @core.InvalidArgument(
@@ -521,6 +576,7 @@ pub fn fit_regression_accum(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     } else {
       train_epoch_mse_accum(
@@ -533,6 +589,7 @@ pub fn fit_regression_accum(
         drop_last~,
         epoch=index,
         clip_norm~,
+        on_nonfinite~,
       )
     }
     ignore(curve.append(loss=report.loss()))

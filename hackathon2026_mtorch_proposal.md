@@ -7,7 +7,7 @@
 - 参赛仓库：https://github.com/walkzzz/torch.mbt（MoonBit 模块名 `walkzzz/torch`）
 - 本期赛事：2026 年十二月 MoonBit 月度黑客松（报名与验收截至 2026-12-31 23:59）
 - 许可证：Apache-2.0
-- 当前状态：`walkzzz/torch@0.1.222` 已发布 mooncakes.io；16 个包、`moon test --target all` 1107/1107 通过（native / wasm / wasm-gc / js，debug 与 release 各一轮）、`moon check --deny-warn` 零警告；三 OS CI 六个作业（质量 / 测试 / release / 消费端安装 / 覆盖率 / 基准与内存）全绿；首期交付目标已全部落地，并已补齐本版新增的《性能承诺》（见下节，`docs/perf-commitment.md`）
+- 当前状态：`walkzzz/torch@0.1.223` 已发布 mooncakes.io；16 个包、`moon test --target all` 1114/1114 通过（native / wasm / wasm-gc / js，debug 与 release 各一轮）、`moon check --deny-warn` 零警告；三 OS CI 六个作业（质量 / 测试 / release / 消费端安装 / 覆盖率 / 基准与内存）全绿；首期交付目标已全部落地，并已补齐本版新增的《性能承诺》（见下节，`docs/perf-commitment.md`）
 
 **项目简介**
 
@@ -118,7 +118,7 @@ API 风格与张量 / 自动微分语义，不移植其源码；昇腾侧接口�
 **已有基础**
 
 《MTorch 需求规格说明书》V1.0 评审稿（1228 行，含 IR / 多后端 / CANN 后端完整
-设计）、`walkzzz/torch@0.1.222` 已发布 mooncakes.io 的完整实现（tensor / core / ops / nn /
+设计）、`walkzzz/torch@0.1.223` 已发布 mooncakes.io 的完整实现（tensor / core / ops / nn /
 optim / ir / train / numerics / gradcheck / examples / cmd 共 16 包）、三 OS CI
 workflow（check --deny-warn / fmt / test --target all / release test / 消费端安装 / 覆盖率
 双门 / 基准与内存 / 性能承诺门）、Apache-2.0 LICENSE；姊妹项目 walkzzz/cann@0.1.2 已发布
