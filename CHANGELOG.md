@@ -14,60 +14,7 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
-## [0.1.209] - 2026-12-22
-
-### Added
-
-- `nn/trait_surface_sprint61_wbtest.mbt`: the methods a module only exposes through
-  `&Module`.
-
-  Every layer has a concrete `apply` that the training code calls, plus a `Module`
-  impl that a caller holding `&Module` gets instead. Nothing had ever gone through
-  that second path -- `forward`, `set_training` and `name` were the last unreached
-  lines in `nn/` -- and the path is not decoration: a `LayerNorm` inside a
-  `Sequential` is called through `forward`, not `apply`, and a nested `Sequential`
-  is named through `name`. The four cases pin `forward == apply` to within 1e-7, the
-  fixed `"Sequential"` label, `MultiheadAttention`'s `set_training` as a verified
-  no-op (no dropout, no running statistics), and the `checkpoint has no tensor list`
-  refusal for a payload that carries the format tag but not its tensors.
-
-### Changed
-
-- Coverage: `nn/norm.mbt`, `nn/sequential.mbt`, `nn/attention.mbt` and
-  `nn/checkpoint.mbt` all reach full line coverage. Warehouse coverage 6817/8302 =
-  82.11% -> **6823/8302 = 82.19%**, library-only 6772/6920 = 97.86% ->
-  **6778/6920 = 97.95%**, tests 987 -> **991**.
-
-## [0.1.208] - 2026-12-22
-
-### Added
-
-- `ops/attention_guard_sprint60_wbtest.mbt`: the three shape errors of scaled
-  dot-product attention, each pinned separately.
-
-  The function peels the batch axis off, multiplies 2-D, and stitches the heads back
-  with `concat`, so it reads three dimensions one at a time -- the batch, the feature
-  width the score matrix contracts over, and the row count of `value`. They are three
-  different bugs: a wrong batch pairs samples with someone else's head, a wrong width
-  multiplies mismatched features, and a wrong row count attaches values to the wrong
-  positions. All three keep their own message, and the smallest legal case (B=2, T=1,
-  where a single position makes softmax 1) shows the output is `value` batch by batch.
-
-### Fixed
-
-- The feature-width message in `scaled_dot_product_attention`. It printed only the
-  query width and the key width, so when `value` was the operand at fault it said
-  "differ: 4 vs 4" -- a sentence that contradicts itself and leaves the caller to
-  guess which tensor to fix. All three widths are now named. This is the only
-  behaviour change in this release, and the error catalogue in `docs/acceptance.md`
-  follows it.
-
-### Changed
-
-- Coverage: `ops/attention.mbt` 24/26 -> **26/26**. Warehouse coverage 6815/8302 =
-  82.09% -> **6817/8302 = 82.11%**, library-only 6770/6920 = 97.83% ->
-  **6772/6920 = 97.86%**, tests 984 -> **987**.
-## [Unreleased]
+## [0.1.210] - 2026-12-23
 
 ### Added
 
@@ -142,6 +89,59 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
   scanning for binary assets. Local caches such as `.openseek/` never reach the
   repository, and flagging them turned the hygiene check red for files no reader can see.
 
+## [0.1.209] - 2026-12-22
+
+### Added
+
+- `nn/trait_surface_sprint61_wbtest.mbt`: the methods a module only exposes through
+  `&Module`.
+
+  Every layer has a concrete `apply` that the training code calls, plus a `Module`
+  impl that a caller holding `&Module` gets instead. Nothing had ever gone through
+  that second path -- `forward`, `set_training` and `name` were the last unreached
+  lines in `nn/` -- and the path is not decoration: a `LayerNorm` inside a
+  `Sequential` is called through `forward`, not `apply`, and a nested `Sequential`
+  is named through `name`. The four cases pin `forward == apply` to within 1e-7, the
+  fixed `"Sequential"` label, `MultiheadAttention`'s `set_training` as a verified
+  no-op (no dropout, no running statistics), and the `checkpoint has no tensor list`
+  refusal for a payload that carries the format tag but not its tensors.
+
+### Changed
+
+- Coverage: `nn/norm.mbt`, `nn/sequential.mbt`, `nn/attention.mbt` and
+  `nn/checkpoint.mbt` all reach full line coverage. Warehouse coverage 6817/8302 =
+  82.11% -> **6823/8302 = 82.19%**, library-only 6772/6920 = 97.86% ->
+  **6778/6920 = 97.95%**, tests 987 -> **991**.
+
+## [0.1.208] - 2026-12-22
+
+### Added
+
+- `ops/attention_guard_sprint60_wbtest.mbt`: the three shape errors of scaled
+  dot-product attention, each pinned separately.
+
+  The function peels the batch axis off, multiplies 2-D, and stitches the heads back
+  with `concat`, so it reads three dimensions one at a time -- the batch, the feature
+  width the score matrix contracts over, and the row count of `value`. They are three
+  different bugs: a wrong batch pairs samples with someone else's head, a wrong width
+  multiplies mismatched features, and a wrong row count attaches values to the wrong
+  positions. All three keep their own message, and the smallest legal case (B=2, T=1,
+  where a single position makes softmax 1) shows the output is `value` batch by batch.
+
+### Fixed
+
+- The feature-width message in `scaled_dot_product_attention`. It printed only the
+  query width and the key width, so when `value` was the operand at fault it said
+  "differ: 4 vs 4" -- a sentence that contradicts itself and leaves the caller to
+  guess which tensor to fix. All three widths are now named. This is the only
+  behaviour change in this release, and the error catalogue in `docs/acceptance.md`
+  follows it.
+
+### Changed
+
+- Coverage: `ops/attention.mbt` 24/26 -> **26/26**. Warehouse coverage 6815/8302 =
+  82.09% -> **6817/8302 = 82.11%**, library-only 6770/6920 = 97.83% ->
+  **6772/6920 = 97.86%**, tests 984 -> **987**.
 ## [0.1.207] - 2026-12-22
 
 ### Added
