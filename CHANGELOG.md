@@ -14,6 +14,29 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.229] - 2026-12-23
+
+### Fixed
+
+- `accuracy`、`top_k_accuracy` 与 `confusion_matrix` 用 `target.data[i].to_int()` 直读标签。上一版把两个
+  损失函数的同一处修好了，这三个读者没有。指标做的是**相等比较**，所以 `to_int` 的向零截断不会报错，
+  只会把结果算高：`accuracy([0], [-0.5])` 返回 `1.0`——`-0.5` 截断成 `0`，正好等于预测的 `0`，一次
+  不存在的命中被记上了；`1.5` 截断成第 1 类；`top_k_accuracy` 的 `-0.25` 同理。`confusion_matrix` 是
+  真正可达的那一个：它只读 logits、前面没有一次损失会先拒收这批标签，`-0.5` 被归进第 0 行之后，
+  混淆矩阵看上去预测正确。现在三者共用一个私有助手 `whole_class`（`train/metrics.mbt`，同包跨文件可见）：
+  先判整性（`raw != raw.floor()` → `InvalidArgument: accuracy target class -0.5 is not an integer`，
+  前缀是调用方的名字），再按 `Int32` 上界防御，最后才转换；范围仍由知道类别数的调用方判
+  （`confusion_matrix` 原有的 `target class ... outside [0, C)` 一字未改）。`epoch_run.mbt::targets_i32`
+  保留直读并补上注释：它的三个调用者都先在同一批标签上算过损失，分数标签走不到它。
+
+### Docs
+
+- `docs/acceptance.md` 第 81 节记下三个读者的截断后果、可达性表（哪条路径前面有损失）、`whole_class`
+  与 `ops.class_index` 为什么不合并、RED 记录（四条红全是"没报错"而不是算错值）；`docs/limits.md`
+  训练语义表新增「指标读标签也要整」一行，并把「类别下标必须整」里"`train` 侧仍直读"的旧话去掉；
+  `docs/errors.md` 的 `target class` 行补上三个指标入口；`docs/architecture.md` 的 `train` 测试行补 4 项
+  （21 → 25）。
+
 ## [0.1.228] - 2026-12-23
 
 ### Fixed

@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1136/1136 × native / wasm / wasm-gc / js
+moon test --target all            # 1141/1141 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1136/1136 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1141/1141 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 146/146，全量 1136/1136 通过。
+`core` 包 32/32、`nn` 包 146/146，全量 1136/1136 通过（当轮口径）。
 
 ## 67. 空批次不是致命错误
 
@@ -1862,7 +1862,56 @@ RED 记录：5 条先写、先在 0.1.227 上跑 → `Total tests: 221, passed: 
 仍在用 `to_int` 读标签。驱动路径上标签会先在损失里被校验，但这三处独立调用时口径仍与损失不同，已记进
 台账等下一轮修（要先决定 `class_index` 是公开出去还是各包各留一份）。
 
-## 81. 本期明确不做（不属本切片）
+## 81. 指标把 -0.5 算成一次命中（0.1.229）
+
+上一节把损失函数的类别下标改成了"先判整性再判范围"，同一节末尾留了一句边界：`train` 侧三个读者
+（`accuracy`、`top_k_accuracy`、`confusion_matrix`）仍在 `to_int` 直读。这一轮修的就是它。
+
+三个读者各自取标签的方式一样：`target.data[i].to_int()`。`to_int` 向零截断，而指标做的是**相等比较**：
+
+```
+accuracy([0], [-0.5])          → 1.0        -0.5 截断成 0，正好等于预测的 0：算一次命中
+accuracy([0], [1.5])           → 0.0        1.5 截断成 1，与预测不符：算一次未中
+top_k_accuracy([[0,1],…], [-0.25]) → 命中      -0.25 截断成 0
+```
+
+损失那边同一个标签会报错，所以这里看起来"迟早会被上游挡住"。可达性要分开算：
+
+| 入口 | 前面有没有损失 | 分数标签能否走到指标 |
+|---|---|---|
+| `fit` / `evaluate` / 累积驱动 | 有，同一批标签先算 loss | 走不到：`cross_entropy` 会先拒收 |
+| `confusion_matrix(logits, targets, C)` | **没有**，它只读 logits | 走得到 |
+
+`confusion_matrix` 是真正可达的那一个，而且错得更难看：`-0.5` 被归进第 0 行，配上一个"总猜第 0 类"的模型，
+混淆矩阵看上去预测正确、`accuracy` 看上去是 1.0。这也是为什么这一轮不改 `targets_i32`——它的三个调用者
+都在损失之后，改了只是多一次判断；给它补的是注释，说明"为什么这里可以直读"。
+
+修法是在 `train` 包内加一个私有助手（同包跨文件可见），而不是把 `ops.class_index` 公开出去：
+
+```
+fn whole_class(raw : Double, what : String) -> Int32 raise @core.TorchError
+```
+
+只判两件事：`raw != raw.floor()` → `InvalidArgument "<what> target class <raw> is not an integer"`，
+以及 `raw > 2147483647.0` → `IndexOutOfBounds ...`（防御性，`to_int` 对超出 `Int32` 的整数值会给出无意义的结果）。
+**范围不在这里判**：`accuracy` 不知道有几个类别，`confusion_matrix` 知道，它本来就有
+`target class ... outside [0, C)` 的守卫，而且被 S44 的测试钉住（不能对负整数另报一句）。
+
+| 用例 | 断言 |
+|---|---|
+| `accuracy` 的 `-0.5` | `InvalidArgument: accuracy target class -0.5 is not an integer`（改动前返回 `1.0`） |
+| `accuracy` 的 `1.5` | 同一句、前缀 `accuracy` |
+| `top_k_accuracy` 的 `-0.25` | `InvalidArgument: top_k_accuracy target class -0.25 is not an integer` |
+| `confusion_matrix` 的 `-0.5` | `InvalidArgument: confusion_matrix target class -0.5 is not an integer` |
+| 整数标签照旧 | `accuracy([1,0,0,1],[1,0,1,1]) = 0.75`、`accuracy_of_logits` 同一组 0.75、`top_k_accuracy` 1.0、`dtype=I32` 的同一组仍是 0.75 |
+
+RED 记录：5 条先写、先在 0.1.228 上跑 → `Total tests: 219, passed: 215, failed: 4`，四条红全是
+"没报错"（返回 `""` 而断言要的是那句话），不是算错值——这正是这类缺陷的形状：它不抛错，只是把结果算高了。
+
+**边界**：`whole_class` 只在 `train` 包内可见；`ops.class_index` 仍不公开（它要类别上界，`accuracy` 没有）。
+`epoch_run.mbt::targets_i32` 保留直读，注释写明"三个调用者都已在损失里校验同一批标签"。
+
+## 82. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

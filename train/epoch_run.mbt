@@ -202,6 +202,15 @@ fn total_grad_norm(params : Array[@tensor.Tensor]) -> Double {
 }
 
 ///|
+/// Reads one label out of a target buffer without asking whether it is a whole
+/// number.
+///
+/// That is allowed here and only here: the three remaining callers (`fit`'s
+/// accuracy, `evaluate` and the accumulation driver) all compute a loss over the
+/// same batch first, and `cross_entropy` / `nll_loss` refuse a fractional label
+/// before this is reached. The standalone readers -- `accuracy`,
+/// `top_k_accuracy`, `confusion_matrix` -- go through `whole_class` instead,
+/// because they have no loss in front of them.
 fn targets_i32(targets : @tensor.Tensor, index : Int32) -> Int32 {
   targets.data[index].to_int()
 }

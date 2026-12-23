@@ -81,7 +81,7 @@ pub fn top_k_accuracy(
   }
   let mut hits = 0
   for i in 0..<ranked.length() {
-    if ranked[i].contains(target.data[i].to_int()) {
+    if ranked[i].contains(whole_class(target.data[i], "top_k_accuracy")) {
       hits = hits + 1
     }
   }

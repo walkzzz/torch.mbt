@@ -176,7 +176,7 @@ pub fn confusion_matrix(
       classes = logits.shape[1]
       let predicted = row_argmax(logits)
       for i, index in predicted {
-        pairs.push((targets_i32(ys, i), index))
+        pairs.push((whole_class(ys.data[i], "confusion_matrix"), index))
       }
     }
     if classes == 0 {

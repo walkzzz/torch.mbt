@@ -25,7 +25,7 @@
 | `nll_loss needs at least one sample` | 空批次上算 NLL | 同 `cross_entropy`：跳过这一步，不要在空集上取平均 | `ops/loss.mbt` |
 | `nll_loss needs at least one class` | `C = 0` 的 log-probabilities | 同 `cross_entropy`：先确认类别轴非空 | `ops/loss.mbt` |
 | `nll_loss expects one target per sample` | `target` 长度与 `N` 不一致（短 target 以前会越界读） | 校验 `target.numel() == logits.shape[0]`；`[N]` 标签不要带多余轴 | `ops/loss.mbt` |
-| `target class` | 目标值不是整数（`1.5`、`NaN`）或越界（`-0.5`、`5` 而 `C = 3`）；0.1.228 之前检查跑在截断之后，`-0.5` 会被读成第 0 类 | 标签用整数张量（`dtype=I32`）构造，别把浮点列直接当类别；类别编码从 0 起且 `< C` | `ops/loss.mbt` |
+| `target class` | 目标值不是整数（`1.5`、`NaN`）或越界（`-0.5`、`5` 而 `C = 3`）；0.1.228 之前检查跑在截断之后，`-0.5` 会被读成第 0 类。同一句也由 `accuracy` / `top_k_accuracy` / `confusion_matrix` 抛出（0.1.229 起，前缀是各自的名字），指标里截断不报错、只会把命中数算高 | 标签用整数张量（`dtype=I32`）构造，别把浮点列直接当类别；类别编码从 0 起且 `< C` | `ops/loss.mbt`、`train/metrics.mbt` |
 | `batch_norm expects a 4-D tensor` | `BatchNorm2d` 收到非 4 秩输入 | 一维特征用 `BatchNorm1d`，它内部补轴 | `ops/norm.mbt` |
 | `layer_norm expects at least a rank-1 tensor` | `LayerNorm` 收到 rank-0 输入 | 至少给一维；标量没有「末维」可归一 | `ops/norm.mbt` |
 | `topk needs at least one axis` | rank-0 张量上调用 `topk` | `topk` 只在末轴取值，rank-0 没有末轴 | `ops/topk.mbt` |

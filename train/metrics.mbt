@@ -38,6 +38,33 @@ pub fn row_argmax(t : @tensor.Tensor) -> Array[Int32] raise @core.TorchError {
 }
 
 ///|
+/// Reads one label out of a target buffer, refusing a value that is not a whole
+/// number.
+///
+/// `to_int` truncates toward zero, so `-0.5` becomes class `0` and `1.5` becomes
+/// class `1` -- and in a metric that reads as a *hit* rather than an error: the
+/// broken label scored against class 0, so the number looked better, not worse.
+/// The check runs on the value, before the conversion, the same way
+/// `ops/loss.mbt` refuses its targets.
+///
+/// Only integrality is checked here. The range belongs to whoever knows the class
+/// count -- `confusion_matrix` does, a bare `accuracy` does not -- and a negative
+/// *whole* label keeps whatever behaviour it already had (a miss, or the range
+/// sentence from the caller). The upper bound is defensive: an integral value
+/// above `Int32` max would otherwise convert to garbage and compare as a class.
+fn whole_class(raw : Double, what : String) -> Int32 raise @core.TorchError {
+  if raw != raw.floor() {
+    raise @core.InvalidArgument("\{what} target class \{raw} is not an integer")
+  }
+  if raw > 2147483647.0 {
+    raise @core.IndexOutOfBounds(
+      "\{what} target class \{raw} is above the Int32 range",
+    )
+  }
+  raw.to_int()
+}
+
+///|
 /// Fraction of rows whose predicted class equals the target.
 ///
 /// `target` holds one class index per row, the same convention `cross_entropy`
@@ -56,7 +83,7 @@ pub fn accuracy(
   }
   let mut hits = 0
   for i in 0..<pred.length() {
-    if pred[i] == target.data[i].to_int() {
+    if pred[i] == whole_class(target.data[i], "accuracy") {
       hits = hits + 1
     }
   }
