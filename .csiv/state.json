@@ -43,15 +43,21 @@
     }
   ],
   "retrospective": {
-    "status": "closed",
+    "status": "done",
     "issues_path": ".csiv/issues.json",
     "counts": {
+      "blocker": 0,
+      "major": 0,
+      "minor": 0,
+      "nit": 0
+    },
+    "closed_counts": {
       "blocker": 2,
       "major": 7,
       "minor": 5,
       "nit": 1
     },
-    "window_note": "counts 是全历史累计（15 条），不是本轮存量：本轮新增 7 条全部 status=closed，另有 1 条 target=skill 的 minor（复盘.py 不读 status）留给技能侧。报告里「阻断自我迭代: 是」是复盘.py 的统计口径问题，不是本轮存在未闭环的 blocker/major。"
+    "total_all": 15
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
