@@ -190,6 +190,24 @@
         "S72 遗留：numerics 两处「~」精度口径偏差、numerics/tanh.mbt docstring 字面 \\n、Embedding::load_table 与 best/sweep 快照回写绕过 cast_value（均未动）"
       ],
       "published": "0.1.222"
+    },
+    {
+      "round": 14,
+      "task_id": "S74",
+      "scope": "驱动层把裁剪的返回值扔了：ignore(clip_grad_norm(...)) 之后，爆炸批照样落地",
+      "closed": [
+        "四个训练驱动 ignore 掉范数 → 非有限梯度照样 step（w - lr*inf = -inf）→ 新增 NonfiniteGrad + on_nonfinite~，透传 4 个 epoch 驱动与 11 个 fit* 包装",
+        "fit* 系列在 History::append 处才死：SkipBatch 让该轮跑完并把丢了几批说清楚",
+        "报告缺少跳过了几批这一维 → 四个报告结构加 skipped，两个 to_* 映射同步",
+        "batches 语义分叉（epoch 驱动报批数、accum 报步数）→ 统一为真正走过的步数",
+        "枚举变体只被测试构造会被 moon check --deny-warn 判 unused_constructor → 补 name/from_name（CLI/config 也能用，错拼返回 None）"
+      ],
+      "deferred": [
+        "ZeroGrads 在 momentum/Adam 下的实际位移只有文档说明，无测试钉住（minor/open）",
+        "本轮 RED 顺序退化，靠反向对照补证据（target=skill，minor/open）",
+        "S72/S73 遗留：numerics 两处「~」精度口径偏差、numerics/tanh.mbt docstring 字面 \\n、Embedding::load_table 与 best/sweep 快照回写绕过 cast_value（均未动）"
+      ],
+      "published": "0.1.223"
     }
   ],
   "retrospective": {
@@ -198,16 +216,16 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 8,
+      "minor": 10,
       "nit": 2
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 28,
-      "minor": 9,
+      "major": 29,
+      "minor": 10,
       "nit": 3
     },
-    "total_all": 52
+    "total_all": 56
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
