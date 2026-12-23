@@ -141,6 +141,20 @@
         "PC-1 下界在负载机上假红（minor/open，未改脚本）",
         "技能侧 事后复盘.py 的 status 分流提案（PROP-001，仅文档落地）"
       ]
+    },
+    {
+      "round": 11,
+      "task_id": "S71",
+      "scope": "`load_parameters` 的形状校验兜不住值域：checkpoint 把 f32 的值装进 f16 参数",
+      "closed": [
+        "写回绕过 DType::cast_value：f16 参数装上 f32 才表示得出的 0.1，不报错，且「存 → 装 → 再存」不是不动点（每往返一轮舍入一次）"
+      ],
+      "deferred": [
+        "性能门禁在本机已到「同一份代码一会儿红一会儿绿」：五次复跑两档全绿只有一次，native 微指标噪声（1.9x）大于 PC-3 预算（1.35x），未改基线也未改门禁（minor/open，改承诺需拍板）",
+        "同一形状的外部写入点还有 `Embedding::load_table` 与 best/sweep 快照回写两处绕过 cast_value（minor/open，前者库内不可达）",
+        "PC-1 下界在负载机上假红（minor/open，本轮独立复现两次：2.76x、2.44x、2.72x，带宽下界 2.8）",
+        "技能侧 事后复盘.py 的 status 分流提案（PROP-001，仅文档落地）"
+      ]
     }
   ],
   "retrospective": {
@@ -149,16 +163,16 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 5,
+      "minor": 7,
       "nit": 0
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 25,
+      "major": 26,
       "minor": 8,
       "nit": 3
     },
-    "total_all": 43
+    "total_all": 46
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
