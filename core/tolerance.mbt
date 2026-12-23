@@ -41,17 +41,43 @@ pub fn DType::tolerance(self : DType) -> Tolerance {
 }
 
 ///|
-/// `|actual - expected| <= atol + rtol * |expected|`.
+/// The infinity this build produces, kept in a function so no compiler is tempted
+/// to fold it into a literal.
+fn positive_infinity() -> Double {
+  let one : Double = 1.0
+  let zero : Double = 0.0
+  one / zero
+}
+
+///|
+/// `|actual - expected| <= atol + rtol * |expected|`, with the two values a
+/// tolerance cannot describe answered first.
 ///
-/// The relative term scales with the value, so a large activation gets a large
-/// absolute budget while a value near zero falls back to `atol` — the asymmetry
-/// is deliberate, matching how the reference implementations compare outputs.
+/// A tolerance is a statement about *rounding*: "this many ulps of drift is
+/// acceptable at this dtype". There is no rounding between infinities and none
+/// around a `NaN`, so those pairs are decided before the band is consulted:
+/// identical values (including `±inf`, `±0`) are allowed, and every other pair
+/// that involves a non-finite value is refused.
+///
+/// Without that step the formula gets both answers backwards. When `expected` is
+/// infinite the budget `atol + rtol * |expected|` is infinite too, so `-inf`
+/// counts as "within tolerance" of `+inf`; when the two are the same infinity the
+/// difference is `NaN` and nothing is within tolerance of it, including itself.
 pub fn Tolerance::allows(
   self : Tolerance,
   expected : Double,
   actual : Double,
 ) -> Bool {
+  if actual == expected {
+    return true
+  }
   let diff = (actual - expected).abs()
+  if diff != diff {
+    return false
+  }
+  if diff == positive_infinity() {
+    return false
+  }
   diff <= self.atol + self.rtol * expected.abs()
 }
 
@@ -67,6 +93,11 @@ pub fn DType::within(self : DType, expected : Double, actual : Double) -> Bool {
 ///
 /// Tests use it to report "how far off" a low-precision run was instead of only
 /// asserting a boolean, which is what makes a tolerance failure diagnosable.
+///
+/// A `NaN` or an unequal infinity anywhere makes the answer an infinity rather
+/// than a finite number: `NaN` never compares greater than `worst`, so a loop that
+/// only tracks the maximum would report `0` for a buffer that is entirely `NaN` —
+/// the most wrong answer this function can give, because it reads as "perfect".
 pub fn max_relative_error(
   expected : Array[Double],
   actual : Array[Double],
@@ -78,7 +109,14 @@ pub fn max_relative_error(
   }
   let mut worst = 0.0
   for i, e in expected {
-    let diff = (actual[i] - e).abs()
+    let a = actual[i]
+    if a == e {
+      continue
+    }
+    let diff = (a - e).abs()
+    if diff != diff || diff == positive_infinity() {
+      return positive_infinity()
+    }
     let scale = e.abs().max(1.0)
     let err = diff / scale
     if err > worst {

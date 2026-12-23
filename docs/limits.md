@@ -25,6 +25,8 @@
 | 序列化里的非有限值 | `NaN` / `±inf` 在 JSON 里没有数字拼写，`serialize` 写成字符串 `"NaN"` / `"Infinity"` / `"-Infinity"`，`deserialize` 接受这三种拼写（其它字符串仍报 `data entries must be numbers`）。`checksum` 有限时按相对容差比较，非有限时要求完全相等（`NaN` 配 `NaN`），所以跑飞的权重能存能读 | `tensor/nonfinite_roundtrip_wbtest.mbt` |
 | 非有限和的完整性检查 | `checksum` 是求和，含 `NaN` 的张量其和恒为 `NaN`：这类文档只能校验出「数据里仍有 NaN」，改掉其中一个有限元素查不出来。要逐元素校验请自己算指纹，不要依赖 `checksum` | `tensor/nonfinite_roundtrip_wbtest.mbt` |
 | 优化器动量里的非有限值 | `Adam` 的 `m` / `v`、`SGD` 的 `velocity`、`RMSprop` 的 `square_avg` 与张量数据用同一套编码，跑飞后的状态可以 `state_json` → `load_state_json` 原样恢复（`NaN` 与 `±inf` 都在），继续 resume | `optim/nonfinite_state_wbtest.mbt` |
+| 比较原语的非有限口径 | `allclose` / `Tolerance::allows` / `max_abs_diff` 先判「两个值相等」再判容差：`±inf` 与自己相等算通过，`+inf` 与 `-inf` 不通过，`NaN` 与任何值（含自己）都不通过，`-0` 与 `0` 相等。容差带 `atol + rtol*|b|` 在 `b` 为无穷时本身也是无穷，靠它判无穷会把异号无穷判成相等；两个相等的无穷相减是 `NaN`，靠它判相等会把真相等的无穷判成不等——所以非有限值必须在容差带之外单独裁决（0.1.214 之前这两条都反着来） | `tensor/compare_nonfinite_wbtest.mbt`、`core/tolerance_nonfinite_wbtest.mbt` |
+| `max_abs_diff` 的 `NaN` 位 | 一处带 `NaN` 或一处不等无穷，`max_abs_diff` 返回 `Infinity` 而不是 `0`：`NaN > worst` 恒假，只求最大值的循环会把全 `NaN` 的缓冲报成 0 差——那是唯一一个读起来像「完全一致」的错答案。两个相等的无穷仍报 `0`（值相等，虽然 `inf - inf` 不是数）。`max_relative_error` 同口径 | `tensor/compare_nonfinite_wbtest.mbt`、`core/tolerance_nonfinite_wbtest.mbt` |
 
 ## 2. 形状与空输入
 

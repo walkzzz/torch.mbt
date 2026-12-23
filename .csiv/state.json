@@ -54,6 +54,19 @@
       "deferred": [
         "F16/BF16 指数范围不钳制（已写入 docs/limits.md 并由测试钉住，不改语义）"
       ]
+    },
+    {
+      "round": 5,
+      "task_id": "S65",
+      "scope": "比较原语对非有限值的口径：allclose / allows / max_abs_diff / max_relative_error",
+      "closed": [
+        "allclose 与 allows 对 ±inf 两个方向同时反答（相等的判不等、异号的判相等）",
+        "max_abs_diff / max_relative_error 对全 NaN 缓冲报 0（读起来像「完全一致」）",
+        "nn::same_parameters 因此把权重翻成另一个无穷的 checkpoint 判为未变"
+      ],
+      "deferred": [
+        "PC-1 下界在负载机上假红（已记 issues.jsonl，属门禁侧提案，未改脚本）"
+      ]
     }
   ],
   "retrospective": {
@@ -62,16 +75,16 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 0,
+      "minor": 2,
       "nit": 0
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 14,
+      "major": 15,
       "minor": 7,
       "nit": 2
     },
-    "total_all": 25
+    "total_all": 28
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
@@ -87,15 +100,18 @@
     "池化 NaN 判定的 PC-3 回归（1.45x）": "closed",
     "select/masked_fill 的掩码 dtype 边界": "closed",
     "梯度表对并列输入的有限差分误报": "closed",
-    "事后复盘.py 不读 status（技能侧）": "open（提案 PROP-001，仅文档）"
+    "事后复盘.py 不读 status（技能侧）": "open（提案 PROP-001，仅文档）",
+    "allclose / allows 对无穷的两个反向错误": "closed",
+    "max_abs_diff / max_relative_error 对全 NaN 报 0": "closed",
+    "PC-1 下界在负载机上假红（技能/门禁侧）": "open（提案未落地）"
   },
   "evidence": {
-    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity",
-    "green": "moon test --target all -> 1025/1025 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
+    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity；round5: allclose([inf],[inf])=false、allclose([-inf],[inf])=true、max_abs_diff([NaN],[1.0])=0",
+    "green": "moon test --target all -> 1056/1056 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
     "probe": "cmd/probe 81 用例逐进程扫描（round1/2）；round3 用 gradcheck 的 40 行数值导数表 + ops 内的 NaN 排列用例代替一次性探针，探针文件已删除",
     "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0",
-    "coverage": "全仓 6968/8494 = 82.03%；库包 6923/7067 = 97.96%（测试 1025）",
-    "perf": "PC-1 add 4.00x / matmul 5.86x / softmax 4.61x；PC-3 31 项全在 1.35x 内（max_pool2d 1.09x）；PC-4 13.12 MiB"
+    "coverage": "全仓 7011/8538 = 82.12%；库包 6966/7111 = 97.96%（测试 1056）",
+    "perf": "PC-1 add 3.91x / matmul 7.62x / softmax 4.37x（空载轮）；PC-3 31 项全在 1.35x 内；PC-4 13.16 MiB"
   },
   "window_note": "docs/errors.md 的反向校验只覆盖本次 diff 新增，不追历史 162 条文案——速查是精选表，全量收录会退化成抄写。这是主动设定的边界，不是遗漏。"
 }

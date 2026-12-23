@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1045/1045 × native / wasm / wasm-gc / js
+moon test --target all            # 1056/1056 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1045/1045 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1056/1056 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1266,7 +1266,43 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 
 `nn/norm.mbt`、`nn/sequential.mbt`、`nn/attention.mbt`、`nn/checkpoint.mbt` 随之全部收口。
 
-## 66. 本期明确不做（不属本切片）
+## 66. 两个看似相等的值和一个并不相等的值
+
+`allclose` 是库里被判得最多的函数：`same_parameters` 靠它确认 checkpoint，`gradcheck` 靠它判梯度，
+用户自己的一致性测试也靠它。它的判据是一行公式——`|a - b| <= atol + rtol * |b|`——这行公式在
+有限值上一直是对的，在两处非有限值上**同时反着答**：
+
+| 输入 | 0.1.213 的回答 | 应该的回答 |
+|---|---|---|
+| `allclose([inf], [inf])` | `false` | `true` |
+| `allclose([-inf], [inf])` | `true` | `false` |
+| `max_abs_diff([NaN], [1.0])` | `0.0` | `Infinity` |
+| `allows(inf, inf)` | `false` | `true` |
+| `allows(-inf, inf)` | `true` | `false` |
+
+两个方向各有各的来路，而且都在这一行公式里：
+
+- **`b` 是无穷时右侧预算也是无穷**，任何值都落在带内，于是 `-inf` 对 `+inf` 判「近」。
+- **两个相等的无穷相减是 `NaN`**，`NaN` 与任何数比较都为假，于是真相等的无穷判「不近」。
+- **`max_abs_diff` 只保留最大值**，`NaN > worst` 恒假，于是全 `NaN` 的缓冲报 `0`——唯一的、
+  读起来像「完全一致」的错答案。
+
+这不是三条独立的瑕疵，而是「把非有限值交给一个为有限值设计的判据」的三种后果。修法也只有一种：
+在容差带之外先裁决非有限性，相等（含 `±inf`、`±0`）即通过，其余凡涉及 `NaN` 或不等无穷一律不通过。
+
+它为什么现在才被看见：0.1.213 刚让跑飞的权重可存可读，而读回来的第一件事就是用 `same_parameters`
+确认「这是我存的那个模型」。那时一个把权重翻成另一个无穷的 checkpoint 会被判为「没变」，而一次
+诚实的 round-trip 反倒判失败。前一轮修的是「写得出读得回」，这一轮修的是「读回来要认得」。
+
+`tensor/compare_nonfinite_wbtest.mbt`（5 条）与 `core/tolerance_nonfinite_wbtest.mbt`（4 条）钉住
+上面每一行，并确认有限值路径一个字节没动：默认容差 `1e-5` 的带宽、`I32` 的零容差、`0.1 + 0.2`
+的既有判定都保持原样。`nn/compare_nonfinite_wbtest.mbt`（2 条）从用户那一端复验：含 `±inf` 的
+于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
+
+`tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
+`core` 包 32/32、`nn` 包 135/135，全量 1056/1056 通过。
+
+## 67. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

@@ -11,6 +11,12 @@
 /// Shapes and dtypes must match exactly: a comparison that broadcasts or casts
 /// would answer a different question than the one asked, so a mismatch is an
 /// error rather than a best effort.
+///
+/// A position that involves `NaN` reports an infinite difference instead of being
+/// skipped. `NaN > worst` is false, so a loop that only tracks the maximum used to
+/// answer `0` for a buffer that is entirely `NaN` — the one answer that reads as
+/// "identical". Zero is kept for a genuine zero, including the pair `(inf, inf)`,
+/// where the two values are equal even though `inf - inf` is not a number.
 pub fn Tensor::max_abs_diff(
   self : Tensor,
   other : Tensor,
@@ -20,7 +26,13 @@ pub fn Tensor::max_abs_diff(
   for i in 0..<self.numel() {
     let a = self.data[i]
     let b = other.data[i]
-    let diff = if a > b { a - b } else { b - a }
+    if a == b {
+      continue
+    }
+    let diff = (a - b).abs()
+    if diff != diff || diff == positive_infinity() {
+      return positive_infinity()
+    }
     if diff > worst {
       worst = diff
     }
@@ -40,6 +52,12 @@ pub fn Tensor::max_abs_diff(
 /// NaN never compares equal, including to itself: a tensor that has gone NaN is
 /// not "close" to anything, and a check that silently ignores it is how a broken
 /// run gets archived as a reference.
+///
+/// Equal infinities *are* close, and opposite ones are not. The tolerance band
+/// cannot decide that on its own — `|b|` is infinite, so the band is infinite too
+/// and `-inf` would pass against `+inf` — so a pair is settled before the band is
+/// consulted: identical (including `±inf`) is close, any other pair with a
+/// non-finite member is not.
 pub fn Tensor::allclose(
   self : Tensor,
   other : Tensor,
@@ -50,11 +68,14 @@ pub fn Tensor::allclose(
   for i in 0..<self.numel() {
     let a = self.data[i]
     let b = other.data[i]
-    let diff = if a > b { a - b } else { b - a }
-    if !(diff == diff) {
+    if a == b {
+      continue
+    }
+    let diff = (a - b).abs()
+    if diff != diff || diff == positive_infinity() {
       return false
     }
-    let scale = if b > 0.0 { b } else { -b }
+    let scale = b.abs()
     if diff > atol + rtol * scale {
       return false
     }
