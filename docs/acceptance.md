@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1118/1118 × native / wasm / wasm-gc / js
+moon test --target all            # 1122/1122 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1118/1118 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1122/1122 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1300,7 +1300,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 于 `save_parameters` → `load_parameters` 之后 `same_parameters` 为 `true`；把权重翻成 `-inf` 则必须为 `false`。
 
 `tensor/compare.mbt` 的两处循环与 `core/tolerance.mbt` 的两个函数改完后，`tensor` 包 70/70、
-`core` 包 32/32、`nn` 包 141/141，全量 1118/1118 通过。
+`core` 包 32/32、`nn` 包 141/141，全量 1122/1122 通过。
 
 ## 67. 空批次不是致命错误
 
@@ -1709,7 +1709,47 @@ decay、Adam 三条红，`SkipBatch` 那条本就断言现状）。反向对照�
 `step` 一定走；这里 `zero_grad`（每批复位）是把梯度丢掉，只有本策略会填 0。想在别处复现这个语义，
 用 `Tensor::zero_grad_values`，不要用 `zero_grads`。
 
-## 77. 本期明确不做（不属本切片）
+## 77. 精度那一行没人量过（0.1.225）
+
+`numerics` 里两条 docstring 各自写着一个精度数字，旁边的测试却只检查 `1.0e-6`、网格步长 `0.23`——
+比声明的宽两个数量级，而且粗到能跨过最差点：
+
+| 函数 | 原 docstring | 实测（`1e-3` 网格） | 最差点 | 真实倍数 |
+|---|---|---|---|---|
+| `approx_exp` | 相对误差 `~1.2e-7`，"f32 存储的分辨率" | `1.61e-7` | `x = -2.43` | 1.34× 声明的值；1.4× f32 的 `1.19e-7` |
+| `fast_tanh` | 绝对误差 `~5e-8` | `6.20e-8` | `x = 0.52` | 1.24× |
+| `fast_tanh`（引用 `fast_exp`） | "指数自身的 `~1e-13`" | `fast_exp` 实为 `9.4e-12` | `x = -595.76` | 差两个数量级 |
+| `fast_exp` | `~1e-11` | `9.4e-12` | `x = -595.76` | 声明成立 |
+
+三条声明里两条偏乐观、一条把同伴说好了两个数量级。数字本身不影响 `1e-4` 容差带（`docs/limits.md`
+里的比较口径照样过），但**文档是别人校准的依据**：把 `approx_exp` 的误差说小 34%，等于让别人按一个
+不存在的精度做设计。
+
+修法不是改算法（多项式阶数、`0.25` 接缝都还是原样），而是把"愿望"换成"量出来的界"：
+
+- `approx_exp`：`1.7e-7` 上限，注明实测 `1.61e-7 @ x=-2.43`；
+- `fast_tanh`：`6.5e-8` 上限，注明实测 `6.20e-8 @ x=0.52`，并写清接缝以下只有 `5.2e-11`（所以是
+  指数分支在定界）；
+- `fast_tanh` 引用的那句改成 `fast_exp` 自己的 `1e-11`（实测 `9.4e-12`）；
+- `fast_exp` 的 `~1e-11` 换成 `1e-11` 上限 + 实测值 + 由哪条测试托住。
+
+新的 `numerics/precision_bounds_sprint76_wbtest.mbt`（4 项）把这三条界都钉住，断言值等于 docstring
+里的数，所以文档不能再自己漂走：
+
+| 用例 | 断言 |
+|---|---|
+| `approx_exp` | `[-80, 0]` 与 `[0, 20]` 上 `1e-3` 网格的最大相对误差 ≤ `1.7e-7` |
+| `fast_tanh` | `[0, 0.25]`（步长 `1e-5`）与 `[0.25, 20]`（步长 `1e-3`）的最大绝对误差 ≤ `6.5e-8` |
+| `fast_exp` | `[-700, 700]` 上 `1e-2` 网格的最大相对误差 ≤ `1e-11` |
+| 接缝 | `0.25 ± 1e-12` 两侧互差与各自对参考值的差都 < `6.5e-8` |
+
+RED：这 4 条先按**原 docstring 的数**写 → `Total tests: 16, passed: 14, failed: 2`（两条精度断言红，
+接缝与 `fast_exp` 绿——这正是"三条里两条错"的实测）。
+
+顺带关掉一个 nit：`numerics/tanh.mbt` 首段 docstring 里有个字面 `\n` 文本残留（0.1.214 就记下了），
+本轮随这段重写一起清掉。
+
+## 78. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

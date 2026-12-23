@@ -41,7 +41,9 @@ fn scale_by_pow2(p : Double, k : Int32) -> Double {
 }
 
 ///|
-/// Exponential, accurate to ~1e-11 relative.
+/// Exponential, accurate to at most `1e-11` relative -- measured `9.4e-12` at
+/// `x = -595.76` on a `1e-2` grid over `[-700, 700]`, held there by
+/// `precision_bounds_sprint76_wbtest.mbt`.
 ///
 /// Reduction uses `k = round(x / ln2)` with the split `ln2_hi + ln2_lo`, so
 /// the residual satisfies `|r| <= 0.347` and `x - k ln2` is formed without
@@ -82,9 +84,12 @@ pub fn fast_exp(x : Double) -> Double {
 }
 
 ///|
-/// Exponential aimed at `f32` tensors: degree-6 polynomial, relative error
-/// ~1.2e-7 — the resolution of the `f32` storage itself, two decades inside
-/// the `1e-4` tolerance.
+/// Exponential aimed at `f32` tensors: degree-6 polynomial, relative error at
+/// most `1.7e-7` -- measured `1.61e-7` at `x = -2.43` on a `1e-3` grid over
+/// `[-80, 20]`, so about 1.4x the resolution of the `f32` storage itself
+/// (`1.19e-7`) and two decades inside the `1e-4` tolerance. The bound is held by
+/// `precision_bounds_sprint76_wbtest.mbt`; before 0.1.225 this line claimed
+/// `~1.2e-7`, which was a quarter optimistic and pinned by nothing.
 ///
 /// The reference `@math.exp` costs ~22 ns on wasm; this is ~1.5x cheaper
 /// there and slightly cheaper on native, which matters because softmax and

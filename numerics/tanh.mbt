@@ -1,6 +1,9 @@
 ///|
-/// Hyperbolic tangent, accurate to ~5e-8 absolute (the exponential branch sets\n/// the bound) and built only from an
-/// exponential and a polynomial.
+/// Hyperbolic tangent, accurate to at most `6.5e-8` absolute -- measured
+/// `6.20e-8` at `x = 0.52` on a `1e-3` grid over `[0, 20]`, and `5.2e-11` below
+/// the `0.25` seam, so the exponential branch sets the bound. Built only from an
+/// exponential and a polynomial. Before 0.1.225 this line claimed `~5e-8`, which
+/// was a fifth optimistic and pinned by nothing.
 ///
 /// Range splitting:
 ///
@@ -9,8 +12,9 @@
 ///   exponential form suffers for small arguments;
 /// - `0.25 <= |x| < 20`: `tanh x = (e^{2x} - 1) / (e^{2x} + 1)`; `e^{2x}` is at
 ///   most `2.4e17`, far from overflow, and the cancellation factor is bounded
-///   by `1/(e^0.5 - 1) = 2.5`, so the relative error stays near the
-///   exponential's own `~1e-13`;
+///   by `1/(e^0.5 - 1) = 2.5`, so the relative error stays within a small
+///   multiple of the exponential's own `1e-11` (`fast_exp` measures `9.4e-12`) --
+///   this line used to say `~1e-13`, two decades better than `fast_exp` claims;
 /// - `|x| >= 20`: `1 - 2/(e^40 + 1)` is `1 - 4e-18`, which rounds to exactly
 ///   `1.0`.
 ///

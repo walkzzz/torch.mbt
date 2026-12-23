@@ -14,6 +14,21 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.225] - 2026-12-23
+
+### Fixed
+
+- `numerics` 的三条精度声明实测都对不上：`approx_exp` 写 `~1.2e-7`、实测 `1.61e-7`；`fast_tanh` 写
+  `~5e-8`、实测 `6.20e-8`；`fast_tanh` 还说指数自身的误差是 `~1e-13`，而 `fast_exp` 自己的声明是
+  `1e-11`（实测 `9.4e-12`）。算法一行没改，改的是"写一个数"与"量一个数"的区别：三条 docstring
+  现在写的是量出来的上限 + 最差点，并由 `numerics/precision_bounds_sprint76_wbtest.mbt` 钉住。
+- `numerics/tanh.mbt` 首段 docstring 里的字面 `\n` 残留清掉。
+
+### Docs
+
+- `docs/acceptance.md` 第 77 节记下三条声明的原值、实测值与最差点；`docs/architecture.md` 的
+  `numerics` 测试行补 4 项。
+
 ## [0.1.224] - 2026-12-23
 
 ### Fixed
