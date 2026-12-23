@@ -2,7 +2,7 @@
   "task_id": "torch-nonfinite-roundtrip",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (G0-G5 通过；0.1.225 已发布)",
+  "state": "RELEASE (G0-G5 通过；0.1.226 已发布)",
   "rounds": [
     {
       "round": 1,
@@ -242,6 +242,21 @@
         "S72 遗留仍未动：Embedding::load_table 与 best/sweep 快照回写绕过 cast_value（评估后不可达：Embedding 无法构造成 f16、快照值本身就是 dtype 内读出的）"
       ],
       "published": "0.1.225"
+    },
+    {
+      "round": 17,
+      "task_id": "S77",
+      "scope": "BatchNorm 的两个方差：归一化用有偏、滑动估计用无偏，原来两处共用有偏那一份",
+      "closed": [
+        "update_running 把有偏方差折进 running_var：eval 激活被放大 sqrt(count/(count-1))，count=2 时 41%",
+        "count == 1 时折入 0：等于用一个样本断言「没有散布」，并把 running_var 往 0 拖",
+        "3 份既有测试把旧的有偏口径钉在断言里（5.25 / 2.5 / 3.25 / (2/3)^0.5 / channel_stats）",
+        "台账 #43：被测试钉住的错误语义又被当成有意设计一次（S70 的 copy 之后第二次）"
+      ],
+      "deferred": [
+        "同一批数据的 per-channel 均值/方差被 ops.batch_norm 与 update_running 各算一遍（已记 issues.jsonl）"
+      ],
+      "published": "0.1.226"
     }
   ],
   "retrospective": {
@@ -256,10 +271,10 @@
     "closed_counts": {
       "blocker": 2,
       "major": 30,
-      "minor": 15,
+      "minor": 18,
       "nit": 4
     },
-    "total_all": 59
+    "total_all": 62
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",

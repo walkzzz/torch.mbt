@@ -1,29 +1,29 @@
 {
-  "at": "2026-12-23T12:48:25Z",
+  "at": "2026-12-23T14:36:19Z",
   "task": "torch-nonfinite-roundtrip",
   "proposals": [
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-6376: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
+      "action": "记录问题 ISS-issuesjsonl-9369: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
       "id": "PROP-001",
-      "at": "2026-12-23T12:48:25Z",
+      "at": "2026-12-23T14:36:19Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-9622: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
+      "action": "记录问题 ISS-issuesjsonl-1790: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
       "id": "PROP-002",
-      "at": "2026-12-23T12:48:25Z",
+      "at": "2026-12-23T14:36:19Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-8520: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
+      "action": "记录问题 ISS-issuesjsonl-3083: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
       "id": "PROP-003",
-      "at": "2026-12-23T12:48:25Z",
+      "at": "2026-12-23T14:36:19Z",
       "status": "ok"
     }
   ],
@@ -31,25 +31,25 @@
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-6376: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
+      "action": "记录问题 ISS-issuesjsonl-9369: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
       "id": "PROP-001",
-      "at": "2026-12-23T12:48:25Z",
+      "at": "2026-12-23T14:36:19Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-9622: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
+      "action": "记录问题 ISS-issuesjsonl-1790: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
       "id": "PROP-002",
-      "at": "2026-12-23T12:48:25Z",
+      "at": "2026-12-23T14:36:19Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-8520: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
+      "action": "记录问题 ISS-issuesjsonl-3083: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
       "id": "PROP-003",
-      "at": "2026-12-23T12:48:25Z",
+      "at": "2026-12-23T14:36:19Z",
       "status": "ok"
     }
   ],
