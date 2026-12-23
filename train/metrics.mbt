@@ -17,12 +17,20 @@ pub fn row_argmax(t : @tensor.Tensor) -> Array[Int32] raise @core.TorchError {
   for r in 0..<rows {
     let mut best = 0
     let mut best_v = t.data[r * cols]
-    for c in 1..<cols {
+    let mut c = 1
+    while c < cols {
       let v = t.data[r * cols + c]
+      // Same rule as `ops.argmax`: a NaN wins outright, because `>` cannot rank
+      // it and the alternative is an answer that depends on the NaN's column.
+      if v != v {
+        best = c
+        break
+      }
       if v > best_v {
         best_v = v
         best = c
       }
+      c = c + 1
     }
     out.push(best)
   }

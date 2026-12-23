@@ -1,19 +1,19 @@
 {
-  "task_id": "torch-empty-dim-guards",
+  "task_id": "S62",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "finished_at": "2026-12-23T03:18:01Z",
+  "finished_at": "2026-12-23T04:01:37Z",
   "counts": {
     "blocker": 2,
-    "major": 4,
-    "minor": 2,
-    "nit": 0
+    "major": 7,
+    "minor": 5,
+    "nit": 1
   },
-  "total": 8,
+  "total": 15,
   "blocking": true,
   "issues": [
     {
-      "id": "ISS-issuesjsonl-6905",
+      "id": "ISS-issuesjsonl-5006",
       "severity": "blocker",
       "stage": "DISCOVER",
       "summary": "softmax/log_softmax 在零宽维度上整数除零，进程崩溃（0xc0000094）",
@@ -21,10 +21,10 @@
       "source": "issues.jsonl",
       "target": "project",
       "fix_hint": "除法前加 dim_size == 0 守卫，返回同形空张量（与 topk/take_rows 的空维守卫一致），梯度走 acc_grad 空数组",
-      "at": "2026-12-23T03:18:01Z"
+      "at": "2026-12-23T04:01:37Z"
     },
     {
-      "id": "ISS-issuesjsonl-1613",
+      "id": "ISS-issuesjsonl-1374",
       "severity": "blocker",
       "stage": "DISCOVER(round2)",
       "summary": "广播把 0 与 1 合成 1，空张量被放大成非空后越界，PanicError 整进程崩",
@@ -32,10 +32,10 @@
       "source": "issues.jsonl",
       "target": "project",
       "fix_hint": "",
-      "at": "2026-12-23T03:18:01Z"
+      "at": "2026-12-23T04:01:37Z"
     },
     {
-      "id": "ISS-issuesjsonl-4506",
+      "id": "ISS-issuesjsonl-3930",
       "severity": "major",
       "stage": "DISCOVER",
       "summary": "cross_entropy / nll_loss 在空批次上返回 NaN，nll_loss 还不校验 target 长度",
@@ -43,10 +43,10 @@
       "source": "issues.jsonl",
       "target": "project",
       "fix_hint": "两个损失补 n==0 / c==0 的 InvalidArgument（带形状），nll_loss 补 target 长度 ShapeMismatch，与 cross_entropy 的 one target per sample 文案对齐",
-      "at": "2026-12-23T03:18:01Z"
+      "at": "2026-12-23T04:01:37Z"
     },
     {
-      "id": "ISS-issuesjsonl-9583",
+      "id": "ISS-issuesjsonl-3319",
       "severity": "major",
       "stage": "DISCOVER",
       "summary": "docs/limits.md 未记录空维归一化、非有限输入归一化、损失空集三种边界",
@@ -54,10 +54,10 @@
       "source": "issues.jsonl",
       "target": "project",
       "fix_hint": "limits 增三行并指向新测试；errors.md 增两条新文案",
-      "at": "2026-12-23T03:18:01Z"
+      "at": "2026-12-23T04:01:37Z"
     },
     {
-      "id": "ISS-issuesjsonl-1770",
+      "id": "ISS-issuesjsonl-3166",
       "severity": "major",
       "stage": "DISCOVER(round2)",
       "summary": "layer_norm 在空批次 [0,D] 上崩：逐行减均值是 [N,D]-[N,1] 广播，N=0 命中同一条 0×1 缺陷",
@@ -65,10 +65,10 @@
       "source": "issues.jsonl",
       "target": "project",
       "fix_hint": "",
-      "at": "2026-12-23T03:18:01Z"
+      "at": "2026-12-23T04:01:37Z"
     },
     {
-      "id": "ISS-issuesjsonl-8191",
+      "id": "ISS-issuesjsonl-9503",
       "severity": "major",
       "stage": "DISCOVER(round2)",
       "summary": "einsum 用 0 当「标签不存在」哨兵，与「尺寸为 0 的标签」混淆，误报 output label 不在操作数里",
@@ -76,10 +76,43 @@
       "source": "issues.jsonl",
       "target": "project",
       "fix_hint": "",
-      "at": "2026-12-23T03:18:01Z"
+      "at": "2026-12-23T04:01:37Z"
     },
     {
-      "id": "ISS-issuesjsonl-1081",
+      "id": "ISS-issuesjsonl-3911",
+      "severity": "major",
+      "stage": "DISCOVER",
+      "summary": "max_pool2d 用 -1.0e308 当窗口最大值的初值，全 NaN 窗口被夹成 -inf，且 arg 恒指 0 让梯度落到非最大值元素",
+      "detail": "ops/conv.mbt:216 旧实现 `let mut best = -1.0e308; let mut best_idx = 0`；实测 max_pool2d([NaN,NaN,NaN,NaN],[1,1,2,2],2) = -Infinity，而 Tensor::max_value 在首元素为 NaN 时返回 NaN、其它位置跳过 NaN。",
+      "source": "issues.jsonl",
+      "target": "project",
+      "fix_hint": "",
+      "at": "2026-12-23T04:01:37Z"
+    },
+    {
+      "id": "ISS-issuesjsonl-1372",
+      "severity": "major",
+      "stage": "DISCOVER",
+      "summary": "Tensor::max_value/min_value 与 argmax/row_argmax 对 NaN 是顺序相关的：同一个多重集换个顺序得到不同结果",
+      "detail": "max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；argmax 只在 NaN 位于 0 号位时命中它。NaN 比较恒假，只靠 > 的扫描会把结果绑在存储顺序上。",
+      "source": "issues.jsonl",
+      "target": "project",
+      "fix_hint": "",
+      "at": "2026-12-23T04:01:37Z"
+    },
+    {
+      "id": "ISS-issuesjsonl-7492",
+      "severity": "major",
+      "stage": "VERIFY",
+      "summary": "把 NaN 判定直接写进池化内层循环会触发 PC-3 性能承诺门：native/max_pool2d 1.45x > 1.35x",
+      "detail": "check_perf_commit.mjs --profile=reference 报 `PC-3 回归预算 ≤ 1.35x 基线: native/max_pool2d 8x32x32 k2 1.45x > 1.35x`（0.0303 vs 0.0209）。",
+      "source": "issues.jsonl",
+      "target": "project",
+      "fix_hint": "",
+      "at": "2026-12-23T04:01:37Z"
+    },
+    {
+      "id": "ISS-issuesjsonl-3756",
       "severity": "minor",
       "stage": "DISCOVER",
       "summary": "docs/errors.md 的校验是单向的：源码新增报错不会让门禁变红",
@@ -87,10 +120,10 @@
       "source": "issues.jsonl",
       "target": "skill-or-project",
       "fix_hint": "后续可加反向索引（源码 -> 文档）与生成式清单；本轮先补新增文案，范围控制在一批",
-      "at": "2026-12-23T03:18:01Z"
+      "at": "2026-12-23T04:01:37Z"
     },
     {
-      "id": "ISS-issuesjsonl-5142",
+      "id": "ISS-issuesjsonl-9821",
       "severity": "minor",
       "stage": "VERIFY",
       "summary": "反向门禁首版正则只认 raise @core.X(，core/ 内部不带限定的 raise 漏检（负例 rc 仍为 0）",
@@ -98,7 +131,51 @@
       "source": "issues.jsonl",
       "target": "project",
       "fix_hint": "",
-      "at": "2026-12-23T03:18:01Z"
+      "at": "2026-12-23T04:01:37Z"
+    },
+    {
+      "id": "ISS-issuesjsonl-4352",
+      "severity": "minor",
+      "stage": "VERIFY",
+      "summary": "覆盖率报告在源码行数变化后会报 counter length mismatch，必须先 moon clean",
+      "detail": "moon coverage report -f summary 报 `error: counter length mismatch for 'walkzzz/torch/train$metrics': expected 23, got 22; remove stale coverage outputs`，coverage-summary.txt 为空导致 check_coverage 抛错。",
+      "source": "issues.jsonl",
+      "target": "project",
+      "fix_hint": "",
+      "at": "2026-12-23T04:01:37Z"
+    },
+    {
+      "id": "ISS-issuesjsonl-3861",
+      "severity": "minor",
+      "stage": "SPECIFY",
+      "summary": "select/masked_fill 要求掩码与数据同 dtype，BOOL 掩码被拒，但这一边界此前没有任何文档或测试",
+      "detail": "gradcheck 加 `select` 行时用 BOOL 掩码抛 `DTypeMismatch: operands have different dtypes: bool vs f32`；equal_mask 产出的是 F32 0/1，二者本应配对。",
+      "source": "issues.jsonl",
+      "target": "project",
+      "fix_hint": "",
+      "at": "2026-12-23T04:01:37Z"
+    },
+    {
+      "id": "ISS-issuesjsonl-7128",
+      "severity": "minor",
+      "stage": "RETRO",
+      "summary": "事后复盘.py 不读 issues.jsonl 的 status 字段：已关闭的历史问题仍被计入「阻断自我迭代」",
+      "detail": "本轮 15 行 issues.jsonl 只有最后一轮 6 条是本轮新增，之前 9 条 status 全为 closed；复盘.py 输出 `问题数: 14 / 阻塞 2 / 是否阻断自我迭代: 是`，因为它按全部行统计严重度而不看 status。结果是一个门禁全绿、历史问题已闭环的项目，永远显示为「阻断」。",
+      "source": "issues.jsonl",
+      "target": "skill",
+      "fix_hint": "统计时把 status==closed 的行单列（或按 --include-closed 开关），阻断判定只看 open/未关闭项；报告里保留历史项但标注 closed",
+      "at": "2026-12-23T04:01:37Z"
+    },
+    {
+      "id": "ISS-issuesjsonl-2065",
+      "severity": "nit",
+      "stage": "TASK",
+      "summary": "梯度表对并列（tie）输入做有限差分没有意义，max_pool2d 全相等窗口的差分会误报",
+      "detail": "临时探针 `max_pool2d_ties` 报 max_abs=0.5：扰动任一元素都会让它变成唯一最大值，中心差分与「梯度给窗口内第一个最大值」在数学上不可比。",
+      "source": "issues.jsonl",
+      "target": "project",
+      "fix_hint": "",
+      "at": "2026-12-23T04:01:37Z"
     }
   ]
 }

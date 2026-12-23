@@ -19,8 +19,8 @@ test "every op in the extended check passes" {
 /// like a pass.
 test "the extended check covers a broad catalogue" {
   let rows = ops_check()
-  if rows.length() < 18 {
-    fail("expected at least 18 ops, got \{rows.length()}")
+  if rows.length() < 38 {
+    fail("expected at least 38 ops, got \{rows.length()}")
   }
   for row in rows {
     if row.report().checked <= 0 {

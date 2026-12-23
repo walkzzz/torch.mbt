@@ -137,6 +137,11 @@ pub fn min(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
 
 ///|
 /// Index of the global maximum, as a rank-0 tensor.
+///
+/// The first NaN wins, matching `Tensor::max_value`: comparisons cannot rank a
+/// NaN, so leaving it to `>` would make the reported index depend on where the
+/// NaN sits (`argmax([NaN, 5])` and `argmax([5, NaN])` would disagree about what
+/// "the maximum" is).
 pub fn argmax(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
   if t.numel() == 0 {
     raise @core.InvalidArgument(
@@ -146,8 +151,13 @@ pub fn argmax(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
   let mut best = 0
   let mut best_v = t.data[0]
   for i in 0..<t.data.length() {
-    if t.data[i] > best_v {
-      best_v = t.data[i]
+    let v = t.data[i]
+    if v != v {
+      best = i
+      break
+    }
+    if v > best_v {
+      best_v = v
       best = i
     }
   }

@@ -26,17 +26,32 @@
         "check_errors.mjs 反向门禁首版正则漏检 core/ 内不带限定的 raise",
         "check_errors.mjs 单向校验（升 errors-gate@2，含 CI 接线）"
       ]
+    },
+    {
+      "round": 3,
+      "scope": "NaN 语义与导数覆盖：归约/池化对 NaN 的顺序依赖，max_pool2d 的 -1e308 初值，梯度表从 21 行扩到 40 行",
+      "closed": [
+        "max_pool2d 用 -1.0e308 当窗口初值：全 NaN 窗口夹成 -inf，arg 恒指 0 让梯度落到非最大值",
+        "Tensor::max_value/min_value 与 argmax/row_argmax 对 NaN 顺序相关",
+        "NaN 判定写进池化内层循环触发 PC-3（1.45x > 1.35x），改无分支累加器后回到 1.09x",
+        "select/masked_fill 的 BOOL 掩码拒绝面既无文档也无测试",
+        "并列（tie）输入不适合做有限差分：改为确定性用例固定前向/反向同索引"
+      ],
+      "deferred": [
+        "技能侧：事后复盘.py 不读 status，已关闭的历史问题仍算作「阻断自我迭代」（已记 issues.jsonl，提案 PROP-001 只改 references/经验库.md）"
+      ]
     }
   ],
   "retrospective": {
-    "status": "blocked",
+    "status": "closed",
     "issues_path": ".csiv/issues.json",
     "counts": {
       "blocker": 2,
-      "major": 4,
-      "minor": 2,
-      "nit": 0
-    }
+      "major": 7,
+      "minor": 5,
+      "nit": 1
+    },
+    "window_note": "counts 是全历史累计（15 条），不是本轮存量：本轮新增 7 条全部 status=closed，另有 1 条 target=skill 的 minor（复盘.py 不读 status）留给技能侧。报告里「阻断自我迭代: 是」是复盘.py 的统计口径问题，不是本轮存在未闭环的 blocker/major。"
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
@@ -46,14 +61,21 @@
     "layer_norm 空批次崩溃": "closed",
     "einsum 零尺寸标签与缺失标签混淆": "closed",
     "check_errors.mjs 单向校验": "closed",
-    "反向门禁正则漏检不带限定的 raise": "closed"
+    "反向门禁正则漏检不带限定的 raise": "closed",
+    "max_pool2d 的 -1e308 窗口初值（NaN 被夹成 -inf，梯度落到 0 号元素）": "closed",
+    "max_value/min_value/argmax/row_argmax 的 NaN 顺序依赖": "closed",
+    "池化 NaN 判定的 PC-3 回归（1.45x）": "closed",
+    "select/masked_fill 的掩码 dtype 边界": "closed",
+    "梯度表对并列输入的有限差分误报": "closed",
+    "事后复盘.py 不读 status（技能侧）": "open（提案 PROP-001，仅文档）"
   },
   "evidence": {
-    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409",
-    "green": "moon test --target all -> 1006/1006 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
-    "probe": "cmd/probe 81 用例逐进程扫描，修后 CRASHED=0 / NaN=0，剩余 ERR 均为已立约定的拒绝；探针已删除",
+    "red": "round1: moon test -p ops -> 0xc0000094；round2: broadcast_shape([2,0],[1])=[2,1] 断言失败，ops 测试进程 0xc0000409；round3: max([NaN,5,1])=NaN 而 max([5,NaN,1])=5；max_pool2d 全 NaN 窗口 = -Infinity",
+    "green": "moon test --target all -> 1025/1025 × native/wasm/wasm-gc/js，debug 与 --release 各一轮，rc=0",
+    "probe": "cmd/probe 81 用例逐进程扫描（round1/2）；round3 用 gradcheck 的 40 行数值导数表 + ops 内的 NaN 排列用例代替一次性探针，探针文件已删除",
     "gates": "fmt=0(idempotent) check_native/wasm/wasm-gc/js=0 info=0 mbti_diff=0 release_ready=0 scope=0 formal=0 quickstart=0 limits=0 errors=0 errors_self_test=0 bench=0 convbench=0 perf_self_test=0 perf_ci=0 perf_ref=0 coverage_gate=0",
-    "coverage": "全仓 6834/8368 = 81.67%；库包 6789/6941 = 97.81%（测试 1006）"
+    "coverage": "全仓 6968/8494 = 82.03%；库包 6923/7067 = 97.96%（测试 1025）",
+    "perf": "PC-1 add 4.00x / matmul 5.86x / softmax 4.61x；PC-3 31 项全在 1.35x 内（max_pool2d 1.09x）；PC-4 13.12 MiB"
   },
   "window_note": "docs/errors.md 的反向校验只覆盖本次 diff 新增，不追历史 162 条文案——速查是精选表，全量收录会退化成抄写。这是主动设定的边界，不是遗漏。"
 }

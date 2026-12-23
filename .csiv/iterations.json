@@ -1,7 +1,15 @@
 {
-  "at": "2026-12-23T03:18:14Z",
-  "task": "torch-empty-dim-guards",
-  "proposals": [],
+  "at": "2026-12-23T04:01:42Z",
+  "task": "S62",
+  "proposals": [
+    {
+      "kind": "doc",
+      "file": "references/经验库.md",
+      "action": "记录问题 ISS-issuesjsonl-7128: 事后复盘.py 不读 issues.jsonl 的 status 字段：已关闭的历史问题仍被计入「阻断自我迭代」",
+      "id": "PROP-001",
+      "at": "2026-12-23T04:01:42Z"
+    }
+  ],
   "applied": [],
   "regression": null,
   "converged": null

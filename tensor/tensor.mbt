@@ -201,9 +201,20 @@ pub fn Tensor::get2(
 }
 
 ///|
+/// Largest element of the buffer.
+///
+/// A NaN wins outright instead of being compared: `NaN > m` is false, but
+/// `NaN < m` is false too, so a comparison-only scan would keep the NaN when it
+/// happens to sit at `data[0]` and silently skip it anywhere else -- the same
+/// multiset in a different order would report a different maximum. `softmax`
+/// already propagates NaN from any position (the NaN enters its `exp` and the
+/// sum), so the scans here follow the same rule.
 pub fn Tensor::max_value(self : Tensor) -> Double {
   let mut m = self.data[0]
   for v in self.data {
+    if v != v {
+      return v
+    }
     if v > m {
       m = v
     }
@@ -212,9 +223,13 @@ pub fn Tensor::max_value(self : Tensor) -> Double {
 }
 
 ///|
+/// Smallest element of the buffer, with the same NaN rule as `max_value`.
 pub fn Tensor::min_value(self : Tensor) -> Double {
   let mut m = self.data[0]
   for v in self.data {
+    if v != v {
+      return v
+    }
     if v < m {
       m = v
     }

@@ -14,6 +14,48 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.211] - 2026-12-23
+
+### Fixed
+
+- `tensor/tensor.mbt`: `Tensor::max_value` and `Tensor::min_value` were order-dependent in
+  the presence of NaN. `NaN > m` and `NaN < m` are both false, so a NaN sitting at
+  `data[0]` was returned and a NaN anywhere else was skipped: `max([NaN, 5, 1])` was `NaN`
+  while `max([5, NaN, 1])` was `5`, the same three numbers in another order. Both scans now
+  return a NaN from any position, which is what `softmax` already did (the NaN enters its
+  `exp` and the row sum) and what `bce` relies on when it calls a NaN loss "poison".
+- `ops/reduce.mbt`: `argmax` picked the NaN only when it happened to be at index 0. It now
+  reports the index of the first NaN, so the answer is a property of the data rather than
+  of the storage order.
+- `ops/conv.mbt`: `max_pool2d` seeded its window scan with a `-1.0e308` constant instead of
+  the window's first element. A window made only of NaN pooled to `-inf` -- a clamp where
+  the rest of the library propagates -- and `arg` was left at index 0, so the backward pass
+  pushed the gradient at an element that was never the maximum. The scan now starts from
+  the window's own first element, a NaN in any corner wins the comparison, an all-`-inf`
+  window stays `-inf`, and ties keep the first maximum with the gradient following it.
+- `train/metrics.mbt`: `row_argmax` carried the same comparison-only scan as `ops.argmax`,
+  so the class it reported depended on the column a NaN sat in -- and accuracy differed
+  between two orderings of the same scores.
+
+### Added
+
+- `gradcheck/ops_check.mbt`: 19 rows added to the numerical derivative table, taking it from
+  21 to 40 ops: `max_pool2d` (non-overlapping and `stride=1`), `avg_pool2d` with overlapping
+  windows, `pad` (the backward is a crop), `gather` and `take_rows` with repeated indices,
+  `narrow`, `permute`, `stack`, `concat`, `bmm`, `scatter_add` checked through its source
+  operand, `select`, `masked_fill`, `mse_loss`, `nll_loss`, `sum_dim` with `keepdim`,
+  broadcast `div`, broadcast `mul` under a reduction, and a transposed `matmul`. These are
+  the operators whose gradient lands somewhere other than "one term per input element", so a
+  plausible-but-wrong backward no longer passes unnoticed.
+- `ops/nan_best_wbtest.mbt`, `train/nan_row_argmax_wbtest.mbt`: the NaN reduction rule and
+  the `max_pool2d` window seeding, asserted from every position rather than from one.
+- `ops/mask_dtype_wbtest.mbt`: `select` / `masked_fill` refuse a `BOOL` mask against `f32`
+  data with `DTypeMismatch: operands have different dtypes: bool vs f32`; the `F32` `0/1`
+  mask `equal_mask` produces is accepted and broadcasts per row.
+- `docs/limits.md`: the NaN reduction rule, the `max_pool2d` window seeding, the deliberate
+  opposite boundary in `topk` / `row_topk` (comparison sort, no NaN propagation) and the mask
+  dtype rule are now listed with the tests that pin them.
+
 ## [0.1.210] - 2026-12-23
 
 ### Added

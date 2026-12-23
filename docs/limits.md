@@ -14,6 +14,10 @@
 | 跨后端 `exp` | `wasm`/`js` 的快速实现比 native libm 低 1 个 f32 ulp，故 softmax 断言宽度取 `1.5e-7` | `ops/stable_at_scale_wbtest.mbt` |
 | `log` 的下限 | 非正输入返回有限下限 `-1e30`（f32 存成 `-1.0000000150474662e30`），**不是** `-inf`，与 PyTorch 不同：`-inf` 会让后续减法立刻变 `NaN`，有限下限让算术保持有定义 | `ops/empty_norm_wbtest.mbt`、`ops/elementwise.mbt` |
 | 非有限输入的归一化 | `Infinity` 进入 `softmax` / `log_softmax` 时该切片全为 `NaN`（`max = Infinity`，`Inf - Inf` 不是数），不做 clamp；`log_softmax` 的 `exp` 饱和同理 | `ops/empty_norm_wbtest.mbt`、`ops/stable_at_scale_wbtest.mbt` |
+| `NaN` 的归约语义 | 比较类归约**按 NaN 传播**：`max` / `min`（含 `Tensor::max_value` / `min_value`）、`argmax`、`row_argmax`、`max_pool2d` 只要输入里有一个 NaN 就给出 NaN（`argmax` 系列给出该 NaN 的索引），与 NaN 的位置无关。`NaN > m` 与 `NaN < m` 同时为假，只靠比较的扫描会让「同一个多重集换个顺序」得到不同的最大值（0.1.210 之前如此）；`softmax` 本来就是任意位置的 NaN 都进 `exp` 与求和，现在两边一致 | `ops/nan_best_wbtest.mbt`、`train/nan_row_argmax_wbtest.mbt` |
+| `max_pool2d` 的窗口初值 | 窗口扫描从**窗口内第一个元素**起算，不用 `-1e308` 常量：全 NaN 窗口得 `NaN`（不是被夹成 `-inf`），全 `-inf` 窗口保持 `-inf`，梯度落在窗口内第一个最大值上（并列时也如此） | `ops/nan_best_wbtest.mbt` |
+| 排序类接口的 `NaN` | `topk` / `row_topk` 是**比较排序**，不参与 NaN 传播：含 NaN 的行按类索引顺序退化排列，不要用它做 NaN 检测（用 `max` 或 `allclose`）。这条与上面的归约口径不同，是刻意留下的边界 | `ops/topk_edges_sprint13_wbtest.mbt` |
+| 掩码的 dtype | `select` / `masked_fill` 把掩码与数据一起做 `check_compatible`，三者必须同 dtype：`BOOL` 掩码 + `F32` 数据抛 `DTypeMismatch: operands have different dtypes: bool vs f32`。掩码请用 `equal_mask` 产出的 `F32` `0/1` 张量（或 `1.0`/`0.0` 常量张量） | `ops/mask_dtype_wbtest.mbt` |
 
 ## 2. 形状与空输入
 
@@ -49,7 +53,7 @@
 | `seed_bytes` 的补零分支 | `pad < 0` 不可达：前缀 12 字符 + `seed % 100000000` 最多 8 位 = 20，恒小于目标 32；该守卫保留为长度上限变化时的自证 | `tensor/create_view_sprint37_wbtest.mbt` |
 | `#cfg(not(target="native"))` 的两行 | `sin_turns` / `cos_turns` 的非 native 转发只在 wasm / wasm-gc / js 编译，native 覆盖率运行看不到它们；功能由这三个目标的测试运行覆盖，数字不计入 native 覆盖率 | `numerics/fast_log_sprint38_wbtest.mbt` |
 | 算子内核的非 native 转发 | `ops/math_kernel.mbt` 的 `fast_tanh` / `fast_pow` 与同构的 `ops/exp_kernel.mbt` `approx_exp` 转发只在 wasm / wasm-gc / js 编译，native 覆盖率看不到；功能由三目标测试运行覆盖 | `ops/pow_kernel_sprint51_wbtest.mbt` |
-| `assert_ops_check` 的行失败分支 | 第 285/286/288 行只在某行 `ok()=false` 时执行；`ops_check` 当前 21 行全部通过，且不接受外部行，构造失败必须让某个导数退回错误值——本切片不做，故保留为守卫 | `gradcheck/op_row_sprint41_wbtest.mbt` |
+| `assert_ops_check` 的行失败分支 | 第 479/480/482 行只在某行 `ok()=false` 时执行；`ops_check` 当前 40 行全部通过，且不接受外部行，构造失败必须让某个导数退回错误值——本切片不做，故保留为守卫 | `gradcheck/op_row_sprint41_wbtest.mbt` |
 | `train_epoch_mse` 的空批跳过 | `count == 0 → continue` 不可达：`epoch_batches` 对空数据集返回空列表（已测），短尾批至少 1 个样本，`drop_last` 直接丢弃该批而非产出空批 | `train/regress_guards_sprint43_wbtest.mbt` |
 | 混淆矩阵的预测类守卫 | `confusion_matrix` 的 pair 循环里 `predicted < 0 或 predicted >= classes` 不可达：`row_argmax` 只返回 `[0, logits.shape[1])` 内的下标，而 `classes` 就是该 `shape[1]`；保留为索引前的自证 | `train/confusion_guard_sprint44_wbtest.mbt` |
 | 逐参数裁剪的缺失梯度分支 | `clip_grad_norm_per_param` 的 `if norm > max_norm` 内 `None => ()` 不可达：`grad_norms` 对无梯度参数报告 `0.0`，而入口已拒绝非正 `max_norm`，`0.0 > max_norm` 恒假；该臂保留为防御 | `optim/sgd_none_grad_sprint49_wbtest.mbt` |

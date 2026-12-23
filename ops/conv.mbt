@@ -213,8 +213,24 @@ pub fn max_pool2d(
     while oh < out_h {
       let mut ow = 0
       while ow < out_w {
-        let mut best = -1.0e308
-        let mut best_idx = 0
+        // Seeded from the window's own first element rather than from a large
+        // negative constant: `-1.0e308` is not a maximum, it is a clamp, and it
+        // leaked out of every window made only of NaN (which stores as `-inf`
+        // and then divides or exponentiates as if it were a real number). It
+        // also forced `arg` to index 0, so the backward pass pushed gradient at
+        // an element that was never the maximum.
+        let first = (nc * h + oh * s) * w + ow * s
+        let mut best = xdata[first]
+        let mut best_idx = first
+        // Branch-free NaN accumulator. `v - v` is `+0` for every finite value and
+        // `NaN` for a NaN, so one add per element records "this window saw a NaN"
+        // without a comparison the branch predictor has to guess -- the pooling
+        // kernel is the hot loop of this file and one extra branch per element
+        // measured as a 1.45x regression on `cmd/bench`. `Infinity` also lands in
+        // this accumulator (`Inf - Inf` is a NaN); the rescan below then finds no
+        // NaN element and keeps the maximum the scan already produced, so the
+        // accumulator can be wrong in that direction without being wrong.
+        let mut nan_acc = best - best
         let mut xh = 0
         while xh < kernel {
           let row = (nc * h + oh * s + xh) * w
@@ -226,9 +242,36 @@ pub fn max_pool2d(
               best = v
               best_idx = idx
             }
+            nan_acc = nan_acc + (v - v)
             xi = xi + 1
           }
           xh = xh + 1
+        }
+        if nan_acc != nan_acc {
+          // Cold path: the window saw something that is not a number. Take the
+          // first NaN in row-major window order, so the value and the index the
+          // backward pass uses describe the same element. `>` cannot rank a NaN,
+          // and leaving it to the comparison is what made the result depend on
+          // where the NaN sat.
+          let mut found = -1
+          let mut yh = 0
+          while yh < kernel && found < 0 {
+            let row = (nc * h + oh * s + yh) * w
+            let mut yi = 0
+            while yi < kernel && found < 0 {
+              let idx = row + ow * s + yi
+              let v = xdata[idx]
+              if v != v {
+                found = idx
+              }
+              yi = yi + 1
+            }
+            yh = yh + 1
+          }
+          if found >= 0 {
+            best = xdata[found]
+            best_idx = found
+          }
         }
         let out_idx = (nc * out_h + oh) * out_w + ow
         data[out_idx] = best

@@ -269,6 +269,203 @@ pub fn ops_check() -> Array[OpCheck] raise @core.TorchError {
       @tensor.randn([4, 2], seed=641, requires_grad=true),
     ),
   )
+  // The rows below reach the operators that place their gradient somewhere other
+  // than "one term per input element": windows that overlap, indices that repeat,
+  // crops that drop incoming gradient, and moves that reorder it. All of those are
+  // cases where a hand-written backward can be plausible and still wrong, which is
+  // exactly what a central difference settles.
+  rows.push(
+    row(
+      "max_pool2d",
+      x => @ops.sum(@ops.max_pool2d(x, 2)),
+      @tensor.randn([1, 2, 4, 4], seed=700, requires_grad=true),
+      atol=5.0e-2,
+      rtol=5.0e-2,
+    ),
+  )
+  // Stride below the window size: neighbouring outputs share input elements, so the
+  // backward has to accumulate instead of overwrite.
+  rows.push(
+    row(
+      "max_pool2d_stride1",
+      x => @ops.sum(@ops.max_pool2d(x, 2, stride=1)),
+      @tensor.randn([1, 1, 3, 3], seed=701, requires_grad=true),
+      atol=5.0e-2,
+      rtol=5.0e-2,
+    ),
+  )
+  rows.push(
+    row(
+      "avg_pool2d_stride1",
+      x => @ops.sum(@ops.avg_pool2d(x, 2, stride=1)),
+      @tensor.randn([1, 2, 3, 3], seed=702, requires_grad=true),
+      atol=5.0e-2,
+      rtol=5.0e-2,
+    ),
+  )
+  // Padded positions have no input under them, so their gradient must be dropped
+  // rather than folded back into the border.
+  rows.push(
+    row(
+      "pad",
+      x => @ops.sum(@ops.pad(x, [1, 1, 2, 0])),
+      @tensor.randn([2, 3], seed=703, requires_grad=true),
+    ),
+  )
+  // A table lookup can address one row three times; the gradient of the row is the
+  // sum of the three uses.
+  let duplicate_column = @tensor.Tensor::from_data(
+    [0.0, 2.0, 0.0, 1.0],
+    [2, 2],
+    dtype=@core.DType::I32,
+  )
+  rows.push(
+    row(
+      "gather_duplicate",
+      x => @ops.sum(@ops.gather(x, 1, duplicate_column)),
+      @tensor.randn([2, 3], seed=704, requires_grad=true),
+    ),
+  )
+  rows.push(
+    row(
+      "take_rows_duplicate",
+      x => @ops.sum(@ops.take_rows(x, [0, 2, 0])),
+      @tensor.randn([3, 2], seed=705, requires_grad=true),
+    ),
+  )
+  rows.push(
+    row(
+      "narrow",
+      x => @ops.sum(@ops.narrow(x, 1, 1, 2)),
+      @tensor.randn([2, 4], seed=706, requires_grad=true),
+    ),
+  )
+  // `sum(permute(x))` is `sum(x)` for any permutation, so the square of the result
+  // is what makes the check see a wrong axis mapping.
+  rows.push(
+    row(
+      "permute",
+      x => {
+        let y = @ops.permute(x, [2, 0, 1])
+        @ops.sum(@ops.mul(y, y))
+      },
+      @tensor.randn([2, 3, 4], seed=707, requires_grad=true),
+    ),
+  )
+  rows.push(
+    row(
+      "stack",
+      x => @ops.sum(@ops.stack([x, x, x], dim=1)),
+      @tensor.randn([2, 3], seed=708, requires_grad=true),
+    ),
+  )
+  rows.push(
+    row(
+      "concat",
+      x => @ops.sum(@ops.concat(x, x, dim=0)),
+      @tensor.randn([2, 3], seed=709, requires_grad=true),
+    ),
+  )
+  let batch_w = @tensor.randn([2, 3, 2], seed=710)
+  rows.push(
+    row(
+      "bmm",
+      x => @ops.sum(@ops.bmm(x, batch_w)),
+      @tensor.randn([2, 2, 3], seed=711, requires_grad=true),
+    ),
+  )
+  // Checking the source rather than the destination: `d/dt` of `scatter_add` is the
+  // upstream gradient unchanged, which any implementation returns, while each source
+  // element has to receive the gradient at the position it was written to -- and two
+  // of these entries write to the same column.
+  rows.push(
+    row(
+      "scatter_add_src",
+      x => {
+        @ops.sum(@ops.scatter_add(@tensor.zeros([3, 2]), [0, 1, 1, 1, 0, 0], x))
+      },
+      @tensor.randn([3, 2], seed=712, requires_grad=true),
+    ),
+  )
+  // `select` and `masked_fill` compare their mask against the data, so all
+  // operands have to share a dtype: the mask is the F32 0/1 pair `equal_mask`
+  // produces, not a BOOL tensor (that pairing is refused, and
+  // `docs/limits.md` records it).
+  let select_mask = @tensor.Tensor::from_data([0.0, 1.0, 0.0], [3])
+  rows.push(
+    row(
+      "select",
+      x => @ops.sum(@ops.select(select_mask, x, @ops.mul_scalar(x, -1.0))),
+      @tensor.randn([3], seed=713, requires_grad=true),
+    ),
+  )
+  rows.push(
+    row(
+      "masked_fill",
+      x => @ops.sum(@ops.masked_fill(x, select_mask, value=2.0)),
+      @tensor.randn([3], seed=714, requires_grad=true),
+    ),
+  )
+  rows.push(
+    row(
+      "mse_loss",
+      x => @ops.mse_loss(x, @tensor.zeros([3])),
+      @tensor.randn([3], seed=715, requires_grad=true),
+    ),
+  )
+  let nll_target = @tensor.Tensor::from_data(
+    [0.0, 2.0],
+    [2],
+    dtype=@core.DType::I32,
+  )
+  rows.push(
+    row(
+      "nll_loss",
+      x => @ops.nll_loss(x, nll_target),
+      @tensor.randn([2, 3], seed=716, requires_grad=true),
+    ),
+  )
+  rows.push(
+    row(
+      "sum_dim_keepdim",
+      x => {
+        let y = @ops.sum_dim(x, 1, keepdim=true)
+        @ops.sum(@ops.mul(y, y))
+      },
+      @tensor.randn([2, 3, 4], seed=717, requires_grad=true),
+    ),
+  )
+  let div_probe = @tensor.randn([3], seed=718)
+  rows.push(
+    row(
+      "div_broadcast",
+      x => @ops.sum(@ops.div(x, div_probe)),
+      @tensor.randn([2, 3], seed=719, requires_grad=true),
+    ),
+  )
+  let mul_probe = @tensor.randn([3], seed=720)
+  rows.push(
+    row(
+      "mul_broadcast_reduce",
+      x => @ops.sum(@ops.sum_dim(@ops.mul(x, mul_probe), 0)),
+      @tensor.randn([2, 3], seed=721, requires_grad=true),
+    ),
+  )
+  // `matmul` is rank-2 only, so the transpose has to be inside a rank-2 product:
+  // the gradient arrives transposed and has to be put back where it came from.
+  let transposed_w = @tensor.randn([3, 2], seed=722)
+  rows.push(
+    row(
+      "transpose_matmul",
+      x => {
+        let z = @ops.matmul(@ops.permute(x, [1, 0]), transposed_w)
+        @ops.sum(@ops.mul(z, z))
+      },
+      @tensor.randn([3, 4], seed=723, requires_grad=true),
+      atol=5.0e-2,
+      rtol=5.0e-2,
+    ),
+  )
   rows
 }
 
