@@ -9,7 +9,7 @@
 
 - 版本：`0.1.241`；首选目标：`wasm`
 - 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1188/1188 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
-- 性能承诺：复杂度增长比、跨后端比、内存上限三条与机器无关的硬承诺 + 参考机口径的回归预算，逐条绑定可跑命令与 CI 门禁；一页纸承诺书见 [docs/perf-commitment-letter.md](docs/perf-commitment-letter.md)，全文与逐轮观测见 [docs/perf-commitment.md](docs/perf-commitment.md)，门禁 `node scripts/check_perf_commit.mjs`
+- 性能承诺：五条可判定的门槛（复杂度增长比 / 跨后端比 / 参考机回归预算 / 内存上限 / 基准完备性），逐条绑定可跑命令与 CI 门禁 —— 见下文[《性能承诺》](#性能承诺)，一页纸承诺书在 [docs/perf-commitment-letter.md](docs/perf-commitment-letter.md)
 - 许可证：Apache-2.0
 
 ## 架构分层
@@ -28,6 +28,52 @@
 
 `graph → plan → execute` 与 eager 的 `ops` 路径共享同一套算子语义，因此可以
 直接把 IR 执行结果与 eager 结果逐元素对拍（见 `ir/ir_wbtest.mbt`）。
+
+## 性能承诺
+
+本项目的性能承诺是**可核验的判定条件**，不是宣传数字：五条承诺各自绑定一条命令和一道会失败的
+CI 门禁（`node scripts/check_perf_commit.mjs`，`perf-commit@1`）。不承诺跨机器的绝对毫秒（同一构建
+连跑两次可差 1.5×，wasm 与 native 差 1.2–3.4×），只承诺**比值与上限**。
+
+| 编号 | 承诺 | 门槛（判定条件） | 最近一次采集（`0.1.241`，最小-of-5） | 与机器无关 |
+| --- | --- | --- | --- | --- |
+| PC-1 | 复杂度不超线性增长 | add 4× 元素 ∈ [2.8, 6.5]；matmul 8× FLOPs ∈ [4, 12.5]；softmax 4× 元素 ∈ [3, 7.5]（含下界，防止把没测到的工作算成加速） | add 4.17×/3.99×、matmul 7.26×/7.96×、softmax 5.55×/4.24×（wasm/native） | 是 |
+| PC-2 | 默认目标劣化有上界 | native ≥ 0.5 ms 的每一项，wasm/native ≤ 5.0× | 14 项参与，最差 `randn` 1.89× | 是 |
+| PC-3 | 同机同目标不回归 | 每项 ≤ 基线 × max(1.35, 该项实测重复性)，重复性补偿封顶 2.0×；两侧 N 必须相同 | 62 项全部在预算内（0 项需放宽） | 否，限参考机档 |
+| PC-4 | 训练与图构建内存有上界 | OS 峰值工作集 ≤ 24 MiB | 13.39 MiB（图构建 phase 8.25 MiB） | 是 |
+| PC-5 | 基准必须跑全 | 关键项齐全、无 `failed` 行、每目标 ≥ 12 条度量 | 31 wasm + 31 native 条 | 是 |
+
+**表里的采集值是量级参考，判定一律以门槛为准**（数值随机器与轮次变化）。逐轮观测见
+[docs/perf-commitment.md](docs/perf-commitment.md)；一页纸承诺书（可单独提交给评审）见
+[docs/perf-commitment-letter.md](docs/perf-commitment-letter.md)；机器可读基线（门槛、噪声、
+参考值、机器指纹）在 `docs/perf-baseline.json`。
+
+承诺要成立，靠的是四条测量口径：每行先热身、再标定，按「一轮至少 20 ms 的工作」定迭代数
+（5–50000 次），重复 5 轮、报最快的一轮；绝对值取 5 份独立运行的最小值，**两侧 N 必须相同**
+（不一致时门禁拒判，而不是硬比）；比值取中位数；PC-3 的阈值随该项实测重复性抬高、封顶 2.0×，
+噪声超上限时判「本轮不可判定」并给出降负载重跑的指引。
+
+任何评审机都能复现 PC-1 / PC-2 / PC-4 / PC-5：
+
+```bash
+for i in 1 2 3 4 5; do
+  moon run --release cmd/bench                 > bench-wasm-$i.txt 2>&1
+  moon run --target native --release cmd/bench > bench-native-$i.txt 2>&1
+done
+moon run --target native cmd/memcheck > memcheck.txt 2>&1
+
+node scripts/check_perf_commit.mjs --profile=ci \
+  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt,bench-wasm-4.txt,bench-wasm-5.txt \
+  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt,bench-native-4.txt,bench-native-5.txt \
+  --mem=memcheck.txt
+```
+
+退出码 `0` 即全部承诺成立，`1` 会逐条打印哪一项、多少、门槛多少。PC-3 需在与参考机同档的机器上跑
+（命令同上，去掉 `--profile=ci`）。
+
+违约处置固定为「先复现、再定位内核、再改实现、最后才允许用 `--record` 重建基线」，不允许放宽门槛、
+删度量或跳过门禁。明确**不承诺**：跨机绝对毫秒、GPU / 昇腾 CANN / ONNX 后端性能（尚未落地，
+没有可测对象就不给数字）、多线程加速、并发吞吐与长时间稳定性。
 
 ## 快速开始
 

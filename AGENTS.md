@@ -41,6 +41,12 @@ You can browse and install extra skills here:
   format the code. Check the diffs of `.mbti` file to see if the changes are
   expected.
 
+- `README.md` is a byte-identical mirror of `README.mbt.md`: GitHub does not treat
+  `README.mbt.md` as the repository README (`GET /repos/.../readme` returns 404, the
+  landing page then renders nothing), so the root copy exists for GitHub only.
+  Edit `README.mbt.md`, then run `node scripts/check_readme_sync.mjs --fix`; CI's
+  `README mirror` step fails when the two drift.
+
 - Run `moon test` to check tests pass. MoonBit supports snapshot testing; when
   changes affect outputs, run `moon test --update` to refresh snapshots.
 

@@ -841,6 +841,20 @@ Storage {
 - 数据拷贝时间
 - 算子耗时分布
 
+## 13.4 实现侧的性能承诺
+
+§13.1–13.3 规定的是「应当记录哪些性能量」，不是承诺值。实现侧对外承诺的是五条**可判定的门槛**：
+PC-1 复杂度增长比、PC-2 跨后端比、PC-3 参考机回归预算、PC-4 内存上限、PC-5 基准完备性。
+每条绑定一条命令与一道会失败的 CI 门禁（`node scripts/check_perf_commit.mjs`，`perf-commit@1`），
+未过即 CI 红、不发版：
+
+- 承诺书（一页纸，可单独提交）：`docs/perf-commitment-letter.md`
+- 约定全文、逐轮观测与违约处置：`docs/perf-commitment.md`
+- 机器可读基线与机器指纹：`docs/perf-baseline.json`
+
+不承诺跨机器的绝对毫秒；GPU / CUDA / CANN / ONNX 后端尚未落地，按 §13.1 第 4–6 条在落地时再补
+对应承诺（没有可测对象就不给数字）。
+
 ---
 
 ## 14. 精度需求

@@ -1,5 +1,9 @@
 # MTorch 基准测试
 
+> 本页是**量级参考**（毫秒、吞吐、内存），不是承诺。可判定的性能承诺（PC-1..PC-5 的门槛与
+> 门禁命令）见一页纸 [perf-commitment-letter.md](perf-commitment-letter.md) 与全文
+> [perf-commitment.md](perf-commitment.md)；机器可读基线在 `docs/perf-baseline.json`。
+
 第一阶段基准模型取自需求规格 13.2：MLP 784-128-10、CIFAR 尺寸卷积。
 `cmd/bench` 用 `@bench.monotonic_clock_start/end`（微秒）计时，输出四段：
 
