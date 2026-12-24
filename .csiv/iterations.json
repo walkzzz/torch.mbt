@@ -1,37 +1,37 @@
 {
-  "at": "2026-12-24T05:34:45Z",
-  "task": "S87",
+  "at": "2026-12-24T05:47:06Z",
+  "task": "S88",
   "proposals": [
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-6882: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
+      "action": "记录问题 ISS-issuesjsonl-1120: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
       "id": "PROP-001",
-      "at": "2026-12-24T05:34:45Z",
+      "at": "2026-12-24T05:47:06Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-7037: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
+      "action": "记录问题 ISS-issuesjsonl-3509: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
       "id": "PROP-002",
-      "at": "2026-12-24T05:34:45Z",
+      "at": "2026-12-24T05:47:06Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-6572: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
+      "action": "记录问题 ISS-issuesjsonl-4731: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
       "id": "PROP-003",
-      "at": "2026-12-24T05:34:45Z",
+      "at": "2026-12-24T05:47:06Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-2589: check_errors 不接受「族级省略」写法：docs/errors.md 里写 `RMSprop ... must be ...` 会被判「源码里找不到这条消息」",
+      "action": "记录问题 ISS-issuesjsonl-8962: check_errors 不接受「族级省略」写法：docs/errors.md 里写 `RMSprop ... must be ...` 会被判「源码里找不到这条消息」",
       "id": "PROP-004",
-      "at": "2026-12-24T05:34:45Z",
+      "at": "2026-12-24T05:47:06Z",
       "status": "ok"
     }
   ],
@@ -39,33 +39,33 @@
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-6882: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
+      "action": "记录问题 ISS-issuesjsonl-1120: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
       "id": "PROP-001",
-      "at": "2026-12-24T05:34:45Z",
+      "at": "2026-12-24T05:47:06Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-7037: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
+      "action": "记录问题 ISS-issuesjsonl-3509: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
       "id": "PROP-002",
-      "at": "2026-12-24T05:34:45Z",
+      "at": "2026-12-24T05:47:06Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-6572: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
+      "action": "记录问题 ISS-issuesjsonl-4731: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
       "id": "PROP-003",
-      "at": "2026-12-24T05:34:45Z",
+      "at": "2026-12-24T05:47:06Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-2589: check_errors 不接受「族级省略」写法：docs/errors.md 里写 `RMSprop ... must be ...` 会被判「源码里找不到这条消息」",
+      "action": "记录问题 ISS-issuesjsonl-8962: check_errors 不接受「族级省略」写法：docs/errors.md 里写 `RMSprop ... must be ...` 会被判「源码里找不到这条消息」",
       "id": "PROP-004",
-      "at": "2026-12-24T05:34:45Z",
+      "at": "2026-12-24T05:47:06Z",
       "status": "ok"
     }
   ],
