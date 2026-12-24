@@ -33,7 +33,7 @@
 | `gather needs at least one axis` | rank-0 张量上调用 `gather` | 索引算子需要维度；用 `at([])` 取标量 | `ops/gather.mbt` |
 | `dropout probability must be in [0, 1)` | `Dropout` 的 `p` 取 1 或负数 | 取 `[0, 1)`；要「全丢」请显式乘 0 | `nn/dropout.mbt` |
 | `BatchNorm2d momentum must be in [0, 1], got` | `BatchNorm2d::new` / `BatchNorm1d::new` 的 `momentum` 越界（`1.5`、`-0.1`）或为 `NaN` | `momentum` 只在 `[0, 1]` 内有「滑动平均」的语义：`2.0` 是 `-old + 2 * new`，会一边变号一边发散；`-0.5` 把估计指向数据的反方向；`NaN` 一步就污染 `running_mean`（0.1.231 起构造即拒绝，此前每步都静默算出数据里没有的均值） | `nn/norm.mbt` |
-| `BatchNorm2d eps must be non-negative, got` | `BatchNorm2d::new` / `BatchNorm1d::new` 的 `eps` 为负数或 `NaN` | `eps` 是 `var + eps` 在根号下的加数，负值让根号变成虚数（`ops.sqrt` 如实报 `NaN`），`eval` 于是零除零、整层输出 `NaN`。`eps = 0.0` 合法，只防下溢 | `nn/norm.mbt` |
+| `BatchNorm2d eps must be finite and non-negative, got` | `BatchNorm2d::new` / `BatchNorm1d::new` 的 `eps` 为负数、`NaN` 或 `+inf`（0.1.235 起 `+inf` 也拒；`eps = 0.0` 仍合法） | `eps` 是 `var + eps` 在根号下的加数：负值让根号变虚数（`ops.sqrt` 如实报 `NaN`），`eval` 于是零除零、整层输出 `NaN`；`+inf` 让分母变 `inf`，train 与 eval 两条路径都把整层除成 0，而 running buffers 仍是**正确的统计值**——没有污染、没有 `NaN`，只有这一层不再传递信息 | `nn/norm.mbt` |
 | `SGD learning rate must be positive` | `SGD::new` 收到 `lr <= 0` 或 `NaN`（0.1.232 起，`set_learning_rate` 同一句） | 学习率必须为正；暂停训练用 `set_learning_rate` 之外的手段 | `optim/sgd.mbt` |
 | `SGD momentum must be in [0, 1)` | `SGD::new` 的 `momentum` 为负、`>= 1` 或 `NaN` | 取 `[0, 1)`；`1.0` 是出去的一侧。`NaN` 只有在 0.1.232 起才被拒——此前 `momentum < 0 \|\| momentum >= 1` 两个比较对 `NaN` 都是假，速度缓冲一步成 `NaN`、之后每次更新都把参数写成 `NaN` | `optim/sgd.mbt` |
 | `RMSprop learning rate must be positive` | `RMSprop::new` / `set_learning_rate` 收到 `lr <= 0` 或 `NaN`（0.1.232 起拒 `NaN`） | 学习率必须为正 | `optim/rmsprop.mbt` |
@@ -52,9 +52,9 @@
 | `lr_scale entries must be positive, got` | `uniform_lr_scale` / `grouped_lr_scale` / `lr_scale_or_ones` 的缩放值为 0、负数或 `NaN`（0.1.233 起拒 `NaN`） | 缩放是乘数：0 让参数冻死、负值反向、`NaN` 一步污染该组全部参数 | `optim/groups.mbt` |
 | `arange step must be positive` | `arange` 的 `step` 为 0、负数或 `NaN`（0.1.233 起拒 `NaN`） | `NaN` 步长曾让 `ceil((end - start) / step)` 得 `NaN`、`NaN.to_int()` 得 0，于是**静默返回空张量**——一个无法与「区间本来就空」区分的结果 | `tensor/create.mbt` |
 | `early stopping min_delta must not be negative, got` | `EarlyStopping::new` 的 `min_delta` 为负数或 `NaN`（0.1.233 起拒 `NaN`） | 负的容差会让「没进步」也算进步；`NaN` 容差下 `loss < best - NaN` 恒假，停止器永不触发也永不报错 | `train/early_stop.mbt` |
-| `LayerNorm epsilon must not be negative, got` | `LayerNorm::new` 的 `eps` 为负数或 `NaN`（0.1.234 起拒；`eps = 0.0` 仍合法） | `eps` 进 `sqrt(variance + eps)`：`NaN` 让整层输出全 `NaN`，`-1` 让所有方差小于 1 的行变 `NaN`，`+inf` **静默返回全 0**——输出有限、看起来像层把输入抹平了，是三种里最安静的 | `nn/norm.mbt` |
+| `LayerNorm epsilon must be finite and non-negative, got` | `LayerNorm::new` 的 `eps` 为负数、`NaN` 或 `+inf`（0.1.234 起拒前两档，0.1.235 起连 `+inf` 一起拒；`eps = 0.0` 仍合法） | `eps` 进 `sqrt(variance + eps)`：`NaN` 让整层输出全 `NaN`，`-1` 让所有方差小于 1 的行变 `NaN`，`+inf` **静默返回全 0**——输出有限、看起来像层把输入抹平了 | `nn/norm.mbt` |
 | `LayerNorm needs a positive normalized_shape, got` | `LayerNorm::new` 的 `normalized_shape` 为 0 或负数（0.1.234 起拒） | 0 会建出 `gamma.numel() = 0` 的层，`apply` 必然 `ShapeMismatch`；负数此前靠 `ones([-1])` 报 `negative dimension in shape`，那是「形状写错」的口径，不是「层配置写错」 | `nn/norm.mbt` |
-| `GroupNorm epsilon must not be negative, got` | `GroupNorm::new` 的 `eps` 为负数或 `NaN`（0.1.234 起拒；`eps = 0.0` 仍合法） | 同 `LayerNorm`：`NaN` 与负值让整层输出 `NaN`，`+inf` 返回全 0 | `nn/groupnorm.mbt` |
+| `GroupNorm epsilon must be finite and non-negative, got` | `GroupNorm::new` 的 `eps` 为负数、`NaN` 或 `+inf`（0.1.235 起 `+inf` 也拒；`eps = 0.0` 仍合法） | 同 `LayerNorm`：`NaN` 与负值让整层输出 `NaN`，`+inf` 返回全 0 | `nn/groupnorm.mbt` |
 | `graph requires at least one input` | `Graph::new(0)` | 常量图也至少声明一个输入槽 | `ir/graph.mbt` |
 | `is not an integer` | 索引张量里放了 `3.5` 或 `NaN`：`gather` 与 `embedding_gather` 都拒绝（完整文案 `gather index 3.5 is not an integer` / `embedding index NaN is not an integer`） | 索引张量存整数：`Double::to_int` 会把 `3.5` 截成 3、把 `NaN` 变成 0，等于静默读到另一行 | `ops/gather.mbt`、`ops/embed.mbt` |
 | `planning requires at least one backend` | 规划时传入空后端列表 | 至少给 `CpuRefBackend`，否则没有可分配的目标 | `ir/planner.mbt` |

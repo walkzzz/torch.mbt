@@ -31,7 +31,8 @@ test "LayerNorm refuses a NaN or negative epsilon" {
     got.push(msg)
   }
   assert_eq(got, [
-    "InvalidArgument: LayerNorm epsilon must not be negative, got NaN", "InvalidArgument: LayerNorm epsilon must not be negative, got -1",
+    "InvalidArgument: LayerNorm epsilon must be finite and non-negative, got NaN",
+    "InvalidArgument: LayerNorm epsilon must be finite and non-negative, got -1",
   ])
 }
 
@@ -65,7 +66,8 @@ test "GroupNorm refuses a NaN or negative epsilon" {
     got.push(msg)
   }
   assert_eq(got, [
-    "InvalidArgument: GroupNorm epsilon must not be negative, got NaN", "InvalidArgument: GroupNorm epsilon must not be negative, got -1",
+    "InvalidArgument: GroupNorm epsilon must be finite and non-negative, got NaN",
+    "InvalidArgument: GroupNorm epsilon must be finite and non-negative, got -1",
   ])
 }
 

@@ -27,12 +27,12 @@ pub fn GroupNorm::new(
       "GroupNorm needs channels \{channels} divisible by groups \{groups}",
     )
   }
-  // 与 `LayerNorm` 同一条：`eps` 进 `sqrt(variance + eps)`，负值与 NaN 都会
-  // 把整层输出写成 NaN。正向写法 `!(eps >= 0.0)` 才能同时挡 NaN；
-  // `eps = 0.0` 仍合法。
-  if !(eps >= 0.0) {
+  // 与 `LayerNorm` 同一条：`eps` 进 `sqrt(variance + eps)`，负值与 NaN 都把整层
+  // 输出写成 NaN，`+inf` 则把整层除成 0（输出有限、看着正常）。正向写法
+  // `!(eps >= 0.0 && eps < inf)` 才三档一起挡；`eps = 0.0` 仍合法。
+  if !(eps >= 0.0 && eps < 1.0 / 0.0) {
     raise @core.InvalidArgument(
-      "GroupNorm epsilon must not be negative, got \{eps}",
+      "GroupNorm epsilon must be finite and non-negative, got \{eps}",
     )
   }
   {

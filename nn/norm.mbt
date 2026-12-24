@@ -45,9 +45,12 @@ pub fn BatchNorm2d::new(
       "BatchNorm2d momentum must be in [0, 1], got \{momentum}",
     )
   }
-  if !(eps >= 0.0) {
+  // 「有限非负」而不是「非负」：`!(eps >= 0.0)` 挡得住 NaN 与负值，却放行 `+inf`，
+  // 而 `sqrt(variance + inf) = inf` 会把整层输出除成 0——running buffers 仍是正确的
+  // 统计值，所以那是最安静的一种坏法（0.1.235）。`eps = 0.0` 仍合法。
+  if !(eps >= 0.0 && eps < 1.0 / 0.0) {
     raise @core.InvalidArgument(
-      "BatchNorm2d eps must be non-negative, got \{eps}",
+      "BatchNorm2d eps must be finite and non-negative, got \{eps}",
     )
   }
   {
@@ -220,12 +223,12 @@ pub fn LayerNorm::new(
       "LayerNorm needs a positive normalized_shape, got \{normalized_shape}",
     )
   }
-  // 正向写法 `!(eps >= 0.0)`：`eps <= 0`（越界才报错）对 NaN 两侧比较都为假，
-  // 会让 `NaN` 一路走到 `sqrt(variance + eps)`，把整层输出写成 NaN。
-  // `eps = 0.0` 仍合法：0.1.230/0.1.231 靠它钉精确算术。
-  if !(eps >= 0.0) {
+  // 正向写法 `!(eps >= 0.0 && eps < inf)`：`eps <= 0`（越界才报错）对 NaN 两侧比较都为假，
+  // 会让 `NaN` 一路走到 `sqrt(variance + eps)`，把整层输出写成 NaN；单独的
+  // `!(eps >= 0.0)` 又放行 `+inf`，则整层被除成 0。两档一起挡，`eps = 0.0` 仍合法。
+  if !(eps >= 0.0 && eps < 1.0 / 0.0) {
     raise @core.InvalidArgument(
-      "LayerNorm epsilon must not be negative, got \{eps}",
+      "LayerNorm epsilon must be finite and non-negative, got \{eps}",
     )
   }
   {

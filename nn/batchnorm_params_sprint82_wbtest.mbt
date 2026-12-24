@@ -74,7 +74,7 @@ test "a negative eps is refused instead of making the denominator imaginary" {
     e => e.to_str()
   }
   assert_eq(
-    msg, "InvalidArgument: BatchNorm2d eps must be non-negative, got -1",
+    msg, "InvalidArgument: BatchNorm2d eps must be finite and non-negative, got -1",
   )
 }
 
@@ -87,7 +87,7 @@ test "a NaN eps is refused for the same reason" {
     e => e.to_str()
   }
   assert_eq(
-    msg, "InvalidArgument: BatchNorm2d eps must be non-negative, got NaN",
+    msg, "InvalidArgument: BatchNorm2d eps must be finite and non-negative, got NaN",
   )
 }
 
@@ -109,7 +109,7 @@ test "BatchNorm1d inherits both bounds" {
     e => e.to_str()
   }
   assert_eq(
-    bad_eps, "InvalidArgument: BatchNorm2d eps must be non-negative, got -0.5",
+    bad_eps, "InvalidArgument: BatchNorm2d eps must be finite and non-negative, got -0.5",
   )
 }
 

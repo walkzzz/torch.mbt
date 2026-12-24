@@ -14,6 +14,23 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.235] - 2026-12-24
+
+### 修复
+
+- **`eps = +inf` 被放行，导致整层输出静默全 0**：0.1.231/0.1.234 的判据 `!(eps >= 0.0)` 只看下界，
+  `+inf` 通过后 `sqrt(variance + inf) = inf`，`BatchNorm2d` 的 train 与 eval 两条路径都把整层除成 0。
+  最阴的一点是 **running buffers 仍是正确的统计值**（实测 `running_mean = 0.15`、`running_var = 0.9333`），
+  没有 `NaN`、没有异常，只有这一层不再传递信息。`LayerNorm` / `GroupNorm` 同。
+- 判据收紧成「有限非负」：`!(eps >= 0.0 && eps < 1.0 / 0.0)`，`NaN`、负值、`+inf` 三档一起挡；
+  `eps = 0.0` 与所有有限非负值仍合法。三个类的消息统一为 `... must be finite and non-negative, got ...`。
+
+### 测试
+
+- 新增 `nn/eps_inf_sprint86_wbtest.mbt`：1 条四类收集式用例（一次看到四处都放行 `+inf`）+ 1 条对照；
+  两处既有测试（`batchnorm_params_sprint82` 三条、`norm_eps_sprint85` 四条）的文案断言随之更新，变严不变松。
+  全量 1175/1175（改前 1173/1175，1 红）。
+
 ## [0.1.234] - 2026-12-24
 
 ### 修复

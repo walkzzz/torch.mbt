@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1173/1173 × native / wasm / wasm-gc / js
+moon test --target all            # 1175/1175 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1173/1173 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1175/1175 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -2108,7 +2108,44 @@ RED 记录：3 条用例用「先收集再断言」的写法，0.1.233 上 `Tota
 归一化层里会让输出静默全 0，已记台账作单独决定。`ops.layer_norm` / `ops.batch_norm` 的 `eps~` 参数
 本身仍不校验——它们是算子层入口，本轮不扩半径。
 
-## 87. 本期明确不做（不属本切片）
+## 87. eps 的上界也是边界（0.1.235）
+
+0.1.231 给 `BatchNorm2d` 定了 `eps >= 0`，0.1.234 给 `LayerNorm` / `GroupNorm` 补齐同一条。三次都只看了
+**下界**。上界看起来"没有"——`+inf` 不就是最大的 eps 吗？实测不是：
+
+```
+BatchNorm2d::new(2, eps = 1.0 / 0.0)
+  apply([[1,1,2,2],[1,1,2,2]] as [1,2,2,2])
+    train out    = [0, 0, 0, 0, 0, 0, 0, 0]
+    running_mean = [0.15, 0.15]         // 正确的统计
+    running_var  = [0.9333, 0.9333]     // 正确的统计
+    eval  out    = [0, 0, 0, 0, 0, 0, 0, 0]
+```
+
+这一处比 `NaN` 和负值都更值得记，因为它**什么都没有污染**：running buffers 是准确的、没有 `NaN`、没有
+异常、`loss` 也不会烂，只有这一层的输出被 `sqrt(var + inf) = inf` 除成了全 0。排障时看 buffers 会以为层是
+健康的。`LayerNorm` / `GroupNorm` 在 0.1.234 的探针里也是同样的全 0（`eps = +inf → 全 0`）。
+
+判据改成「有限非负」：`!(eps >= 0.0 && eps < 1.0 / 0.0)`。三档一起挡——`NaN`（比较为假）、负值、`+inf`
+（`inf < inf` 为假）——而 `0.0` 与所有有限非负值仍合法。
+
+| 用例 | 断言 |
+|---|---|
+| `BatchNorm2d::new(2, eps=inf)` | `BatchNorm2d eps must be finite and non-negative, got Infinity` |
+| `BatchNorm1d::new(2, eps=inf)` | 同一句（`BatchNorm1d` 委托 `BatchNorm2d`，报内层消息） |
+| `LayerNorm::new(3, eps=inf)` / `GroupNorm::new(1, 2, eps=inf)` | 各自的 `... must be finite and non-negative, got Infinity` |
+| 对照 | `eps = 0.0`、`1e-12`、`1e-3` 仍能构造；`BatchNorm2d(eps=0.0, momentum=0.0)` 的一批仍给出 `-1, 1` |
+
+RED 记录：收集式断言一次看到 `["", "", "", ""]`——四处都放行 `+inf`。GREEN 后 `161/161`、全量 `1175/1175`。
+
+**连带改文案**：三条消息从 `must be non-negative` / `must not be negative` 统一成
+`must be finite and non-negative`，因为它们现在确实管三档。两处既有测试的断言随之更新
+（`batchnorm_params_sprint82_wbtest.mbt` 三条、`norm_eps_sprint85_wbtest.mbt` 四条），断言变严不变松。
+
+**边界**：`ops.batch_norm` / `ops.layer_norm` 的 `eps~` 参数仍不校验（直接调 ops 可绕过 `nn` 层），这是
+台账里那条 open 的剩余部分，本轮仍未扩半径。
+
+## 88. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
