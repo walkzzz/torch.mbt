@@ -57,7 +57,10 @@ pub fn arange(
   dtype~ : @core.DType = @core.F32,
   device~ : @core.Device = @core.CPU,
 ) -> Tensor raise @core.TorchError {
-  if step <= 0.0 {
+  // 正向写法：`step <= 0.0` 对 `NaN` 为 `false`，而 `ceil((end - start) / NaN)`
+  // 是 `NaN`、`NaN.to_int()` 是 `0`，于是 `arange(0, 10, step = NaN)` 会"成功"
+  // 返回一个空张量——一个无法与「区间本来就空」区分的结果。
+  if !(step > 0.0) {
     raise @core.InvalidArgument("arange step must be positive")
   }
   let n = @math.ceil((end - start) / step).to_int()

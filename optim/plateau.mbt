@@ -39,10 +39,10 @@ pub fn ReduceLROnPlateau::new(
   min_lr~ : Double = 0.0,
   cooldown~ : Int32 = 0,
 ) -> ReduceLROnPlateau raise @core.TorchError {
-  if base <= 0.0 {
+  if !(base > 0.0) {
     raise @core.InvalidArgument("plateau base learning rate must be positive")
   }
-  if factor <= 0.0 || factor >= 1.0 {
+  if !(factor > 0.0 && factor < 1.0) {
     raise @core.InvalidArgument("plateau factor must be in (0, 1)")
   }
   if patience < 0 {

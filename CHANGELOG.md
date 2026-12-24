@@ -14,6 +14,22 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.233] - 2026-12-24
+
+### 修复
+
+- **区间判断改成「在内才放行」的剩余六处**（承接 0.1.232）：`NaN` 与任何数比较都为假，所以写成「越界才报错」的判断对它是放行的。
+  - `Dropout::new(NaN)` 曾让遮罩比较 `rand >= NaN` 恒假，整层静默丢弃全部元素；
+  - `StepLR` / `ExponentialLR` / `CosineAnnealingLR` / `LinearWarmup` / `WarmupCosineLR` 的 `base` 与 `gamma`、`ReduceLROnPlateau` 的 `base` / `factor` 曾接受 `NaN`，之后每次调度把学习率乘成 `NaN`；
+  - `uniform_lr_scale` / `grouped_lr_scale` / `lr_scale_or_ones` 的缩放松开 `NaN`，整组参数一步污染；
+  - `EarlyStopping::new(min_delta = NaN)` 曾让 `loss < best - NaN` 恒假，停止器永不触发也永不报错；
+  - `arange(step = NaN)` 曾让 `ceil((end - start) / step)` 得 `NaN`、`NaN.to_int()` 得 0，**静默返回空张量**——与「区间本来就空」无法区分。
+- 端点语义一处没动：`Dropout` 的 `p ∈ [0, 1)`、`gamma ∈ (0, 1]`、`factor ∈ (0, 1)`、`min_delta >= 0`、`step > 0` 与既有全部合法值行为不变。
+
+### 测试
+
+- 新增 4 个文件、11 项（7 条构造即拒 + 4 条对照）：`nn/dropout_nan_sprint84_wbtest.mbt`、`optim/schedulers_nan_sprint84_wbtest.mbt`、`train/early_stop_nan_sprint84_wbtest.mbt`、`tensor/arange_nan_sprint84_wbtest.mbt`；全量 1169/1169（改前 1162/1169）。
+
 ## [0.1.232] - 2026-12-24
 
 ### Fixed

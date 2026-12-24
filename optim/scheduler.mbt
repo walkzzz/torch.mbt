@@ -30,13 +30,15 @@ pub fn StepLR::new(
   step_size~ : Int32,
   gamma~ : Double = 0.1,
 ) -> StepLR raise @core.TorchError {
-  if base <= 0.0 {
+  // 正向写法（见 `optim/sgd.mbt`）：`NaN` 与任何数的比较都为 `false`，所以
+  // 「越界才报错」的写法会让它通过，之后每次乘 gamma 都把学习率写成 `NaN`。
+  if !(base > 0.0) {
     raise @core.InvalidArgument("StepLR base learning rate must be positive")
   }
   if step_size < 1 {
     raise @core.InvalidArgument("StepLR step_size must be at least 1")
   }
-  if gamma <= 0.0 || gamma > 1.0 {
+  if !(gamma > 0.0 && gamma <= 1.0) {
     raise @core.InvalidArgument("StepLR gamma must be in (0, 1]")
   }
   { base, step_size, gamma, }
@@ -66,12 +68,12 @@ pub fn ExponentialLR::new(
   base : Double,
   gamma~ : Double,
 ) -> ExponentialLR raise @core.TorchError {
-  if base <= 0.0 {
+  if !(base > 0.0) {
     raise @core.InvalidArgument(
       "ExponentialLR base learning rate must be positive",
     )
   }
-  if gamma <= 0.0 || gamma > 1.0 {
+  if !(gamma > 0.0 && gamma <= 1.0) {
     raise @core.InvalidArgument("ExponentialLR gamma must be in (0, 1]")
   }
   { base, gamma, }
@@ -101,7 +103,7 @@ pub fn CosineAnnealingLR::new(
   t_max~ : Int32,
   min_lr~ : Double = 0.0,
 ) -> CosineAnnealingLR raise @core.TorchError {
-  if base <= 0.0 {
+  if !(base > 0.0) {
     raise @core.InvalidArgument(
       "CosineAnnealingLR base learning rate must be positive",
     )
@@ -150,7 +152,7 @@ pub fn LinearWarmup::new(
   base : Double,
   warmup~ : Int32,
 ) -> LinearWarmup raise @core.TorchError {
-  if base <= 0.0 {
+  if !(base > 0.0) {
     raise @core.InvalidArgument(
       "LinearWarmup base learning rate must be positive",
     )
@@ -192,7 +194,7 @@ pub fn WarmupCosineLR::new(
   t_max~ : Int32,
   min_lr~ : Double = 0.0,
 ) -> WarmupCosineLR raise @core.TorchError {
-  if base <= 0.0 {
+  if !(base > 0.0) {
     raise @core.InvalidArgument(
       "WarmupCosineLR base learning rate must be positive",
     )

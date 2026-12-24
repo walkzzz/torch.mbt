@@ -30,7 +30,7 @@ pub fn EarlyStopping::new(
       "early stopping patience must be positive, got \{patience}",
     )
   }
-  if min_delta < 0.0 {
+  if !(min_delta >= 0.0) {
     raise @core.InvalidArgument(
       "early stopping min_delta must not be negative, got \{min_delta}",
     )

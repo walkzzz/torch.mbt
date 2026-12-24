@@ -46,6 +46,12 @@
 | `AdamW betas must be in [0, 1)` | `adamw` 的 `beta1`/`beta2` 越界或 `NaN`（0.1.232 起；此前 `adamw` 只查学习率） | 同 `Adam`：`0 <= beta < 1`，`NaN` 一并拒绝 | `optim/adam.mbt` |
 | `AdamW epsilon must be positive` | `adamw` 的 `eps` 为 0、负数或 `NaN`（0.1.232 起） | 同 `Adam`：分母上的加数必须为正 | `optim/adam.mbt` |
 | `AdamW weight decay must not be negative` | `adamw` 的 `weight_decay` 为负数或 `NaN`（0.1.232 起） | decoupled 衰减在负值时等于加法；要「不加正则」给 `0.0` | `optim/adam.mbt` |
+| `StepLR base learning rate must be positive` | `StepLR::new` 的 `base` 为 0、负数或 `NaN`（0.1.233 起拒 `NaN`）。同一句在 `ExponentialLR` / `CosineAnnealingLR` / `LinearWarmup` / `WarmupCosineLR` 里以各自前缀出现，`ReduceLROnPlateau` 的对应句是 `plateau base learning rate must be positive` | 基础学习率必须为正。`NaN` 一旦进来，之后每次调度都把学习率乘成 `NaN`；`NaN <= 0.0` 是假，所以这类判断对它是放行的 | `optim/scheduler.mbt`、`optim/plateau.mbt` |
+| `StepLR gamma must be in (0, 1]` | `StepLR::new` 的 `gamma` 为 0、负数、`> 1` 或 `NaN`（0.1.233 起拒 `NaN`）；`ExponentialLR` 同句 | 取 `(0, 1]`：`gamma = 1` 是「不衰减」，`> 1` 是增长。`NaN` 会让每一步的乘子都是 `NaN` | `optim/scheduler.mbt` |
+| `plateau factor must be in (0, 1)` | `ReduceLROnPlateau::new` 的 `factor` 为 0、负数、`>= 1` 或 `NaN`（0.1.233 起拒 `NaN`） | 取 `(0, 1)`：每次降档把基准乘上它 | `optim/plateau.mbt` |
+| `lr_scale entries must be positive, got` | `uniform_lr_scale` / `grouped_lr_scale` / `lr_scale_or_ones` 的缩放值为 0、负数或 `NaN`（0.1.233 起拒 `NaN`） | 缩放是乘数：0 让参数冻死、负值反向、`NaN` 一步污染该组全部参数 | `optim/groups.mbt` |
+| `arange step must be positive` | `arange` 的 `step` 为 0、负数或 `NaN`（0.1.233 起拒 `NaN`） | `NaN` 步长曾让 `ceil((end - start) / step)` 得 `NaN`、`NaN.to_int()` 得 0，于是**静默返回空张量**——一个无法与「区间本来就空」区分的结果 | `tensor/create.mbt` |
+| `early stopping min_delta must not be negative, got` | `EarlyStopping::new` 的 `min_delta` 为负数或 `NaN`（0.1.233 起拒 `NaN`） | 负的容差会让「没进步」也算进步；`NaN` 容差下 `loss < best - NaN` 恒假，停止器永不触发也永不报错 | `train/early_stop.mbt` |
 | `graph requires at least one input` | `Graph::new(0)` | 常量图也至少声明一个输入槽 | `ir/graph.mbt` |
 | `is not an integer` | 索引张量里放了 `3.5` 或 `NaN`：`gather` 与 `embedding_gather` 都拒绝（完整文案 `gather index 3.5 is not an integer` / `embedding index NaN is not an integer`） | 索引张量存整数：`Double::to_int` 会把 `3.5` 截成 3、把 `NaN` 变成 0，等于静默读到另一行 | `ops/gather.mbt`、`ops/embed.mbt` |
 | `planning requires at least one backend` | 规划时传入空后端列表 | 至少给 `CpuRefBackend`，否则没有可分配的目标 | `ir/planner.mbt` |

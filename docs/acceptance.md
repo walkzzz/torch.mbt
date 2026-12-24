@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1158/1158 × native / wasm / wasm-gc / js
+moon test --target all            # 1169/1169 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1158/1158 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1169/1169 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -2025,7 +2025,49 @@ RED 记录：6 条先写（其中一条把 5 个 `NaN` 逐个走一遍），0.1.
 `min_delta`），本轮不扩半径，已记台账作下一格。`lr = +inf` 仍被接受：它"是正的"，语义没变，只是加了
 NaN 与 ≤0 的拒绝。
 
-## 85. 本期明确不做（不属本切片）
+## 85. 同一形态的剩余六处（0.1.233）
+
+上一轮把优化器包的 12 处判断改成正向形式，并在同一节末尾记了"包外还有同一形态"。本轮就做这六处。
+它们的共同点是：**校验写了、形状也对，但方向反了**——写成「越界才报错」，而 `NaN` 与任何数比较都是 `false`，
+于是它从每一条判断边上走过去。
+
+最有价值的一处不是"多一步 `NaN`"，而是**静默的空结果**：
+
+```
+arange(0.0, 10.0, step = 0.0 / 0.0).shape()    // [0]
+```
+
+`step <= 0.0` 为假 → 通过校验；`ceil((10 - 0) / NaN)` 得 `NaN`，`NaN.to_int()` 得 `0`，`count = 0`。
+返回的空张量与"`start == end` 本来就空"完全无法区分，调用方拿不到任何信号。（上一轮台账里这条
+写的是"死循环风险"，实测是静默返回空——先看事实再动手，这一条自己纠正了自己。）
+
+其余五处是单向污染：`Dropout::new(NaN)` 让遮罩比较 `rand >= NaN` 恒假、整层静默全丢弃；
+`StepLR` / `ExponentialLR` / `CosineAnnealingLR` / `LinearWarmup` / `WarmupCosineLR` 的 `base` 与 `gamma`
+让之后每次调度把学习率乘成 `NaN`；`ReduceLROnPlateau` 的 `base` / `factor` 同；`uniform_lr_scale` /
+`grouped_lr_scale` / `lr_scale_or_ones` 的缩放让整组参数一步污染；`EarlyStopping::new(min_delta = NaN)`
+让 `loss < best - NaN` 恒假——停止器永不触发，也永不说原因。
+
+| 用例 | 断言 |
+|---|---|
+| `Dropout::new(NaN)` | `dropout probability must be in [0, 1)`；`p = 0.0` 仍构造、`p = 1.0` 仍被拒 |
+| 五个调度器的 `base = NaN`、两个 `gamma = NaN` | 各自的 `... base learning rate must be positive` / `... gamma must be in (0, 1]`；`gamma = 1.0` 仍构造 |
+| `ReduceLROnPlateau::new(base=NaN)` / `factor=NaN` | `plateau base learning rate must be positive` / `plateau factor must be in (0, 1)`；`factor = 0.1` 仍构造 |
+| `uniform_lr_scale(ps, NaN)` / `grouped_lr_scale(..., NaN)` | `lr_scale entries must be positive, got NaN` |
+| `EarlyStopping::new(min_delta = NaN)` | `early stopping min_delta must not be negative, got NaN`；`min_delta = 0.0` 仍合法且 `patience = 2` 的计数照旧 |
+| `arange(0, 10, NaN)` | `arange step must be positive`；`arange(0, 10, 2)` 仍给 5 个元素、`data[4] = 8.0`，`arange(0, 0)` 仍给空 |
+
+RED 记录：4 个新文件、11 项（7 条真红 + 4 条对照），`moon test --target wasm` 是
+`Total tests: 1169, passed: 1162, failed: 7`，红的全部是 `""` 或 `"no error"` 而期望各自那句话。
+
+修法仍是形态，端点和文案一处没动。`groups.mbt` 那次批量替换踩了个小坑：2 空格缩进的
+`  if scale <= 0.0 {` 是 4 空格缩进的 `    if scale <= 0.0 {` 的子串，脚本数到 2 处而期望 1 处、整条判失败，
+于是留了一处没改；补丁按块精确补上后全量转绿。
+
+**边界**：`arange` 的 `start = NaN` 与 `step = +inf` 仍静默返回空——参考实现（PyTorch）对它们也不报错，
+本轮不擅自加严，留作单独决定。`nn/embedding.mbt` 的 `load_table` 仍是同族唯一的写入点，要等 `Embedding`
+有 dtype 构造入口才能一起收口。
+
+## 86. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

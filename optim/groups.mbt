@@ -23,7 +23,7 @@ pub fn lr_scale_or_ones(
     )
   }
   for s in lr_scale {
-    if s <= 0.0 {
+    if !(s > 0.0) {
       raise @core.InvalidArgument("lr_scale entries must be positive, got \{s}")
     }
   }
@@ -37,7 +37,7 @@ pub fn uniform_lr_scale(
   params : Array[@tensor.Tensor],
   scale : Double,
 ) -> Array[Double] raise @core.TorchError {
-  if scale <= 0.0 {
+  if !(scale > 0.0) {
     raise @core.InvalidArgument(
       "lr_scale entries must be positive, got \{scale}",
     )
@@ -63,7 +63,7 @@ pub fn grouped_lr_scale(
         "lr_scale group sizes must be positive, got \{count}",
       )
     }
-    if scale <= 0.0 {
+    if !(scale > 0.0) {
       raise @core.InvalidArgument(
         "lr_scale entries must be positive, got \{scale}",
       )

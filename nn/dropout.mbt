@@ -11,7 +11,10 @@ pub struct Dropout {
 
 ///|
 pub fn Dropout::new(p : Double) -> Dropout raise @core.TorchError {
-  if p < 0.0 || p >= 1.0 {
+  // 正向写法（见 `optim/sgd.mbt`）：`p < 0.0 || p >= 1.0` 对 `NaN` 两侧都是
+  // `false`，于是 `Dropout::new(NaN)` 会构造成功，遮罩比较 `rand >= NaN` 恒假，
+  // 整层静默丢弃全部元素——不报错，只是"什么都没留下"。
+  if !(p >= 0.0 && p < 1.0) {
     raise @core.InvalidArgument("dropout probability must be in [0, 1)")
   }
   { p, training: true, rng: @random.Rand::chacha8(), }
