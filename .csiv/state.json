@@ -581,7 +581,7 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 19,
+      "minor": 20,
       "nit": 5
     },
     "closed_counts": {
@@ -590,7 +590,7 @@
       "minor": 39,
       "nit": 9
     },
-    "total_all": 108
+    "total_all": 109
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
