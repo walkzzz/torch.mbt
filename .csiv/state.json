@@ -530,6 +530,28 @@
         "Skill 1.4.5 的事后复盘.py 不读 status（skill 侧 open，minor）；自我迭代.py 记录问题不查重且 ID 用 abs(hash())（skill 侧 open，minor）"
       ],
       "published": "0.1.241"
+    },
+    {
+      "round": 33,
+      "task_id": "S93",
+      "scope": "跨后端承诺（PC-2）的判定域由本次测量自己决定：每次判定按「本轮 native 中位数 ≥ 0.5 ms」筛参与项，同机复跑贴边项抖动就改参与项数，承诺表写死的项数随之失效",
+      "closed": [
+        "原实现 `for (const [name, w] of wasmMed) { const n = nativeMed.get(name); if (n === undefined || n < minNativeMs) continue; ... }`，判定对象是本次的 native 中位数（0.5 ms）；同一份基线、同一份 wasm，只把 native 的 `max_pool2d 8x32x32 k2` 从 0.10 ms 改到 0.55 ms，PC-2 参与项数 12 → 13（self-test `domainStable: false`）；真实基线 `conv2d` 记录 0.582 ms，本轮实测 1 项分辨率不足，旧口径即 15/14 摆动",
+        "判定域改由基线清单 `cross_backend_items` 固定（`--record` 写一次，当前 15 项）；清单内某项本轮 native < 0.5 ms 记「分辨率不足」，不判违约但逐项列出，一轮超 3 项判红；清单内项本轮缺数据判红；无清单的老基线退回按基线记录值判定",
+        "RED/GREEN 在 `check_perf_commit.mjs --self-test`：新增 3 项断言（域稳定、域内缺数据、四项同时低分辨率），改前 `domainStable: false` + `missingItemCaught: false` → `ok: false`；改后三项全真、`ok: true`、rc=0",
+        "真实基线复核：`清单 15 项，判定 14 项（conv2d 分辨率不足），最差 randn 1.89×`，PC-1..PC-5 全绿、退出码 0",
+        "附带修正 `docs/ci.md`：PC-2 阈值原写 4×，门禁实际读 `cross_backend_max_ratio` 5.0（`--profile=ci` 只让 PC-3 跳过绝对值比较）",
+        "文档同步：`docs/perf-commitment.md`、`docs/perf-commitment-letter.md`、`README.mbt.md`+`README.md`、`hackathon2026_mtorch_proposal.md`、`MTorch需求规格说明书.md` §13.4 一并改为「清单固定 15 项」口径",
+        "门禁全绿：doctor PASS、六道文档门 + readme_sync + perf self-test 全 0、`moon check --deny-warn` 干净、全量 1188/1188（四目标 × debug+release）、覆盖率不变（504 未覆盖行 / 60 文件）、release_ready `--version 0.1.242` ok、注册表 0.1.242"
+      ],
+      "deferred": [
+        "`--record` 重建清单时不报告清单本身的增减，重录时贴边项可能无声进出判定域（本轮新记 nit open）",
+        "`docs/acceptance.md` 的历史轮次表仍写「PC-2 15 项，最差 2.16×」等旧口径——那是当时实测，保留不改，口径变更已在新文档中标明",
+        "`ops/loss.mbt:28` 的 `class_index` 仍靠 `raw != raw.floor()` 副作用挡 `NaN`（S92 记的 nit，未改）",
+        "`ops.batch_norm` 对 `N = 0` 仍算出 NaN（输出为空张量，不可观测，无法写失败测试）",
+        "Skill 侧：`事后复盘.py` 不读 `status`（minor）；`自我迭代.py` 记录问题不查重且 ID 用 `abs(hash())`（minor）"
+      ],
+      "published": "0.1.242"
     }
   ],
   "retrospective": {
@@ -539,15 +561,15 @@
       "blocker": 0,
       "major": 0,
       "minor": 19,
-      "nit": 4
+      "nit": 5
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 32,
-      "minor": 37,
+      "major": 33,
+      "minor": 38,
       "nit": 8
     },
-    "total_all": 102
+    "total_all": 105
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
