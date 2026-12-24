@@ -27,6 +27,14 @@ pub fn GroupNorm::new(
       "GroupNorm needs channels \{channels} divisible by groups \{groups}",
     )
   }
+  // 与 `LayerNorm` 同一条：`eps` 进 `sqrt(variance + eps)`，负值与 NaN 都会
+  // 把整层输出写成 NaN。正向写法 `!(eps >= 0.0)` 才能同时挡 NaN；
+  // `eps = 0.0` 仍合法。
+  if !(eps >= 0.0) {
+    raise @core.InvalidArgument(
+      "GroupNorm epsilon must not be negative, got \{eps}",
+    )
+  }
   {
     groups,
     channels,

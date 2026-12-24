@@ -215,6 +215,19 @@ pub fn LayerNorm::new(
   normalized_shape : Int32,
   eps~ : Double = 1.0e-5,
 ) -> LayerNorm raise @core.TorchError {
+  if normalized_shape < 1 {
+    raise @core.InvalidArgument(
+      "LayerNorm needs a positive normalized_shape, got \{normalized_shape}",
+    )
+  }
+  // 正向写法 `!(eps >= 0.0)`：`eps <= 0`（越界才报错）对 NaN 两侧比较都为假，
+  // 会让 `NaN` 一路走到 `sqrt(variance + eps)`，把整层输出写成 NaN。
+  // `eps = 0.0` 仍合法：0.1.230/0.1.231 靠它钉精确算术。
+  if !(eps >= 0.0) {
+    raise @core.InvalidArgument(
+      "LayerNorm epsilon must not be negative, got \{eps}",
+    )
+  }
   {
     gamma: @tensor.ones([normalized_shape], requires_grad=true),
     beta: @tensor.zeros([normalized_shape], requires_grad=true),

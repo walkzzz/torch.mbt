@@ -52,6 +52,9 @@
 | `lr_scale entries must be positive, got` | `uniform_lr_scale` / `grouped_lr_scale` / `lr_scale_or_ones` 的缩放值为 0、负数或 `NaN`（0.1.233 起拒 `NaN`） | 缩放是乘数：0 让参数冻死、负值反向、`NaN` 一步污染该组全部参数 | `optim/groups.mbt` |
 | `arange step must be positive` | `arange` 的 `step` 为 0、负数或 `NaN`（0.1.233 起拒 `NaN`） | `NaN` 步长曾让 `ceil((end - start) / step)` 得 `NaN`、`NaN.to_int()` 得 0，于是**静默返回空张量**——一个无法与「区间本来就空」区分的结果 | `tensor/create.mbt` |
 | `early stopping min_delta must not be negative, got` | `EarlyStopping::new` 的 `min_delta` 为负数或 `NaN`（0.1.233 起拒 `NaN`） | 负的容差会让「没进步」也算进步；`NaN` 容差下 `loss < best - NaN` 恒假，停止器永不触发也永不报错 | `train/early_stop.mbt` |
+| `LayerNorm epsilon must not be negative, got` | `LayerNorm::new` 的 `eps` 为负数或 `NaN`（0.1.234 起拒；`eps = 0.0` 仍合法） | `eps` 进 `sqrt(variance + eps)`：`NaN` 让整层输出全 `NaN`，`-1` 让所有方差小于 1 的行变 `NaN`，`+inf` **静默返回全 0**——输出有限、看起来像层把输入抹平了，是三种里最安静的 | `nn/norm.mbt` |
+| `LayerNorm needs a positive normalized_shape, got` | `LayerNorm::new` 的 `normalized_shape` 为 0 或负数（0.1.234 起拒） | 0 会建出 `gamma.numel() = 0` 的层，`apply` 必然 `ShapeMismatch`；负数此前靠 `ones([-1])` 报 `negative dimension in shape`，那是「形状写错」的口径，不是「层配置写错」 | `nn/norm.mbt` |
+| `GroupNorm epsilon must not be negative, got` | `GroupNorm::new` 的 `eps` 为负数或 `NaN`（0.1.234 起拒；`eps = 0.0` 仍合法） | 同 `LayerNorm`：`NaN` 与负值让整层输出 `NaN`，`+inf` 返回全 0 | `nn/groupnorm.mbt` |
 | `graph requires at least one input` | `Graph::new(0)` | 常量图也至少声明一个输入槽 | `ir/graph.mbt` |
 | `is not an integer` | 索引张量里放了 `3.5` 或 `NaN`：`gather` 与 `embedding_gather` 都拒绝（完整文案 `gather index 3.5 is not an integer` / `embedding index NaN is not an integer`） | 索引张量存整数：`Double::to_int` 会把 `3.5` 截成 3、把 `NaN` 变成 0，等于静默读到另一行 | `ops/gather.mbt`、`ops/embed.mbt` |
 | `planning requires at least one backend` | 规划时传入空后端列表 | 至少给 `CpuRefBackend`，否则没有可分配的目标 | `ir/planner.mbt` |

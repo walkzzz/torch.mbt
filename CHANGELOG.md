@@ -14,6 +14,22 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.234] - 2026-12-24
+
+### 修复
+
+- **`LayerNorm` / `GroupNorm` 的 `eps` 没有值域**（承接 0.1.231 只修了 `BatchNorm2d`）：`eps` 进
+  `sqrt(variance + eps)`，`NaN` 让整层输出全 `NaN`、`-1` 让所有方差小于 1 的行变 `NaN`、`+inf`
+  **静默返回全 0**（输出有限、看着像正常）。两条都改成 `!(eps >= 0.0)`，`eps = 0.0` 仍合法。
+- **`LayerNorm::new(0)` 能建出 `gamma.numel() = 0` 的层**，`apply` 要到很远的地方才报 `ShapeMismatch`；
+  负数则借 `ones([-1])` 报「形状写错」的口径。改为构造时判 `normalized_shape < 1`，消息是
+  `LayerNorm needs a positive normalized_shape`。
+
+### 测试
+
+- 新增 `nn/norm_eps_sprint85_wbtest.mbt`：3 条值域用例（收集式，一次看到两个值都未拒）+ 1 条对照
+  （`eps = 0.0` 与默认 `1e-5` 的输出逐位不变）；全量 1173/1173（改前 1169/1173，3 红）。
+
 ## [0.1.233] - 2026-12-24
 
 ### 修复

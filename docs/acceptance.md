@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1169/1169 × native / wasm / wasm-gc / js
+moon test --target all            # 1173/1173 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1169/1169 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1173/1173 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -2067,7 +2067,48 @@ RED 记录：4 个新文件、11 项（7 条真红 + 4 条对照），`moon test
 本轮不擅自加严，留作单独决定。`nn/embedding.mbt` 的 `load_table` 仍是同族唯一的写入点，要等 `Embedding`
 有 dtype 构造入口才能一起收口。
 
-## 86. 本期明确不做（不属本切片）
+## 86. 两个归一化层的 eps 没有值域（0.1.234）
+
+0.1.231 给 `BatchNorm2d` 的 `momentum` / `eps` 加了值域，0.1.232 把判断的形状改成正向形式，
+0.1.233 收掉了包外六处——但 `LayerNorm` 与 `GroupNorm` 的 `eps` 一直没人查。它们的 `eps` 也进
+`sqrt(variance + eps)`，所以后果与 BatchNorm 同族，只是少了 running buffer 那一层：
+
+| `eps` | `LayerNorm` 常量行 | `LayerNorm` `[[1,2,3],[4,5,6]]` | `GroupNorm` `[1,2,2,2]` |
+|---|---|---|---|
+| `0.0` | 全 `NaN`（有意：`0/0`） | `-1.2247, 0, 1.2247` | `-1, -1, 1, 1, …` |
+| `-1` | 全 `NaN` | 全 `NaN`（方差 0.667 < 1，根号下为负） | 全 `NaN` |
+| `NaN` | 全 `NaN` | 全 `NaN` | 全 `NaN` |
+| `+inf` | 全 `0` | 全 `0` | 全 `0` |
+| `-inf` | 全 `NaN` | 全 `NaN` | 全 `NaN` |
+
+三件事值得分开记：
+
+1. **`-1` 不是「只在常量行炸」。** 只要某行方差小于 1（归一化层里是常态：`[[1,2,3]]` 的方差是
+   `0.667`），`sqrt(var - 1)` 就是开负数，整行变 `NaN`。判据不能写成「只有退化输入才受影响」。
+2. **`+inf` 是最安静的。** 输出是六个有限的 `0`，没有 `NaN` 也没有异常——下游看到的是「这层把输入
+   抹平了」。在数值库里，这种「看起来健康的错值」比 `NaN` 更难追，与 0.1.233 `arange` 的静默空张量同型。
+3. **`LayerNorm::new(0)` 能建出来。** `gamma.numel() = 0`，`apply` 必然 `ShapeMismatch`——错误在离
+   配置地点很远的地方才出现。负数则靠 `ones([-1])` 报 `negative dimension in shape`，那是「形状写错」
+   的口径，不是「层配置写错」。
+
+修法两条：`!(eps >= 0.0)`（同时拒 `NaN` 与负数，`0.0` 保留）与 `normalized_shape < 1` 的拒绝；
+`GroupNorm` 只加 `eps` 一条（它的 `groups` / `channels` 早有校验）。
+
+| 用例 | 断言 |
+|---|---|
+| `LayerNorm::new(3, eps = NaN)` / `(eps = -1)` | 两条都 `LayerNorm epsilon must not be negative, got …` |
+| `LayerNorm::new(0)` / `(-1)` | `LayerNorm needs a positive normalized_shape, got …` |
+| `GroupNorm::new(1, 2, eps = NaN)` / `(eps = -1)` | `GroupNorm epsilon must not be negative, got …` |
+| 对照 | `eps = 0.0` 仍给出探针实测的 `-1.2247447967529297` / `-1`；`GroupNorm` 默认 `1e-5` 仍给出 `-0.9999799728393555` |
+
+RED 记录：3 条用例用「先收集再断言」的写法，0.1.233 上 `Total tests: 159, passed: 156, failed: 3`，
+三条的差异全是 `["", ""]`——两个值都没被拒，一次就看到了全部漏洞。GREEN 后 `159/159`，全量 `1173/1173`。
+
+**边界**：`eps = +inf` 仍被接受（与 `BatchNorm2d` 口径一致，`!(eps >= 0.0)` 放行 `+inf`），它在两个
+归一化层里会让输出静默全 0，已记台账作单独决定。`ops.layer_norm` / `ops.batch_norm` 的 `eps~` 参数
+本身仍不校验——它们是算子层入口，本轮不扩半径。
+
+## 87. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
