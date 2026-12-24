@@ -4,12 +4,16 @@
 // 用法：
 //   node scripts/check_release_ready.mjs            # 检查工作区
 //   node scripts/check_release_ready.mjs --tag v0.1.1   # 额外校验 git tag 与 moon.mod 版本一致
-//   node scripts/check_release_ready.mjs --self-test    # 解析器自检
+//   node scripts/check_release_ready.mjs --version 0.1.1  # 校验 moon.mod 版本等于给定值
+//   node scripts/check_release_ready.mjs --self-test    # 解析器与命令行契约自检
+//
+// 未知参数（含 `--tag` 拼错、缺值）一律拒绝并退出 1：门禁不能因为一个拼写错误就少做一道检查。
 //
 // 退出码：全部通过 0；任一检查失败 1。输出为一行 JSON（schema=release-ready@1）。
 
 import { readFile, stat } from 'node:fs/promises';
 import { readdir } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
@@ -121,6 +125,36 @@ async function walk(dir, acc = [], ignored = new Set()) {
   return acc;
 }
 
+/**
+ * 解析命令行。只认 `--tag <值>` 与 `--version <值>`；未知参数与缺值都返回 `{ok:false}`。
+ *
+ * 为什么不「忽略不认识的东西」：`--tags`、`--tga`、`--version` 这三个拼写都会被旧实现静默吞掉，
+ * 而 `--tag` 是 G4 里唯一核对 git tag 与 `moon.mod` 的一步——少做一道检查、报告仍是
+ * `"ok": true, "tag": null`，没有人会去读那个 null。
+ */
+export function parseArgs(argv) {
+  const out = { ok: true, tag: null, version: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--tag' || arg === '--version') {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) {
+        return { ok: false, detail: `${arg} 缺少取值（用法：${arg} <值>）` };
+      }
+      out[arg === '--tag' ? 'tag' : 'version'] = value;
+      i += 1;
+    } else if (arg.startsWith('--')) {
+      return {
+        ok: false,
+        detail: `unknown argument ${arg}（只认 --tag <值> / --version <值> / --self-test）`,
+      };
+    } else {
+      return { ok: false, detail: `unexpected positional argument ${arg}` };
+    }
+  }
+  return out;
+}
+
 async function checkTag(tag) {
   const mod = parseMoonMod(await read('moon.mod'));
   const expected = `v${mod.version}`;
@@ -130,9 +164,15 @@ async function checkTag(tag) {
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const tagIdx = argv.indexOf('--tag');
-  const tag = tagIdx >= 0 ? argv[tagIdx + 1] : null;
+  const args = parseArgs(process.argv.slice(2));
+  if (!args.ok) {
+    console.log(
+      JSON.stringify({ schema: 'release-ready@1', ok: false, problems: [args.detail] }, null, 2),
+    );
+    console.error(`release-ready 参数错误：${args.detail}`);
+    process.exit(1);
+  }
+  const tag = args.tag;
 
   const problems = [];
   const facts = {};
@@ -146,6 +186,10 @@ async function main() {
 
   if (mod.name !== 'walkzzz/torch') problems.push(`moon.mod name=${mod.name}，期望 walkzzz/torch`);
   if (!/^\d+\.\d+\.\d+$/.test(mod.version ?? '')) problems.push(`moon.mod version=${mod.version} 不是 MAJOR.MINOR.PATCH`);
+  if (args.version && args.version !== mod.version) {
+    problems.push(`--version ${args.version} 与 moon.mod ${mod.version} 不一致`);
+  }
+  facts.expectedVersion = args.version ?? null;
   if (mod.license !== 'Apache-2.0') problems.push(`moon.mod license=${mod.license}，期望 Apache-2.0`);
   if (mod.preferred_target !== 'wasm') problems.push(`moon.mod preferred_target=${mod.preferred_target}，期望 wasm`);
   if (mod.repository !== 'https://github.com/walkzzz/torch.mbt') {
@@ -256,6 +300,8 @@ async function main() {
     facts.tag = tag;
     if (!r.ok) problems.push(r.detail);
   }
+  // 没传 `--tag` 时把「tag 这一步没做」写进报告，而不是留一个 `tag: null` 让人猜。
+  facts.tagChecked = Boolean(tag);
 
   const result = { schema: 'release-ready@1', ok: problems.length === 0, module: mod.name, version: mod.version, tag, problems, ...facts };
   console.log(JSON.stringify(result, null, 2));
@@ -280,6 +326,23 @@ if (process.argv.includes('--self-test')) {
       '',
     ].join('\n'),
   );
+  // 命令行契约：`--tag` 拼错时门禁不能当没写过这个参数。
+  // 只认 `--tag <v>` / `--version <v>`，其余参数与缺值都必须非 0，并指名是哪一个。
+  const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  const cli = (args) => spawnSync(process.execPath, [SELF, ...args], { encoding: 'utf8' });
+  const typo = cli(['--tga', 'v0.0.1']);
+  const missingValue = cli(['--tag']);
+  const wrongVersion = cli(['--version', '0.0.1']);
+  const typoText = `${typo.stdout}${typo.stderr}`;
+  const missingText = `${missingValue.stdout}${missingValue.stderr}`;
+  const wrongText = `${wrongVersion.stdout}${wrongVersion.stderr}`;
+  const argsOk =
+    typo.status !== 0 &&
+    /unknown argument --tga/.test(typoText) &&
+    missingValue.status !== 0 &&
+    /--tag/.test(missingText) &&
+    wrongVersion.status !== 0 &&
+    /moon\.mod/.test(wrongText);
   const ok =
     good.version === '0.1.1' &&
     good.license === 'Apache-2.0' &&
@@ -287,8 +350,27 @@ if (process.argv.includes('--self-test')) {
     Array.isArray(multiline.keywords) &&
     multiline.keywords.join(',') === 'torch,wasm' &&
     multiline.repository === 'https://github.com/walkzzz/torch.mbt' &&
-    multiline.preferred_target === 'wasm';
-  console.log(JSON.stringify({ schema: 'release-ready-selftest@1', good, bad, multiline, ok }, null, 2));
+    multiline.preferred_target === 'wasm' &&
+    argsOk;
+  console.log(
+    JSON.stringify(
+      {
+        schema: 'release-ready-selftest@1',
+        good,
+        bad,
+        multiline,
+        args: {
+          typo: { rc: typo.status, text: typoText.trim().split('\n').slice(-1)[0] ?? '' },
+          missingValue: { rc: missingValue.status, text: missingText.trim().split('\n').slice(-1)[0] ?? '' },
+          wrongVersion: { rc: wrongVersion.status, text: wrongText.trim().split('\n').slice(-1)[0] ?? '' },
+        },
+        argsOk,
+        ok,
+      },
+      null,
+      2,
+    ),
+  );
   if (!ok) process.exit(1);
 } else {
   await main();

@@ -14,6 +14,30 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.247] - 2026-12-24
+
+### 修复
+
+- **发布门不认识的参数，被它当成没写过**：`scripts/check_release_ready.mjs` 只从 argv 里找
+  `--tag`，其余一律不看。于是 `--tga v0.1.2`（拼错）、`--tags`、`--version 0.1.1` 三种写法
+  都会**整段跳过** tag 校验，退出码仍是 0、报告仍是 `"ok": true`——唯一的线索是 `"tag": null`，
+  没有人会去读那个 null。G4 里唯一核对 git tag 与 `moon.mod` 的一步，可以因为一个字母而消失。
+- 命令行改成严格模式：只认 `--tag <值>` 与 `--version <值>`，未知参数与缺值都打印
+  `unknown argument …` / `… 缺少取值` 并退出 1（`parseArgs` 是纯函数，自检里可直接调）。
+- 顺带补上 `--version <值>`：它此前不存在，而发布记录里五次写着
+  `check_release_ready.mjs --version 0.1.245 → ok: true`——那些命令的版本参数从未被比对过。
+  现在它会真的断言 `moon.mod` 的版本等于给定值，不符即 `--version 0.1.1 与 moon.mod 0.1.247 不一致`。
+- 报告新增 `tagChecked` / `expectedVersion` 两个字段，把「tag 这一步没做」「期望版本是哪个」
+  写成显式记录，而不是靠 `null` 让人猜。
+
+### 门禁
+
+- `--self-test` 新增命令行契约三组断言（子进程实测退出码与消息）：`--tga v0.0.1` 必须
+  `unknown argument --tga` 且非 0；`--tag`（缺值）必须非 0 并指名 `--tag`；`--version 0.0.1`
+  必须非 0 并提到 `moon.mod`。改前三条全 rc=0、`argsOk: false`、`ok: false`（rc=1）；
+  改后三条全 rc=1、`argsOk: true`（rc=0）。
+- 变异验证：把未知参数分支改成 `continue`（静默忽略）后 `argsOk` 复红（rc=1），还原复绿。
+
 ## [0.1.246] - 2026-12-24
 
 ### 修复

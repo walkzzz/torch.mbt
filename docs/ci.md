@@ -135,7 +135,7 @@ git tag v0.1.2 && git push origin main --tags
 
 | 脚本 | 用途 |
 | --- | --- |
-| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验版本，`--self-test` 自检解析器 |
+| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约；**未知参数与缺值一律退出 1** |
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
 | `scripts/check_errors.mjs` | 错误速查双向绑定（`errors-gate@2`）：文档消息须仍在源码（正向），diff 新增的 `raise` 消息须进文档（反向，锚点取最长静态片段，短到不可检索的条数计入 `reverse.hidden`） |
@@ -151,6 +151,11 @@ git tag v0.1.2 && git push origin main --tags
 有 193 条 `raise` 消息栽在这里，占两成）。切分后按 `\{…}` 取静态文字、取最长的一段，盲区
 降到 29 条，且这 29 条会以 `reverse.hidden` 计数加 stderr 列表的形式**报出来**：全是很短的
 插值拼接（`\{name}: \{format_ms(s)} ms/iter`），没有可检索的静态内容，因此只提示不阻断。
+
+`check_release_ready.mjs` 的命令行是严格模式：只认 `--tag <值>` 与 `--version <值>`，其余参数、
+以及缺值（`--tag` 后面直接跟 `--xxx` 或结束）一律打印 `unknown argument …` / `… 缺少取值` 并退出 1。
+旧的宽松实现会把它们静默吞掉——`--tags v0.1.2`（拼错）等于整段跳过 tag 校验，报告依旧是
+`"ok": true`，只有 `"tag": null` 泄了底。报告现在另有 `tagChecked` 字段，把「这一步没做」写成布尔值。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。
