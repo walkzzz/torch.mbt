@@ -1,37 +1,37 @@
 {
-  "at": "2026-12-24T06:43:14Z",
-  "task": "S90",
+  "at": "2026-12-24T07:33:09Z",
+  "task": "S91",
   "proposals": [
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-513: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
+      "action": "记录问题 ISS-issuesjsonl-511: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
       "id": "PROP-001",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-1478: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
+      "action": "记录问题 ISS-issuesjsonl-669: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
       "id": "PROP-002",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-4655: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
+      "action": "记录问题 ISS-issuesjsonl-1886: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
       "id": "PROP-003",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-941: check_errors 不接受「族级省略」写法：docs/errors.md 里写 `RMSprop ... must be ...` 会被判「源码里找不到这条消息」",
+      "action": "记录问题 ISS-issuesjsonl-8153: check_errors 不接受「族级省略」写法：docs/errors.md 里写 `RMSprop ... must be ...` 会被判「源码里找不到这条消息」",
       "id": "PROP-004",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
@@ -39,15 +39,15 @@
       "file": "SKILL.md",
       "action": "在硬规则中固化脚本参数签名与示例",
       "id": "PROP-005",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-7244: Skill 1.4.5 的 scripts/事后复盘.py 不读 status：把 issues.jsonl 全部历史行都算成未关闭，blocking 被历史 blocker 置真",
+      "action": "记录问题 ISS-issuesjsonl-2708: Skill 1.4.5 的 scripts/事后复盘.py 不读 status：把 issues.jsonl 全部历史行都算成未关闭，blocking 被历史 blocker 置真",
       "id": "PROP-006",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     }
   ],
@@ -55,33 +55,33 @@
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-513: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
+      "action": "记录问题 ISS-issuesjsonl-511: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
       "id": "PROP-001",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-1478: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
+      "action": "记录问题 ISS-issuesjsonl-669: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
       "id": "PROP-002",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-4655: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
+      "action": "记录问题 ISS-issuesjsonl-1886: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
       "id": "PROP-003",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-941: check_errors 不接受「族级省略」写法：docs/errors.md 里写 `RMSprop ... must be ...` 会被判「源码里找不到这条消息」",
+      "action": "记录问题 ISS-issuesjsonl-8153: check_errors 不接受「族级省略」写法：docs/errors.md 里写 `RMSprop ... must be ...` 会被判「源码里找不到这条消息」",
       "id": "PROP-004",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
@@ -89,15 +89,15 @@
       "file": "SKILL.md",
       "action": "在硬规则中固化脚本参数签名与示例",
       "id": "PROP-005",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
-      "action": "记录问题 ISS-issuesjsonl-7244: Skill 1.4.5 的 scripts/事后复盘.py 不读 status：把 issues.jsonl 全部历史行都算成未关闭，blocking 被历史 blocker 置真",
+      "action": "记录问题 ISS-issuesjsonl-2708: Skill 1.4.5 的 scripts/事后复盘.py 不读 status：把 issues.jsonl 全部历史行都算成未关闭，blocking 被历史 blocker 置真",
       "id": "PROP-006",
-      "at": "2026-12-24T06:43:14Z",
+      "at": "2026-12-24T07:33:09Z",
       "status": "ok"
     }
   ],
