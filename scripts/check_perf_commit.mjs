@@ -24,6 +24,9 @@
 import { readFile } from 'node:fs/promises';
 
 const DEFAULT_BASELINE = 'docs/perf-baseline.json';
+// 跨后端判定域的门限只在这里定义一次：既用于录制时筛清单，也写进基线供判定引用。
+// 之前写成两处 0.5（.filter 里一个、基线字段一个），改一处就分裂成两套口径。
+const CROSS_BACKEND_MIN_NATIVE_MS = 0.5;
 const SCALING_NAMES = {
   add: 'scaling add, 4x elements',
   matmul: 'scaling matmul, 8x flops',
@@ -52,6 +55,59 @@ export const parseRatios = (text) => {
     ratios.set(m[1].trim(), Number(m[2]));
   }
   return ratios;
+};
+
+// 判定域清单（S93 固化进基线）。S94：产生它的那一步也必须发声——重录基线时清单若
+// 有增减，"承诺覆盖哪些项"就变了，必须在 stderr 明说，而不是静默覆盖。
+export const itemsFromNative = (nativeMap, minNativeMs) => [...nativeMap.entries()]
+  .filter(([, v]) => v >= minNativeMs)
+  .map(([k]) => k)
+  .sort();
+
+// prevItems 为 null/空 → 首次固化；相同 → 无变化；否则逐项列出进出。
+export const describeItemsDiff = (prevItems, nextItems) => {
+  const next = [...(nextItems ?? [])];
+  const head = (list) => (list.length > 4 ? `${list.slice(0, 4).join('、')}…` : list.join('、'));
+  if (!Array.isArray(prevItems) || prevItems.length === 0) {
+    return `基线清单首次固化 ${next.length} 项：${head(next)}`;
+  }
+  const added = next.filter((x) => !prevItems.includes(x));
+  const removed = prevItems.filter((x) => !next.includes(x));
+  if (added.length === 0 && removed.length === 0) {
+    return `基线清单 ${next.length} 项（较上次无变化），跨后端判定域未改动`;
+  }
+  const parts = [];
+  if (added.length > 0) parts.push(`+ ${added.join('、')}`);
+  if (removed.length > 0) parts.push(`- ${removed.join('、')}`);
+  return `基线清单 ${next.length} 项（较上次 +${added.length} 新增 / -${removed.length} 移除）：${parts.join('；')}`
+    + '。判定域已变，承诺覆盖的项数随之变化，请同步 docs/perf-commitment.md';
+};
+
+// 重录时清单怎么办。默认沿用旧清单（承诺是承诺，不由重录重新投票），把"本次测得够慢
+// 但不在清单里""清单内但本次低于门限""清单内但本次没测到"三类逐项报出来，由人决定
+// 是否 `--items=auto` 重算或手工增删。mode=auto 时才按本次测量重算。
+export const resolveItems = ({ prevItems, nativeMap, mode }) => {
+  const measured = itemsFromNative(nativeMap, CROSS_BACKEND_MIN_NATIVE_MS);
+  if (!Array.isArray(prevItems) || prevItems.length === 0) {
+    return { items: measured, note: describeItemsDiff(null, measured) };
+  }
+  if (mode === 'auto') {
+    return { items: measured, note: describeItemsDiff(prevItems, measured) };
+  }
+  const unlisted = measured.filter((x) => !prevItems.includes(x));
+  const below = prevItems.filter((x) => nativeMap.has(x) && nativeMap.get(x) < CROSS_BACKEND_MIN_NATIVE_MS);
+  const missing = prevItems.filter((x) => !nativeMap.has(x));
+  const parts = [`基线清单沿用 ${prevItems.length} 项（承诺覆盖的项不因重录改变）`];
+  if (unlisted.length > 0) {
+    parts.push(`${unlisted.length} 项本次测得 ≥ ${CROSS_BACKEND_MIN_NATIVE_MS} ms 但不在清单内：${unlisted.join('、')}（纳入需 --items=auto 或手工加入）`);
+  }
+  if (below.length > 0) {
+    parts.push(`${below.length} 项本次低于门限：${below.join('、')}（仍留在域内，判定时记分辨率不足）`);
+  }
+  if (missing.length > 0) {
+    parts.push(`${missing.length} 项本次未测到：${missing.join('、')}（仍留在域内，判定时会判红）`);
+  }
+  return { items: [...prevItems], note: parts.join('；') };
 };
 
 // 同一构建的两次运行可差 1.5×（亚毫秒项 2×以上，实测见 docs/perf-commitment.md），
@@ -388,6 +444,21 @@ async function main() {
       }
       return out;
     };
+    const items = itemsFromNative(n, CROSS_BACKEND_MIN_NATIVE_MS);
+    // S94：重录会改写"承诺覆盖哪些项"。先读旧基线，把清单的增减报到 stderr——
+    // 贴边项（记录值贴着门限）进出判定域时，只有这一行字会告诉人域变了。
+    let prevItems = null;
+    try {
+      const prevText = await readFile(baselinePath, 'utf8');
+      prevItems = JSON.parse(prevText).cross_backend_items ?? null;
+    } catch {
+      prevItems = null;
+    }
+    // 默认沿用旧清单：清单是承诺，不该由每次重录重新投票。实测 0.1.242 的基线在本机
+    // 重录一次，conv2d（记录 0.582 ms）掉到门限以下，清单就从 15 变 14——如果重录即
+    // 重算，"固定下来的判定域"只是上一次录制的快照。`--items=auto` 才按本次测量重算。
+    const decided = resolveItems({ prevItems, nativeMap: n, mode: opt('items') });
+    console.error(decided.note);
     const baseline = {
       schema: 'perf-baseline@1',
       generated: new Date().toISOString(),
@@ -404,13 +475,11 @@ async function main() {
       regression_max_ratio: 1.35,
       noise_compensation_max_ratio: 2.0,
       cross_backend_max_ratio: 5.0,
-      cross_backend_min_native_ms: 0.5,
+      cross_backend_min_native_ms: CROSS_BACKEND_MIN_NATIVE_MS,
       // S93：参与域固化进基线。记录时按"参考耗时 ≥ 门限"定一次清单，之后判定只认
       // 清单。这样"承诺覆盖哪些项"是一次可审计的决定，不是每次测量的副产品。
-      cross_backend_items: [...n.entries()]
-        .filter(([, v]) => v >= 0.5)
-        .map(([k]) => k)
-        .sort(),
+      // S94：清单的增减在 stderr 逐项报告（见上），写入侧不再静默。
+      cross_backend_items: decided.items,
       memory_max_mib: 24,
       scaling: { add: [2.8, 6.5], matmul: [4.0, 12.5], softmax: [3.0, 7.5] },
       noise: {
@@ -579,7 +648,51 @@ scaling softmax, 4x elements: ratio=4.00x
     .replace('exp [256, 1024]: 5.20 ms/iter', 'exp [256, 1024]: 0.10 ms/iter');
   const domainLowRes = evaluate({ wasmText, nativeText: fourFast, memText: mem, baseline });
   const lowResCaught = !domainLowRes.ok;
-  const passAll = pass && domainStable && missingCaught && lowResCaught;
+  // S94 写入侧：判定域被固定进基线后，产生它的那一步仍可静默改写它。重录时贴边项
+  // （native 记录值贴着 0.5 ms）在 +0.05 / −0.05 之间进出，判定域就换了一批项，
+  // 而 stdout 只有一份新基线——没有一行字说"域变了"。同一形状的第二个问题：
+  // 记录用的门限在 `.filter(([, v]) => v >= 0.5)` 与 `cross_backend_min_native_ms: 0.5`
+  // 各写一次，改一处就分裂成两套口径。
+  const prevItems = baseline.cross_backend_items;
+  const plusOne = [...prevItems, 'max_pool2d 8x32x32 k2'].sort();
+  const noteAdded = describeItemsDiff(prevItems, plusOne);
+  const noteSame = describeItemsDiff(prevItems, [...prevItems]);
+  const noteFirst = describeItemsDiff(null, prevItems);
+  const noteRemoved = describeItemsDiff(plusOne, prevItems);
+  const recordNoteReported = noteAdded.includes('+1') && noteAdded.includes('-0')
+    && noteAdded.includes('max_pool2d 8x32x32 k2');
+  const recordNoteQuietWhenSame = noteSame.includes('无变化');
+  const recordNoteFirstTime = noteFirst.includes('首次');
+  const recordNoteRemoval = noteRemoved.includes('-1') && noteRemoved.includes('max_pool2d 8x32x32 k2');
+  const recordItemsThreshold = (() => {
+    const picked = itemsFromNative(new Map([['a', 0.51], ['b', 0.49]]), baseline.cross_backend_min_native_ms ?? 0.5);
+    return picked.length === 1 && picked[0] === 'a';
+  })();
+  // 写入侧的真正修法：重录不重新投票。旧清单 12 项，本次多出一项 0.55 ms——
+  // 默认必须仍是 12 项，只报"1 项不在清单内"；`--items=auto` 才变成 13 项。
+  const nativeMap13 = new Map([
+    ...prevItems.map((n) => [n, 5.0]),
+    ['max_pool2d 8x32x32 k2', 0.55],
+  ]);
+  const carry = resolveItems({ prevItems, nativeMap: nativeMap13 });
+  const carryOverKept = carry.items.length === prevItems.length
+    && carry.note.includes(`沿用 ${prevItems.length} 项`) && carry.note.includes('不在清单内');
+  const autoRecalc = resolveItems({ prevItems, nativeMap: nativeMap13, mode: 'auto' });
+  const autoFlagRecalcs = autoRecalc.items.length === prevItems.length + 1 && autoRecalc.note.includes('+1');
+  // 清单内某项目本次降到门限以下：仍留在域内（判定时记分辨率不足），不许从清单里删掉。
+  const belowMap = new Map(prevItems.map((n) => [n, n === 'exp [256, 1024]' ? 0.2 : 5.0]));
+  const belowKept = resolveItems({ prevItems, nativeMap: belowMap });
+  const belowFloorKept = belowKept.items.includes('exp [256, 1024]')
+    && belowKept.items.length === prevItems.length && belowKept.note.includes('低于门限');
+  // 清单内某项本次根本没测到：仍留在域内，判定时会判红（证据缺口不等于除名）。
+  const gapMap = new Map(prevItems.filter((n) => n !== 'log [256, 1024]').map((n) => [n, 5.0]));
+  const missingKept = resolveItems({ prevItems, nativeMap: gapMap });
+  const missingItemKept = missingKept.items.includes('log [256, 1024]')
+    && missingKept.note.includes('未测到');
+  const passAll = pass && domainStable && missingCaught && lowResCaught
+    && recordNoteReported && recordNoteQuietWhenSame && recordNoteFirstTime
+    && recordNoteRemoval && recordItemsThreshold
+    && carryOverKept && autoFlagRecalcs && belowFloorKept && missingItemKept;
   console.log(JSON.stringify({
     schema: 'perf-commit-selftest@1',
     cleanPass: okRun.ok,
@@ -600,6 +713,15 @@ scaling softmax, 4x elements: ratio=4.00x
     domainStable,
     missingItemCaught: missingCaught,
     lowResCapCaught: lowResCaught,
+    recordNoteReported,
+    recordNoteQuietWhenSame,
+    recordNoteFirstTime,
+    recordNoteRemoval,
+    recordItemsThreshold,
+    carryOverKept,
+    autoFlagRecalcs,
+    belowFloorKept,
+    missingItemKept,
     ok: passAll,
   }, null, 2));
   return passAll;
