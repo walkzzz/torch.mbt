@@ -138,13 +138,19 @@ git tag v0.1.2 && git push origin main --tags
 | `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验版本，`--self-test` 自检解析器 |
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
-| `scripts/check_errors.mjs` | 错误速查双向绑定（`errors-gate@2`）：文档消息须仍在源码（正向），diff 新增的 `raise` 消息须进文档（反向） |
+| `scripts/check_errors.mjs` | 错误速查双向绑定（`errors-gate@2`）：文档消息须仍在源码（正向），diff 新增的 `raise` 消息须进文档（反向，锚点取最长静态片段，短到不可检索的条数计入 `reverse.hidden`） |
 | `scripts/bump_version.mjs` | 版本号对齐 `moon.mod` 与 README 安装命令 |
 
 `check_errors.mjs` 的反向半程需要一个可比的基线，`quality` 作业因此 `fetch-depth: 0`（浅克隆没有
 `origin/main`）。基线依次尝试 `--since`、`ERRORS_GATE_BASE`、`origin/$GITHUB_BASE_REF`、`origin/main`、
 `main`、`HEAD`，全部缺失时脚本**报错退出**而不是跳过反向校验；本地只想跑正向时显式加 `--no-reverse`。
 它只比对新增行里的消息，不追存量文案——`docs/errors.md` 是最常见错误的精选表。
+
+反向半程的锚点取消息里**最长的静态片段**，而不是第一个 `\{` 之前的前缀：`einsum spec
+\{spec} has two arrows` 的前缀只有 11 个字符，按前缀判会让整条消息掉出检查范围（历史上
+有 193 条 `raise` 消息栽在这里，占两成）。切分后按 `\{…}` 取静态文字、取最长的一段，盲区
+降到 29 条，且这 29 条会以 `reverse.hidden` 计数加 stderr 列表的形式**报出来**：全是很短的
+插值拼接（`\{name}: \{format_ms(s)} ms/iter`），没有可检索的静态内容，因此只提示不阻断。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。

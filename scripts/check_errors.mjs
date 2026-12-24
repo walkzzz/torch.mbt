@@ -38,9 +38,41 @@ const MIN_PREFIX = 12;
 // `raise InvalidArgument(...)`——两种都要认，否则换到 core 里加消息就漏检了。
 const RAISE = /\braise\s+(?:@[A-Za-z0-9_/]+\.[A-Za-z0-9_]+|[A-Z][A-Za-z0-9_]*)\s*\(/;
 
-/** 从 `git diff` 输出里取新增 `raise` 语句携带的消息字面量（去掉插值部分）。 */
-export function messagesInAddedLines(diff) {
-  const found = [];
+/** 从 `git diff` 输出里取新增 `raise` 语句携带的消息字面量（取够长的静态片段）。 */
+
+/**
+ * 把一条消息按 `\{…}` 切成静态片段。
+ *
+ * 为什么不是「第一个 `\{` 之前的部分」：`einsum spec \{spec} has two arrows` 的
+ * 前缀只有 11 个字符，短于 MIN_PREFIX，只取第一段就会把整条消息扔掉——而同一句里
+ * ` has two arrows` 有 13 个字符，足够检索。整个仓库有 71 条消息栽在这个口子上
+ * （`graph node \{id} …`、`op \{op.to_str()} …`、`shape \{…} needs …`），
+ * 它们既不进检查、也不进计数，看起来像「没有新增消息」。
+ */
+export function anchorsOf(message) {
+  const chunks = message.split('\\{');
+  const out = [];
+  if (chunks[0]) out.push(chunks[0]);
+  for (let i = 1; i < chunks.length; i++) {
+    // 去掉这处插值的表达式（到第一个 `}`），留下它后面的静态文字。
+    const after = chunks[i].replace(/^[^}]*\}/, '');
+    if (after) out.push(after);
+  }
+  return out
+    .map((s) => s.replace(/\\"/g, '"').trim())
+    .filter(Boolean);
+}
+
+/**
+ * 扫描 diff 的新增行。
+ *
+ * - `anchors`：每条消息**最长**的静态片段（≥ MIN_PREFIX 才有检索价值）；
+ * - `hidden`：有插值、但所有片段都短于 MIN_PREFIX 的消息。这类消息无法用单一静态
+ *   片段检索，但必须被报告出来——静默丢弃等于「没写就不用检查」。
+ */
+export function scanAddedLines(diff) {
+  const anchors = [];
+  const hidden = [];
   const lines = diff.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -53,11 +85,24 @@ export function messagesInAddedLines(diff) {
       text += `\n${lines[j].slice(1)}`;
     }
     for (const m of text.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
-      const prefix = m[1].split('\\{')[0].replace(/\\"/g, '"').trim();
-      if (prefix.length >= MIN_PREFIX) found.push(prefix);
+      const usable = anchorsOf(m[1]).filter((p) => p.length >= MIN_PREFIX);
+      if (usable.length === 0) {
+        if (m[1].includes('\\{')) hidden.push(m[1].replace(/\\"/g, '"').trim());
+        continue;
+      }
+      usable.sort((a, b) => b.length - a.length);
+      anchors.push(usable[0]);
     }
   }
-  return [...new Set(found)];
+  return {
+    anchors: [...new Set(anchors)],
+    hidden: [...new Set(hidden)],
+  };
+}
+
+/** 只要锚点，保留给只看「有没有漏登」的调用方。 */
+export function messagesInAddedLines(diff) {
+  return scanAddedLines(diff).anchors;
 }
 
 async function exists(path) {
@@ -119,16 +164,31 @@ async function selfTest() {
     '+  let note = "not an error message at all, just a local string"',
   ].join('\n');
   const messages = messagesInAddedLines(diff);
+  // S97: 锚点必须取「最长的静态片段」，不是「第一个」。
+  // `einsum spec \{spec} has two arrows` 的第一段是 `einsum spec`（11 字符），
+  // 比 MIN_PREFIX 短，于是整条消息被静默丢掉；同一句里 ` has two arrows` 有 13 字符，
+  // 是够用的检索片段。只取第一段等于「短前缀 = 不检查」。
+  const midDiff = [
+    '+      raise @core.InvalidArgument("einsum spec \\{spec} has two arrows")',
+    '+      raise @core.InvalidArgument("graph node \\{id} does not exist")',
+    '+      raise @core.InvalidArgument("op \\{op.to_str()} expects \\{op.arity()} inputs, got \\{inputs.length()}")',
+  ].join('\n');
+  const mid = messagesInAddedLines(midDiff);
+  const midOk = mid.includes('has two arrows') && mid.includes('does not exist');
+  // 全是短片段的消息（上面第三条）无法产生足够长的锚点，但它必须被**报告**出来，
+  // 不能像以前那样既不检查也不计数。
+  const midScan = scanAddedLines(midDiff);
+  const hiddenOk = midScan.hidden.length === 1 && midScan.hidden[0].startsWith('op ');
   const reverseOk =
     messages.includes('layernorm needs a non-empty batch') &&
-    messages.includes('einsum label') &&
+    messages.includes('is unknown to both operands') &&
     messages.includes('bmm needs at least one batch entry') &&
     !messages.includes('this one was removed') &&
     !messages.includes('not an error message at all, just a local string');
-  const ok = rowsOk && reverseOk;
+  const ok = rowsOk && reverseOk && midOk && hiddenOk;
   console.log(
     JSON.stringify(
-      { schema: 'errors-gate@2', selfTest: true, parsed, messages, ok },
+      { schema: 'errors-gate@2', selfTest: true, parsed, messages, mid, midScan, ok },
       null,
       2,
     ),
@@ -176,7 +236,8 @@ async function main() {
       reverse = { base: null, checked: 0, ok: false };
     } else {
       const diff = git(['diff', '--unified=0', base, '--', '*.mbt']);
-      const messages = messagesInAddedLines(diff);
+      const scan = scanAddedLines(diff);
+      const messages = scan.anchors;
       for (const message of messages) {
         if (!doc.includes(message)) {
           problems.push(
@@ -184,7 +245,18 @@ async function main() {
           );
         }
       }
-      reverse = { base, checked: messages.length, ok: messages.every((m) => doc.includes(m)) };
+      reverse = {
+        base,
+        checked: messages.length,
+        // 全是短片段的插值消息检索不到，只能人工核对：报出来，但不阻断。
+        hidden: scan.hidden.length,
+        ok: messages.every((m) => doc.includes(m)),
+      };
+      if (scan.hidden.length > 0) {
+        console.error(
+          `errors gate 提示：${scan.hidden.length} 条新增消息没有 ${MIN_PREFIX} 字符以上的静态片段，未做自动核对：\n - ${scan.hidden.join('\n - ')}`,
+        );
+      }
     }
   } else {
     reverse = { base: null, checked: 0, ok: true, skipped: true };

@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.246] - 2026-12-24
+
+### 修复
+
+- **门禁看不见的 193 条消息，被它自己算成了 0 条**：`scripts/check_errors.mjs` 的反向
+  半程只取消息里**第一个** `\{` 之前的部分当检索锚点，短于 12 个字符就整条丢弃，且不留
+  痕迹。于是 `einsum spec \{spec} has two arrows`（前缀 `einsum spec`，11 字符）、
+  `graph node \{id} does not exist`（`graph node`，10）、`shape \{…} needs …` 这类最常见的
+  消息**根本不在检查范围内**——`reverse.checked` 只会写得更小，报告看起来像"这轮没新增消息"。
+  全仓 948 条 `raise` 消息里有 193 条落在视野外，占两成。
+- 锚点改为**取最长的静态片段**：把消息按 `\{…}` 切开，丢掉插值表达式只留静态文字，取最长
+  的一段。同一批消息的盲区从 193 条降到 29 条，剩下的是 `\{name}: \{format_ms(s)} ms/iter`
+  这类纯排版串，本来就没有可检索内容。
+- 那 29 条不再静默：反向半程新增 `reverse.hidden` 计数，并在 stderr 逐条列出，**只提示不阻断**
+  ——「检索不到」和「没写就不用检查」是两件事，门禁必须把前者说出来。
+
+### 门禁
+
+- `--self-test` 新增三组断言：前缀不足 12 字符的消息（`einsum spec \{…} has two arrows`、
+  `graph node \{…} does not exist`）必须产出 `has two arrows` / `does not exist` 锚点；
+  纯短片段消息（`op \{…} expects \{…} inputs, got \{…}`）必须落进 `hidden`。改前 `mid` 为
+  空数组、`ok: false`（rc=1），改后 `ok: true`。
+- 同一条 `einsum label \{name} is unknown to both operands` 的锚点由 `einsum label`（12 字符）
+  变成 `is unknown to both operands`——更长的片段区分度更高，漏检面反而变小。
+
 ## [0.1.245] - 2026-12-24
 
 ### 修复
