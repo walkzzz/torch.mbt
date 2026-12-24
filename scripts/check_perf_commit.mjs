@@ -167,24 +167,69 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     }
   }
 
-  // PC-2 跨后端比率。只对 native ≥ minNativeMs 的稳定项生效：图编译这类
-  // 0.00x ms 量级的数值，两边都接近计时器分辨率，比值本身就是噪声。
+  // PC-2 跨后端比率。判定域由 `baseline.cross_backend_items` 固定：清单内的项永远
+  // 参与，清单外的项永远不参与。
+  //
+  // 改之前用的是"本次 native 中位数 ≥ minNativeMs"，等于让被测的量决定测什么：
+  // 同机复跑，某项从 0.49 ms 抖到 0.51 ms，参与项数就从 14 变 15，承诺表里写死的
+  // 项数与实测必然对不上——评审复跑一次就能看到两个数（S93）。
+  // 老基线没有清单时，退回按**基线参考值**判定（不是按本次测量值），并提示重录。
+  //
   // 两侧都取中位数（比值不该带 min 那样的下偏），且都用"这台机器此刻的典型值"。
   const cap = baseline.cross_backend_max_ratio ?? 5.0;
   const minNativeMs = baseline.cross_backend_min_native_ms ?? 0.5;
   const wasmMed = medianOf(wasmRuns.map((r) => r.metrics));
   const nativeMed = medianOf(nativeRuns.map((r) => r.metrics));
+  const listed = Array.isArray(baseline.cross_backend_items) && baseline.cross_backend_items.length > 0
+    ? baseline.cross_backend_items
+    : null;
   const worst = [];
-  for (const [name, w] of wasmMed) {
-    const n = nativeMed.get(name);
-    if (n === undefined || n < minNativeMs) continue;
-    worst.push({ name, ratio: w / n });
+  const missing = [];
+  const lowRes = [];
+  let unlisted = 0;
+  if (listed) {
+    for (const name of listed) {
+      const w = wasmMed.get(name);
+      const n = nativeMed.get(name);
+      // 清单内的项本轮没测到，是证据缺口，不是"不在域内"。
+      if (w === undefined || n === undefined) { missing.push(name); continue; }
+      // 域固定，判定可变：这一项本轮快到接近计时器分辨率时，比值本身是噪声，
+      // 记为"分辨率不足"不判违约，但逐项列出——不进判定域和退出判定是两件事。
+      if (n < minNativeMs) { lowRes.push(name); continue; }
+      worst.push({ name, ratio: w / n });
+    }
+    for (const name of wasmMed.keys()) {
+      if (!listed.includes(name) && nativeMed.has(name)) unlisted += 1;
+    }
+  } else {
+    const refNative = baseline.reference?.native ?? {};
+    for (const [name, w] of wasmMed) {
+      const n = nativeMed.get(name);
+      if (n === undefined) continue;
+      const ref = refNative[name];
+      if (ref !== undefined && ref < minNativeMs) continue;
+      worst.push({ name, ratio: w / n });
+    }
   }
-  const over = worst.filter((x) => x.ratio > cap).sort((a, b) => b.ratio - a.ratio);
-  add('PC-2', `跨后端 wasm/native ≤ ${cap}x（native ≥ ${minNativeMs} ms 的项）`, over.length === 0,
-    over.length === 0
-      ? `${worst.length} 项参与，最差 ${worst.sort((a, b) => b.ratio - a.ratio)[0]?.name ?? '-'} ${worst[0]?.ratio.toFixed(2) ?? '-'}x`
-      : over.map((x) => `${x.name} ${x.ratio.toFixed(2)}x`).join('; '));
+  const worstSorted = worst.slice().sort((a, b) => b.ratio - a.ratio);
+  const over = worstSorted.filter((x) => x.ratio > cap);
+  const domainNote = listed
+    ? `清单固定 ${listed.length} 项`
+    : `清单未固化，按基线参考值判定，请 --record 重建`;
+  const unlistedNote = unlisted > 0 ? `；${unlisted} 项未入清单，不参与` : '';
+  // 域内多数项都快到测不准，说明这份基线已不适用于这台机器：不允许靠"分辨率
+  // 不足"把判定面积悄悄缩掉。
+  const lowResCap = 3;
+  const tooManyLowRes = lowRes.length > lowResCap;
+  add('PC-2', `跨后端 wasm/native ≤ ${cap}x（${domainNote}）`,
+    over.length === 0 && missing.length === 0 && !tooManyLowRes,
+    missing.length > 0
+      ? `清单内 ${missing.length} 项本轮没测到：${missing.slice(0, 3).join('; ')}${missing.length > 3 ? ' 等' : ''}`
+      : tooManyLowRes
+        ? `清单 ${listed.length} 项里 ${lowRes.length} 项分辨率不足（上限 ${lowResCap}），这份基线不适用本机，请 --record 重建`
+        : over.length === 0
+          ? `清单 ${listed ? listed.length : worst.length} 项，判定 ${worst.length} 项${lowRes.length > 0 ? `，${lowRes.length} 项分辨率不足` : ''}；最差 ${worstSorted[0]?.name ?? '-'} ${worstSorted[0]?.ratio.toFixed(2) ?? '-'}x${unlistedNote}`
+          : over.map((x) => `${x.name} ${x.ratio.toFixed(2)}x`).join('; '));
 
   // PC-3 回归预算。只在 reference 档生效：CI 跑在公共 runner 上，换机后
   // 绝对值与参考机基线不可比，硬比会把环境差异误判成代码回归。
@@ -360,6 +405,12 @@ async function main() {
       noise_compensation_max_ratio: 2.0,
       cross_backend_max_ratio: 5.0,
       cross_backend_min_native_ms: 0.5,
+      // S93：参与域固化进基线。记录时按"参考耗时 ≥ 门限"定一次清单，之后判定只认
+      // 清单。这样"承诺覆盖哪些项"是一次可审计的决定，不是每次测量的副产品。
+      cross_backend_items: [...n.entries()]
+        .filter(([, v]) => v >= 0.5)
+        .map(([k]) => k)
+        .sort(),
       memory_max_mib: 24,
       scaling: { add: [2.8, 6.5], matmul: [4.0, 12.5], softmax: [3.0, 7.5] },
       noise: {
@@ -403,11 +454,28 @@ async function main() {
 }
 
 const SELF_TEST = () => {
+  // S93：跨后端的判定域由基线固定，不由本次测量决定。清单里的项永远参与，
+  // 即使这一轮它快到接近计时器分辨率；不在清单里的项永远不参与，即使这一轮
+  // 它慢到 0.55 ms。见下方 `domainStable`。
   const baseline = {
     scaling: { add: [2.5, 6.5], matmul: [4.0, 12.5], softmax: [2.5, 6.5] },
     cross_backend_max_ratio: 5.0,
     regression_max_ratio: 1.35,
     memory_max_mib: 24,
+    cross_backend_items: [
+      'elementwise add [256, 1024]',
+      'matmul 128x784 @ 784x128',
+      'Linear 32x784 -> 128 (fwd)',
+      'MLP 784-128-10 train step (bs=32)',
+      'MLP 784-128-10 epoch, batch 64',
+      'MLP 784-128-10 epoch, batch 64 in 4 slices',
+      'conv2d 3x32x32 -> 8x32x32 k3',
+      'softmax [256, 1024] dim=1',
+      'log_softmax [256, 1024] dim=1',
+      'exp [256, 1024]',
+      'log [256, 1024]',
+      'randn [256, 1024] (setup cost)',
+    ],
     reference: { wasm: { 'matmul 128x784 @ 784x128': 8.0 }, native: { 'matmul 128x784 @ 784x128': 6.0 } },
   };
   const wasmText = `
@@ -484,6 +552,34 @@ scaling softmax, 4x elements: ratio=4.00x
     && noiseWidened.ok && !noiseStillCaught.ok && !noiseCapHit.ok && recordedRespected.ok
     && ratioMedian.ok && !ratioMedianCaught.ok && !sampleMismatch.ok
     && systemicNote.includes('整机降速疑似');
+
+  // S93 判定域：同一份基线、同一份 wasm，只把 native 的 max_pool2d 从 0.10 ms
+  // （低于 0.5 ms 分辨率）抬到 0.55 ms，参与项数就从 12 变 13 —— "承诺覆盖哪些项"
+  // 随一次抖动而变，评审复跑看到的项数必然和文档写的不同。判定域必须由基线说明，
+  // 不能由本次测量反向定义。
+  const countOf = (run) => Number((run.checks.find((c) => c.id === 'PC-2')?.detail ?? '').match(/清单 (\d+) 项/)?.[1] ?? -1);
+  const domainLow = evaluate({ wasmText, nativeText, memText: mem, baseline });
+  const domainHigh = evaluate({
+    wasmText,
+    nativeText: nativeText.replace('max_pool2d 8x32x32 k2: 0.10 ms/iter', 'max_pool2d 8x32x32 k2: 0.55 ms/iter'),
+    memText: mem,
+    baseline,
+  });
+  const domainStable = countOf(domainLow) > 0 && countOf(domainLow) === countOf(domainHigh);
+  // 清单内侧缺数据：这一项本轮没测到，不能当成"不在域内"悄悄放行。
+  const missingText = wasmText.replace('exp [256, 1024]: 5.20 ms/iter\n', '')
+    .replace('exp [256, 1024]: 5.20 ms/iter', '');
+  const domainMissing = evaluate({ wasmText: missingText, nativeText, memText: mem, baseline });
+  const missingCaught = !domainMissing.ok;
+  // 域内多数项都掉到分辨率以下：不许靠"分辨率不足"把判定面积悄悄缩掉。
+  const fourFast = nativeText
+    .replace('elementwise add [256, 1024]: 2.00 ms/iter', 'elementwise add [256, 1024]: 0.10 ms/iter')
+    .replace('Linear 32x784 -> 128 (fwd): 3.80 ms/iter', 'Linear 32x784 -> 128 (fwd): 0.10 ms/iter')
+    .replace('matmul 128x784 @ 784x128: 6.00 ms/iter', 'matmul 128x784 @ 784x128: 0.10 ms/iter')
+    .replace('exp [256, 1024]: 5.20 ms/iter', 'exp [256, 1024]: 0.10 ms/iter');
+  const domainLowRes = evaluate({ wasmText, nativeText: fourFast, memText: mem, baseline });
+  const lowResCaught = !domainLowRes.ok;
+  const passAll = pass && domainStable && missingCaught && lowResCaught;
   console.log(JSON.stringify({
     schema: 'perf-commit-selftest@1',
     cleanPass: okRun.ok,
@@ -500,9 +596,13 @@ scaling softmax, 4x elements: ratio=4.00x
     ratioMedianStillCaught: !ratioMedianCaught.ok,
     sampleMismatchCaught: !sampleMismatch.ok,
     systemicReported: systemicNote.includes('整机降速疑似'),
-    ok: pass,
+    domainItems: countOf(domainLow),
+    domainStable,
+    missingItemCaught: missingCaught,
+    lowResCapCaught: lowResCaught,
+    ok: passAll,
   }, null, 2));
-  return pass;
+  return passAll;
 };
 
 if (process.argv.includes('--self-test')) {

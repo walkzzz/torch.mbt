@@ -31,7 +31,7 @@
 | 编号 | 承诺 | 门槛（判定条件） | 最近一次采集<br>（0.1.241，N=5） | 与机器无关 | 门禁入口 |
 | --- | --- | --- | --- | --- | --- |
 | **PC-1** | 逐元素、矩阵乘、softmax 的耗时不随规模超线性增长 | `add` 4× 元素：2.8× ≤ 比值 ≤ 6.5×；`matmul` 8× FLOPs：4× ≤ 比值 ≤ 12.5×；`softmax` 4× 元素：3× ≤ 比值 ≤ 7.5×（设下界，防止把没测到的工作算成加速） | add 4.17×/3.99×、matmul 7.26×/7.96×、softmax 5.55×/4.24×（wasm/native） | 是 | `check_perf_commit.mjs` |
-| **PC-2** | 默认目标（wasm）相对 native 的劣化有上界 | native ≥ 0.5 ms 的每一项，wasm/native ≤ 5.0× | 14 项参与，最差 `randn [256,1024] (setup cost)` 1.89× | 是 | 同上 |
+| **PC-2** | 默认目标（wasm）相对 native 的劣化有上界 | 判定域由基线清单固定（`cross_backend_items`，15 项），每项 wasm/native ≤ 5.0×；清单内某项本轮 native < 0.5 ms 记为「分辨率不足」，不判违约但逐项列出，一轮超过 3 项即判红 | 清单 15 项、判定 14 项（`conv2d` 分辨率不足），最差 `randn [256,1024] (setup cost)` 1.89× | 是 | 同上 |
 | **PC-3** | 同机同目标不出现性能回归 | 每项 ≤ 基线 × max(1.35, 该项实测重复性)，重复性补偿封顶 2.0×；两侧同为最小-of-N 且 N 必须相同 | 62 项全部在预算内（0 项需放宽） | 否，限参考机档（见第 3 节） | 同上（`reference` 档） |
 | **PC-4** | MLP 训练与图构建的内存峰值有上界 | `cmd/memcheck` 的 OS peak working set ≤ 24 MiB | 13.39 MiB（图构建 phase 8.25 MiB） | 是 | 同上 |
 | **PC-5** | 基准必须跑全 | 关键项（matmul / 训练步 / conv2d / softmax / IR execute）齐全、无 `failed` 行、每目标 ≥ 12 条度量 | 31 wasm + 31 native 条 | 是 | 同上 |

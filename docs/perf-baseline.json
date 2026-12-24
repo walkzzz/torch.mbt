@@ -15,6 +15,23 @@
   "noise_compensation_max_ratio": 2,
   "cross_backend_max_ratio": 5,
   "cross_backend_min_native_ms": 0.5,
+  "cross_backend_items": [
+    "Linear 32x784 -> 128 (fwd)",
+    "MLP 784-128-10 epoch, batch 64",
+    "MLP 784-128-10 epoch, batch 64 in 4 slices",
+    "MLP 784-128-10 train step (bs=32)",
+    "conv2d 3x32x32 -> 8x32x32 k3",
+    "elementwise add [256, 1024]",
+    "exp [256, 1024]",
+    "log [256, 1024]",
+    "log_softmax [256, 1024] dim=1",
+    "matmul 128x784 @ 784x128",
+    "pow^1.5 [256, 1024]",
+    "pow^2 [256, 1024]",
+    "randn [256, 1024] (setup cost)",
+    "softmax [256, 1024] dim=1",
+    "tanh [256, 1024]"
+  ],
   "memory_max_mib": 24,
   "scaling": {
     "add": [
