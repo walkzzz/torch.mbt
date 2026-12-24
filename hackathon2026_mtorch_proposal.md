@@ -46,38 +46,43 @@ v0.1.2）打通的昇腾路径。与 tonyfettes/torch 模块命名空间不同�
 - CPU 与 WASM 跨后端一致性测试；三 OS CI（已有 workflow）；README 与使用文档；
   验收前发布 mooncakes.io
 
-**性能承诺**（本轮按初审意见补充，全文见仓库 `docs/perf-commitment.md`）
+**性能承诺**（按初审意见补充；一页纸承诺书 [`docs/perf-commitment-letter.md`](docs/perf-commitment-letter.md)，
+全文与逐轮观测 [`docs/perf-commitment.md`](docs/perf-commitment.md)，机器可读基线 `docs/perf-baseline.json`）
 
 不承诺跨机器的绝对毫秒（同一构建两次运行可差 1.5×，wasm 与 native 差 1.2–3.4×），而承诺
 **与机器无关、任何评审机都能复现的比值**，外加一条参考机口径的回归预算。每条承诺都绑定
 一条命令和一道会失败的 CI 门禁（`scripts/check_perf_commit.mjs`，`perf-commit@1`）；
-所有数值取 N=3 次运行的最小值（单次快照的抖动可达 1.5×，亚毫秒项 2×以上）。
+绝对值取 **N=5** 次独立运行的最小值（单次快照的抖动可达 1.5×，亚毫秒项 2×以上），
+比值取中位数。**下表「最近一次采集」仅供核对量级，判定一律以门槛为准**——数值随机器与
+轮次变化，逐轮观测记在 `docs/perf-commitment.md` §2。
 
-| 编号 | 承诺 | 门槛 | 参考机实测（2026-12-23，最小-of-3） | 是否与机器无关 |
+| 编号 | 承诺 | 门槛（判定条件） | 最近一次采集（0.1.241，最小-of-5） | 是否与机器无关 |
 | --- | --- | --- | --- | --- |
-| PC-1 | 复杂度不超线性增长 | add 4× 元素 ≤ 6.5×；matmul 8× FLOPs ≤ 12.5×；softmax 4× 元素 ≤ 7.5× | add 4.27×/3.67×、matmul 5.78×/7.53×、softmax 3.87×/3.92×（wasm/native） | 是 |
-| PC-2 | 默认目标劣化有上界 | native ≥ 0.5 ms 的项，wasm/native ≤ 5.0× | 15 项参与，最差 `randn` 2.62×（计算类 ≤ 2.2×） | 是 |
-| PC-3 | 同机同目标不回归 | 每项 ≤ 基线 × 1.35 | 31 + 31 项全部在预算内 | 否（限参考机档） |
-| PC-4 | 训练与图构建内存有上界 | OS 峰值工作集 ≤ 24 MiB | 13.18 MiB | 是 |
+| PC-1 | 复杂度不超线性增长 | add 4× 元素：2.8×–6.5×；matmul 8× FLOPs：4×–12.5×；softmax 4× 元素：3×–7.5×（含下界，防止把没测到的工作算成加速） | add 4.17×/3.99×、matmul 7.26×/7.96×、softmax 5.55×/4.24×（wasm/native） | 是 |
+| PC-2 | 默认目标劣化有上界 | native ≥ 0.5 ms 的每一项，wasm/native ≤ 5.0× | 14 项参与，最差 `randn` 1.89× | 是 |
+| PC-3 | 同机同目标不回归 | 每项 ≤ 基线 × max(1.35, 该项实测重复性)，重复性补偿封顶 2.0×；两侧 N 必须相同 | 62 项全部在预算内（0 项需放宽） | 否（限参考机档） |
+| PC-4 | 训练与图构建内存有上界 | OS 峰值工作集 ≤ 24 MiB | 13.39 MiB（图构建 phase 8.25 MiB） | 是 |
 | PC-5 | 基准必须跑全 | 关键项齐全、无 `failed`、每目标 ≥ 12 条度量 | 31 + 31 条 | 是 |
 
-参考机：Windows 11 x86_64 / i5-12600KF / 16 逻辑核 / 32 GB，moon 0.1.20261126，单线程。
-派生吞吐（native）：`matmul ≈ 6.4 GFLOP/s`、`Linear ≈ 2.9 GFLOP/s`、`conv2d ≈ 0.85 GFLOP/s`、
-`add ≈ 257 Melem/s`、`softmax ≈ 98 Melem/s`、`MLP 784-128-10 训练步 ≈ 125 步/秒（bs=32）`。
+参考机指纹（`docs/perf-baseline.json` 的 `env` 段）：Windows 11 x86_64 / 12th Gen Intel Core
+i5-12600KF / 16 逻辑核 / moon 0.1.20261126 / node v22.23.2，单线程。
 
-复现（任何机器，PC-1/2/4/5）：
+复现（任何评审机，PC-1/2/4/5）：
 
 ```bash
-for i in 1 2 3; do
+for i in 1 2 3 4 5; do
   moon run --release cmd/bench                 > bench-wasm-$i.txt 2>&1
   moon run --target native --release cmd/bench > bench-native-$i.txt 2>&1
 done
 moon run --target native cmd/memcheck > memcheck.txt 2>&1
 node scripts/check_perf_commit.mjs --profile=ci \
-  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt \
-  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt \
+  --wasm=bench-wasm-1.txt,bench-wasm-2.txt,bench-wasm-3.txt,bench-wasm-4.txt,bench-wasm-5.txt \
+  --native=bench-native-1.txt,bench-native-2.txt,bench-native-3.txt,bench-native-4.txt,bench-native-5.txt \
   --mem=memcheck.txt
 ```
+
+PC-3 需在与参考机同档的机器上跑（去掉 `--profile=ci`）。退出码 `0` 即全部承诺成立，`1` 会逐条
+打印哪一项、多少、门槛多少。
 
 **明确不承诺**：跨机绝对毫秒、GPU / 昇腾 CANN / ONNX 后端性能（尚未落地，没有可测对象
 就不给数字）、多线程加速、并发吞吐与长时间稳定性。违约处置固定为「先定位内核、再改实现、

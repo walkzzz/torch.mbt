@@ -9,7 +9,7 @@
 
 - 版本：`0.1.241`；首选目标：`wasm`
 - 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1188/1188 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
-- 性能承诺：复杂度增长比、跨后端比、内存上限三条与机器无关的硬承诺 + 参考机口径的回归预算，逐条绑定可跑命令与 CI 门禁（见 [docs/perf-commitment.md](docs/perf-commitment.md)，门禁 `node scripts/check_perf_commit.mjs`）
+- 性能承诺：复杂度增长比、跨后端比、内存上限三条与机器无关的硬承诺 + 参考机口径的回归预算，逐条绑定可跑命令与 CI 门禁；一页纸承诺书见 [docs/perf-commitment-letter.md](docs/perf-commitment-letter.md)，全文与逐轮观测见 [docs/perf-commitment.md](docs/perf-commitment.md)，门禁 `node scripts/check_perf_commit.mjs`
 - 许可证：Apache-2.0
 
 ## 架构分层

@@ -7,6 +7,7 @@
 - 基线数据：`docs/perf-baseline.json`（`perf-baseline@1`，`sampling: min-of-5`，含每项实测重复性 `noise`）
 - 原始量级参考：`docs/benchmarks.md`
 - 测量程序：`cmd/bench`（`cmd/bench/metrics.mbt::plan_iterations` 决定每轮迭代数）
+- 一页纸承诺书（可单独提交给评审）：[`docs/perf-commitment-letter.md`](perf-commitment-letter.md)
 
 ## 0. 承诺的是比值，不是毫秒
 
