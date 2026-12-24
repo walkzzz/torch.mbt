@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1145/1145 × native / wasm / wasm-gc / js
+moon test --target all            # 1152/1152 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1145/1145 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1152/1152 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1947,7 +1947,42 @@ RED 记录：4 条先写、先在 0.1.229 上跑 → `Total tests: 146, passed: 
 **边界**：`update_running` 是 `pub`，单独调用时传 rank < 4 的张量仍会越界读取 `shape[3]`（既有行为，
 本轮未改，属调用方契约）。已经被污染过的 `running_mean` 无法自愈——本轮保证的是不再产生新的污染。
 
-## 83. 本期明确不做（不属本切片）
+## 83. 两个超参没有值域（0.1.231）
+
+上一轮挡住的是从**数据**进来的 `NaN`：空批的 `0.0 / 0.0`。同一个数还能从**参数**进来，而且更早一步——
+`BatchNorm2d::new(num_features, eps, momentum)` 两个超参一个都没查值域，于是每一批都按一个不成立的系数
+折统计。
+
+`momentum` 是 `(1 - m) * old + m * new` 的系数，所以 `m` 出了 `[0, 1]` 就从"滑动平均"变成"滑动外推"。
+在 0.1.230 上实测（`[1,3]` 折一次、`[5,5]` 再折一次、`[1,1]` 第三次）：
+
+| `momentum` | 三次折入后的 `running_mean` | 说明 |
+|---|---|---|
+| `2.0` | `4.0` → `6.0` → `-4.0` | `-old + 2 * new`：超调、变号、持续发散 |
+| `-0.5` | `-1.0` | 指向数据的反方向，一个批次里从未出现过的均值 |
+| `NaN` | `NaN` | 一步注入，正是上一轮在数据侧关掉的那条单向污染 |
+
+`eps` 是根号下的加数（`sqrt(running_var + eps)`）。`eps = -1.0` 时 `running_var = 1` 让根号变成虚数，
+`ops.sqrt` 如实报 `NaN`（它把 `x < 0` 判为域错误，而不是回到 `0`），`eval` 于是零除零、整层输出 `NaN`；
+`eps = NaN` 通过分母直接做到同一件事。
+
+两者的共同点是：**问题不在某一批数据，而在层的整个生命周期**。每一批都读这个数，所以"等第一批出错再说"
+等于让每一批都出错一次。
+
+| 用例 | 断言 |
+|---|---|
+| `momentum = 1.5` / `-0.1` / `NaN` | `InvalidArgument: BatchNorm2d momentum must be in [0, 1], got <值>` |
+| `eps = -1` / `NaN` | `InvalidArgument: BatchNorm2d eps must be non-negative, got <值>` |
+| `BatchNorm1d` 的两个入口 | 同一句（它委托给 `BatchNorm2d::new`，错误前缀是内层的名字） |
+| 闭区间仍可用 | `momentum = 0` 冻结（`running_mean` 仍 0.0）、`momentum = 1` 直接替换（2.0 / 2.0）、`eps = 0.0` 照旧（三轮测试靠它钉精确算术）、默认值 `1e-5` / `0.1` |
+
+RED 记录：6 条先写、先在 0.1.230 上跑 → `Total tests: 153, passed: 147, failed: 6`，六条全是"没报错"（返回 `""`）。
+
+**边界**：`eps = 0.0` 是有意保留的合法值（它是下溢护栏，不是必需项，参考实现也接受）。`LayerNorm::new`
+与 `GroupNorm::new` 的 `eps` 仍是同一件事的未修处（半径要各自补一条用例），已记台账。`num_features = 0`
+不受影响：空通道是既有的合法形状（`zeros([0])` 照旧允许）。
+
+## 84. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

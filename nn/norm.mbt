@@ -11,11 +11,45 @@ pub struct BatchNorm2d {
 }
 
 ///|
+/// Builds a 2-D batch-norm layer.
+///
+/// Both hyperparameters have a range, and it is checked here rather than at the
+/// first `apply`: a bad one is not a per-batch problem, it is wrong for the
+/// whole life of the layer, and every fold after it reads the bad value.
+///
+/// `momentum` is the coefficient of `(1 - m) * old + m * new`, so `m` outside
+/// `[0, 1]` turns a running average into a running extrapolation:
+/// `m = 2.0` is `-old + 2 * new` and alternates sign while it grows (`[1, 3]`
+/// folds to 4.0, then `[5, 5]` to 6.0, then `[1, 1]` to -4.0), `m = -0.5` points
+/// the estimate away from the data (`[1, 3]` folds to -1.0), and `m = NaN`
+/// writes `NaN` in a single step -- the same one-way pollution S81 closed on the
+/// data side, arriving one argument earlier.
+///
+/// `eps` is added to the variance under a square root. A negative `eps` makes
+/// that root imaginary; `ops.sqrt` reports that honestly as `NaN`, so `eval`
+/// would divide zero by zero and the layer would come out `NaN` everywhere.
+/// `eps = 0.0` stays legal -- it is an underflow guard, not a requirement, three
+/// earlier rounds pin exact arithmetic with it, and the reference implementation
+/// accepts it too.
+///
+/// `!(x >= lo)` is used rather than `x < lo` so that `NaN` is refused without a
+/// separate branch: every comparison against `NaN` is false, so the negation is
+/// true for it.
 pub fn BatchNorm2d::new(
   num_features : Int32,
   eps~ : Double = 1.0e-5,
   momentum~ : Double = 0.1,
 ) -> BatchNorm2d raise @core.TorchError {
+  if !(momentum >= 0.0 && momentum <= 1.0) {
+    raise @core.InvalidArgument(
+      "BatchNorm2d momentum must be in [0, 1], got \{momentum}",
+    )
+  }
+  if !(eps >= 0.0) {
+    raise @core.InvalidArgument(
+      "BatchNorm2d eps must be non-negative, got \{eps}",
+    )
+  }
   {
     gamma: @tensor.ones([num_features], requires_grad=true),
     beta: @tensor.zeros([num_features], requires_grad=true),
