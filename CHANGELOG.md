@@ -14,6 +14,24 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.239] - 2026-12-24
+
+### 修复
+
+- **`train.save` 能写出自己读不回来的检查点**：`lr` 以 JSON 数字落盘，而 `NaN` / `+inf` 只能写成
+  字符串哨兵 `"NaN"` / `"Infinity"`，读回用的 `document_number` 只收 `Json::Number`。原判据
+  `lr <= 0.0` 对这两个值都为假（与 `NaN` 的比较恒假，`+inf` 也不小于 0），于是第 1000 步存下的
+  文档在恢复时报 `IoError: training state has no numeric field lr`。
+- 改成正向且带上界的判据 `!(lr > 0.0 && lr < 1.0 / 0.0)`，消息
+  `training learning rate must be finite and positive`；`peek` 的同一个判据一并改成正向写法
+  （消息不变，仍是 `training state records lr=…`）。
+
+### 测试
+
+- 新增 `train/checkpoint_lr_sprint90_wbtest.mbt`：2 项（`NaN` / `+inf` / `-inf` / `0.0` / `-1.0`
+  五条收集式、三个有限值的往返与旧哨兵文档的 `IoError` 对照）。改前 1 红（`["no error", "no error",
+  "…must be positive" ×3]`），改后全量 1184/1184。
+
 ## [0.1.238] - 2026-12-24
 
 ### 修复

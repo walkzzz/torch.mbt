@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1182/1182 × native / wasm / wasm-gc / js
+moon test --target all            # 1184/1184 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1182/1182 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1184/1184 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -2236,7 +2236,32 @@ GREEN 后 `nn` 包 `166/166`、全量 `1182/1182`。
 **边界**：`BatchNorm1d` 委托 `BatchNorm2d`，因此继承这两句。`ops.batch_norm` 对 `N = 0` 仍会算出 `NaN`
 （落在空输出里），这条 open 本轮不动。
 
-## 91. 本期明确不做（不属本切片）
+## 91. 检查点里的 lr 必须是自己能读回来的数（0.1.239）
+
+`train.save` 把学习率写成 JSON 数字，而 JSON 数字带不了 `NaN` 与 `±inf`——它们被写成字符串
+哨兵 `"NaN"` / `"Infinity"`。读回来的 `document_number` 只收 `Json::Number`，于是：
+
+| 写入的 `lr` | 文档里的样子 | `peek` 的反应 |
+|---|---|---|
+| `0.1` | `"lr":0.1` | 正常，`lr = 0.1` |
+| `NaN` | `"lr":"NaN"` | `IoError: training state has no numeric field lr` |
+| `+inf` | `"lr":"Infinity"` | 同一条 `IoError` |
+
+也就是说 `save` 能写出**同版本自己读不回来**的检查点。原判据是 `lr <= 0.0`，它对 `NaN` 与
+`+inf` 都为假（任何与 `NaN` 的比较都是假，而 `+inf` 本来就不小于 0），所以两条都放行。
+
+改成正向且带上界：`if !(lr > 0.0 && lr < 1.0 / 0.0)`，消息
+`InvalidArgument: training learning rate must be finite and positive`。`peek` 的同一个判据
+（`lr <= 0.0` → 正向写法）一并改，避免读侧留着同形态的洞；消息保持
+`training state records lr=…`，手改文件的人能立刻看出是哪个数不对。
+
+RED：`train/checkpoint_lr_sprint90_wbtest.mbt` 2 项——`NaN` 与 `+inf` 回 `no error`，`0.0` /
+`-1.0` / `-inf` 回旧文案，五条与期望全部不同；GREEN 后 `train` 包 `223/223`、全量 `1184/1184`。
+
+**边界**：`step` 与 `epoch` 没有跟着改。它们从文档里以 `Double` 读出、再用 `to_int()` 落成
+`Int32`，`"step":"NaN"` 一样过不了 `document_number`，所以非有限值到不了那两个比较。
+
+## 92. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

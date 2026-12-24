@@ -128,8 +128,15 @@ pub fn save(
   if epoch < 0 {
     raise @core.InvalidArgument("training epoch must not be negative")
   }
-  if lr <= 0.0 {
-    raise @core.InvalidArgument("training learning rate must be positive")
+  // Written positively and bounded above: `lr <= 0.0` lets `NaN` through (every
+  // comparison against it is false) and lets `+inf` through as well, and either
+  // one lands in the document as the string sentinel `"NaN"` / `"Infinity"`,
+  // which `document_number` refuses to read back -- a checkpoint that the same
+  // library cannot open.
+  if !(lr > 0.0 && lr < 1.0 / 0.0) {
+    raise @core.InvalidArgument(
+      "training learning rate must be finite and positive",
+    )
   }
   let params = model.parameters()
   let tensors : Array[@json.Json] = []
@@ -224,7 +231,10 @@ pub fn peek(payload : String) -> TrainingState raise @core.TorchError {
   if epoch < 0.0 {
     raise @core.InvalidArgument("training state records \{epoch} epochs")
   }
-  if lr <= 0.0 {
+  // The reader's half of the same bound: a document written by a hand-edited
+  // file (or by an older writer) can carry a rate that is not usable, and the
+  // loop starts from it. `NaN` and `+inf` would pass `lr <= 0.0`.
+  if !(lr > 0.0 && lr < 1.0 / 0.0) {
     raise @core.InvalidArgument("training state records lr=\{lr}")
   }
   {
