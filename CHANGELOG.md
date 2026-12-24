@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.249] - 2026-12-24
+
+### 修复
+
+- **覆盖率门的三条命令行都被吞掉了**：`scripts/check_coverage.mjs` 用
+  `args.find((a) => a.startsWith('--min-lib='))` 取门槛，于是
+  `--minlib=99`（拼错一个字母）、`--min-lib 99`（空格写法）、多余第二个位置参数
+  都静默退回默认 80；报告的 `minLib` 字段老老实实写着 80，可没有人会去核对
+  「我传的 99 去哪了」。实测真实 summary（库包 97.86%）：`--min-lib=99` 正确
+  退出 1，而 `--minlib=99` 与 `--min-lib 99` 都是 rc=0，门从 99 降到 80。
+- **`ok: false` 配 0 退出码**：`--min-lib=abc` 时 `Number('abc')` 是 NaN，
+  `percent >= NaN` 为假 → `ok: false`；但 `percent < NaN` 同样为假 → 不 `exit(1)`。
+  报告说失败、进程说成功，CI 看退出码 → 绿。任何一个看 JSON 的人与任何一个看
+  流水线的人，得到相反的结论。
+
+### 门禁
+
+- 参数解析提成导出纯函数 `resolveOptions(argv)`，复用 `scripts/lib/argv.mjs`：
+  `flags: ['self-test']`、`values: ['min', 'min-lib']`、`positional: 1`。
+  门槛值必须 `Number.isFinite(n) && 0 <= n <= 100`，否则
+  `--min-lib 必须是 0..100 之间的数字（收到 abc）` + `argv-error@1` + 退出 1。
+- 退出条件改为按 `ok` 判定，并在 `ok: false` 时把「全仓 / 库包」哪一项不达标
+  分别写进 stderr；末尾留一条兜底分支，保证 `ok: false` 在任何数字巧合下都不会
+  以 0 退出。
+- `--self-test` 增加子进程断言三条（`--min-lib=abc` / `--minlib=100` /
+  多余位置参数 `another.txt`），用 `mkdtempSync` 自造一份「全仓 90%、库包 90%」
+  的临时 summary——不依赖 CI 里此刻尚未生成的 `coverage-summary.txt`。改前三条
+  全 rc=0（`argvOk: false`），改后全 rc=1（`argvOk: true`）；把数值校验改成
+  `false &&` 复红，`badNumber` 断言随之失败。
+
 ## [0.1.248] - 2026-12-24
 
 ### 修复

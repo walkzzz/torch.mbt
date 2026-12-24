@@ -19,6 +19,11 @@
 // 两个数都打印出来，任何时候都能看出差距来自哪里，而不是靠一个数字自证。
 
 import { readFile } from 'node:fs/promises';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { parseArgs, rejectArgs } from './lib/argv.mjs';
 
 const LINE = /^(.*):\s+(\d+)\/(\d+)\s*$/;
 
@@ -58,32 +63,81 @@ export const parse = (text) => {
   };
 };
 
-async function main() {
-  const args = process.argv.slice(2);
-  const file = args.find((a) => !a.startsWith('--')) ?? 'coverage-summary.txt';
-  const num = (flag, fallback) => {
-    const hit = args.find((a) => a.startsWith(`--${flag}=`));
-    return hit ? Number(hit.split('=')[1]) : fallback;
+/**
+ * 解析门槛参数。
+ *
+ * 旧实现用 `args.find((a) => a.startsWith('--min-lib='))`，于是三种写法都静默退回默认 80：
+ * `--minlib=99`（拼错）、`--min-lib 99`（空格）、以及多余的第二个位置参数（被忽略）。
+ * 门从 99 降到 80，报告里 `minLib` 写着 80——但没人会去核对「我传的 99 去哪了」。
+ *
+ * `--min-lib=abc` 更糟：`Number('abc')` 是 NaN，`percent >= NaN` 为假 → `ok: false`，
+ * 而 `percent < NaN` 也为假 → 不 `exit(1)`：报告说失败、进程说成功。
+ */
+export function resolveOptions(argv) {
+  const a = parseArgs(argv, {
+    flags: ['self-test'],
+    values: ['min', 'min-lib'],
+    positional: 1,
+  });
+  if (!a.ok) return a;
+
+  const pick = (key, fallback) => {
+    const raw = a.values[key];
+    if (raw === undefined) return { n: fallback };
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > 100) {
+      return { detail: `--${key} 必须是 0..100 之间的数字（收到 ${raw}）` };
+    }
+    return { n };
   };
-  const min = num('min', 60);
-  const minLib = num('min-lib', 80);
-  const r = parse(await readFile(file, 'utf8'));
-  const ok = r.percent >= min && r.lib.percent >= minLib;
+
+  const min = pick('min', 60);
+  if (min.detail) return { ok: false, detail: min.detail };
+  const minLib = pick('min-lib', 80);
+  if (minLib.detail) return { ok: false, detail: minLib.detail };
+
+  return {
+    ok: true,
+    file: a.positional[0] ?? 'coverage-summary.txt',
+    min: min.n,
+    minLib: minLib.n,
+  };
+}
+
+async function main() {
+  const opt = resolveOptions(process.argv.slice(2));
+  if (!opt.ok) rejectArgs('check_coverage', opt.detail);
+  const r = parse(await readFile(opt.file, 'utf8'));
+  const ok = r.percent >= opt.min && r.lib.percent >= opt.minLib;
   console.log(
     JSON.stringify(
-      { schema: 'coverage-gate@2', file, min, minLib, ...r, ok },
+      {
+        schema: 'coverage-gate@2',
+        file: opt.file,
+        min: opt.min,
+        minLib: opt.minLib,
+        ...r,
+        ok,
+      },
       null,
       2,
     ),
   );
-  if (r.percent < min) {
-    console.error(`全仓覆盖率 ${r.percent}% 低于门槛 ${min}%（${r.covered}/${r.total}）`);
-    process.exit(1);
-  }
-  if (r.lib.percent < minLib) {
-    console.error(
-      `库包覆盖率 ${r.lib.percent}% 低于门槛 ${minLib}%（${r.lib.covered}/${r.lib.total}）`,
-    );
+  if (!ok) {
+    if (r.percent < opt.min) {
+      console.error(`全仓覆盖率 ${r.percent}% 低于门槛 ${opt.min}%（${r.covered}/${r.total}）`);
+    }
+    if (r.lib.percent < opt.minLib) {
+      console.error(
+        `库包覆盖率 ${r.lib.percent}% 低于门槛 ${opt.minLib}%（${r.lib.covered}/${r.lib.total}）`,
+      );
+    }
+    // 兜底：`ok: false` 绝不能配 0 退出码。NaN 门槛曾让这两件事分裂。
+    if (r.percent >= opt.min && r.lib.percent >= opt.minLib) {
+      console.error(
+        `覆盖率判定不通过（全仓 ${r.percent}% / 库包 ${r.lib.percent}% vs 门槛 ${opt.min}% / ${opt.minLib}%）`,
+      );
+    }
     process.exit(1);
   }
 }
@@ -92,12 +146,51 @@ if (process.argv.includes('--self-test')) {
   // 一行 cmd、一行库：全仓 50%，库包 100%。两个口径必须分开算，且 cmd 要被剔除。
   const text = 'cmd\\main\\main.mbt: 0/100\nops\\math.mbt: 50/50\nTotal: 50/150\n';
   const r = parse(text);
-  const ok =
+  const parseOk =
     r.percent === 33.33 &&
     r.lib.percent === 100 &&
     r.lib.total === 50 &&
     r.cmd.total === 100;
-  console.log(JSON.stringify({ schema: 'coverage-gate-selftest@2', ...r, ok }, null, 2));
+
+  // S100：门槛参数写错不能静默退回默认，`ok: false` 也不能配一个 0 的退出码。
+  // 用临时 summary 让全仓与库包都过线，这样「跑完什么都过了」与「参数被吞掉」才分得开。
+  const dir = mkdtempSync(path.join(tmpdir(), 'cov-selftest-'));
+  const file = path.join(dir, 'summary.txt');
+  writeFileSync(file, 'ops\\math.mbt: 90/100\nTotal: 90/100\n');
+  const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  const cli = (args) =>
+    spawnSync(process.execPath, [SELF, file, ...args], { encoding: 'utf8' });
+  const badNumber = cli(['--min-lib=abc']);
+  const typo = cli(['--minlib=100']);
+  const extraPositional = cli(['another.txt']);
+  const text3 = (x) => `${x.stdout ?? ''}${x.stderr ?? ''}`;
+  const argvOk =
+    badNumber.status !== 0 &&
+    /min-lib/.test(text3(badNumber)) &&
+    typo.status !== 0 &&
+    /unknown argument --minlib/.test(text3(typo)) &&
+    extraPositional.status !== 0 &&
+    /unexpected positional argument/.test(text3(extraPositional));
+
+  const ok = parseOk && argvOk;
+  console.log(
+    JSON.stringify(
+      {
+        schema: 'coverage-gate-selftest@2',
+        ...r,
+        argv: {
+          badNumber: badNumber.status,
+          typo: typo.status,
+          extraPositional: extraPositional.status,
+        },
+        parseOk,
+        argvOk,
+        ok,
+      },
+      null,
+      2,
+    ),
+  );
   if (!ok) process.exit(1);
 } else {
   await main();

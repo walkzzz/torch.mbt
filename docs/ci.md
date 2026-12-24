@@ -137,7 +137,7 @@ git tag v0.1.2 && git push origin main --tags
 | --- | --- |
 | `scripts/lib/argv.mjs` | 门禁共用命令行解析：未知参数与缺值一律 `argv-error@1` + 退出 1；`--k=v` 与 `--k v` 两种写法都收 |
 | `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约；**未知参数与缺值一律退出 1** |
-| `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径 |
+| `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径；`--min` / `--min-lib` 必须是 0..100 的数字，写错（拼错参数名、空格缺值、非数字）一律 `argv-error@1` 退出 1，且 `ok: false` 必配退出码 1 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
 | `scripts/check_errors.mjs` | 错误速查双向绑定（`errors-gate@2`）：文档消息须仍在源码（正向），diff 新增的 `raise` 消息须进文档（反向，锚点取最长静态片段，短到不可检索的条数计入 `reverse.hidden`） |
 | `scripts/bump_version.mjs` | 版本号对齐 `moon.mod` 与 README 安装命令 |
@@ -162,7 +162,8 @@ git tag v0.1.2 && git push origin main --tags
 已接入的六个门：`check_errors`（`--since` / `--no-reverse`）、`check_scope`（`--online`）、
 `check_limits`、`check_quickstart`、`check_formal`（`--build`）、`check_release_ready`
 （`--tag` / `--version`，另有 `tagChecked` / `expectedVersion` 把「这一步没做」写成布尔值）。
-`check_coverage` / `check_perf_commit` / `check_bench` / `check_convbench` / `check_readme_sync`
+`check_coverage` 已接入（`--min` / `--min-lib` / `--self-test`）。
+`check_perf_commit` / `check_bench` / `check_convbench` / `check_readme_sync`
 尚未接入，拼错仍会静默降级——见 `.csiv/issues.jsonl` 的同名 open 条。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
