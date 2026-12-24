@@ -180,8 +180,17 @@ pub fn model_from_json_string(text : String) -> Model raise @core.TorchError {
     } else {
       raise @core.IoError("model weight entry must be a json object")
     }
+    // The slot is judged as an integer *before* the conversion, the way
+    // `ir/serialize.mbt::ints_of` judges the graph document's integer fields:
+    // `to_int` truncates, so `0.5` and `-0.5` would both arrive as slot 0 and a
+    // weight could bind to an input this document never names.
     let slot = match fields.get("slot") {
-      Some(Number(n, ..)) => n.to_int()
+      Some(Number(n, ..)) => {
+        if n != n.floor() || n > 2147483647.0 || n < -2147483648.0 {
+          raise @core.IoError("model weight entry slot \{n} is not an integer")
+        }
+        n.to_int()
+      }
       _ => raise @core.IoError("model weight entry has no slot")
     }
     let tensor_json = match fields.get("tensor") {

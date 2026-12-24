@@ -14,6 +14,30 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.245] - 2026-12-24
+
+### 修复
+
+- **图文档的整数有整性门，bundle 的槽号没有**：`ir/serialize.mbt::ints_of` 一直用
+  `n != n.floor()` 判图文档里的整数字段（越界也拒），但 `model_from_json_string`
+  读 weight entry 的 `slot` 是裸的 `n.to_int()`。`Double::to_int` 截断，于是
+  `"slot":0.5` 与 `"slot":-0.5` 都变成槽 0。两个输入同形状时（`add` 一类），
+  这份文档**装载完全成功**、没有任何形状告警，权重被绑到文件从未提过的输入上；
+  而 `Model::new` 里那道「负槽号必须拒」的检查在 JSON 这条路径上从未被执行过。
+  这正是它自己文档里写着要防的 "loads silently and produces plausible garbage"。
+- 判据放在转换**之前**并与 `ints_of` 同句：`n != n.floor()` 或超出 `Int32` 范围 →
+  `IoError: model weight entry slot <n> is not an integer`。只加范围判据不够——
+  `-0.5` 截断后正落在合法区间里。
+
+### 测试
+
+- 新增 `ir/model_slot_integral_sprint96_wbtest.mbt`：用两个同形状输入的 bundle，
+  把 `"slot":0` 改成 `0.5` 与 `-0.5`，两条都要求报 `is not an integer` 并带上原值。
+  选同形状输入是刻意的——形状不同时截断会被 `ShapeMismatch` 撞见，缺陷就藏不住了。
+- RED：改前 `"no error" != "model weight entry slot 0.5 is not an integer"`（176 例中 1 红）；
+  GREEN 后 176/176。
+- 变异验证：把整性判据短路成 `false && …`，同一断言复红；还原后复绿。
+
 ## [0.1.244] - 2026-12-24
 
 ### 修复
