@@ -573,6 +573,29 @@
         "Skill 侧：`事后复盘.py` 不读 `status`（minor）；`自我迭代.py` 记录不查重且 ID 用 `abs(hash())`（minor）"
       ],
       "published": "0.1.243"
+    },
+    {
+      "round": 35,
+      "task_id": "S95",
+      "scope": "PC-3 的基线记了机器身份（env.cpu / cores），判定时却从不比对：reference 档换台机器跑，CPU 差异会被整片判成回归，报告里一行字都没有",
+      "closed": [
+        "`describeHostMismatch`：`os.cpus()[0].model` 与基线 `env.cpu` 包含匹配 + 逻辑核数相等；不符则 PC-3 标 `skipped` 并进报告顶层 `notJudged`，明细写明两边指纹；PC-1/2/4/5 照判",
+        "报告新增顶层 `host` 与 `notJudged`（perf-commit@1 向后兼容）；`--host-cpu/--host-cores` 覆盖容器核数限额",
+        "RED/GREEN：4 项新断言；改前 `hostMismatchNotJudged` false、`ok: false`，改后全真 rc=0",
+        "变异验证：`describeHostMismatch` 恒返 null → `hostMismatchNotJudged`/`coresMismatchCaught` 红（rc=1），还原复绿",
+        "端到端：本机 `notJudged: []` + PC-3 62 项照判；冲 `--host-cpu=AMD Ryzen 9 7950X --host-cores=32` → `notJudged: [\"PC-3\"]` + 两边指纹明细",
+        "文档：`docs/perf-commitment.md` §0 第 5 条 + §1 补判定行为 + PC-3 表格行历史勘误（拆成跨机/同机两半）、`docs/ci.md`、`README.mbt.md` / `README.md` / 申报书 / 承诺书的 PC-3 行",
+        "门禁全绿：doctor PASS、六道文档门 + readme_sync + perf self-test 全 0、全量 1188/1188（四目标 × debug+release）、覆盖率 504/60 不变、真实 perf PC-1..PC-5 全绿、release_ready 0.1.244 ok、注册表 0.1.244"
+      ],
+      "deferred": [
+        "同机负载波动仍 open：同一份代码在 39% / 48% 负载各红一批、降负载即全绿；要修得让采集时的负载参与判定",
+        "报告的 `notJudged` 只有 id 没有原因（ci 跳过 与 非参考机 混在同一数组，本轮新记 nit）",
+        "`事后复盘.py` 按 summary 文本去重，`total_all` 111 与 `issues.jsonl` 112 行差 1，会计上对不上",
+        "0.1 同步门 `status=failed`（skillhub 未登录），远端缺 1.4.10；等有 key 再发",
+        "`--record` 的清单结论只走 stderr，CI 只归档 stdout 产物时看不到（S94 nit，仍 open）",
+        "`ops/loss.mbt:28` 的 `class_index` 仍靠 `raw != raw.floor()` 副作用挡 `NaN`（S92 nit，未改）"
+      ],
+      "published": "0.1.244"
     }
   ],
   "retrospective": {
@@ -581,16 +604,16 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 20,
-      "nit": 5
+      "minor": 19,
+      "nit": 6
     },
     "closed_counts": {
       "blocker": 2,
       "major": 34,
-      "minor": 39,
+      "minor": 41,
       "nit": 9
     },
-    "total_all": 109
+    "total_all": 111
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
