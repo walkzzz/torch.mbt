@@ -15,9 +15,11 @@
 
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { parseArgs, rejectArgs } from './lib/argv.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
-const ARGV = process.argv.slice(2);
+const ARGS = parseArgs(process.argv.slice(2), { flags: ['self-test', 'online'] });
+if (!ARGS.ok) rejectArgs('check_scope', ARGS.detail);
 
 const read = (rel) => readFile(path.join(ROOT, rel), 'utf8');
 
@@ -209,7 +211,7 @@ async function check() {
   });
 
   // 12. 可选：注册表上确实存在这个版本且构建成功。
-  if (ARGV.includes('--online')) {
+  if (ARGS.flags.has('online')) {
     const url = `https://mooncakes.io/api/v0/modules/${modName}`;
     try {
       const res = await fetch(url);
@@ -236,7 +238,7 @@ async function check() {
   };
 }
 
-if (ARGV.includes('--self-test')) {
+if (ARGS.flags.has('self-test')) {
   const failures = [];
   const fnSet = exportedFns('pub fn add(Int32) -> Int32\npub fn[T] map(T) -> T\npub fn SGD::step(Self) -> Unit');
   for (const n of ['add', 'map', 'step']) if (!fnSet.has(n)) failures.push(`exportedFns missed ${n}`);

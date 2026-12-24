@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.248] - 2026-12-24
+
+### 修复
+
+- **六个文档门对拼错的参数一句不吭**：上一轮只收了 `check_release_ready.mjs`，其余五门仍是
+  各写一遍 `argv.includes('--self-test')` / `ARGV.includes('--build')`。实测
+  `check_errors` / `check_scope` / `check_limits` / `check_formal` / `check_quickstart`
+  收到 `--tgas` 时**全部 rc=0**——拼错一个字母，那道门就照常跑、照常绿，调用方以为自己做了一项
+  额外的检查。
+- 新增 `scripts/lib/argv.mjs`：`parseArgs(argv, { flags, values, positional })` 只认声明的键，
+  未知参数报 `unknown argument --tgas（认：--since=<值> / --self-test / --no-reverse）`，缺值报
+  `--since 缺少取值`，位置参数超量报 `unexpected positional argument`；错误统一走
+  `argv-error@1` 并以 1 退出，与「检查不通过」的 `ok: false` 在日志里分得开。
+- 六个门接入：`check_errors`（新增支持 `--since <ref>` 空格写法）、`check_scope`（`--online`）、
+  `check_limits`、`check_quickstart`、`check_formal`（`--build`）、`check_release_ready`。
+- `check_errors` 的 `--self-test` 新增一条子进程断言：`--tgas` 必须退出非 0 且消息含
+  `unknown argument --tgas`。改前 `argvOk: false`（rc=1），改后 `ok: true`（rc=0）。
+
+### 门禁
+
+- 六门 × 三种调用的实测矩阵：正常 rc=0、`--self-test` rc=0、`--tgas` rc=1（全部打印
+  `unknown argument --tgas`）。
+- 变异验证：把 `argv.mjs` 的未知参数分支改成 `continue`（静默忽略）后五门 `--tgas` 全部回到
+  rc=0、`check_errors --self-test` 复红（rc=1）；还原后全部复绿。
+
 ## [0.1.247] - 2026-12-24
 
 ### 修复

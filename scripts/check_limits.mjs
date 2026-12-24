@@ -7,6 +7,7 @@
 // 的验证入口。这里只做两件事——每个反引号里的路径存在、README 链接到这一页。
 
 import { readFile, access } from 'node:fs/promises';
+import { parseArgs, rejectArgs } from './lib/argv.mjs';
 
 export const evidencePaths = (text) =>
   [...text.matchAll(/`([A-Za-z0-9_./-]+\.(?:mbt|mjs))`/g)].map((m) => m[1]);
@@ -24,7 +25,9 @@ async function exists(path) {
 }
 
 async function main() {
-  const selfTest = process.argv.includes('--self-test');
+  const args = parseArgs(process.argv.slice(2), { flags: ['self-test'] });
+  if (!args.ok) rejectArgs('check_limits', args.detail);
+  const selfTest = args.flags.has('self-test');
   if (selfTest) {
     const paths = evidencePaths('见 `ops/reduce.mbt` 与 `examples/minimal.mbt`，以及 `docs/limits.md`。');
     const ok = paths.length === 2 && paths[0] === 'ops/reduce.mbt';

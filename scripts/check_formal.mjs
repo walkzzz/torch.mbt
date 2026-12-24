@@ -15,9 +15,11 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { parseArgs, rejectArgs } from './lib/argv.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
-const ARGV = process.argv.slice(2);
+const ARGS = parseArgs(process.argv.slice(2), { flags: ['self-test', 'build'] });
+if (!ARGS.ok) rejectArgs('check_formal', ARGS.detail);
 
 const exists = async (rel) => {
   try {
@@ -110,7 +112,7 @@ async function audit() {
   if (offences.length) problems.push('formal 里出现 sorry / admit / axiom');
 
   facts.lakeBuild = { ran: false };
-  if (ARGV.includes('--build')) {
+  if (ARGS.flags.has('build')) {
     const r = spawnSync('lake', ['build'], { cwd: path.join(ROOT, 'formal'), encoding: 'utf8' });
     const ok = r.status === 0;
     facts.lakeBuild = { ran: true, ok, tail: (r.stdout || r.stderr || '').trim().split(/\r?\n/).slice(-3) };
@@ -125,7 +127,7 @@ async function audit() {
   };
 }
 
-if (ARGV.includes('--self-test')) {
+if (ARGS.flags.has('self-test')) {
   const failures = [];
   const bad = offendingLines('theorem a : True := by\n  sorry\ndef b := 1 -- sorry 出现在注释里\ntheorem c : True := by\n  trivial\naxiom d : False\nlemma e : True := by admit\n');
   const lines = bad.map((o) => o.line);

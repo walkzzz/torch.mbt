@@ -8,6 +8,7 @@
 // 归一化比较（去注释、去空行、去行尾空白），不一致即失败。
 
 import { readFile } from 'node:fs/promises';
+import { parseArgs, rejectArgs } from './lib/argv.mjs';
 
 export const normalize = (lines) =>
   lines
@@ -36,7 +37,9 @@ export const extractCodeBlock = (text) => {
 };
 
 async function main() {
-  const selfTest = process.argv.includes('--self-test');
+  const args = parseArgs(process.argv.slice(2), { flags: ['self-test'] });
+  if (!args.ok) rejectArgs('check_quickstart', args.detail);
+  const selfTest = args.flags.has('self-test');
   if (selfTest) {
     const snippet = extractReadmeSnippet('x\n<!-- quickstart -->\n```moonbit\nlet a = 1\n\n// note\nlet b = 2\n```\n');
     const block = extractCodeBlock('fn f() {\n  // BEGIN quickstart\n  let a = 1\n  let b = 2\n  // END quickstart\n}\n');

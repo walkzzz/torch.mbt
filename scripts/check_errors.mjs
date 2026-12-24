@@ -16,6 +16,7 @@
 
 import { readFile, access } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { parseArgs, rejectArgs } from './lib/argv.mjs';
 
 // 每行形如：| `消息` | 条件 | 处理 | `path/to/file.mbt` |
 export const rows = (text) =>
@@ -186,19 +187,39 @@ async function selfTest() {
     !messages.includes('this one was removed') &&
     !messages.includes('not an error message at all, just a local string');
   const ok = rowsOk && reverseOk && midOk && hiddenOk;
+  // S99：命令行也是门禁的一部分。旧实现用 `argv.includes('--since=')` 之类的写法取自己认识的键，
+  // `--tgas`、`--no-revers` 这类拼错会被静默忽略——门禁少判一项，退出码仍是 0。
+  const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  let argvRc = 0;
+  let argvText = '';
+  try {
+    argvText = execFileSync(process.execPath, [SELF, '--tgas'], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+    });
+  } catch (e) {
+    argvRc = typeof e.status === 'number' ? e.status : 1;
+    argvText = `${e.stdout ?? ''}${e.stderr ?? ''}`;
+  }
+  const argvOk = argvRc !== 0 && /unknown argument --tgas/.test(argvText);
+  const allOk = ok && argvOk;
   console.log(
     JSON.stringify(
-      { schema: 'errors-gate@2', selfTest: true, parsed, messages, mid, midScan, ok },
+      { schema: 'errors-gate@2', selfTest: true, parsed, messages, mid, midScan, argv: { rc: argvRc }, argvOk, ok: allOk },
       null,
       2,
     ),
   );
-  return ok;
+  return allOk;
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  if (argv.includes('--self-test')) {
+  const args = parseArgs(process.argv.slice(2), {
+    flags: ['self-test', 'no-reverse'],
+    values: ['since'],
+  });
+  if (!args.ok) rejectArgs('check_errors', args.detail);
+  if (args.flags.has('self-test')) {
     const ok = await selfTest();
     if (!ok) process.exit(1);
     return;
@@ -225,9 +246,8 @@ async function main() {
   if (!doc.includes('## 排查顺序')) problems.push('docs/errors.md 缺少「排查顺序」一节');
 
   let reverse = { base: null, checked: 0, ok: true };
-  const sinceArg = argv.find((a) => a.startsWith('--since='));
-  if (!argv.includes('--no-reverse')) {
-    const base = resolveBase(sinceArg ? sinceArg.slice('--since='.length) : '');
+  if (!args.flags.has('no-reverse')) {
+    const base = resolveBase(args.values.since ?? '');
     if (!base) {
       problems.push(
         '无法解析 diff 基线（试过 --since、ERRORS_GATE_BASE、origin/main、main、HEAD）；' +
