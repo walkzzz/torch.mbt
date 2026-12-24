@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1186/1186 × native / wasm / wasm-gc / js
+moon test --target all            # 1188/1188 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1186/1186 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1188/1188 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -2300,7 +2300,40 @@ RED：`optim/min_lr_nan_sprint91_wbtest.mbt` 2 项——三处 `NaN` 一次收�
 比较形状（`x < 0 || x >= base` 而不是单一上界），被「同形态」的 grep 漏掉了。同族的洞要按**语义**
 扫（「所有区间判据」），不是按写法扫。
 
-## 93. 本期明确不做（不属本切片）
+## 93. BCE 的两个 target 门都要拒 `NaN`（0.1.241）
+
+`bce_loss`（概率形式）与 `bce_with_logits_loss`（logits 形式）都这样检查标签：
+
+```text
+if t < 0.0 || t > 1.0
+```
+
+`NaN` 与任何数的比较都是假，两侧同时放过。探针（`pred = [0.5, 0.5]`、`target = [NaN, 0.0]`）：
+
+| 调用 | 改前 | 改后 |
+|---|---|---|
+| `bce_loss`，`target = [NaN, 0.0]` | 放行，`loss = NaN`，`grad = [NaN, 1]` | 拒 |
+| `bce_with_logits_loss`，`target = [NaN, 1]` | 放行，`loss = NaN`，`grad = [NaN, -0.25]` | 拒 |
+| `t = 1.5` / `-0.5` / `+inf` / `-inf` | 拒 | 拒（不变） |
+
+标签不是超参，它来自数据：一个缺失或解析失败的标注强转成浮点张量后就是 `NaN`。整个 batch 的 loss
+变成 `NaN`，下一步所有参数都拿到 `NaN` 更新；而梯度数组里只有那一个元素是 `NaN`，从输出看不出问题在标签。
+
+改成闭区间的正向写法，区间与两条消息都不动（`got NaN` 本来就是 `\{t}` 的打印结果）：
+
+```text
+if !(t >= 0.0 && t <= 1.0)
+```
+
+RED：`ops/bce_target_nan_sprint92_wbtest.mbt` 2 项——两扇门一次收集到 `["no error", "no error"]`；
+GREEN 后 ops 包 `225/225`、全量 `1188/1188`。第二个测试守着闭区间的端点：`t = 0.0` 与 `t = 1.0` 仍合法，
+`p = 0.8` 时给出 `-ln 0.8` / `-ln 0.2` 与梯度 `-1.25`（用 `p = 0.5` 会掩盖两端的区别）。
+
+**为什么它与 `cross_entropy` 不同**：同一目录下的类别下标早在 0.1.228 就拒了 `NaN`——但它不是靠值域判据，
+而是靠前面那句 `raw != raw.floor()`（`NaN != NaN` 为真）。概率标签这两扇门没有这道第二道检查，于是
+「越界式判据放过 `NaN`」这一族在 `ops/loss.mbt` 被挡住了、在 `ops/bce.mbt` 没有。**一道门挡住不代表同族都挡住了。**
+
+## 94. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

@@ -25,7 +25,10 @@ pub fn bce_loss(
   let mut loss = 0.0
   for i in 0..<n {
     let t = target.data[i]
-    if t < 0.0 || t > 1.0 {
+    // Written positively: `t < 0.0 || t > 1.0` is false on both sides for
+    // `NaN`, and a `NaN` label turns the whole batch's loss into `NaN` while
+    // only that one gradient entry shows it.
+    if !(t >= 0.0 && t <= 1.0) {
       raise @core.InvalidArgument(
         "bce_loss targets must be in [0, 1], got \{t}",
       )
@@ -80,7 +83,9 @@ pub fn bce_with_logits_loss(
   for i in 0..<n {
     let x = logits.data[i]
     let t = target.data[i]
-    if t < 0.0 || t > 1.0 {
+    // Same positive form as the probability one above: a `NaN` target has to
+    // fail the range test on purpose, not slip past both comparisons.
+    if !(t >= 0.0 && t <= 1.0) {
       raise @core.InvalidArgument(
         "bce_with_logits_loss targets must be in [0, 1], got \{t}",
       )
