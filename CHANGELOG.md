@@ -14,6 +14,33 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.244] - 2026-12-24
+
+### 修复
+
+- **PC-3 的基线记了机器指纹，判定时却从不比对**：`docs/perf-baseline.json` 的 `env` 里有
+  `cpu` / `cores` / `os`，文档也写着「基线里少了机器身份，跨机比较就没有意义」，但
+  `check_perf_commit.mjs` 在 `--profile=reference` 下直接拿本次耗时除以基线并逐项判 1.35×。
+  于是换一台机器跑，CPU 差异会被整片判成"回归"（慢机跑快机基线），或者反过来把真实回归
+  盖成全绿（快机跑慢机基线）；报告里没有任何一行说"你不是在一号机上"。台账里那条
+  「PC-3 的绝对值基线没有机器状态前置条件」正是这个缺口。
+- 门禁现在自己判断在不在参考机上：`describeHostMismatch` 用 `os.cpus()[0].model` 与基线
+  `env.cpu` 做包含匹配（基线记的是短型号 `i5-12600KF`，本机取的是完整型号），并要求逻辑
+  核数相等。不符时 PC-3 标 `skipped`、进报告顶层 `notJudged`，明细写明两边指纹；PC-1/PC-2/
+  PC-4/PC-5 照判（与机器无关的比值与结构检查）。容器 / CI runner 里 `os.cpus()` 常只看到
+  限额后的核数，可显式 `--host-cpu= --host-cores=` 声明。基线没记 cpu 时仍按旧行为判。
+- 报告新增顶层字段 `host`（本次判定的机器指纹）与 `notJudged`（本轮未判定的检查项），
+  `perf-commit@1` 向后兼容。
+
+### 测试
+
+- `--self-test` 新增 4 项断言：指纹不符时 PC-3 不判红且带 `skipped`、指纹相符时慢项仍判红、
+  基线无 `env` 时退化为照常判定、只有核数不同也算不符。
+- 变异验证：把 `describeHostMismatch` 改回恒返 `null`，`hostMismatchNotJudged` 与
+  `coresMismatchCaught` 同时变红（rc=1）；还原后复绿。
+- 端到端：本机跑 `notJudged: []`、PC-3 62 项照判；`--host-cpu="AMD Ryzen 9 7950X" --host-cores=32`
+  跑 `notJudged: ["PC-3"]`、明细 `skipped：非参考机：cpu 基线 … / 本机 …，核数 基线 16 / 本机 32`。
+
 ## [0.1.243] - 2026-12-24
 
 ### 修复

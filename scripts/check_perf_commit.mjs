@@ -22,6 +22,7 @@
 // 输出：一行 JSON（schema=perf-commit@1）。
 
 import { readFile } from 'node:fs/promises';
+import os from 'node:os';
 
 const DEFAULT_BASELINE = 'docs/perf-baseline.json';
 // 跨后端判定域的门限只在这里定义一次：既用于录制时筛清单，也写进基线供判定引用。
@@ -164,7 +165,35 @@ export const parsePeakMib = (text) => {
 
 const near = (name, keys) => keys.find((k) => name.includes(k));
 
-export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'reference' }) {
+// 本机指纹。PC-3 的基线是"某台机器上的绝对耗时"，换台机器比绝对值等于拿环境
+// 差异冒充代码回归。基线里记了 env（cpu / cores），但判定时从不读——门禁知道
+// 自己需要参考机，却从不检查自己在不在参考机上。
+export const hostFingerprint = (override = {}) => ({
+  cpu: String(override.cpu ?? os.cpus()[0]?.model ?? 'unknown').trim(),
+  cores: Number(override.cores ?? os.cpus().length ?? 0),
+  os: os.platform(),
+});
+
+// 返回 null 表示"可以判"；返回字符串表示"不是参考机"及原因。
+// 比对口径刻意宽松：基线记的是人写的短型号（`i5-12600KF`），本机取的是 `os.cpus()`
+// 的完整型号（`12th Gen Intel(R) Core(TM) i5-12600KF`），所以用包含匹配；核数必须相等
+// （关核 / 关超线程会改变绝对性能）。基线没记 cpu 时不拦——老基线无从比对，仍判。
+export const describeHostMismatch = (baselineEnv, host) => {
+  if (!baselineEnv || !host) return null;
+  const recCpu = String(baselineEnv.cpu ?? '').trim();
+  if (recCpu === '' || recCpu.toLowerCase() === 'unknown') return null;
+  const nowCpu = String(host.cpu ?? '').toLowerCase();
+  const recCores = Number(baselineEnv.cores ?? 0);
+  const cpuOk = nowCpu.includes(recCpu.toLowerCase());
+  const coresOk = !recCores || recCores === Number(host.cores);
+  if (cpuOk && coresOk) return null;
+  const why = [];
+  if (!cpuOk) why.push(`cpu 基线 ${recCpu} / 本机 ${host.cpu}`);
+  if (!coresOk) why.push(`核数 基线 ${recCores} / 本机 ${host.cores}`);
+  return `非参考机：${why.join('，')}`;
+};
+
+export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'reference', host = null }) {
   const checks = [];
   const add = (id, name, ok, detail) => checks.push({ id, name, ok, detail });
 
@@ -301,9 +330,17 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
   const tolerance = baseline.regression_max_ratio ?? 1.35;
   const noiseCap = baseline.noise_compensation_max_ratio ?? 2.0;
   const recordedNoiseAll = baseline.noise ?? {};
-  if (profile === 'ci') {
+  // PC-3 只有在录制基线的同一台机器上才有意义。指纹不符时给"不判定"而不是
+  // "判绿/判红"——两者都会让评审拿到一个看起来有效、实际无效的结论。
+  const hostNote = describeHostMismatch(baseline.env, host);
+  if (hostNote) {
+    add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
+      `skipped：${hostNote}。PC-3 是绝对耗时承诺，只在录制基线的同一台机器上成立；本项不参与违约判定，PC-1/PC-2/PC-4/PC-5 仍判`);
+    checks[checks.length - 1].skipped = true;
+  } else if (profile === 'ci') {
     add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
       'skipped：ci 档不与参考机基线比绝对值（只在参考机跑 --profile=reference）');
+    checks[checks.length - 1].skipped = true;
   } else if (
     Number.isFinite(baseline.samples)
     && (wasmRuns.length !== baseline.samples || nativeRuns.length !== baseline.samples)
@@ -381,7 +418,7 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     }
   }
 
-  return { ok: checks.every((c) => c.ok), checks };
+  return { ok: checks.every((c) => c.ok), checks, notJudged: checks.filter((c) => c.skipped).map((c) => c.id) };
 }
 
 async function readOrNull(path) {
@@ -505,12 +542,23 @@ async function main() {
     process.exit(2);
   }
 
-  const result = evaluate({ wasmText: wasm.texts, nativeText: native.texts, memText, baseline, profile });
+  const result = evaluate({
+    wasmText: wasm.texts,
+    nativeText: native.texts,
+    memText,
+    baseline,
+    profile,
+    // S95：把"我在不在录制基线的那台机器上"交给门禁自己判断。--host-cpu / --host-cores
+    // 允许显式声明（容器、CI runner 里 os.cpus() 常只看到限额后的核数）。
+    host: hostFingerprint({ cpu: opt('host-cpu'), cores: opt('host-cores') }),
+  });
   const report = {
     schema: 'perf-commit@1',
     profile,
     baseline: { path: baselinePath, generated: baseline.generated, env: baseline.env?.cpu },
+    host: hostFingerprint({ cpu: opt('host-cpu'), cores: opt('host-cores') }),
     ok: result.ok,
+    notJudged: result.notJudged,
     checks: result.checks,
   };
   console.log(JSON.stringify(report, null, 2));
@@ -528,6 +576,7 @@ const SELF_TEST = () => {
   // 它慢到 0.55 ms。见下方 `domainStable`。
   const baseline = {
     scaling: { add: [2.5, 6.5], matmul: [4.0, 12.5], softmax: [2.5, 6.5] },
+    env: { os: 'Windows 11 x86_64', cpu: 'i5-12600KF', cores: 16 },
     cross_backend_max_ratio: 5.0,
     regression_max_ratio: 1.35,
     memory_max_mib: 24,
@@ -689,10 +738,34 @@ scaling softmax, 4x elements: ratio=4.00x
   const missingKept = resolveItems({ prevItems, nativeMap: gapMap });
   const missingItemKept = missingKept.items.includes('log [256, 1024]')
     && missingKept.note.includes('未测到');
+  // S95 参考机：PC-3 是绝对耗时承诺，只在录制基线的机器上成立。基线里记了
+  // env.cpu / env.cores，但判定时从不读——换机跑 reference 档，会把 CPU 差异
+  // 整片判成回归，报告里却没有任何一行说"你不是在一号机上"。
+  const slowOnAnyHost = withMatmul([30.0, 30.0, 30.0]);
+  const otherHost = { cpu: 'AMD Ryzen 9 7950X 16-Core Processor', cores: 32, os: 'linux' };
+  const onOtherHost = evaluate({ wasmText: slowOnAnyHost, nativeText, memText: mem, baseline, host: otherHost });
+  const pc3Other = onOtherHost.checks.find((c) => c.id === 'PC-3');
+  const hostMismatchNotJudged = pc3Other.ok === true && pc3Other.skipped === true
+    && pc3Other.detail.includes('非参考机') && onOtherHost.notJudged.includes('PC-3');
+  const sameHost = { cpu: '12th Gen Intel(R) Core(TM) i5-12600KF', cores: 16, os: 'win32' };
+  const onSameHost = evaluate({ wasmText: slowOnAnyHost, nativeText, memText: mem, baseline, host: sameHost });
+  const pc3Same = onSameHost.checks.find((c) => c.id === 'PC-3');
+  const hostMatchJudged = pc3Same.ok === false && !pc3Same.skipped;
+  // 基线没记机器指纹（老基线）：不能凭空认定"不是参考机"，仍判，只是无从比对。
+  const onLegacyBaseline = evaluate({
+    wasmText: slowOnAnyHost, nativeText, memText: mem,
+    baseline: { ...baseline, env: undefined }, host: otherHost,
+  });
+  const legacyPc3 = onLegacyBaseline.checks.find((c) => c.id === 'PC-3');
+  const hostUnknownJudged = legacyPc3.ok === false && !legacyPc3.skipped;
+  // 核数不同也算不符：同一型号换核数（关核/超线程关掉）绝对性能已不可比。
+  const coresDiffer = describeHostMismatch({ cpu: 'i5-12600KF', cores: 16 }, { cpu: 'i5-12600KF', cores: 8 });
+  const coresMismatchCaught = typeof coresDiffer === 'string' && coresDiffer.includes('非参考机');
   const passAll = pass && domainStable && missingCaught && lowResCaught
     && recordNoteReported && recordNoteQuietWhenSame && recordNoteFirstTime
     && recordNoteRemoval && recordItemsThreshold
-    && carryOverKept && autoFlagRecalcs && belowFloorKept && missingItemKept;
+    && carryOverKept && autoFlagRecalcs && belowFloorKept && missingItemKept
+    && hostMismatchNotJudged && hostMatchJudged && hostUnknownJudged && coresMismatchCaught;
   console.log(JSON.stringify({
     schema: 'perf-commit-selftest@1',
     cleanPass: okRun.ok,
@@ -722,6 +795,10 @@ scaling softmax, 4x elements: ratio=4.00x
     autoFlagRecalcs,
     belowFloorKept,
     missingItemKept,
+    hostMismatchNotJudged,
+    hostMatchJudged,
+    hostUnknownJudged,
+    coresMismatchCaught,
     ok: passAll,
   }, null, 2));
   return passAll;

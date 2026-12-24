@@ -55,7 +55,9 @@ macOS 只在 PR 与手动触发时进入矩阵。原因是 macOS runner 是这�
 
 基准不断言**绝对耗时**阈值：GitHub runner 抖动可达数倍，绝对毫秒只写进 step summary 与
 artifact 供人对比。可断言的是与机器无关的三类：复杂度增长比（PC-1）、跨后端比（PC-2）、
-内存上限（PC-4），它们由 `check_perf_commit.mjs --profile=ci` 执行；PC-3 的回归预算
+内存上限（PC-4），它们由 `check_perf_commit.mjs --profile=ci` 执行。注意：即使在
+`reference` 档，PC-3 也只会在"本机指纹与基线 `env` 一致"时才判定，不符则进 `notJudged`；
+PC-3 的回归预算
 （≤ 基线 1.35×）只在参考机档 `--profile=reference` 生效，换机不与基线比。新增基准项时
 必须同时更新 `docs/perf-baseline.json`（用 `--record`，禁止手抄数字），否则 PC-3 报缺测。
 `--record` 默认沿用基线里的 `cross_backend_items`（判定域不因重录改变），只把本次
