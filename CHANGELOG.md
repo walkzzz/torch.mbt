@@ -14,6 +14,26 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.230] - 2026-12-24
+
+### Fixed
+
+- `BatchNorm2d::update_running` 把每通道的和除以 `count = N * H * W` 折进滑动统计，而 `0.0 / 0.0` 是 `NaN`。
+  一批空数据走过之后，动量混合写成 `(1 - momentum) * running_mean + momentum * NaN`，即 `NaN`，而
+  `cast_value(NaN)` 对每个 dtype 仍是 `NaN`——一次单向注入，这个层在本进程剩下的生命里都带着一个不是数的
+  均值。`running_var` 一点没动（`count > 1` 那一支不会进），于是层里并排放着合理的方差与坏掉的均值，
+  `eval` 读两者、把每个激活归一化成 `NaN`。训练那一步不报错：`ops/batch_norm` 只查秩与 `gamma`/`beta`
+  长度，`N = 0` 时算出的 `NaN` 落在 `numel == 0` 的输出缓冲里、一处也没写，症状延后到下一次 `eval` 才出现。
+  现在 `count == 0` 直接返回、两个统计都不折——与 0.1.226 对 `count == 1` 的处理是同一句话的下一格
+  （一个样本钉住均值、钉不住散布；零个样本什么都钉不住）。`hw == 0` 是同一件空，从另一个因子进去。
+  `BatchNorm1d` 复用同一个 `update_running`，一并修好。
+
+### Docs
+
+- `docs/acceptance.md` 第 82 节记下 `0.0/0.0` 的注入路径、训练那一步为何不报错、与 S77 `count == 1`
+  的关系、四条见证与 RED 记录；`docs/limits.md` 训练语义表新增「空批不折统计」一行；
+  `docs/architecture.md` 的 `nn` 测试行补 4 项（53 → 57）。
+
 ## [0.1.229] - 2026-12-23
 
 ### Fixed

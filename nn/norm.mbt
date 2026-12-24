@@ -89,6 +89,19 @@ pub fn BatchNorm2d::update_running(
   let n = x.shape[0]
   let hw = x.shape[2] * x.shape[3]
   let count = n * hw
+  // A batch with no samples says nothing about either statistic: `0.0 / 0.0` is
+  // `NaN`, so the mean blend would write `(1 - momentum) * m + momentum * NaN`,
+  // i.e. `NaN`, and `cast_value(NaN)` keeps it `NaN` in every dtype. That is a
+  // one-way injection -- the layer would carry a mean that is not a number for
+  // the rest of the process, next to an untouched `running_var` that still looks
+  // plausible, and `eval` would normalize every activation to `NaN`. S77 made the
+  // same argument one sample up (`count == 1` folds the mean and leaves the
+  // variance alone, because one sample pins the mean but not the spread); zero
+  // samples pin neither, so the fold has to be skipped entirely. `hw == 0` is the
+  // same emptiness reached through the other factor.
+  if count == 0 {
+    return
+  }
   let sums : Array[Double] = Array::make(c, 0.0)
   for ni in 0..<n {
     for ci in 0..<c {

@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1141/1141 × native / wasm / wasm-gc / js
+moon test --target all            # 1145/1145 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1141/1141 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1145/1145 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1911,7 +1911,43 @@ RED 记录：5 条先写、先在 0.1.228 上跑 → `Total tests: 219, passed: 
 **边界**：`whole_class` 只在 `train` 包内可见；`ops.class_index` 仍不公开（它要类别上界，`accuracy` 没有）。
 `epoch_run.mbt::targets_i32` 保留直读，注释写明"三个调用者都已在损失里校验同一批标签"。
 
-## 82. 本期明确不做（不属本切片）
+## 82. 空批次把 NaN 折进运行均值（0.1.230）
+
+`BatchNorm2d::update_running` 把每通道的和除以 `count = N * H * W` 折进滑动统计。空批的
+`count` 是 `0`，而 `0.0 / 0.0` 是 `NaN`——不是"什么都没有"，也不是 `0`，是一个会一路走完动量混合的数：
+
+```
+running_mean[c] = cast_value((1 - momentum) * running_mean[c] + momentum * NaN)   →   NaN
+```
+
+`cast_value(NaN)` 对每个 dtype 都仍是 `NaN`，所以这是一次单向注入：只要有一批空数据走过，
+这个层的 `running_mean` 在本进程剩下的生命里都是 `NaN`。而 `running_var` 一点没动（`count > 1`
+那一支根本不会进），于是层里并排放着"合理的方差"和"不是数的均值"；`eval` 模式两个都读，
+每个激活都被归一化成 `NaN`。
+
+为什么训练那一步不报错：`ops/batch_norm` 对 `N = 0` 只查了秩和 `gamma`/`beta` 的长度，没查样本数，
+`per_channel` 为 0 时算出的 `NaN` 只落在空的输出缓冲里（`numel == 0`，一处也没写），所以前向"成功"
+返回一个空张量。症状因此延后到下一次 eval 才出现。
+
+空批不罕见：数据加载器的尾块为空、过滤掉全部行、序列模型拿到 `[N, C, 0, W]`。
+
+这和 S77 修的是同一句话的下一格：**一个样本钉住均值、钉不住散布，所以 `count == 1` 只折均值；
+零个样本什么都钉不住，所以 `count == 0` 一个都不折。** `hw == 0` 是同一件空，只是从另一个因子进去。
+
+| 用例 | 断言 |
+|---|---|
+| 空批不动统计 | `apply(zeros([0,1,1,2]))` 之后 `running_mean = [0.0]`、`running_var = [1.0]`（改动前是 `[NaN]`） |
+| 空批不污染之后的 eval | 先折一个真批（均值 2、无偏方差 2），再走一个空批，`eval` 对 `[1,3]` 仍给 `±1/√2` |
+| `H = 0` 同一件空 | `[1,1,0,2]` 同样 `count == 0`，同样一个都不折 |
+| 非空批照旧 | `[1,3]` 在 `momentum = 1.0` 下折出均值 2、方差 2（守卫不是一刀切） |
+
+RED 记录：4 条先写、先在 0.1.229 上跑 → `Total tests: 146, passed: 143, failed: 3`，三条红分别是
+`[NaN] != [0]`（两次）与 eval 那条的 `false is not true`；第 4 条对照是绿的。
+
+**边界**：`update_running` 是 `pub`，单独调用时传 rank < 4 的张量仍会越界读取 `shape[3]`（既有行为，
+本轮未改，属调用方契约）。已经被污染过的 `running_mean` 无法自愈——本轮保证的是不再产生新的污染。
+
+## 83. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
