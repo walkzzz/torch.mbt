@@ -552,6 +552,27 @@
         "Skill 侧：`事后复盘.py` 不读 `status`（minor）；`自我迭代.py` 记录问题不查重且 ID 用 `abs(hash())`（minor）"
       ],
       "published": "0.1.242"
+    },
+    {
+      "round": 34,
+      "task_id": "S94",
+      "scope": "判定域搬进基线后，写它的那一步仍在按本次测量重新投票：`--record` 重录即重算 `cross_backend_items`，0.1.242 固化的 15 项一次重录就静默变成 14 项",
+      "closed": [
+        "`resolveItems`：`--record` 默认沿用旧清单（承诺覆盖的项不因重录改变），三类偏差逐项报到 stderr；`--items=auto` 才按本次测量重算（实测默认 `沿用 15 项；1 项低于门限：conv2d`，auto 才 14 项）",
+        "RED/GREEN 在 `check_perf_commit.mjs --self-test`：新增 8 项断言（清单增减的报告文本、门限常量真被使用、默认沿用、auto 重算、低于门限仍留域内、未测到仍留域内）",
+        "变异验证：默认分支改回「按本次重算」后 `carryOverKept` / `belowFloorKept` / `missingItemKept` 同时红（rc=1），还原复绿（rc=0）",
+        "门限 0.5 双写收成单一常量 `CROSS_BACKEND_MIN_NATIVE_MS`（filter、resolveItems、基线字段三处共用）",
+        "文档：`docs/perf-commitment.md`（PC-2 行 + 重录不改判定域一段）、`docs/ci.md`（`--record` 默认沿用 / `--items=auto`）",
+        "门禁全绿：doctor PASS、六道文档门 + readme_sync + perf self-test 全 0、全量 1188/1188（四目标 × debug+release）、覆盖率 504/60 不变、真实 perf PC-1..PC-5 全绿、release_ready 0.1.243 ok、注册表 0.1.243"
+      ],
+      "deferred": [
+        "`--record` 的清单结论只走 stderr，CI 只归档 stdout 产物时看不到「这次重录域变了」（本轮新记 nit open）",
+        "`--items=auto` 一行参数就改承诺范围，无二次确认；目前只靠 note 里的「请同步 docs/perf-commitment.md」提醒",
+        "清单退休：清单内某项连续多轮记为「分辨率不足」时，工具不会建议把它从清单里退休（现在只会判红，不会提示收缩，清单因此只增不减）",
+        "`ops/loss.mbt:28` 的 `class_index` 仍靠 `raw != raw.floor()` 副作用挡 `NaN`（S92 nit，未改）",
+        "Skill 侧：`事后复盘.py` 不读 `status`（minor）；`自我迭代.py` 记录不查重且 ID 用 `abs(hash())`（minor）"
+      ],
+      "published": "0.1.243"
     }
   ],
   "retrospective": {
@@ -565,11 +586,11 @@
     },
     "closed_counts": {
       "blocker": 2,
-      "major": 33,
-      "minor": 38,
-      "nit": 8
+      "major": 34,
+      "minor": 39,
+      "nit": 9
     },
-    "total_all": 105
+    "total_all": 108
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
