@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1184/1184 × native / wasm / wasm-gc / js
+moon test --target all            # 1186/1186 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1184/1184 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1186/1186 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -2261,7 +2261,46 @@ RED：`train/checkpoint_lr_sprint90_wbtest.mbt` 2 项——`NaN` 与 `+inf` 回 
 **边界**：`step` 与 `epoch` 没有跟着改。它们从文档里以 `Double` 读出、再用 `to_int()` 落成
 `Int32`，`"step":"NaN"` 一样过不了 `document_number`，所以非有限值到不了那两个比较。
 
-## 92. 本期明确不做（不属本切片）
+## 92. 三个调度器的地板都要是有限的数（0.1.240）
+
+`CosineAnnealingLR`、`WarmupCosineLR`、`ReduceLROnPlateau` 都有一个「地板」`min_lr`，三处都用越界式写法：
+
+```text
+CosineAnnealingLR: if min_lr < 0.0 || min_lr >  base
+WarmupCosineLR:    if min_lr < 0.0 || min_lr >= base
+plateau:           if min_lr < 0.0 || min_lr >= base
+```
+
+`NaN` 与任何数的比较都是假，所以两侧同时放过。探针：
+
+| 构造 | 结果 |
+|---|---|
+| `CosineAnnealingLR::new(1.0, t_max=10, min_lr=NaN)` | 放行，`lr(5) = NaN` |
+| `WarmupCosineLR::new(1.0, warmup=2, t_max=10, min_lr=NaN)` | 放行，`lr(5) = NaN` |
+| `ReduceLROnPlateau::new(1.0, min_lr=NaN)` | 放行 |
+| `min_lr = -0.5`（余弦） | 拒（旧文案） |
+
+地板不是只在训练末尾才用：余弦族的每个速率都是 `min_lr + (base - min_lr) * (1 + cos(phase)) / 2`，
+一个 `NaN` 地板让 **epoch 0 之后的每一步**都用 `NaN` 学习率写参数；plateau 则在降到地板那一步把
+`current` 变成 `NaN`。
+
+改成正向写法，三个区间与三条消息都不动：
+
+```text
+CosineAnnealingLR: !(min_lr >= 0.0 && min_lr <= base)     // [0, base]
+WarmupCosineLR:    !(min_lr >= 0.0 && min_lr <  base)     // [0, base)
+plateau:           !(min_lr >= 0.0 && min_lr <  base)     // [0, base)
+```
+
+RED：`optim/min_lr_nan_sprint91_wbtest.mbt` 2 项——三处 `NaN` 一次收集到
+`["no error", "no error", "no error"]`；GREEN 后 optim 包 `140/140`、全量 `1186/1186`。第二个测试守着
+端点语义：`min_lr == base` 在闭区间的余弦上仍是合法配置（速率恒为 `base`），在半开的两处仍被拒。
+
+**为什么 S84 没修到**：0.1.233 那轮修的是 `base` / `gamma` / `factor` 的 `NaN`，`min_lr` 用的是另一种
+比较形状（`x < 0 || x >= base` 而不是单一上界），被「同形态」的 grep 漏掉了。同族的洞要按**语义**
+扫（「所有区间判据」），不是按写法扫。
+
+## 93. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

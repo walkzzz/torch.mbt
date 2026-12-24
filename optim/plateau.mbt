@@ -51,7 +51,10 @@ pub fn ReduceLROnPlateau::new(
   if cooldown < 0 {
     raise @core.InvalidArgument("plateau cooldown must not be negative")
   }
-  if min_lr < 0.0 || min_lr >= base {
+  // Same positive form as the two cosine schedules: an out-of-range test lets
+  // `NaN` through, and a `NaN` floor makes `current` (and every rate after it)
+  // `NaN` as soon as the schedule reduces to it.
+  if !(min_lr >= 0.0 && min_lr < base) {
     raise @core.InvalidArgument(
       "plateau min_lr must be in [0, base), got \{min_lr}",
     )

@@ -111,7 +111,12 @@ pub fn CosineAnnealingLR::new(
   if t_max < 1 {
     raise @core.InvalidArgument("CosineAnnealingLR t_max must be at least 1")
   }
-  if min_lr < 0.0 || min_lr > base {
+  // Written positively: `min_lr < 0.0 || min_lr > base` is false on both sides
+  // for a `NaN`, and this floor is not only checked at the end of training --
+  // every rate the schedule hands out is `min_lr + (base - min_lr) * (...)`,
+  // so one `NaN` here makes every step after epoch zero an update with a `NaN`
+  // learning rate.
+  if !(min_lr >= 0.0 && min_lr <= base) {
     raise @core.InvalidArgument("CosineAnnealingLR min_lr must be in [0, base]")
   }
   { base, t_max, min_lr, }
@@ -207,7 +212,8 @@ pub fn WarmupCosineLR::new(
       "WarmupCosineLR t_max must exceed warmup, otherwise there is no decay phase",
     )
   }
-  if min_lr < 0.0 || min_lr >= base {
+  // Same positive form as `CosineAnnealingLR::new`, half-open at the base.
+  if !(min_lr >= 0.0 && min_lr < base) {
     raise @core.InvalidArgument("WarmupCosineLR min_lr must be in [0, base)")
   }
   { base, warmup, t_max, min_lr, }

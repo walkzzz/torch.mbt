@@ -14,6 +14,22 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.240] - 2026-12-24
+
+### 修复
+
+- **三个调度器的 `min_lr` 地板放过 `NaN`**：`CosineAnnealingLR`、`WarmupCosineLR`、`ReduceLROnPlateau`
+  都用越界式判据（`min_lr < 0.0 || min_lr >= base`），而 `NaN` 与任何数的比较都是假，三处同时放过。
+  地板不只是末尾语义：余弦族每个 epoch 的速率都是 `min_lr + (base - min_lr) * (…)`，
+  一个 `NaN` 地板让 epoch 0 之后的每一步都用 `NaN` 学习率；plateau 在降到地板那一步把 `current` 变成 `NaN`。
+- 三处改成正向写法 `!(min_lr >= 0.0 && min_lr <(=) base)`，区间与消息都不变。0.1.233 修的是
+  `base` / `gamma` / `factor` 的 `NaN`，`min_lr` 因为比较形状不同被漏在那一轮之外。
+
+### 测试
+
+- 新增 `optim/min_lr_nan_sprint91_wbtest.mbt`：2 项（三处 `NaN` 的收集式、`min_lr == base` 的端点语义
+  与合法值的数值对照）。改前 1 红（`["no error", "no error", "no error"]`），改后全量 1186/1186。
+
 ## [0.1.239] - 2026-12-24
 
 ### 修复
