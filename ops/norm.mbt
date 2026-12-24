@@ -6,6 +6,15 @@ pub fn layer_norm(
   beta : @tensor.Tensor,
   eps~ : Double = 1.0e-5,
 ) -> @tensor.Tensor raise @core.TorchError {
+  // `eps` sits under the square root: a negative or `NaN` value turns every
+  // variance below `|eps|` into `NaN`, and `+inf` divides the whole tensor by
+  // infinity, leaving finite zeros.  The layer-level guard cannot cover this
+  // door -- calling `ops.layer_norm` directly skips it.
+  if !(eps >= 0.0 && eps < 1.0 / 0.0) {
+    raise @core.InvalidArgument(
+      "layer_norm eps must be finite and non-negative, got \{eps}",
+    )
+  }
   if input.rank() < 1 {
     raise @core.InvalidArgument("layer_norm expects at least a rank-1 tensor")
   }
@@ -37,6 +46,13 @@ pub fn batch_norm(
 ) -> @tensor.Tensor raise @core.TorchError {
   if input.rank() != 4 {
     raise @core.InvalidArgument("batch_norm expects a 4-D tensor")
+  }
+  // Same bound as `ops.layer_norm`: `sqrt(var + inf) = inf` flattens the batch
+  // to zeros while the running statistics the layer keeps stay correct.
+  if !(eps >= 0.0 && eps < 1.0 / 0.0) {
+    raise @core.InvalidArgument(
+      "batch_norm eps must be finite and non-negative, got \{eps}",
+    )
   }
   let n = input.shape[0]
   let c = input.shape[1]

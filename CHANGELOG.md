@@ -14,6 +14,22 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.236] - 2026-12-24
+
+### 修复
+
+- **`ops.layer_norm` / `ops.batch_norm` 的 `eps~` 完全不校验**：前四轮把 `eps` 的值域一层层收到 `nn` 层的
+  三个构造器上，但这两个公开算子自己收 `eps`，一处都没查。直接调用时：`NaN` / `-1` → 整层 `NaN`，
+  `+inf` → **整层全 0**（`sqrt(var + inf) = inf`），而 `batch_norm` 折出的统计值仍是正确的。
+- 两个入口补上和 `nn` 层同一条判据 `!(eps >= 0.0 && eps < 1.0 / 0.0)`，消息
+  `layer_norm eps must be finite and non-negative, got ...` / `batch_norm eps must be finite and non-negative, got ...`；
+  `eps = 0.0` 与默认 `1e-5` 保持合法。
+
+### 测试
+
+- 新增 `ops/norm_eps_sprint87_wbtest.mbt`：1 条六路收集式用例（两个入口 × `NaN`/`-1`/`+inf`，一次看到
+  `["", "", "", "", "", ""]`）+ 1 条对照（`eps = 0.0` 与默认值仍归一化）。全量 1177/1177（改前 1175/1177，1 红）。
+
 ## [0.1.235] - 2026-12-24
 
 ### 修复

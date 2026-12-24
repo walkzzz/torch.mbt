@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1175/1175 × native / wasm / wasm-gc / js
+moon test --target all            # 1177/1177 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1175/1175 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1177/1177 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -2145,7 +2145,36 @@ RED 记录：收集式断言一次看到 `["", "", "", ""]`——四处都放行
 **边界**：`ops.batch_norm` / `ops.layer_norm` 的 `eps~` 参数仍不校验（直接调 ops 可绕过 `nn` 层），这是
 台账里那条 open 的剩余部分，本轮仍未扩半径。
 
-## 88. 本期明确不做（不属本切片）
+## 88. ops 的两个归一化入口是 eps 的最后一道门（0.1.236）
+
+前四轮把 `eps` 的值域一层层收口：0.1.231 的 `BatchNorm2d`、0.1.234 的 `LayerNorm` / `GroupNorm`、
+0.1.235 的「有限非负」。但 `ops.layer_norm` 与 `ops.batch_norm` 自己收 `eps~` 参数，**一处都没查**——
+`nn` 层的构造判据保护不到直接调 ops 的路径，而这两个函数是公开 API。
+
+探针（`[1,2,3,4,5,6]` as `[2,3]`；`[1,2,2,2]` 走 `batch_norm`）：
+
+| `eps` | `ops.layer_norm` | `ops.batch_norm` |
+|---|---|---|
+| `0.0` | `-1.2247, 0, 1.2247` ×2 | `-1, -1, 1, 1` ×2 |
+| `-1` | 全 `NaN` | 全 `NaN` |
+| `NaN` | 全 `NaN` | 全 `NaN` |
+| `+inf` | 全 `0` | 全 `0` |
+
+与 `nn` 层的三档后果逐项同型，所以判据也照抄：`!(eps >= 0.0 && eps < 1.0 / 0.0)`。
+
+| 用例 | 断言 |
+|---|---|
+| `layer_norm(..., eps=NaN/-1/inf)` | `layer_norm eps must be finite and non-negative, got NaN / -1 / Infinity` |
+| `batch_norm(..., eps=NaN/-1/inf)` | `batch_norm eps must be finite and non-negative, got NaN / -1 / Infinity` |
+| 对照 | `eps = 0.0` 仍给 `-1.2247, 0, 1.2247`（`layer_norm`）与 `-1, -1, 1, 1`（`batch_norm`）；默认 `1e-5` 仍归一化 |
+
+RED 记录：六条收集式一次看到 `["", "", "", "", "", ""]`——两个入口、三档值全放行。GREEN 后 `ops` 包
+`223/223`、全量 `1177/1177`。
+
+**边界**：`nn` 层在构造时就拒，所以正常路径根本到不了这里；这条判据只服务直接调 ops 的使用者。
+`eps = 0.0` 与所有有限非负值保持合法（0.1.230/0.1.231 靠它钉精确算术）。
+
+## 89. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
