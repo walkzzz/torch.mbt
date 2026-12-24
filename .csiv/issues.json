@@ -1,8 +1,8 @@
 {
-  "task_id": "S98",
+  "task_id": "S99",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "finished_at": "2026-12-24T13:10:59Z",
+  "finished_at": "2026-12-24T14:08:54Z",
   "counts": {
     "blocker": 0,
     "major": 0,
@@ -10,14 +10,14 @@
     "nit": 8
   },
   "total": 28,
-  "closed": 92,
+  "closed": 94,
   "closed_counts": {
     "blocker": 2,
-    "major": 36,
+    "major": 37,
     "minor": 44,
-    "nit": 10
+    "nit": 11
   },
-  "total_all": 120,
+  "total_all": 122,
   "blocking": false,
   "issues": [
     {
@@ -31,7 +31,7 @@
       "fix_hint": "除法前加 dim_size == 0 守卫，返回同形空张量（与 topk/take_rows 的空维守卫一致），梯度走 acc_grad 空数组",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-14408645",
@@ -44,7 +44,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-49fc2ae5",
@@ -57,7 +57,7 @@
       "fix_hint": "两个损失补 n==0 / c==0 的 InvalidArgument（带形状），nll_loss 补 target 长度 ShapeMismatch，与 cross_entropy 的 one target per sample 文案对齐",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-ac4162c8",
@@ -70,7 +70,7 @@
       "fix_hint": "limits 增三行并指向新测试；errors.md 增两条新文案",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-d1ec0f9e",
@@ -83,7 +83,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-b316f56e",
@@ -96,7 +96,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-0d74ee9c",
@@ -109,7 +109,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-0c837a63",
@@ -122,7 +122,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-2d58086f",
@@ -135,7 +135,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-ea00bf6b",
@@ -148,7 +148,7 @@
       "fix_hint": "负输入给 NaN，梯度同样给 NaN；sqrt(0)=0 与原点零斜率保持不变",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-f11c0281",
@@ -161,7 +161,7 @@
       "fix_hint": "x != x 时原样返回 NaN，梯度同步",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-26ac0992",
@@ -174,7 +174,7 @@
       "fix_hint": "与 gather 同规：raw != raw.floor() 即 InvalidArgument，+inf 仍报 IndexOutOfBounds",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-2eb52598",
@@ -187,7 +187,7 @@
       "fix_hint": "写读两侧必须共用同一个解码口径；新增 pub fn 要同步 .mbti 与 CHANGELOG。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-837c4ad2",
@@ -200,7 +200,7 @@
       "fix_hint": "容差比较遇到 NaN 时 `NaN > x` 恒假，任何「比较后报错」的守卫都要显式处理 NaN。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-9c01b1c9",
@@ -213,7 +213,7 @@
       "fix_hint": "凡是「按 log2/pow 造步长」的量化实现，都要先排除 0/NaN/±inf 三个不可量化点。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-6695d0f9",
@@ -226,7 +226,7 @@
       "fix_hint": "同一份数据若有多个写读对（张量 / 优化器 / 历史），解码口径要收到一处，否则修一边漏一边。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-80064d8a",
@@ -239,7 +239,7 @@
       "fix_hint": "把非有限值交给为有限值设计的判据（这里是一条容差带）会同时产生两个反向错误；非有限性必须在判据之外单独裁决。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-04d3d782",
@@ -252,7 +252,7 @@
       "fix_hint": "凡是「把结果逐片算出再拼接」的核，拼接起点 heads[0] 就是空输入的唯一崩溃点；要么先守卫 0，要么用空累加器。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-45ec3b17",
@@ -265,7 +265,7 @@
       "fix_hint": "凡是把调用方标量直接递给带前置条件的底层生成器，条件本身要在这里先判一遍：生成器的 assert 在发布构建里是进程级致命错误，调用方无处 catch。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-56b27d92",
@@ -278,7 +278,7 @@
       "fix_hint": "同一条约定不能只在一半入口生效：IR 已经解析负轴时，eager 侧不解析就等于把「能声明的图」和「能跑的图」拆成两个集合。改语义前先找有没有测试在钉旧口径。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-0e833757",
@@ -395,7 +395,7 @@
       "fix_hint": "已修；后续若再出现单轮红，先看输出里的「已按实测重复性放宽」「整机降速疑似」字样，再按 perf-commitment §4 走 A/B。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-2dd78cb5",
@@ -408,7 +408,7 @@
       "fix_hint": "已修（0.1.222）：全局裁剪只在 `norm > max_norm && !norm.is_inf()` 时缩放；`per_param` 对 `norm` 为 inf 的项不缩放并按实际 inf 记账。`Double::is_finite` 参数类型是 Float，用 `is_nan()`/`is_inf()`。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-6db98eb8",
@@ -421,7 +421,7 @@
       "fix_hint": "已修（0.1.223）：新增 `NonfiniteGrad`（`Step` 默认 / `SkipBatch` / `ZeroGrads`）+ `on_nonfinite~` 透传到 4 个 epoch 驱动与 11 个 fit* 包装；四个报告结构加 `skipped`。默认值保持旧行为，不静默改语义。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-d1222621",
@@ -473,7 +473,7 @@
       "fix_hint": "判定域改由基线清单 `cross_backend_items` 固定（`--record` 写一次，当前 15 项）；清单内某项本轮 native < 0.5 ms 记「分辨率不足」，不判违约但逐项列出，一轮超 3 项判红；清单内项缺数据判红；无清单的老基线退回按基线参考值判定。已完成（0.1.242）。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-81183b3f",
@@ -486,7 +486,7 @@
       "fix_hint": "判定域的读侧与写侧要一起修：只固定读取端，写入端每次重录仍会重新投票。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-efced9bd",
@@ -499,7 +499,7 @@
       "fix_hint": "锚点改成「按 `\\{…}` 切开、丢掉插值表达式、取最长静态片段」；全片段都短于门限的消息进 `hidden` 列表并上报 `reverse.hidden`（stderr 逐条列出，只提示不阻断）。修后 visible 834 / hidden 29。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-23009884",
@@ -512,7 +512,20 @@
       "fix_hint": "`parseArgs` 严格模式：只认 `--tag <值>` / `--version <值>`，未知参数与缺值都退出 1 并指名；补上 `--version <值>` 的真实比对；报告新增 `tagChecked` / `expectedVersion`。self-test 用子进程实测三条退出码与消息（改前全 0 → argsOk=false，改后全 1 → argsOk=true），变异把未知参数分支改 `continue` 后复红。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
+    },
+    {
+      "id": "ISS-issuesjsonl-6594f7ed",
+      "severity": "major",
+      "stage": "VERIFY",
+      "summary": "其余五个文档门对拼错的参数一句不吭：`--tgas` 喂给 check_errors / check_scope / check_limits / check_formal / check_quickstart 全部 rc=0",
+      "detail": "五门各写一遍 `argv.includes('--self-test')` / `ARGV.includes('--build')` / `ARGV.indexOf('--online')`，只取自己认识的键。实测 `node scripts/<门>.mjs --tgas` 五条全部 rc=0、门照常跑、报告照常绿。`check_errors` 还只支持 `--since=<ref>`，写成 `--since <ref>` 时同样静默退回默认基线（origin/main），调用方以为指定了基线。",
+      "source": "issues.jsonl",
+      "target": "project",
+      "fix_hint": "新增 `scripts/lib/argv.mjs::parseArgs(argv, {flags, values, positional})`：只认声明的键，未知参数 / 缺值 / 多余位置参数都返回 `{ok:false}`，统一经 `rejectArgs` 打印 `argv-error@1` 并退出 1；`--k=v` 与 `--k v` 两种写法都收。六门接入（含上一轮的 release_ready）。`check_errors --self-test` 加子进程断言 `--tgas` 必须非 0 且含 `unknown argument --tgas`；变异把未知分支改 `continue` 后五门全回 0、self-test 复红。",
+      "status": "closed",
+      "resolution": "",
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-f2f500af",
@@ -525,7 +538,7 @@
       "fix_hint": "后续可加反向索引（源码 -> 文档）与生成式清单；本轮先补新增文案，范围控制在一批",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-b7f8ed12",
@@ -538,7 +551,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-eaefdd26",
@@ -551,7 +564,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-1a42d753",
@@ -564,7 +577,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-47f5ddca",
@@ -577,7 +590,7 @@
       "fix_hint": "统计时把 status==closed 的行单列（或按 --include-closed 开关），阻断判定只看 open/未关闭项；报告里保留历史项但标注 closed",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-7efe7834",
@@ -590,7 +603,7 @@
       "fix_hint": "面向使用者的新拒绝文案顺手补一行",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-c83785f3",
@@ -603,7 +616,7 @@
       "fix_hint": "PC-3 的百分比带在参考机上对持续负载敏感；判定回归前先做 A/B 对照，不要只看单次 min-of-3",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-429e5ef2",
@@ -616,7 +629,7 @@
       "fix_hint": "门禁脚本可加一条前置：跑基准前采一次 CPU 负载（Win32_Processor.LoadPercentage / loadavg），超过阈值时打印提示并要求重跑，而不是直接判违约；或对下界改用三份的中位数，上界仍取最小值。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-3019eaa5",
@@ -629,7 +642,7 @@
       "fix_hint": "自我迭代.py 的 run_reg 应取两次（或 N 次）的最小失败数作为基线，或先跑一次「空提案」探测稳定性再比；也可让 运行全套测试.py 输出每条用例的稳定状态供比较。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-a596e5ff",
@@ -642,7 +655,7 @@
       "fix_hint": "PC-3 若要长期可用，需要在采样时记录机器状态（CPU 负载/频率、是否降频）并在超标时先判是否环境漂移，或改用「同会话 A/B」（同一进程内跑旧 commit 的二进制）而不是跨时间的绝对值。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-25762f1e",
@@ -655,7 +668,7 @@
       "fix_hint": "一批同族构造器要做签名审查：漏一个带默认值的可选参数不影响老调用点编译，所以它不会自己暴露，只能靠横向对比。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-50b9d20a",
@@ -746,7 +759,7 @@
       "fix_hint": "已修（0.1.223）：两处改为 `batches.length() - skipped`，与 accum 的步数口径一致，并在 CHANGELOG 的 Changed 段写明。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-c5faa894",
@@ -772,7 +785,7 @@
       "fix_hint": "在 RED 阶段加一条硬规则：若为了编译先落 API 骨架，必须在 GREEN 之前做一次反向对照（把守卫改成恒真或恒假）并留命令与输出，否则本轮视为无 RED 证据。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-88faac20",
@@ -954,7 +967,7 @@
       "fix_hint": "锚点改取「字面量里最长的连续非插值片段」（这里是 `target class`），或以 `\\\\{` 开头时要求一条族级行；再补一条 self-test：以插值开头的消息必须被检出或显式豁免。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-8350d3a9",
@@ -967,7 +980,7 @@
       "fix_hint": "写入侧统一 newline 口径（Windows 上按仓库既有 CRLF 写），并在提交前加一步「整文件翻转」自检（`git diff --numstat` 两侧行数相等且等于文件行数即报警）；项目侧可用 `.gitattributes` 的 `*.jsonl text eol=crlf` 固化。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-484ac588",
@@ -1240,7 +1253,7 @@
       "fix_hint": "改为 5×，并补一句判定域是基线清单 15 项。已完成（0.1.242）。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-7e3d9959",
@@ -1253,7 +1266,7 @@
       "fix_hint": "同一个数写两遍时，把它变成一次定义：录制与判定必须引用同一个常量。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-41920480",
@@ -1266,7 +1279,7 @@
       "fix_hint": "`事后复盘.py` 写归档文件时显式 `newline='\\n'`（与其它 .csiv 文件一致）；或在仓库加 `.gitattributes`：`.csiv/** text eol=lf`。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-c7bce8de",
@@ -1279,7 +1292,7 @@
       "fix_hint": "承诺里写「只在参考机上成立」时，门禁必须自己检查在不在参考机上，否则那半句只是注释。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-6fbd68b1",
@@ -1292,7 +1305,7 @@
       "fix_hint": "凭据类失败应与内容类失败分开报（例如 status=blocked-need-login），否则每轮都要人肉判断「该不该继续」。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-9f2b6221",
@@ -1305,7 +1318,7 @@
       "fix_hint": "同名工具撞车时先看 `--help` 与 `--version` 再判断「能力缺失」；`sync_publish.py` 报 failed 时 detail 里的命令名不一定来自 SkillHub 自己的 CLI，应把实际执行的 argv 打进 detail。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-b7d36a11",
@@ -1318,7 +1331,7 @@
       "fix_hint": "覆盖率口径固定成「moon clean → 单目标 --enable-coverage → analyze」，并把这三步写进脚本；否则每次数字变动都分不清是代码盖住了行还是 trace 脏了。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-2243e2c4",
@@ -1331,7 +1344,7 @@
       "fix_hint": "对混合换行的历史文件不要用整文件重写式编辑；插入一行就按字节插，或用一个小脚本先检测 EOL 再写。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-51086ab6",
@@ -1344,7 +1357,7 @@
       "fix_hint": "已随上一条一起修；`--self-test` 新增三组断言（短前缀消息必须产出 `has two arrows` / `does not exist`；纯短片段消息必须落进 hidden），改前 `mid: []`、`ok: false`，改后 `ok: true`。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-74b1e7fb",
@@ -1357,7 +1370,7 @@
       "fix_hint": "",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-d0610197",
@@ -1370,7 +1383,7 @@
       "fix_hint": "「已知但未修」的行为要同时进 limits.md 与一条钉住现状的测试，否则下一轮会被当成新缺陷反复发现。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-79b71d4b",
@@ -1383,7 +1396,7 @@
       "fix_hint": "统一走一个 normalize_dim(dim, rank) 助手：sum/mean/concat/softmax 已经用它，transpose/unsqueeze 也应该用。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-2a68cd7f",
@@ -1409,7 +1422,7 @@
       "fix_hint": "在 Lean 侧补一条 `isFinite norm = false → scale = 1` 的引理并把 `clip_grad_norm` 的范数返回也纳入模型；不急，属清单完备性。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-392ad0cd",
@@ -1513,7 +1526,7 @@
       "fix_hint": "`--record` 时读旧基线的 `cross_backend_items`，用集合差打印 `+新增` / `-移除`，移除项若非空则在 stderr 提示「承诺覆盖项减少，需同步更新承诺书与 README」。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-698df38d",
@@ -1526,7 +1539,7 @@
       "fix_hint": "把给人看的结论写进产物本身，不要只写进会被轮转掉的日志。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-9034fc86",
@@ -1539,7 +1552,7 @@
       "fix_hint": "「没判」和「判了通过」是两种结论，报告结构里不能只留一个 id 让人猜原因。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-ddb6b0fb",
@@ -1552,7 +1565,7 @@
       "fix_hint": "要么让门自己从 `moon.mod` 读版本（不接 `--version`），要么补一条「传入与 moon.mod 不一致的版本必须非 0」的用例，把语义钉住。",
       "status": "closed",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-1a43502f",
@@ -1565,7 +1578,7 @@
       "fix_hint": "若要继续收紧：可对 hidden 项按「消息所属包」要求人工在 docs/errors.md 里登记一个语义等价的说法，再让门禁核对那段自然语言；或者给这类消息加一个显式的 `// gate-ignore` 约定，把「有意跳过」与「漏检」分开。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     },
     {
       "id": "ISS-issuesjsonl-e8fb40a1",
@@ -1576,9 +1589,22 @@
       "source": "issues.jsonl",
       "target": "project",
       "fix_hint": "把 `parseArgs` 提成 `scripts/lib/argv.mjs` 共用，各门声明自己的键集合，未知键统一退出 1；`--self-test` 里各加一条拼错探针。",
+      "status": "closed",
+      "resolution": "",
+      "at": "2026-12-24T14:08:54Z"
+    },
+    {
+      "id": "ISS-issuesjsonl-d40c7a3d",
+      "severity": "nit",
+      "stage": "VERIFY",
+      "summary": "仍有五个脚本未接严格 argv：check_coverage / check_perf_commit / check_bench / check_convbench / check_readme_sync",
+      "detail": "本轮把「文档门」这一组（六门）统一了。剩下的是另一种形态：`check_coverage.mjs` 吃 1 个位置参数 + `--min=` / `--min-lib=`；`check_perf_commit.mjs` 吃 `--wasm=` / `--native=` / `--mem=` / `--profile=` / `--record` / `--items=` / `--host-cpu` / `--host-cores`；`check_bench.mjs` 吃位置参数 + `--summary=`；`check_convbench.mjs` 吃两个位置参数；`check_readme_sync.mjs` 吃 `--fix`。拼错同样会静默降级（例如 `--min-lib` 拼错 → 只用全仓阈值），但它们的位置参数形态需要 `positional: n` 而不是一刀切 0，因此单列一轮做。",
+      "source": "issues.jsonl",
+      "target": "project",
+      "fix_hint": "按 lib 的 `positional` 上限逐个接入；`check_coverage` 拼错 `--min-lib` 的后果最实际（库包覆盖率门消失），优先。",
       "status": "open",
       "resolution": "",
-      "at": "2026-12-24T13:10:59Z"
+      "at": "2026-12-24T14:08:54Z"
     }
   ]
 }

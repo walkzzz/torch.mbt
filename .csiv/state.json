@@ -2,7 +2,7 @@
   "task_id": "torch-nonfinite-roundtrip",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (G0-G5 通过；0.1.247 已发布，发布门命令行改严格模式)",
+  "state": "RELEASE (G0-G5 通过；0.1.248 已发布，六个文档门共用严格命令行解析)",
   "rounds": [
     {
       "round": 1,
@@ -652,6 +652,27 @@
       ],
       "verification": "doctor PASS；六道文档门 + readme_sync + errors/release/perf 三个 self-test 全 rc=0；release_ready `--tag v0.1.247 --version 0.1.247` ok；`moon fmt`/`check --deny-warn`/`info` 干净；全量 1189/1189 × 4 目标 × debug+release；覆盖率 `moon clean` 后单目标 470 未覆盖行/58 文件（与 S96/S97 一致）；真实 perf PC-1..PC-5 全绿（add 4.17/3.99×、matmul 7.26/7.96×、softmax 5.55/4.24×、PC-2 清单 15 判 14 最差 randn 1.89×、PC-3 62 项、PC-4 13.93 MiB、PC-5 31/31）；`moon publish` rc=0 注册表 0.1.247；源码 6ec8045（9 文件 +131/−20）+ tag v0.1.247 已推送",
       "published": "0.1.247"
+    },
+    {
+      "round": 39,
+      "task_id": "S99",
+      "scope": "其余五个文档门对拼错的参数一句不吭：`--tgas` 喂给 check_errors / check_scope / check_limits / check_formal / check_quickstart 全部 rc=0，门照跑照绿",
+      "closed": [
+        "五门各写一遍 `argv.includes(...)` / `ARGV.indexOf(...)`，只取自己认识的键；`--tgas` 实测五条全部 rc=0，少做的检查在输出里没有痕迹",
+        "`check_errors` 只支持 `--since=<ref>`：写成 `--since <ref>` 时静默退回默认基线 origin/main，调用方以为指定了基线",
+        "新增 `scripts/lib/argv.mjs::parseArgs(argv, {flags, values, positional})`：只认声明的键，未知参数 / 缺值 / 多余位置参数都拒；`--k=v` 与 `--k v` 都收；错误走 `argv-error@1` + rc=1，与「检查不通过」分开",
+        "六门接入（check_errors/scope/limits/quickstart/formal + 上一轮的 release_ready）；`check_errors --self-test` 加子进程断言 `--tgas` 必须非 0 且含 `unknown argument --tgas`",
+        "变异验证：`argv.mjs` 未知分支改 `continue` → 五门 `--tgas` 全回 rc=0、`check_errors --self-test` 复红（rc=1）；还原复绿",
+        "文档同步：`docs/ci.md` 脚本表新增 `lib/argv.mjs` 行 + 命令行严格模式段落改写（列出六门与未接入的五个）、CHANGELOG `[0.1.248]`、版本 6 处 → 0.1.248、README.md 镜像 21131 bytes"
+      ],
+      "deferred": [
+        "`check_coverage` / `check_perf_commit` / `check_bench` / `check_convbench` / `check_readme_sync` 仍未接严格 argv；它们的位置参数形态需要 `positional: n`，其中 `check_coverage` 拼错 `--min-lib` 会让库包覆盖率门消失，优先",
+        "本轮不改库代码，防线全部落在脚本层与 self-test 子进程断言上",
+        "PC-3 同机负载波动（S95/S96 遗留 open minor）仍未解决",
+        "`--record` 清单结论只走 stderr（S94 nit）、`notJudged` 只有 id 无原因（S95 nit）仍 open"
+      ],
+      "verification": "doctor PASS；六门 + 七个 self-test（errors/release/perf/scope/formal/limits/quickstart）+ readme_sync 全 rc=0；release_ready `--tag v0.1.248 --version 0.1.248` ok；五门 `--tgas` 全 rc=1 且打印 `unknown argument --tgas`；`moon fmt`/`check --deny-warn`/`info` 干净；全量 1189/1189 × 4 目标 × debug+release；覆盖率 `moon clean` 后单目标 470 未覆盖行/58 文件；真实 perf PC-1..PC-5 全绿（add 4.17/3.99×、matmul 7.26/7.96×、PC-4 13.93 MiB）；`moon publish` rc=0 注册表 0.1.248；源码 3caee52（14 文件 +170/−32）+ tag v0.1.248 已推送",
+      "published": "0.1.248"
     }
   ],
   "retrospective": {
@@ -725,5 +746,5 @@
     "coverage": "round25: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round26: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round27: 82.24%，库 7091/7246 = 97.86%，check_coverage rc=0; round28: 82.24%，库 7093/7248 = 97.86%，check_coverage rc=0; round29: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0; round30: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0（与上一轮同值：只改了两行判据，没有增删可执行行）; round36: 470 uncovered line(s) in 58 file(s)（moon clean 后单目标 wasm --enable-coverage；上一轮 504/60 是未 clean 的口径，两者不可比）",
     "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31; round21: ci 每批 rc=0；reference 首批即 62 项全绿（0 项需放宽），与上一轮 A/B 判环境漂移一致；PC-1 add 4.28/4.13、matmul 7.29/7.79、softmax 4.16/4.04；PC-2 最差 randn 2.60×；PC-4 13.86 MiB（图构建 8.31 MiB）；PC-5 31+31; round22: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.68/4.23、matmul 7.07/7.46、softmax 4.46/4.37；PC-2 最差 randn 2.85×；PC-4 13.32 MiB（图构建 8.19 MiB）；PC-5 31+31; round23: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 3.83/4.10、matmul 8.39/7.35、softmax 4.43/4.04；PC-2 最差 randn 2.80×；PC-4 13.8 MiB（图构建 8.25 MiB）；PC-5 31+31; round24: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.21/4.27、matmul 7.45/7.68、softmax 4.30/4.02；PC-2 最差 randn 2.61×（14 项参与）；PC-4 13.4 MiB（图构建 8.26 MiB）；PC-5 31+31; round25: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.38/4.09、matmul 7.33/7.71、softmax 4.79/4.28；PC-2 最差 randn 1.85×（14 项参与）；PC-4 13.77 MiB（图构建 8.22 MiB）；PC-5 31+31; round26: PC-1 add 4.1/3.9、matmul 6.94/8.14、softmax 4.74/4.1；PC-2 15 项最差 `Linear 32x784 -> 128 (fwd)` 1.91×；PC-3 首批 62 项全绿；PC-4 13.78 MiB（图构建 8.23 MiB）；PC-5 31+31; round27: PC-1 add 5.18/4.41、matmul 6.61/7.36、softmax 4.81/4.04；PC-2 15 项最差 conv2d 2.09×；PC-3 第二批 62 项全绿；PC-4 13.38 MiB（图构建 8.25 MiB）；PC-5 31+31; round28: PC-1 add 4.41/4.18、matmul 7.23/7.74、softmax 4.99/4.3；PC-2 14 项最差 randn 1.94×；PC-3 第二批 62 项全绿；PC-4 13.39 MiB（图构建 8.25 MiB）；PC-5 31+31; round29: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽，本机负载 30%–42%）；PC-1 add 4.25/4.32、matmul 7.28/7.68、softmax 5.63/3.99；PC-2 14 项最差 randn 1.88×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round30: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽；先测到负载 70%–100%、等到 20%–32% 才开跑）；PC-1 add 4.36/4.19、matmul 7.71/7.86、softmax 4.22/4.04；PC-2 15 项参与、最差 randn 1.96×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round36: PC-1 add 4.17/3.99、matmul 7.26/7.96、softmax 5.55/4.24；PC-2 清单 15 项、判定 14 项、最差 randn 1.89×、16 项未入清单；PC-3 62 项全绿（本机指纹与基线一致）；PC-4 13.93 MiB；PC-5 31+31；gate_rc=0 ok=true profile=reference"
   },
-  "window_note": "第 38 轮（S98）接着上一轮把裁判放上被告席，这次问的是「门禁的开关有没有真的被按下」。`check_release_ready.mjs` 只 indexOf('--tag')，其余 argv 一律不看：`--tga v0.1.2`、`--tags`、`--version 0.1.1` 三种写法都整段跳过 tag 校验，退出码 0、报告 `\"ok\": true`，唯一线索是 `\"tag\": null`。而台账里五次写着「release_ready --version 0.1.245 → ok: true」——那个参数从未被解析，等于把「没跑过的检查」当成发布证据写进了复盘。教训：**命令行是一种契约，不认识的东西必须报错，不能当成没写过**；报告里凡是「本可以做但没做」的步骤，都要有一个显式布尔值（`tagChecked`），而不是留空让人猜"
+  "window_note": "第 39 轮（S99）把上一轮的单点修法铺成一组：`check_release_ready` 之外的五个文档门仍在各写一遍 `argv.includes('--self-test')`，`--tgas` 喂进去五门全部 rc=0——拼错一个字母，门照跑照绿。新增 `scripts/lib/argv.mjs`（`parseArgs(argv, {flags, values, positional})` + `argv-error@1`），六门统一接入，顺手让 `check_errors` 支持 `--since <ref>` 的空格写法（此前只认 `=`，写错就静默退回 origin/main）。教训：**同一个缺陷在五个文件里各写一遍，就不是五个缺陷，是一个缺省做法**——修的时候也要修在共用处，否则下一轮它还会以第六种写法出现"
 }
