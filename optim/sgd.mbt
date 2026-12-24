@@ -22,10 +22,17 @@ pub fn SGD::new(
   exempt_rank~ : Int32 = -1,
   lr_scale~ : Array[Double] = [],
 ) -> SGD raise @core.TorchError {
-  if lr <= 0.0 {
+  // Ranges are written positively -- `!(x > 0)` rather than `x <= 0` -- because
+  // every comparison against `NaN` is false, so a "reject if out of range" test
+  // lets it through. A `NaN` rate makes the first `p = p - lr * v` write `NaN`
+  // into every parameter, and a `NaN` momentum does the same one step later
+  // through the velocity buffer; neither is noticeable afterwards, so both are
+  // refused here. The bounds themselves are unchanged: `0.0 < lr` and
+  // `0.0 <= momentum < 1.0`.
+  if !(lr > 0.0) {
     raise @core.InvalidArgument("SGD learning rate must be positive")
   }
-  if momentum < 0.0 || momentum >= 1.0 {
+  if !(momentum >= 0.0 && momentum < 1.0) {
     raise @core.InvalidArgument("SGD momentum must be in [0, 1)")
   }
   if nesterov && momentum == 0.0 {
@@ -61,7 +68,9 @@ pub fn SGD::set_learning_rate(
   self : SGD,
   lr : Double,
 ) -> Unit raise @core.TorchError {
-  if lr <= 0.0 {
+  // The same positive form as the constructor: a live rate of `NaN` would be
+  // just as poisonous as a `NaN` one at construction.
+  if !(lr > 0.0) {
     raise @core.InvalidArgument("SGD learning rate must be positive")
   }
   self.lr = lr
@@ -126,7 +135,8 @@ pub fn clip_grad_norm(
   params : Array[@tensor.Tensor],
   max_norm : Double,
 ) -> Double raise @core.TorchError {
-  if max_norm <= 0.0 {
+  // NaN-safe form: `x <= 0.0` is false for NaN, so it would pass.
+  if !(max_norm > 0.0) {
     raise @core.InvalidArgument("clip_grad_norm requires a positive max_norm")
   }
   let mut total = 0.0
@@ -191,7 +201,8 @@ pub fn clip_grad_norm_per_param(
   params : Array[@tensor.Tensor],
   max_norm : Double,
 ) -> Double raise @core.TorchError {
-  if max_norm <= 0.0 {
+  // NaN-safe form: `x <= 0.0` is false for NaN, so it would pass.
+  if !(max_norm > 0.0) {
     raise @core.InvalidArgument("clip_grad_norm requires a positive max_norm")
   }
   let norms = grad_norms(params)
@@ -225,7 +236,8 @@ pub fn clip_grad_value(
   params : Array[@tensor.Tensor],
   max_value : Double,
 ) -> Unit raise @core.TorchError {
-  if max_value <= 0.0 {
+  // NaN-safe form, as in `clip_grad_norm`.
+  if !(max_value > 0.0) {
     raise @core.InvalidArgument("clip_grad_value requires a positive max_value")
   }
   for p in params {

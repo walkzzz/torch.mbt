@@ -14,6 +14,30 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.232] - 2026-12-24
+
+### Fixed
+
+- 优化器包的所有值域判断都写成「越界才报错」，而 `NaN` 与任何数的比较都是 `false`——它永远"不在界外"。
+  于是 `SGD::new(ps, 0.1, momentum = 0.0 / 0.0)` 构造成功，`step()` 的第一步把速度缓冲写成 `NaN`，
+  再一步 `p = p - lr * v` 就让每个参数都是 `NaN`，此后不会再恢复。这正是 0.1.231 在 `BatchNorm2d` 上
+  挡掉的那条单向污染，区别在于它这次穿过的是一段已经写了校验的代码。
+- 同一形态共 12 处：`SGD::new` 的 `lr`/`momentum`、`SGD::set_learning_rate`、`clip_grad_norm` /
+  `clip_grad_norm_per_param` / `clip_grad_value` 的上限、`RMSprop::new` 的五条边界与它的 `set_learning_rate`、
+  `Adam::new` 的 `lr`/`betas`、`adamw` 的 `lr`、`Adam::set_learning_rate`。改法只是形态：
+  `!(x > 0.0)`、`!(m >= 0.0 && m < 1.0)`——**区间端点一个没动**（`momentum = 1.0` 仍在外、`eps = 0` 仍被
+  RMSprop 拒），所以既有用例全部照旧。
+- `Adam::new` 另有两条**根本没查**：`eps`（`step` 里 `lr * m_hat / (sqrt(v_hat) + eps)`，负值让分母变 0
+  或变号）与 `weight_decay`（L2 一支里负值等于把权重推向增长）。`adamw` 此前只查学习率，现在补齐
+  `betas`/`eps`/`weight_decay`。
+
+### Docs
+
+- `docs/acceptance.md` 第 84 节记下 `NaN` 穿过区间判断的机制、12 处清单、六条见证与 RED 记录；
+  `docs/errors.md` 补 10 条消息（此前只登记过 `SGD learning rate`）；`docs/limits.md` 训练语义表新增
+  「区间要写成『在内才放行』」；`docs/architecture.md` 的 `optim` 测试行补 6 项（39 → 45）。
+  `nn/dropout`、调度器、`tensor/create` 的 `step`、`early_stop` 的 `min_delta` 是同一形态的未修处，已记台账。
+
 ## [0.1.231] - 2026-12-24
 
 ### Fixed

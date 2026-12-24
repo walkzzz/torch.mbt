@@ -36,19 +36,21 @@ pub fn RMSprop::new(
   exempt_rank~ : Int32 = -1,
   lr_scale~ : Array[Double] = [],
 ) -> RMSprop raise @core.TorchError {
-  if lr <= 0.0 {
+  // 正向写法（见 `optim/sgd.mbt`）：`NaN` 与任何数的比较都为 false，所以
+  // 「越界才报错」的形式会让它整条通过。五条边界本身不变。
+  if !(lr > 0.0) {
     raise @core.InvalidArgument("RMSprop learning rate must be positive")
   }
-  if alpha < 0.0 || alpha >= 1.0 {
+  if !(alpha >= 0.0 && alpha < 1.0) {
     raise @core.InvalidArgument("RMSprop alpha must be in [0, 1)")
   }
-  if eps <= 0.0 {
+  if !(eps > 0.0) {
     raise @core.InvalidArgument("RMSprop epsilon must be positive")
   }
-  if weight_decay < 0.0 {
+  if !(weight_decay >= 0.0) {
     raise @core.InvalidArgument("RMSprop weight decay must not be negative")
   }
-  if momentum < 0.0 || momentum >= 1.0 {
+  if !(momentum >= 0.0 && momentum < 1.0) {
     raise @core.InvalidArgument("RMSprop momentum must be in [0, 1)")
   }
   let square_avg : Array[Array[Double]] = []
@@ -82,7 +84,7 @@ pub fn RMSprop::set_learning_rate(
   self : RMSprop,
   lr : Double,
 ) -> Unit raise @core.TorchError {
-  if lr <= 0.0 {
+  if !(lr > 0.0) {
     raise @core.InvalidArgument("RMSprop learning rate must be positive")
   }
   self.lr = lr

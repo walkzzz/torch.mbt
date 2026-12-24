@@ -27,11 +27,22 @@ pub fn Adam::new(
   exempt_rank~ : Int32 = -1,
   lr_scale~ : Array[Double] = [],
 ) -> Adam raise @core.TorchError {
-  if lr <= 0.0 {
+  // 正向写法（见 `optim/sgd.mbt`），外加两条此前完全没查的 `eps` 与
+  // `weight_decay`：`step` 里算的是 `update = lr * m_hat / (sqrt(v_hat) + eps)`，
+  // 负的 `eps` 会让分母变成 0（除零得 `inf`）或变号（更新反向），而负的
+  // `weight_decay` 在 L2 一支里等于把权重推向增长、在 decoupled 一支里等于加法。
+  // 两个都只在构造时能挡住。
+  if !(lr > 0.0) {
     raise @core.InvalidArgument("Adam learning rate must be positive")
   }
-  if beta1 < 0.0 || beta1 >= 1.0 || beta2 < 0.0 || beta2 >= 1.0 {
+  if !(beta1 >= 0.0 && beta1 < 1.0 && beta2 >= 0.0 && beta2 < 1.0) {
     raise @core.InvalidArgument("Adam betas must be in [0, 1)")
+  }
+  if !(eps > 0.0) {
+    raise @core.InvalidArgument("Adam epsilon must be positive")
+  }
+  if !(weight_decay >= 0.0) {
+    raise @core.InvalidArgument("Adam weight decay must not be negative")
   }
   {
     params,
@@ -61,8 +72,17 @@ pub fn adamw(
   exempt_rank~ : Int32 = -1,
   lr_scale~ : Array[Double] = [],
 ) -> Adam raise @core.TorchError {
-  if lr <= 0.0 {
+  if !(lr > 0.0) {
     raise @core.InvalidArgument("AdamW learning rate must be positive")
+  }
+  if !(beta1 >= 0.0 && beta1 < 1.0 && beta2 >= 0.0 && beta2 < 1.0) {
+    raise @core.InvalidArgument("AdamW betas must be in [0, 1)")
+  }
+  if !(eps > 0.0) {
+    raise @core.InvalidArgument("AdamW epsilon must be positive")
+  }
+  if !(weight_decay >= 0.0) {
+    raise @core.InvalidArgument("AdamW weight decay must not be negative")
   }
   {
     params,
@@ -99,7 +119,7 @@ pub fn Adam::set_learning_rate(
   self : Adam,
   lr : Double,
 ) -> Unit raise @core.TorchError {
-  if lr <= 0.0 {
+  if !(lr > 0.0) {
     raise @core.InvalidArgument("Adam learning rate must be positive")
   }
   self.lr = lr

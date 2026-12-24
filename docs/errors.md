@@ -34,7 +34,18 @@
 | `dropout probability must be in [0, 1)` | `Dropout` 的 `p` 取 1 或负数 | 取 `[0, 1)`；要「全丢」请显式乘 0 | `nn/dropout.mbt` |
 | `BatchNorm2d momentum must be in [0, 1], got` | `BatchNorm2d::new` / `BatchNorm1d::new` 的 `momentum` 越界（`1.5`、`-0.1`）或为 `NaN` | `momentum` 只在 `[0, 1]` 内有「滑动平均」的语义：`2.0` 是 `-old + 2 * new`，会一边变号一边发散；`-0.5` 把估计指向数据的反方向；`NaN` 一步就污染 `running_mean`（0.1.231 起构造即拒绝，此前每步都静默算出数据里没有的均值） | `nn/norm.mbt` |
 | `BatchNorm2d eps must be non-negative, got` | `BatchNorm2d::new` / `BatchNorm1d::new` 的 `eps` 为负数或 `NaN` | `eps` 是 `var + eps` 在根号下的加数，负值让根号变成虚数（`ops.sqrt` 如实报 `NaN`），`eval` 于是零除零、整层输出 `NaN`。`eps = 0.0` 合法，只防下溢 | `nn/norm.mbt` |
-| `SGD learning rate must be positive` | `SGD::new` 收到 `lr <= 0` | 学习率必须为正；暂停训练用 `set_learning_rate` 之外的手段 | `optim/sgd.mbt` |
+| `SGD learning rate must be positive` | `SGD::new` 收到 `lr <= 0` 或 `NaN`（0.1.232 起，`set_learning_rate` 同一句） | 学习率必须为正；暂停训练用 `set_learning_rate` 之外的手段 | `optim/sgd.mbt` |
+| `SGD momentum must be in [0, 1)` | `SGD::new` 的 `momentum` 为负、`>= 1` 或 `NaN` | 取 `[0, 1)`；`1.0` 是出去的一侧。`NaN` 只有在 0.1.232 起才被拒——此前 `momentum < 0 \|\| momentum >= 1` 两个比较对 `NaN` 都是假，速度缓冲一步成 `NaN`、之后每次更新都把参数写成 `NaN` | `optim/sgd.mbt` |
+| `RMSprop learning rate must be positive` | `RMSprop::new` / `set_learning_rate` 收到 `lr <= 0` 或 `NaN`（0.1.232 起拒 `NaN`） | 学习率必须为正 | `optim/rmsprop.mbt` |
+| `RMSprop alpha must be in [0, 1)` | `RMSprop::new` 的 `alpha` 为负、`>= 1` 或 `NaN` | 取 `[0, 1)`；`alpha` 是平方梯度的衰减系数 | `optim/rmsprop.mbt` |
+| `RMSprop epsilon must be positive` | `RMSprop::new` 的 `eps` 为 0、负数或 `NaN` | 分母上的加数必须为正 | `optim/rmsprop.mbt` |
+| `RMSprop weight decay must not be negative` | `RMSprop::new` 的 `weight_decay` 为负数或 `NaN` | 负的衰减等于把权重推向增长；不加正则给 `0.0` | `optim/rmsprop.mbt` |
+| `RMSprop momentum must be in [0, 1)` | `RMSprop::new` 的 `momentum` 为负、`>= 1` 或 `NaN` | 取 `[0, 1)`；`NaN` 只有在 0.1.232 起才被拒 | `optim/rmsprop.mbt` |
+| `Adam epsilon must be positive` | `Adam::new` 的 `eps` 为 0、负数或 `NaN`（0.1.232 起；此前完全不查） | `step` 里算的是 `lr * m_hat / (sqrt(v_hat) + eps)`：负的 `eps` 让分母变 0（除零得 `inf`）或变号（更新反向），一步就把参数带偏 | `optim/adam.mbt` |
+| `Adam weight decay must not be negative` | `Adam::new` 的 `weight_decay` 为负数或 `NaN`（0.1.232 起；此前完全不查） | 负的 `weight_decay` 在 L2 一支里等于把权重推向增长。要「不加正则」给 `0.0` | `optim/adam.mbt` |
+| `AdamW betas must be in [0, 1)` | `adamw` 的 `beta1`/`beta2` 越界或 `NaN`（0.1.232 起；此前 `adamw` 只查学习率） | 同 `Adam`：`0 <= beta < 1`，`NaN` 一并拒绝 | `optim/adam.mbt` |
+| `AdamW epsilon must be positive` | `adamw` 的 `eps` 为 0、负数或 `NaN`（0.1.232 起） | 同 `Adam`：分母上的加数必须为正 | `optim/adam.mbt` |
+| `AdamW weight decay must not be negative` | `adamw` 的 `weight_decay` 为负数或 `NaN`（0.1.232 起） | decoupled 衰减在负值时等于加法；要「不加正则」给 `0.0` | `optim/adam.mbt` |
 | `graph requires at least one input` | `Graph::new(0)` | 常量图也至少声明一个输入槽 | `ir/graph.mbt` |
 | `is not an integer` | 索引张量里放了 `3.5` 或 `NaN`：`gather` 与 `embedding_gather` 都拒绝（完整文案 `gather index 3.5 is not an integer` / `embedding index NaN is not an integer`） | 索引张量存整数：`Double::to_int` 会把 `3.5` 截成 3、把 `NaN` 变成 0，等于静默读到另一行 | `ops/gather.mbt`、`ops/embed.mbt` |
 | `planning requires at least one backend` | 规划时传入空后端列表 | 至少给 `CpuRefBackend`，否则没有可分配的目标 | `ir/planner.mbt` |

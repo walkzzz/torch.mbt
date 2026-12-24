@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1152/1152 × native / wasm / wasm-gc / js
+moon test --target all            # 1158/1158 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1152/1152 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1158/1158 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -1982,7 +1982,50 @@ RED 记录：6 条先写、先在 0.1.230 上跑 → `Total tests: 153, passed: 
 与 `GroupNorm::new` 的 `eps` 仍是同一件事的未修处（半径要各自补一条用例），已记台账。`num_features = 0`
 不受影响：空通道是既有的合法形状（`zeros([0])` 照旧允许）。
 
-## 84. 本期明确不做（不属本切片）
+## 84. 校验的写法本身会漏掉 NaN（0.1.232）
+
+0.1.231 挡住了 `BatchNorm2d` 的两个超参，用的是 `!(x >= lo && x <= hi)`。回头用同一把尺子量优化器包，
+发现那里所有区间判断都写成「越界才报错」：`if lr <= 0.0`、`if momentum < 0.0 || momentum >= 1.0`。
+**`NaN` 与任何数的比较都是 `false`**，所以这些判断对它一律不成立、一律放过：
+
+```
+SGD::new(ps, 0.1, momentum = 0.0 / 0.0)      // 构造成功
+step()                                        // v = 0.9 * 0 + NaN * g = NaN
+                                              // p = p - lr * v          = NaN
+```
+
+一步就够了，而且之后每一步都是 `NaN`——与上一轮 `BatchNorm2d` 的 `momentum = NaN` 是同一条单向污染，
+区别只在于这次它穿过的是一段**已经写了校验**的代码。
+
+同一形态在本包里出现 12 次：`SGD::new` 的 `lr` 与 `momentum`、`SGD::set_learning_rate`、
+`clip_grad_norm` / `clip_grad_norm_per_param` / `clip_grad_value` 的上限、`RMSprop::new` 的五条边界与它的
+`set_learning_rate`、`Adam::new` 的 `lr` 与 `betas`、`adamw` 的 `lr`、`Adam::set_learning_rate`。
+另外 `Adam` 有两条**根本没查**：`eps` 与 `weight_decay`。
+
+| 用例 | 断言 |
+|---|---|
+| `SGD::new(ps, NaN)` / `set_learning_rate(NaN)` | `SGD learning rate must be positive`，且失败的 setter 不改动 `learning_rate()` |
+| `SGD::new(ps, 0.1, momentum=NaN)` | `SGD momentum must be in [0, 1)` |
+| `RMSprop::new` 的 `lr`/`alpha`/`eps`/`weight_decay`/`momentum` 逐个给 `NaN` | 各自的五句话；`set_learning_rate(NaN)` 同理且不改动活值 |
+| `Adam::new(lr=NaN)`、`beta1=NaN`、`beta2=NaN` | `Adam learning rate must be positive` / `Adam betas must be in [0, 1)` |
+| `Adam::new(eps=-1)`、`eps=NaN` | `Adam epsilon must be positive`（此前不查） |
+| `Adam::new(weight_decay=-0.5)`、`adamw(weight_decay=NaN)` | `Adam weight decay must not be negative` / `AdamW ...`（此前不查） |
+| `adamw(beta1=1.0)`、`adamw(eps=-1)` | `AdamW betas must be in [0, 1)` / `AdamW epsilon must be positive`（`adamw` 此前只查学习率） |
+| 裁剪上限 `NaN` | `clip_grad_norm requires a positive max_norm` / `clip_grad_value requires a positive max_value` |
+| 合法值仍构造 | `momentum = 0.0` 与 `0.9`、`lr = 0.01`、默认 `eps` / `weight_decay` 全部照旧 |
+
+RED 记录：6 条先写（其中一条把 5 个 `NaN` 逐个走一遍），0.1.231 上 `Total tests: 133, passed: 128, failed: 5`，
+五条全是 `"no error"`——门禁看不出问题，因为从来没有一个用例把 `NaN` 送进构造函数。
+
+修法只有形态：**把「越界才报错」写成「在区间内才放行」**，`!(x > 0.0)`、`!(m >= 0.0 && m < 1.0)`。
+区间本身一个都没动（`momentum = 1.0` 仍在外面，`eps = 0` 仍被 RMSprop 拒），所以既有用例全部照旧。
+
+**边界**：`optim/` 之外还有同一形态（`nn/dropout.mbt` 的 `p`、`scheduler.mbt` 的 `base`/`gamma`、
+`plateau.mbt` 的 `factor`、`groups.mbt` 的 `scale`、`tensor/create.mbt` 的 `step`、`early_stop.mbt` 的
+`min_delta`），本轮不扩半径，已记台账作下一格。`lr = +inf` 仍被接受：它"是正的"，语义没变，只是加了
+NaN 与 ≤0 的拒绝。
+
+## 85. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
