@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1179/1179 × native / wasm / wasm-gc / js
+moon test --target all            # 1182/1182 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1179/1179 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1182/1182 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -2205,7 +2205,38 @@ RED 记录：三条收集式一次看到 `["", "", ""]`——`i32` / `i64` / `bo
 **边界**：`Embedding` 本身仍只有 `f32` 权重（`Embedding::new` 不收 dtype）；要让整表落在 `f16` 存储上得先给
 构造器加 dtype 入口，那是另一件事，本轮不动。`load_table` 也不查 `device` 与 `requires_grad`。
 
-## 90. 本期明确不做（不属本切片）
+## 90. 批统计的两扇门都要 4 秩（0.1.238）
+
+`BatchNorm2d` 从 0.1.231 起有 `momentum` / `eps` 的值域，但从没查过**输入秩**。两扇门都按 4 秩写死：
+
+| 入口 | 非 4 秩输入的后果（探针） |
+|---|---|
+| `apply`（eval 分支） | rank-2 `[2,2]` 被广播成 **8 个元素**的 `[1,2,2,2]` 输出，无报错 |
+| `update_running`（`pub`） | rank-1 → `RuntimeError: unreachable`（`Array::at` 越界），**整进程崩** |
+
+探针细节：eval 态喂 `[1,3,2,4]` as `[2,2]` 得到
+`[0.9999, 2.9999, 1.9999, 3.9999, 0.9999, 2.9999, 1.9999, 3.9999]`——元素数翻倍，形状从 `[2,2]` 变成
+`[1,2,2,2]`。train 分支之所以没崩，只是因为 `ops.batch_norm` 先查了秩；`update_running` 是公开的，
+`apply` 的检查护不住它。
+
+两处各加一句秩检查：
+
+| 入口 | 消息 |
+|---|---|
+| `BatchNorm2d::apply` | `InvalidArgument: BatchNorm2d expects a 4-D tensor` |
+| `BatchNorm2d::update_running` | `InvalidArgument: BatchNorm2d running statistics need a 4-D tensor` |
+
+`update_running` 因此从 `-> Unit` 变成 `-> Unit raise @core.TorchError`（公开签名变化；`cmd/bench` 的
+`run` 本来就接受 `() -> Unit raise`，无需改动）。`ops.batch_norm` 自己那句 `batch_norm expects a 4-D tensor`
+保持不变——两扇门各报自己的名字。
+
+RED 记录：eval 两例一次看到 `["", ""]`（都放行），`update_running` 那条直接 `RuntimeError: unreachable`。
+GREEN 后 `nn` 包 `166/166`、全量 `1182/1182`。
+
+**边界**：`BatchNorm1d` 委托 `BatchNorm2d`，因此继承这两句。`ops.batch_norm` 对 `N = 0` 仍会算出 `NaN`
+（落在空输出里），这条 open 本轮不动。
+
+## 91. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

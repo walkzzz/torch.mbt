@@ -74,6 +74,14 @@ pub fn BatchNorm2d::apply(
   self : BatchNorm2d,
   x : @tensor.Tensor,
 ) -> @tensor.Tensor raise @core.TorchError {
+  // Both branches below index `shape[1]` .. `shape[3]`: the training branch
+  // through `update_running`, the eval branch through the `[1, c, 1, 1]`
+  // broadcast (a rank-2 input silently came back with more elements than it
+  // went in with).  `ops.batch_norm` has its own rank check for its own door;
+  // this one names the layer.
+  if x.rank() != 4 {
+    raise @core.InvalidArgument("BatchNorm2d expects a 4-D tensor")
+  }
   if self.training {
     let y = @ops.batch_norm(x, self.gamma, self.beta, eps=self.eps)
     self.update_running(x)
@@ -121,7 +129,15 @@ pub fn BatchNorm2d::apply(
 pub fn BatchNorm2d::update_running(
   self : BatchNorm2d,
   x : @tensor.Tensor,
-) -> Unit {
+) -> Unit raise @core.TorchError {
+  // This is a public door of its own: called directly with a shorter shape it
+  // used to trap the executable reading `shape[3]`.  `apply` checks the rank
+  // before it gets here, but that check cannot cover a direct call.
+  if x.rank() != 4 {
+    raise @core.InvalidArgument(
+      "BatchNorm2d running statistics need a 4-D tensor",
+    )
+  }
   let c = x.shape[1]
   let n = x.shape[0]
   let hw = x.shape[2] * x.shape[3]

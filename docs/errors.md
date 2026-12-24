@@ -29,6 +29,8 @@
 | `layer_norm eps must be finite and non-negative, got` | 直接调 `ops.layer_norm` 时 `eps` 为 `NaN`、负数或 `+inf`（0.1.236 起拒；`eps = 0.0` 仍合法） | 走 `nn` 层会被 `LayerNorm::new` 拦；直接调 ops 才落到这条。`eps` 进 `sqrt(variance + eps)`：`NaN` 与负值让整层 `NaN`，`+inf` 让输出全是 0 而看起来正常 | `ops/norm.mbt` |
 | `Embedding table must hold floating-point values, got` | `Embedding::load_table` 收到 `i32` / `i64` / `bool` 表（0.1.237 起拒；`f32` / `f16` / `bf16` 表仍合法） | 装载是逐元素拷贝，表里的值直接成为权重：整数表会把 `1, 2, 3…` 当向量装进去，`apply` 照常返回一个看着正常的输出。`f16` / `bf16` 表允许——它们的值在 `f32` 权重里精确可表示，与检查点装载的口径一致 | `nn/embedding.mbt` |
 | `batch_norm eps must be finite and non-negative, got` | 直接调 `ops.batch_norm` 时 `eps` 为 `NaN`、负数或 `+inf`（0.1.236 起拒；`eps = 0.0` 仍合法） | 同 `layer_norm`：`sqrt(var + inf) = inf` 把整批除成 0，而层里折出的统计值仍是正确的 | `ops/norm.mbt` |
+| `BatchNorm2d expects a 4-D tensor` | `BatchNorm2d::apply` 收到非 4 秩输入（0.1.238 起在层入口就拒；`BatchNorm1d` 委托同一句） | train 分支走 `ops.batch_norm`、eval 分支把 running 统计 reshape 成 `[1,c,1,1]` 再广播，两条都按 4 秩写死。此前 eval 分支收 rank-2 输入会**广播出更多元素**（`[2,2]` 进、8 个元素出）而不报错 | `nn/norm.mbt` |
+| `BatchNorm2d running statistics need a 4-D tensor` | 直接调 `BatchNorm2d::update_running` 时输入不是 4 秩（0.1.238 起拒） | 这个函数是公开的，且直接读 `shape[1]`..`shape[3]`：此前传 rank-1 会越界读，在 wasm 上是 `RuntimeError: unreachable`，整进程崩。`apply` 会先查秩，但护不住直接调用 | `nn/norm.mbt` |
 | `batch_norm expects a 4-D tensor` | `BatchNorm2d` 收到非 4 秩输入 | 一维特征用 `BatchNorm1d`，它内部补轴 | `ops/norm.mbt` |
 | `layer_norm expects at least a rank-1 tensor` | `LayerNorm` 收到 rank-0 输入 | 至少给一维；标量没有「末维」可归一 | `ops/norm.mbt` |
 | `topk needs at least one axis` | rank-0 张量上调用 `topk` | `topk` 只在末轴取值，rank-0 没有末轴 | `ops/topk.mbt` |

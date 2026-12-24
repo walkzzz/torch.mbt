@@ -14,6 +14,27 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.238] - 2026-12-24
+
+### 修复
+
+- **`BatchNorm2d` 的两扇门都不查输入秩**：
+  - `update_running` 是 `pub`，直接读 `shape[1]`..`shape[3]`。传 rank-1 会越界，在 wasm 上是
+    `RuntimeError: unreachable`——**整个测试进程崩掉**。`apply` 里那句 `ops.batch_norm` 的秩检查护不住
+    直接调用的路径。
+  - `apply` 的 eval 分支把 running 统计 reshape 成 `[1,c,1,1]` 再广播：rank-2 `[2,2]` 输入被广播成
+    `[1,2,2,2]` 的 **8 个元素**输出，元素数翻倍、无报错。
+- 两处各加一句 4 秩检查：`BatchNorm2d expects a 4-D tensor`（`apply`）与
+  `BatchNorm2d running statistics need a 4-D tensor`（`update_running`）。后者因此多了 `raise` 标注。
+  `ops.batch_norm` 的 `batch_norm expects a 4-D tensor` 保持不变（两扇门各报自己的名字）；`BatchNorm1d`
+  委托 `BatchNorm2d`，一并继承。
+
+### 测试
+
+- 新增 `nn/batchnorm_rank_sprint89_wbtest.mbt`：3 项（eval 两种 rank-2 形状的收集式、`update_running` 四种
+  秩的收集式、rank-4 对照）。改前 eval 两例回 `["", ""]`、`update_running` 那条直接 `unreachable`；
+  改后全量 1182/1182（改前 1179/1182，2 红）。
+
 ## [0.1.237] - 2026-12-24
 
 ### 修复
