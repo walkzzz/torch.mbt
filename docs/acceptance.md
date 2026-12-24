@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1177/1177 × native / wasm / wasm-gc / js
+moon test --target all            # 1179/1179 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,7 +145,7 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1177/1177 × 4 目标 × debug/release |
+| 测试 | `moon test --target all [--release]` | 1179/1179 × 4 目标 × debug/release |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
@@ -2174,7 +2174,38 @@ RED 记录：六条收集式一次看到 `["", "", "", "", "", ""]`——两个�
 **边界**：`nn` 层在构造时就拒，所以正常路径根本到不了这里；这条判据只服务直接调 ops 的使用者。
 `eps = 0.0` 与所有有限非负值保持合法（0.1.230/0.1.231 靠它钉精确算术）。
 
-## 89. 本期明确不做（不属本切片）
+## 89. 预训练表只收浮点（0.1.237）
+
+`Embedding::load_table` 是「安装预训练表」的入口，此前只比形状，不比 dtype。装载实现是逐元素拷贝：
+
+```
+let emb = Embedding::new(4, 2, seed=0)            // weight dtype = f32
+emb.load_table(from_data([1..8], [4,2], dtype=I32))
+  emb.table().dtype = f32
+  emb.table().data  = [1, 2, 3, 4, 5, 6, 7, 8]     // 整数被当成向量
+  emb.apply([0, 2]) = [1, 2, 5, 6]                 // 看起来完全正常
+```
+
+同一次探针里 `f16` 表也能装（值保持 f16 取整后的 `0.0999755859375`）——那是**合法**方向：`f16` / `bf16` 的值
+在 `f32` 权重里精确可表示，与检查点装载「按目标精度收窄」的口径一致。真正错的是整数与布尔表：它们不是
+「低精度的向量」，而是另一种语义。
+
+| 表 dtype | 0.1.237 之前 | 现在 |
+|---|---|---|
+| `f32` | 装入，逐位相等 | 装入，逐位相等 |
+| `f16` / `bf16` | 装入，保持取整后的值 | 装入，保持取整后的值 |
+| `i32` / `i64` / `bool` | **装入**，整数被当成向量 | `InvalidArgument: Embedding table must hold floating-point values, got i32` |
+
+判据用现成的 `DType::is_float()`，消息带 `DType::to_str()`。被拒的装载**不写入任何元素**（校验在拷贝之前），
+失败后权重仍是原值——测试里用种子表的首元素为负来钉住这一点。
+
+RED 记录：三条收集式一次看到 `["", "", ""]`——`i32` / `i64` / `bool` 全放行。GREEN 后 `nn` 包 `163/163`、
+全量 `1179/1179`。
+
+**边界**：`Embedding` 本身仍只有 `f32` 权重（`Embedding::new` 不收 dtype）；要让整表落在 `f16` 存储上得先给
+构造器加 dtype 入口，那是另一件事，本轮不动。`load_table` 也不查 `device` 与 `requires_grad`。
+
+## 90. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。

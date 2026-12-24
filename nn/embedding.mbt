@@ -58,6 +58,16 @@ pub fn Embedding::load_table(
       "Embedding table must be \{@core.shape_to_str(self.weight.shape)}, got \{@core.shape_to_str(table.shape)}",
     )
   }
+  // The loader copies element by element, so the values themselves decide what
+  // the table means: an `i32` or `bool` tensor would install integers as if
+  // they were vectors.  Low-precision floats stay legal -- `f16` / `bf16` values
+  // are exact in the `f32` weight, the same direction the checkpoint loader
+  // documents.
+  if !table.dtype.is_float() {
+    raise @core.InvalidArgument(
+      "Embedding table must hold floating-point values, got \{table.dtype.to_str()}",
+    )
+  }
   for i in 0..<self.weight.numel() {
     self.weight.data[i] = table.data[i]
   }

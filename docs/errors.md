@@ -27,6 +27,7 @@
 | `nll_loss expects one target per sample` | `target` 长度与 `N` 不一致（短 target 以前会越界读） | 校验 `target.numel() == logits.shape[0]`；`[N]` 标签不要带多余轴 | `ops/loss.mbt` |
 | `target class` | 目标值不是整数（`1.5`、`NaN`）或越界（`-0.5`、`5` 而 `C = 3`）；0.1.228 之前检查跑在截断之后，`-0.5` 会被读成第 0 类。同一句也由 `accuracy` / `top_k_accuracy` / `confusion_matrix` 抛出（0.1.229 起，前缀是各自的名字），指标里截断不报错、只会把命中数算高 | 标签用整数张量（`dtype=I32`）构造，别把浮点列直接当类别；类别编码从 0 起且 `< C` | `ops/loss.mbt`、`train/metrics.mbt` |
 | `layer_norm eps must be finite and non-negative, got` | 直接调 `ops.layer_norm` 时 `eps` 为 `NaN`、负数或 `+inf`（0.1.236 起拒；`eps = 0.0` 仍合法） | 走 `nn` 层会被 `LayerNorm::new` 拦；直接调 ops 才落到这条。`eps` 进 `sqrt(variance + eps)`：`NaN` 与负值让整层 `NaN`，`+inf` 让输出全是 0 而看起来正常 | `ops/norm.mbt` |
+| `Embedding table must hold floating-point values, got` | `Embedding::load_table` 收到 `i32` / `i64` / `bool` 表（0.1.237 起拒；`f32` / `f16` / `bf16` 表仍合法） | 装载是逐元素拷贝，表里的值直接成为权重：整数表会把 `1, 2, 3…` 当向量装进去，`apply` 照常返回一个看着正常的输出。`f16` / `bf16` 表允许——它们的值在 `f32` 权重里精确可表示，与检查点装载的口径一致 | `nn/embedding.mbt` |
 | `batch_norm eps must be finite and non-negative, got` | 直接调 `ops.batch_norm` 时 `eps` 为 `NaN`、负数或 `+inf`（0.1.236 起拒；`eps = 0.0` 仍合法） | 同 `layer_norm`：`sqrt(var + inf) = inf` 把整批除成 0，而层里折出的统计值仍是正确的 | `ops/norm.mbt` |
 | `batch_norm expects a 4-D tensor` | `BatchNorm2d` 收到非 4 秩输入 | 一维特征用 `BatchNorm1d`，它内部补轴 | `ops/norm.mbt` |
 | `layer_norm expects at least a rank-1 tensor` | `LayerNorm` 收到 rank-0 输入 | 至少给一维；标量没有「末维」可归一 | `ops/norm.mbt` |
