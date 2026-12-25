@@ -50,6 +50,45 @@ You can browse and install extra skills here:
 - Run `moon test` to check tests pass. MoonBit supports snapshot testing; when
   changes affect outputs, run `moon test --update` to refresh snapshots.
 
+## Concurrent agent lines (read this before starting a round)
+
+More than one agent line works in this repository at the same time. Two lines
+that each pick "the next roadmap item" build the same thing twice and spend a
+version number doing it — measured 2026-12-25, when both lines wrote an
+equivalent `tensor/` test file in the same hour and one line's work had to be
+discarded.
+
+**Write domains.** Stay inside yours; do not edit the other's files.
+
+- **perf/gate line** owns `scripts/**`, `.csiv/**`, `docs/perf-commitment.md`,
+  `docs/perf-baseline.json`, `docs/ci.md`, `docs/release-tags.md`. It owns the
+  thirteen gates, the perf baseline and the CSIV ledger.
+- **src line** owns `core/**`, `tensor/**`, `ops/**`, `nn/**`, `optim/**`,
+  `train/**` — sources and tests — plus the `docs/limits.md` /
+  `docs/errors.md` entries those packages own.
+
+Both lines append to `CHANGELOG.md` and `docs/roadmap.md`, each only its own
+section: one `## [x.y.z]` block per release (newest first), one sprint section
+per round. `README.md` is never hand-edited — only `bump_version.mjs` writes it,
+then `check_readme_sync.mjs --fix`.
+
+**Claim the version number before you run the gates.** A number is lost by the
+line that spends ten minutes on gates and pushes second, so the claim happens
+first, in a commit of its own that touches one file:
+
+1. `git pull --rebase`, read `next` in `docs/release-tags.md`.
+2. Write your claim into that file (`claimed:`, `line:`, `at:`) and push the
+   one-file commit **without** bumping `moon.mod` — the released version does not
+   change, so no gate goes red in this window. If the push is rejected, rebase
+   and re-read `next`; the collision shows up in this file and nowhere else,
+   which is the point.
+3. Then run the gates, `node scripts/bump_version.mjs x.y.z`, move your claim
+   into the used table, set the next number, and push with
+   `git push --atomic origin main refs/tags/vx.y.z`.
+
+Never bump to a number you did not claim, and never hold two claims. A claim
+that goes unused for a day is cleared in the release that follows it.
+
 - Prefer `assert_eq` or `assert_true(pattern is Pattern(...))` for results that
   are stable or very unlikely to change. For snapshot tests that record
   structured debugging output, derive `Debug` and use `debug_inspect`, rather
