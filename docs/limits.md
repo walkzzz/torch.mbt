@@ -111,6 +111,7 @@
 | 训练文档的嵌入与重包装 | `save` 里 `@json.parse(curve.to_json_string())` 与 `@json.parse(schedule.state_json())` 两处 `catch` 不可达：写入端与解析端同源，且 `History::append` 已拒绝非有限值；`_checkpoint_of` 的「缺 tensor list」分支被 `load` → `peek` 的同名守卫先拦截 | `train/history_finite_sprint56_wbtest.mbt` |
 | 空批次守卫 | `train_epoch` / `train_epoch_accum` / `train_epoch_mse_accum` 里「批次为空则跳过」的分支不可达：批次由 `epoch_batches` 产出，只在 `start < stop` 时压入，空批次不会出现；守卫留给未来的批次来源 | `train/accum_epoch_run_sprint54_wbtest.mbt` |
 | einsum 零维分解 | `einsum_decompose` 里「某一维为 0 时坐标取 0」的分支不可达：任一无量纲为 0 都会让收缩或输出的连乘结果为 0，调用前的循环不进入 | `ops/einsum_norm_guard_sprint53_wbtest.mbt` |
+| `clip_grad_norm_per_param` 的无梯度分支 | `match params[i].grad { Some(g) => 缩放, None => () }` 的 `None` 分支不可达：同一函数的 `norms` 由 `grad_norms(params)` 给出，而它对 `grad = None` 记的范数是 `0.0`，进不了 `norm > max_norm`（入口已要求 `max_norm > 0.0`）。守卫留给未来换用其它范数来源时 | `optim/guard_edges_sprint67_wbtest.mbt`、`optim/sgd.mbt` |
 | 性能门禁的判定分辨率 | PC-3 的逐项阈值是 `max(1.35, 该项实测重复性)`，重复性 = 同次采集 N 份输出的 `max/min`，封顶 `2.0`。本机 0.1.221 录到的重复性 native 1.27–1.86×、wasm 1.15–1.45×，所以**比这更细的单项绝对回归在这台机器上测不出来**；要卡更细只能噪声受控环境或双版本同机 A/B。超天花板、半数以上同时超预算、采样数与基线不一致三种情况一律判「不可判定」而不是「通过」 | `scripts/check_perf_commit.mjs --self-test`（14 例）、`docs/perf-commitment.md` §0/§3 |
 
 ## 5. 文档与示例

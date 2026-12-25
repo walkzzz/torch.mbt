@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.287
+版本：0.1.288
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -487,11 +487,19 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 判据：`on_nonfinite` 是四份驱动 × 三种策略共十二个格子，到 0.1.286 覆盖了十个；补完最后两格后「同一策略在所有驱动上表现一致」才有全表。
 - 退出：`train/epoch_run.mbt` 的 `143`、`148` 收口，该文件只剩已登记的空批分支（`124`）；库包覆盖率 98.08% → 98.11%，全仓 82.44% → 82.46%，测试 1202 → 1205。
 
-### S67 可续训文档里的 history 与 plateau（计划）
+### S67 优化器构造函数与访问器的边角（0.1.288，已完成）
 
-- 交付：拟新增测试覆盖 `train/training_state.mbt` 的 `save` 在带 `history` / `plateau` 时的两个分支（`157`、`166`）与「训练状态没有 tensor 列表」的 `IoError`（`286`）：保存后再 `load_history` / `load_plateau` 读回，逐项比对。
-- 判据：曲线与 plateau 状态是「这次运行产出了什么」的一部分，文档注释说它们「随权重同文档旅行」——只存过不带曲线的状态就不知道这两段真的能落盘并读回。
-- 退出：`train/training_state.mbt` 三行收口，或登记 `docs/limits.md`。
+- 交付：`optim/guard_edges_sprint67_wbtest.mbt`（5 条）——余弦调度族拒 `base <= 0` 与 `base = NaN`、拒 `warmup < 1`；`ReduceLROnPlateau::new` 拒负 `patience` 与负 `cooldown`；`base_lr()` 在回落之后仍报起始速率；`RMSprop::params()` 返回原张量而非副本；`WarmupCosineLR` 经 `&LrSchedule::rate_at` 与自带 `lr` 逐点相等；`load_state_json` 对缺 `base` 的文档报 `IoError: plateau state has no numeric field base`。
+- 判据：`optim/` 里九行未覆盖全是「配置写错」或「没人调过的访问器」——正常训练永远不会走，所以要么点名拒绝、要么在测试里真被调一次。正向写法 `!(base > 0.0)` 对 `NaN` 也成立，顺手验了。
+- 缺口：`optim/sgd.mbt:223` 的 `None => ()` 按构造不可达（`grad_norms` 对无梯度参数记 `0.0`，进不了 `norm > max_norm`），已登记进 `docs/limits.md`（证据路径 100 → 101）。
+- 退出：`optim/` 只剩这一条已登记分支；库包覆盖率 98.11% → 98.25%，全仓 82.46% → 82.58%，测试 1205 → 1210。
+- 备注：原计划的 `train/training_state.mbt` 三行（`157`、`166`、`286`）在 `docs/limits.md` 已登记为不可达（写入端与解析端同源 + `peek` 先拦截），故本轮改攻 `optim/`。
+
+### S68 张量构造的拒绝与空梯度分支（计划）
+
+- 交付：拟新增测试覆盖 `tensor/tensor.mbt` 的 `from_data` / `from_owned` 长度不符拒绝（`75`、`97`）、`tensor/autograd.mbt` 的 `zero_grads` 空梯度分支（`94`），并核 `tensor/create.mbt:107` 与 `tensor/format.mbt:150` 是否可达。
+- 判据：`tensor.mbt` 的两处拒绝是构造入口的第一道门（长度不符会越界读），此前只有带形状的构造被拒绝测试过；`zero_grads` 的 `None` 分支要确认在无梯度参数上是空操作而不是 panic。
+- 退出：`tensor/` 五行收口，或登记 `docs/limits.md`。
 
 ## 风险与不做的事
 

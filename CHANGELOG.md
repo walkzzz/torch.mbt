@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.288] - 2026-12-25
+
+### 新增
+
+- **`optim/guard_edges_sprint67_wbtest.mbt`：优化器构造函数与访问器的边角（S67，5 条）**。
+  `optim/` 里九行未覆盖各有各的原因，本轮走了八行：
+  - 余弦调度族：`CosineAnnealingLR::new(0.0)` 与 `new(NaN)` 都报
+    `InvalidArgument: CosineAnnealingLR base learning rate must be positive`（正向写法
+    `!(base > 0.0)`，`NaN` 也拦得住）；`WarmupCosineLR::new(0.0, …)` 报
+    `WarmupCosineLR base learning rate must be positive`；`warmup=0` 报
+    `WarmupCosineLR warmup must be at least 1`；`warmup=1` 的合法构造 `lr(0) == 0.1`。
+  - `ReduceLROnPlateau::new`：`patience=-1` 与 `cooldown=-1` 各自点名拒绝；
+    `base_lr()` 在回落之后仍是起始速率（`lr()` 变小、`base_lr()` 不变）。
+  - `RMSprop::params()` 返回构造时的那两个张量本身而不是副本（通过列表写 `data[0]`
+    原张量可见）。
+  - `WarmupCosineLR` 经 `&LrSchedule` 的 `rate_at` 与自带 `lr` 在 `step = -1, 0, 1, 2,
+    3, 5, 9` 上逐点相等（此前只有它没被 trait 分发调过）。
+  - `load_state_json` 对「有 `format` 标签但缺 `base`」的文档报
+    `IoError: plateau state has no numeric field base`。
+
+### 变更
+
+- `docs/limits.md` 新增一条结构不可达记录：`clip_grad_norm_per_param` 的
+  `None => ()` 分支不可达（`grad_norms` 对无梯度参数记 `0.0`，进不了 `norm > max_norm`）。
+  证据路径 100 → 101。
+- 覆盖率：`optim/` 只剩上述已登记的 `sgd.mbt:223`。全仓 `7170/8695 = 82.46%` →
+  **`7180/8695 = 82.58%`**，仅库包 `7117/7254 = 98.11%` → **`7127/7254 = 98.25%`**，
+  测试 `1205` → **`1210`**（四个目标全绿）。
+
 ## [0.1.287] - 2026-12-25
 
 ### 新增
