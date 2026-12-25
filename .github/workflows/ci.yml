@@ -80,6 +80,11 @@ jobs:
           node scripts/check_readme_sync.mjs --self-test
           node scripts/check_readme_sync.mjs
 
+      # 发布证据的形貌门：`test -s` 只证明「文件不是空的」，不证明「文件是证据」。
+      # 真正的断言在 release.yml 的 release job 里用真实产物跑；这里只跑自检。
+      - name: Release evidence shape
+        run: node scripts/check_release_evidence.mjs --self-test
+
       # 本地镜像门禁也是一张清单：`scripts/quality_gate.ps1` 自称「CI 的本地镜像」，
       # 但没人引用它，于是它停在几轮之前的门数上也没人发现。
       - name: Local mirror parity

@@ -90,18 +90,11 @@ jobs:
         run: |
           moon run --target native cmd/memcheck > memcheck.txt 2>&1
 
-      # `test -s` 挡住「文件在、但里面只有一句报错」；再要求每个文件至少 5 行——
-      # 正常输出是几十行（本地实测 bench 57 行 ×2、memcheck 22 行），
-      # 少于 5 行说明它根本没真跑。
+      # `test -s` 只证明「文件不是空的」，不证明「文件是证据」：五行报错、五行 `Aborted`、
+      # 五行被截断的日志，全都合格。判据交给第十三道门——它要求标题行、计量单位
+      # （bench 的 `ms/iter` 与 `ratio: N.NNx`、memcheck 的 `MiB`）并拒绝失败标记。
       - name: Assert evidence is real
-        run: |
-          set -eu
-          test -s bench-wasm.txt
-          test -s bench-native.txt
-          test -s memcheck.txt
-          for f in bench-wasm.txt bench-native.txt memcheck.txt; do
-            test "$(wc -l < "$f")" -ge 5
-          done
+        run: node scripts/check_release_evidence.mjs bench-wasm.txt bench-native.txt memcheck.txt
 
       # 基准与内存快照作为发布证据一起归档；--generate-notes 自动汇总提交与 PR。
       - name: Create release with evidence

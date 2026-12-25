@@ -175,7 +175,11 @@ export const evidenceNeverFails = (workflows = {}) => {
     }
     for (const file of [...evidence].sort()) {
       const esc = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      if (!new RegExp(`test\\s+-s\\s+"?${esc}"?`).test(code)) unasserted.push({ workflow, file });
+      // 断言有两种合法写法：shell 的 `test -s <file>`，或交给第十三道门
+      // `check_release_evidence.mjs` 做形貌判定（后者强度更高，见 0.1.266）。
+      const shellAsserted = new RegExp(`test\\s+-s\\s+"?${esc}"?`).test(code);
+      const gateAsserted = new RegExp(`check_release_evidence\\.mjs[^\\n]*\\b${esc}\\b`).test(code);
+      if (!shellAsserted && !gateAsserted) unasserted.push({ workflow, file });
     }
   }
   return { swallowed, unasserted };
@@ -381,6 +385,17 @@ const SELF_TEST = async () => {
       '      - run: moon test > test.log 2>&1 || true',
     ].join('\n'),
   };
+  // 断言交给第十三道门（形貌判定）也算断言过——只要它真的被点名。
+  const evidenceGateAsserted = {
+    'release.yml': [
+      'jobs:',
+      '  release:',
+      '    steps:',
+      '      - run: moon run --release cmd/bench > bench-wasm.txt 2>&1',
+      '      - run: node scripts/check_release_evidence.mjs bench-wasm.txt memcheck.txt',
+      '      - run: gh release create "$TAG" bench-wasm.txt memcheck.txt',
+    ].join('\n'),
+  };
 
   const clean = inspectMirror({ mirrorText: cleanMirror, gateNames: names, ciText, docsText, workflows: publishWorkflows });
   const dropped = inspectMirror({
@@ -461,6 +476,17 @@ const SELF_TEST = async () => {
     const r = evidenceNeverFails(evidenceNotArchived);
     return r.swallowed.length === 0 && r.unasserted.length === 0;
   })();
+  // 交给第十三道门断言也算断言过；但没被它点名的文件仍要报。
+  const evidenceGateAccept = (() => {
+    const r = evidenceNeverFails(evidenceGateAsserted);
+    return r.unasserted.length === 0 && r.swallowed.length === 0;
+  })();
+  const evidenceGateMiss = (() => {
+    const r = evidenceNeverFails({
+      'release.yml': evidenceGateAsserted['release.yml'].replace(' memcheck.txt', ''),
+    });
+    return r.unasserted.length === 1 && r.unasserted[0].file === 'memcheck.txt';
+  })();
 
   // 子进程探针：未知参数必须让流水线停下。带护栏，否则 `--self-test` 会递归。
   let argvOk = true;
@@ -492,12 +518,14 @@ const SELF_TEST = async () => {
     evidenceClean &&
     evidenceUnassertedCaught &&
     nonEvidenceIgnored &&
+    evidenceGateAccept &&
+    evidenceGateMiss &&
     argvOk;
 
   console.log(
     JSON.stringify(
       {
-        schema: 'local-mirror-selftest@4',
+        schema: 'local-mirror-selftest@5',
         cleanOk,
         dropCaught,
         ghostCaught,
@@ -514,6 +542,8 @@ const SELF_TEST = async () => {
         evidenceClean,
         evidenceUnassertedCaught,
         nonEvidenceIgnored,
+        evidenceGateAccept,
+        evidenceGateMiss,
         argv: argvStatus,
         argvOk,
         ok: pass,

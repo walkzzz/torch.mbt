@@ -14,6 +14,53 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.266] - 2026-12-25
+
+### 修复 — 证据不是空的，不等于证据是证据
+
+上一轮把 `|| true` 从发布证据上摘掉了，并加了一步 `Assert evidence is real`。这一步只做两件事：
+
+```
+test -s bench-wasm.txt
+test "$(wc -l < "$f")" -ge 5
+```
+
+实测这两条挡不住任何东西：
+
+```
+$ printf "line1\nline2\nline3\nline4\nline5\n" > fake_evidence.txt
+$ test -s fake_evidence.txt && test "$(wc -l < fake_evidence.txt)" -ge 5
+→ rc=0（通过）
+$ grep -l "MTorch benchmark" fake_evidence.txt
+→ rc=1（它根本不是基准输出）
+```
+
+五行的报错堆栈、五行的 `Aborted`、五行被 `head -5` 截断的日志，全部合格。
+**「文件不是空的」不是「文件是证据」**——判据必须说出它期待的形貌。
+
+### 修法：第十三道门 `check_release_evidence.mjs`
+
+| 判据 | 内容 |
+| --- | --- |
+| E1 | 文件名必须对上已登记的形貌（`bench*` / `memcheck*`）；没登记的类型直接红——新证据要先写清「它该长什么样」 |
+| E2 | 标题行必须是该证据自己的标题（`MTorch benchmark` / `MTorch memory probe`） |
+| E3 | 必须出现计量单位：bench ≥ 8 行 `ms/iter` + ≥ 1 个 `ratio: N.NNx`；memcheck ≥ 6 个 `MiB` |
+| E4 | 不许出现失败标记（`panicked` / `Traceback` / `error[E…]` / 行首 `Error:` / `unreachable executed`） |
+
+`release.yml` 的 `Assert evidence is real` 改为调这道门；`quality_gate.ps1` 的 `$skip`
+加一条（本地没有 bench/memcheck 产物）；`ci.yml` 加 `Release evidence shape` 跑自检。
+零个证据文件不算通过——零个文件报绿，就是把「什么都没查」写成「全部成立」。
+
+### 证据
+
+真实产物：`ok:true`、3 份全过（bench 51 行非空 ×2、memcheck 19）、rc=0。
+
+RED（真 bench 与五行垃圾混跑）：rc=1，垃圾被四条判据同时点名（行数、标题、`ms/iter`、`ratio`）。
+
+自检 `release-evidence-selftest@1` 八条断言全 true。接入时**清单自己先红了**——
+`check_release_ready` 当场指出新门既没进 `docs/ci.md` 脚本表、也没在 `ci.yml` 跑自检（`count:13`）；
+补齐后 `ok:true`。镜像门 `gates {disk:13, mirror:9, skipped:4}`、`ok:true`。
+
 ## [0.1.265] - 2026-12-25
 
 ### 修复 — 证据不许失败，就等于没有证据

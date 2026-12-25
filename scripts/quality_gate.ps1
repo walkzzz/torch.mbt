@@ -112,6 +112,7 @@ try {
   $skip = @{
     "check_bench"     = "需要 cmd/bench 的真实 benchmark 产物，本地镜像只做静态门"
     "check_convbench" = "需要 wasm 与 native 两份 convbench 输出，CI 里跑"
+    "check_release_evidence" = "需要 release job 的 bench / memcheck 产物；本地镜像里只有 --self-test 能跑"
     "check_perf_commit" = "需要 perf JSON 实测数据，单次判定数分钟，CI 里跑"
   }
   Write-Host ""
