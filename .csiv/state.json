@@ -987,6 +987,36 @@
         "`unmoved` 与 `aligned` 混成一个列表会产生假失败：README 已经是目标版本时会被报成「锚点缺失」。本轮实测踩到后拆成两个字段",
         "技能侧新记 open major：`sync_publish --mode auto` 在 `local == remote` 时直接判 `up-to-date`，只比版本号不核指纹——而本机 `credentials.json` 的 orgs 长度为 0、`csiv_publish_receipts.json` 为空，这个结论没有任何本机证据（远端 1.4.37 很可能是别的会话发的）"
       ]
+    },
+    {
+      "round": 51,
+      "task_id": "S111",
+      "published": "0.1.259",
+      "scope": "门禁清单的边界是文件名：六道证据只扫 check_*.mjs，bump_version.mjs 的自检可从 CI 静默删除；顺带修掉 missingSelfTest 判据查错字符串",
+      "closed": [
+        "RED（边界）：删掉 `ci.yml` 里 `node scripts/bump_version.mjs --self-test` 那两行 → `grep -c bump_version` = 0，而 `release_ready` 仍 `ok:true`、六个 gates 字段全空、`problems:[]`、rc=0",
+        "RED（判据错位）：`missingSelfTest` 查的是字符串 `'self-test'`（带引号、不带 `--`），十一门靠 `SPEC.flags = ['self-test']` 侥幸过关，`bump_version.mjs` 只写 `'--self-test'` 被判「没有自检」",
+        "修法：新增 `TOOL_SELF_TESTS = ['bump_version.mjs']` 与导出 `inspectToolCoverage({sources,ciDoc,ciYml,tools})`，对工具用与门完全相同的三条静态判据，结果进 `gates.tools`；`--verify-gates` 时工具也真跑 `selfProves()`；`missingSelfTest` 判据改为查 `--self-test`",
+        "证据：删 CI 行 → `ok:false`、`tools.missingCiSelfTest:['bump_version.mjs']`、rc=1；工具自检 `exit(0)` 空转 → `tools.exitOnlySelfTest:['bump_version.mjs']`、rc=1；还原 → 门 11 项 + 工具 1 项全空、`ok:true`、rc=0"
+      ],
+      "gates": {
+        "fmt_check_info": "rc=0 / rc=0 / rc=0",
+        "eleven_self_test": "11/11 rc=0（含 toolCoverage 三条断言）",
+        "full_matrix": "1189/1189 x 四目标 x debug+release（8 次全绿）",
+        "coverage": "82.25%（7152/8695），库包 97.86%，--min-lib=97 rc=0",
+        "perf": "gate_rc=0、ok=true，PC-1..PC-5 全绿",
+        "release_ready": "ok:true、tagChecked:true、门 11 项 + tools 1 项全空、rc=0",
+        "publish": "rc=0，注册表 0.1.259"
+      },
+      "commits": {
+        "source": "0fe97b9",
+        "tag": "v0.1.259"
+      },
+      "notes": [
+        "上一轮新修的 `bump_version` 本轮首次实战：`bump_version 0.1.259` 的 `changed` 一次命中四处、`unmoved: []`、`pending` 提示 `moon info`，没有再手工补",
+        "`git commit -m` 里含中文引号与单引号会撞 bash 的 `-lc '...'` 外层引号（`unexpected EOF while looking for matching`）；改用 `git commit -F <file>`",
+        "技能侧 `sync_publish --mode auto` 本轮报 `local 1.6.0 / remote 1.5.0 / status same-version-different-content`——索引非单调（SKILL 0.1 第 49 行已记录），按纪律不重发"
+      ]
     }
   ],
   "retrospective": {
@@ -998,7 +1028,7 @@
       "minor": 22,
       "nit": 8
     },
-    "reason": "两个 blocker/major 都在技能侧、都需要 SkillHub 凭据：① 凭据为空（orgs 0）导致本地无法发布；② `--mode auto` 把「版本号相等」当成「内容相同」，本机无回执可比对仍报 up-to-date。项目侧代码无 open major"
+    "reason": "blocker（凭据为空）与 major（`sync_publish --mode auto` 把版本号相等当内容相同）都在技能侧；项目侧代码无 open major"
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
