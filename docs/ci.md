@@ -187,8 +187,12 @@ git tag v0.1.2 && git push origin main --tags
 插值拼接（`\{name}: \{format_ms(s)} ms/iter`），没有可检索的静态内容，因此只提示不阻断。
 
 命令行解析统一走 `scripts/lib/argv.mjs` 的 `parseArgs(argv, {flags, values, positional})`：
-只认各门自己声明的键，其余参数、以及缺值（`--tag` 后面直接跟 `--xxx` 或结束）一律打印
-`unknown argument …` / `… 缺少取值` 并以 `argv-error@1` 退出 1。旧的宽松实现各写一遍
+只认各门自己声明的键，其余参数、缺值（`--tag` 后面直接跟 `--xxx` 或结束）、**以及空取值**
+（`--tag=` 或 `--tag ""`，空白串同样算空）一律打印 `unknown argument …` / `… 缺少取值` /
+`… 的取值为空` 并以 `argv-error@1` 退出 1。空取值单列一条，是因为它和「没传」不是一回事：
+下游每个门都会把它当成「调用方明确要求的那个值」——2026-12-25 实测 `--tag=` 与 `--version=`
+让发布门 rc=0 且 `tag`/`expectedVersion` 皆为 `''`，`--min=` 把覆盖率门槛归零（`"min": 0`），
+`--since=` 让反向错误门一条不查还报 `ok: true`。旧的宽松实现各写一遍
 `argv.includes('--self-test')`，把拼错静默吞掉——`--tags v0.1.2` 等于整段跳过 tag 校验，报告
 依旧是 `"ok": true`，只有 `"tag": null` 泄了底。
 

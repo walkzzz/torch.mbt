@@ -463,8 +463,11 @@ export async function checkReleaseReady({
 
   if (mod.name !== 'walkzzz/torch') problems.push(`moon.mod name=${mod.name}，期望 walkzzz/torch`);
   if (!/^\d+\.\d+\.\d+$/.test(mod.version ?? '')) problems.push(`moon.mod version=${mod.version} 不是 MAJOR.MINOR.PATCH`);
-  if (version && version !== mod.version) {
-    problems.push(`--version ${version} 与 moon.mod ${mod.version} 不一致`);
+  // argv 层已经拒掉 `--version=`。这里再判 `!= null` 而不是真值：直接调本函数
+  // （不给命令行）时，空串同样不该被当成「没要求核版本」——它和 '' 的 tag 一样，
+  // 是「要求核一个不存在的值」，不是「没要求」。
+  if (version !== null && version !== undefined && version !== mod.version) {
+    problems.push(`--version ${version === '' ? '(空)' : version} 与 moon.mod ${mod.version} 不一致`);
   }
   facts.expectedVersion = version ?? null;
   if (mod.license !== 'Apache-2.0') problems.push(`moon.mod license=${mod.license}，期望 Apache-2.0`);
@@ -672,6 +675,11 @@ const SELF_TEST = async () => {
   // S105 新增三条：这三条在改之前都是「静默变绿」。
   const tagWithSelfTest = cli(['--tag', 'v0.0.1', '--self-test']);
   const dottedTag = cli(['--tag=v0.0.1']);
+  // S126：`--tag=` / `--version=` 给的是空串，改前被当成「给了取值」放行——
+  // 发布门 rc=0、tag 与 expectedVersion 皆为 ''，等于核了一个不存在的东西。
+  const emptyTag = cli(['--tag=']);
+  const emptyVersion = cli(['--version=']);
+  const blankTag = cli(['--tag', '   ']);
   const importOnly = spawnSync(
     process.execPath,
     [
@@ -686,6 +694,9 @@ const SELF_TEST = async () => {
   const wrongText = `${wrongVersion.stdout}${wrongVersion.stderr}`;
   const tagSelfText = `${tagWithSelfTest.stdout}${tagWithSelfTest.stderr}`;
   const dottedText = `${dottedTag.stdout}${dottedTag.stderr}`;
+  const emptyTagText = `${emptyTag.stdout}${emptyTag.stderr}`;
+  const emptyVersionText = `${emptyVersion.stdout}${emptyVersion.stderr}`;
+  const blankTagText = `${blankTag.stdout}${blankTag.stderr}`;
   const importText = `${importOnly.stdout}${importOnly.stderr}`;
 
   const argsOk =
@@ -697,6 +708,16 @@ const SELF_TEST = async () => {
     /moon\.mod/.test(wrongText);
   // `--self-test` 与 `--tag` 同时出现时必须拒绝，而不是把 tag 丢掉只跑自检。
   const tagWithSelfTestOk = tagWithSelfTest.status !== 0 && /--self-test/.test(tagSelfText);
+  // 空取值与空白取值都必须当参数错误：下游每个门只会把它当成「调用方要求的那个值」，
+  // 放行即「核了一个空」。三条要各自点名参数名，别只报一句「参数错误」。
+  const emptyValueRejected = emptyTag.status !== 0 && /--tag/.test(emptyTagText)
+    && /取值为空/.test(emptyTagText)
+    && emptyVersion.status !== 0 && /--version/.test(emptyVersionText)
+    && /取值为空/.test(emptyVersionText)
+    && blankTag.status !== 0 && /取值为空/.test(blankTagText);
+  // 反向对照：合法取值不能被这条新规则误伤（否则「全拒了」也能让上面那条变绿）。
+  const nonEmptyStillPasses = dottedTag.status !== 0
+    && /!=/.test(dottedText) && !/取值为空/.test(dottedText);
   // `--tag=v0.0.1` 是共享 argv 的合法写法；私有副本不认，会报 unknown argument。
   const dottedTagOk = dottedTag.status !== 0 && /!=/.test(dottedText) && !/unknown argument/.test(dottedText);
   // 导入本模块不应该跑一次发布检查（改前顶层有 `await main()`）。
@@ -876,6 +897,8 @@ const SELF_TEST = async () => {
     multiline.repository === 'https://github.com/walkzzz/torch.mbt' &&
     multiline.preferred_target === 'wasm' &&
     argsOk &&
+    emptyValueRejected &&
+    nonEmptyStillPasses &&
     tagWithSelfTestOk &&
     dottedTagOk &&
     importableOk &&
@@ -915,6 +938,11 @@ const SELF_TEST = async () => {
       wrongVersion: { rc: wrongVersion.status, text: wrongText.trim().split('\n').slice(-1)[0] ?? '' },
     },
     tagWithSelfTest: { rc: tagWithSelfTest.status, ok: tagWithSelfTestOk },
+    emptyValue: {
+      tag: { rc: emptyTag.status, ok: /取值为空/.test(emptyTagText) },
+      version: { rc: emptyVersion.status, ok: /取值为空/.test(emptyVersionText) },
+      blank: { rc: blankTag.status, ok: /取值为空/.test(blankTagText) },
+    },
     dottedTag: { rc: dottedTag.status, ok: dottedTagOk },
     importable: { rc: importOnly.status, ok: importableOk },
     inventory: { ...inv, ok: inventoryOk },
@@ -940,6 +968,8 @@ const SELF_TEST = async () => {
       wiredBehindProcessOnly,
     },
     argsOk,
+    emptyValueRejected,
+    nonEmptyStillPasses,
     ok,
   };
 };

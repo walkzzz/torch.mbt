@@ -45,6 +45,17 @@ export function parseArgs(argv, spec = {}) {
       if (value === undefined || (inline === undefined && value.startsWith('--'))) {
         return { ok: false, detail: `--${key} 缺少取值（认：${known.join(' / ')}）` };
       }
+      // `--k=` 与 `--k ""` 都给了一个空串。它既不是「没传」，也不是一个合法取值：
+      // 放行等于把「我核了某个值」变成「我核了空」——2026-12-25 实测 `--tag=` 与
+      // `--version=` 让发布门 rc=0 且 tag/expectedVersion 为 ''，`--min=` 让覆盖率
+      // 门槛归零，`--since=` 让反向错误门一条不查还报 ok。这一类必须当参数错误拒掉，
+      // 因为下游每个门都只会把它当成「调用方明确要求的那个值」。
+      if (value.trim() === '') {
+        return {
+          ok: false,
+          detail: `--${key} 的取值为空（--${key}= 或 --${key} ""）；空值不是「没传」，是没法核的值`,
+        };
+      }
       if (inline === undefined) i += 1;
       values[key] = value;
       continue;

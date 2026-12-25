@@ -14,6 +14,69 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.274] - 2026-12-25
+
+### 修复 — 空取值不是「没传」，是没法核的值
+
+共享解析器 `scripts/lib/argv.mjs` 只拒「缺值」（`--tag` 后面跟 `--xxx` 或结束），
+不拒「空值」。`--k=` 传进来的是空串而不是 `undefined`，于是每个门都当成
+「调用方明确给了取值」放行：
+
+```
+$ node scripts/check_release_ready.mjs --version=
+rc=0
+ok true   expectedVersion ""            ← 核了一个不存在的版本，门照绿
+
+$ node scripts/check_release_ready.mjs --tag=
+rc=0
+ok true   tag ""                        ← 核了一个不存在的 tag，门照绿
+
+$ node scripts/check_coverage.mjs --min=
+rc=0
+"min": 0                                ← 覆盖率门槛归零
+
+$ node scripts/check_errors.mjs --since=
+rc=0
+reverse: {base: "", checked: 0, ok: true }   ← 反向错误门一条不查
+```
+
+四道门、四种后果，同一个根因：**空串在下游被读成「那个值就是空」，而空值和
+「没传」在判定逻辑里走了同一条短路。** 后果最轻的也是把一次检查变成一次空转，
+最重的（`--min=0`、`--since=`）是把门禁本身关掉还报绿。
+
+### 修法
+
+一处修、九门受益：
+
+| 改动 | 说明 |
+| --- | --- |
+| `parseArgs` 新增空值拒绝 | `--k=` 与 `--k ""` 都报 `--k 的取值为空`，`argv-error@1` 退出 1 |
+| `value.trim() === ''` | 纯空白串同样算空：`--tag "   "` 不是「一个叫空格的 tag」 |
+| `checkReleaseReady` 判定层 | `version !== null` 代替真值判断，直接调库传空串也不再被当成「没要求核」 |
+
+判定层那一条是纵深防御：命令行已经挡了，但函数是导出的，别人直接调时不该再犯同一个错。
+
+### 验证
+
+`check_release_ready.mjs` 自检新增 2 条断言（含一组反向对照），全 `true`：
+
+| 断言 | 钉住什么 |
+| --- | --- |
+| `emptyValueRejected` | `--tag=` / `--version=` / `--tag "   "` 三条都 rc=1 且 detail 点名参数与「取值为空」 |
+| `nonEmptyStillPasses` | `--tag=v0.0.1` 仍然走「版本不一致」而不是被新规则误伤——否则「全拒了」也能让上一条变绿 |
+
+端到端（真命令行）：
+
+| 命令 | 改前 | 改后 |
+| --- | --- | --- |
+| `check_release_ready --tag=` | rc=0，`tag ""` | rc=1，`--tag 的取值为空` |
+| `check_release_ready --version=` | rc=0，`expectedVersion ""` | rc=1，`--version 的取值为空` |
+| `check_coverage --min=` | rc=0，`"min": 0` | rc=1，`--min 的取值为空` |
+| `check_errors --since=` | rc=0，`checked 0` 报 ok | rc=1，`--since 的取值为空` |
+
+十三门 `--self-test` 全 rc=0；正常路径（`--tag v0.1.273 --version 0.1.273`、
+`--min=60 --min-lib=97`）不受影响。
+
 ## [0.1.273] - 2026-12-25
 
 ### 修复 — 判定域变了，只在终端说是不够的
