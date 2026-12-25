@@ -89,6 +89,19 @@ const thresholds = (text) => {
  * 不读真实文件，好让 self-test 用假样本覆盖每条判据——否则这份检查器本身
  * 也只有「在当前仓库上碰巧通过」这一条证据。
  */
+/**
+ * 剥掉 YAML 注释。
+ *
+ * 为什么必须剥：S114 实测 `grep -c quality_gate .github/workflows/ci.yml` 得到 **1**，
+ * 而真正调用是 **0** —— 那一行是上一轮我自己写的注释「`scripts/quality_gate.ps1` 自称…」。
+ * **纸面上的引用比没有引用更危险**：它让 grep 有结果，人一看就以为 CI 里真的在跑。
+ */
+export const stripYamlComments = (text) =>
+  (text ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/(^|\s)#.*$/, ''))
+    .join('\n');
+
 export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText }) => {
   const mentioned = gatesMentioned(mirrorText);
   const skip = parseSkipTable(mirrorText);
@@ -113,8 +126,12 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText }) => {
   // 若在这里要求「次数 ≥ 门数」，正确写法反而会被判红（S113 第一版实测踩到）。
   const hasSelfTest = selfTestRuns > 0;
 
+  // R6 用剥注释后的 CI 文本：注释里的引用不算「CI 在跑它」。
+  const ciCode = stripYamlComments(ciText);
+  const ciRunsMirror = /quality_gate\.ps1/.test(ciCode);
+
   const mir = thresholds(mirrorText);
-  const ci = thresholds(ciText);
+  const ci = thresholds(ciCode);
   const thresholdDrift = Object.keys(ci)
     .filter((k) => k in mir && mir[k] !== ci[k])
     .map((k) => ({ key: k, mirror: mir[k], ci: ci[k] }));
@@ -129,7 +146,8 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText }) => {
     hasVerifyGates &&
     hasSelfTest &&
     thresholdDrift.length === 0 &&
-    documented;
+    documented &&
+    ciRunsMirror;
 
   return {
     ok,
@@ -147,6 +165,7 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText }) => {
     hasSelfTest,
     thresholdDrift,
     documented,
+    ciRunsMirror,
   };
 };
 
@@ -179,7 +198,14 @@ const SELF_TEST = async () => {
     '& node scripts/check_alpha.mjs --verify-gates',
     '& node scripts/check_gamma.mjs --min=60 --min-lib=80',
   ].join('\n');
-  const ciText = 'node scripts/check_gamma.mjs coverage.txt --min=60 --min-lib=80';
+  const ciText = [
+    '- name: Coverage',
+    '  run: |',
+    '    node scripts/check_gamma.mjs coverage.txt --min=60 --min-lib=80',
+    '# 本地镜像门禁也是一张清单：`scripts/quality_gate.ps1` 自称「CI 的本地镜像」',
+    '  run: |',
+    '    pwsh -NoProfile -File scripts/quality_gate.ps1 -QualityOnly',
+  ].join('\n');
   const docsText = '| `scripts/quality_gate.ps1` | 本地镜像 |';
 
   const clean = inspectMirror({ mirrorText: cleanMirror, gateNames: names, ciText, docsText });
@@ -219,6 +245,13 @@ const SELF_TEST = async () => {
     ciText,
     docsText: '| `scripts/other.mjs` | x |',
   });
+  // 只出现在注释里的 CI 引用：`grep` 数得到 1，真调用是 0。
+  const commentOnly = inspectMirror({
+    mirrorText: cleanMirror,
+    gateNames: names,
+    ciText: '# 本地镜像门禁：`scripts/quality_gate.ps1` 自称「CI 的本地镜像」',
+    docsText,
+  });
 
   const cleanOk = clean.ok === true;
   const dropCaught = dropped.ok === false && dropped.missing.includes('check_beta');
@@ -229,6 +262,8 @@ const SELF_TEST = async () => {
     looser.ok === false &&
     looser.thresholdDrift.some((d) => d.key === 'min-lib' && d.mirror === 50 && d.ci === 80);
   const docsCaught = undocumented.ok === false && undocumented.documented === false;
+  const ciCallOk = clean.ciRunsMirror === true;
+  const commentOnlyCaught = commentOnly.ok === false && commentOnly.ciRunsMirror === false;
 
   // 子进程探针：未知参数必须让流水线停下。带护栏，否则 `--self-test` 会递归。
   let argvOk = true;
@@ -244,12 +279,21 @@ const SELF_TEST = async () => {
   }
 
   const pass =
-    cleanOk && dropCaught && ghostCaught && verifyCaught && reasonCaught && looserCaught && docsCaught && argvOk;
+    cleanOk &&
+    dropCaught &&
+    ghostCaught &&
+    verifyCaught &&
+    reasonCaught &&
+    looserCaught &&
+    docsCaught &&
+    ciCallOk &&
+    commentOnlyCaught &&
+    argvOk;
 
   console.log(
     JSON.stringify(
       {
-        schema: 'local-mirror-selftest@1',
+        schema: 'local-mirror-selftest@2',
         cleanOk,
         dropCaught,
         ghostCaught,
@@ -257,6 +301,8 @@ const SELF_TEST = async () => {
         reasonCaught,
         looserCaught,
         docsCaught,
+        ciCallOk,
+        commentOnlyCaught,
         argv: argvStatus,
         argvOk,
         ok: pass,

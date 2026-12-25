@@ -123,6 +123,26 @@ jobs:
           node scripts/check_errors.mjs --self-test
           node scripts/check_errors.mjs
 
+  # 这面镜子自称是 CI 的本地镜像，却从来没人照过它：在 0.1.261 之前，
+  # 全仓对 `quality_gate.ps1` 的唯一引用是一句注释。
+  # 注释不算调用——`check_local_mirror.mjs` 的 R6 会剥掉注释再找。
+  local-mirror:
+    name: Local mirror (windows)
+    needs: quality
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: ./.github/actions/setup-moonbit
+
+      - name: Update registry index
+        run: moon update
+
+      - name: Run the local mirror
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/quality_gate.ps1 -QualityOnly
+
   test:
     name: Test (${{ matrix.os }}, debug)
     needs: quality

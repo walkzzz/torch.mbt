@@ -77,7 +77,9 @@ try {
   Invoke-Step "moon info + mbti drift" {
     & moon info
     if ($LASTEXITCODE -eq 0) {
-      & git diff --exit-code -- '*.mbti'
+      # `--ignore-cr-at-eol`：CI 上 checkout 出来的 mbti 是 LF，本机 `moon info` 可能写 CRLF，
+      # 不忽略行尾会让「内容一致、换行不同」被判成 drift —— 那是在测平台，不是在测接口。
+      & git diff --exit-code --ignore-cr-at-eol -- '*.mbti'
     }
   }
 

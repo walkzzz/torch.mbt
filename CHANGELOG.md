@@ -14,6 +14,43 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.262] - 2026-12-25
+
+### 修复 — 注释伪装成调用
+
+上一轮新增的第十二道门守住了「镜像的门清单有没有变短」，但它守的是**文件之间**的关系。
+这一刀问的是另一件事：**这面镜子到底有没有被用过？**
+
+| 事实 | 结果 |
+| --- | --- |
+| `grep -c quality_gate .github/workflows/ci.yml` | **1** —— 看起来「CI 里有」 |
+| 那一行是什么 | 上一轮我自己写的注释：`# 本地镜像门禁也是一张清单：\`scripts/quality_gate.ps1\` 自称…` |
+| 剥掉注释后再数 | **0** |
+| 对照：`node scripts/` 的真调用 | 27 处 |
+
+**纸面上的引用比没有引用更危险**：它让 `grep` 有结果，人一看就以为 CI 里真的在跑。
+而事实是——这面自称「CI 的本地镜像」的镜子，CI 从来没照过它。
+
+### 修法
+
+| 改动 | 说明 |
+| --- | --- |
+| `check_local_mirror.mjs` R6 | `ci.yml` **剥掉 YAML 注释后**必须含 `quality_gate.ps1`；新增导出 `stripYamlComments()` |
+| `ci.yml` 新增 `local-mirror` job | `windows-latest` 上 `pwsh -File scripts/quality_gate.ps1 -QualityOnly`，`needs: quality` |
+| `quality_gate.ps1` 的 mbti 判据 | `git diff --exit-code` → `--ignore-cr-at-eol`：CI checkout 是 LF、本机 `moon info` 可能写 CRLF，不忽略行尾会让「内容一致、换行不同」被判成 drift——那是在测平台，不是在测接口 |
+| self-test schema | `local-mirror-selftest@1` → `@2`，新增 `ciCallOk` / `commentOnlyCaught` |
+
+### 证据
+
+- RED：新判据接上后跑真实仓库 → `ok:false`，**唯一红项是 `ciRunsMirror:false`**（其余 6 项全绿），rc=1。
+- GREEN：`ci.yml` 加 job 后 → `ok:true`、`ciRunsMirror:true`、`gates {disk:12, mirror:9, skipped:3}`、rc=0；
+  剥注释后再数 `quality_gate.ps1` = **1**（这次是真调用）。
+- 自检：`local-mirror-selftest@2` 九条断言 `cleanOk` / `dropCaught` / `ghostCaught` / `verifyCaught` /
+  `reasonCaught` / `looserCaught` / `docsCaught` / `ciCallOk` / `commentOnlyCaught` + argv 探针，`ok:true`、rc=0。
+- **第一次真的把镜子跑起来**（`-QualityOnly`，本机 pwsh 7.6.4）：24 步全过、`failed steps: 0`、
+  `ALL GATES PASSED`、rc=0。上一轮我说「它大概率跑不通」，这个判断被证伪——
+  **它一直能跑，只是没人跑。**
+
 ## [0.1.261] - 2026-12-25
 
 ### 修复 — 本地镜像门禁是一张更短的清单
