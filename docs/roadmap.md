@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.289
+版本：0.1.290
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -508,11 +508,19 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 退出：`train/training_state.mbt` **满覆盖**（不再出现在 `moon coverage analyze -p walkzzz/torch/train` 的未覆盖清单里）；`train` 包未覆盖行 9 → 6，`docs/limits.md` 两条与 `docs/acceptance.md` 两处「不可达」记录改为「已消除」。
 - 实测（0.1.289，含 S67 的 `optim/` 改动）：`train` 包 237 → 240，全仓 1210 → 1213，四目标 × debug/release 各 1213/1213；库包覆盖率 98.25%（7123/7250）→ **98.39%（7133/7250）**，全仓 82.58% → **83.58%（7186/8598）**，`check_coverage --min=60 --min-lib=97` rc=0；`train` 包未覆盖行 9 → 6，`moon coverage analyze -p walkzzz/torch/train` 输出 `6 uncovered line(s) in 5 file(s)`，`training_state.mbt` 不在其中。
 
-### S68 张量构造的拒绝与空梯度分支（计划）
+### S68 张量构造的拒绝与空梯度分支（0.1.290，已完成）
 
-- 交付：拟新增测试覆盖 `tensor/tensor.mbt` 的 `from_data` / `from_owned` 长度不符拒绝（`75`、`97`）、`tensor/autograd.mbt` 的 `zero_grads` 空梯度分支（`94`），并核 `tensor/create.mbt:107` 与 `tensor/format.mbt:150` 是否可达。
-- 判据：`tensor.mbt` 的两处拒绝是构造入口的第一道门（长度不符会越界读），此前只有带形状的构造被拒绝测试过；`zero_grads` 的 `None` 分支要确认在无梯度参数上是空操作而不是 panic。
-- 退出：`tensor/` 五行收口，或登记 `docs/limits.md`。
+- 交付：`tensor/edges_sprint68_wbtest.mbt`（3 条）——`from_owned` / `from_buffer` 的长度不符拒绝逐字固定（`ShapeMismatch: data length 3 does not match shape [2, 2] (= 4)` / `buffer length 3 != numel 4`）；`zero_grad_values` 在无梯度参数上是空操作、有梯度参数保留缓冲并清零；`checksum_matches` 的无限校验和分支（`[inf, inf]` 与 `[-inf, -inf]` 往返成功，声称 `"Infinity"` 的有限张量被拒）。
+- 判据：两扇构造门是调用方数组与按 `numel` 读它的内核之间唯一的防线；`zero_grad_values` 的 `None` 臂按文档注释必须保持 `None`；`[inf, -inf]` 的和是 `NaN`（已覆盖），`[inf, inf]` 的和才是 `inf`（未覆盖）。
+- 缺口：`tensor/create.mbt:107` 的 `pad < 0` 夹取早已登记在 `docs/limits.md`（`seed_bytes` 的补零分支，前缀 12 字符 + 至多 8 位数字，`pad >= 12`），本轮无需新增记录。
+- 退出：`tensor/` 只剩这一条已登记分支；库包覆盖率 98.35%（7137/7257），全仓 82.66%（7190/8698），测试 1210 → 1216（含 S67b 的 3 条）。
+- 备注：本线 0.1.289 的提交与云端线的 0.1.289（S67b）同日撞号，已把本线 S68 重放到 `origin/main` 之上并改记 0.1.290。
+
+### S69 三个窗口拒绝（计划）
+
+- 交付：拟新增测试覆盖 `ops/conv.mbt:39`（`conv2d` 的 kernel 大于填充后输入）、`ops/conv.mbt:205`（`max_pool2d` 的 kernel 大于输入）、`ops/pool.mbt:33`（`avg_pool2d` 同上）三条 `InvalidArgument` 拒绝，并核 `ops/conv.mbt:29`（`inconsistent input shape`）与 `ops/util.mbt:29`（`out_strides[od] == 0` 的零步长分支）是否可达。
+- 判据：三条拒绝写在整数除法之前（否则 `out_h` 会被截成 1 而越界读），此前只有正向窗口被测试过；核大于输入的配置正是会触发它们的场景。
+- 退出：`ops/` 相关行收口，或登记 `docs/limits.md`。
 
 ## 风险与不做的事
 

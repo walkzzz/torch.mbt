@@ -14,6 +14,29 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.290] - 2026-12-25
+
+### 新增
+
+- **`tensor/edges_sprint68_wbtest.mbt`：张量包最后的未覆盖行（S68，3 条）**。
+  - `Tensor::from_owned` 与 `Tensor::from_buffer` 对「缓冲区长度不等于形状乘积」的拒绝：
+    分别报 `ShapeMismatch: data length 3 does not match shape [2, 2] (= 4)` 与
+    `ShapeMismatch: buffer length 3 != numel 4`；长度正确的同一数据从两扇门都进得去。
+    长度是调用方数组与按 `numel` 读它的内核之间唯一的防线，此前两处拒绝都没被走过。
+  - `zero_grad_values` 在从没拿到过梯度的张量上是空操作（`grad` 仍为 `None`、不 panic）；
+    有梯度的张量则保留缓冲并清零（`Some` 分支）。
+  - `checksum_matches` 的无限校验和分支：`[inf, inf]` 与 `[-inf, -inf]` 各自往返成功
+    （`[inf, -inf]` 的和是 `NaN`，属已覆盖的 `NaN` 分支）；把有限张量的校验和改成
+    `"Infinity"` 仍报 `IoError: checksum mismatch on load: tensor is corrupted`。
+
+### 变更
+
+- 覆盖率：`tensor/` 只剩已登记的 `create.mbt:107`（`seed_bytes` 的补零分支，`docs/limits.md`
+  早有条目，证据路径维持 100）。全仓 `7180/8695 = 82.58%` → **`7190/8698 = 82.66%`**，
+  仅库包 `7127/7254 = 98.25%` → **`7137/7257 = 98.35%`**，测试 `1210` → **`1216`**（含 0.1.289 的 3 条，四目标全绿）。
+- 0.1.289 的版本号已被同日另一条线（S67b：续训文档直嵌 history/plateau）占用，本轮
+  S68 重放到 `origin/main` 之上并改记 0.1.290。
+
 ## [0.1.289] - 2026-12-25
 
 ### 修复

@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1210/1210 × native / wasm / wasm-gc / js
+moon test --target all            # 1216/1216 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,8 +145,8 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1210/1210 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7180/8695 = 82.58%；**仅库包 7127/7254 = 98.25%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 1216/1216 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7190/8698 = 82.66%；**仅库包 7137/7257 = 98.35%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（395 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）、`cmd/convbench`（93 行）是四个独立可执行程序，CI 用 `moon run` 端到端
@@ -2430,7 +2430,23 @@ GREEN 后 ops 包 `225/225`、全量 `1191/1191`。第二个测试守着闭区�
 
 `optim/` 只剩 `optim/sgd.mbt:223` 的 `None => ()`：`grad_norms` 对无梯度参数记 `0.0`，进不了 `norm > max_norm`，按构造不可达——已登记 `docs/limits.md`（证据路径 100 → 101）。测试 `1205` → `1210`，全仓 `7170/8695 = 82.46%` → `7180/8695 = 82.58%`，仅库包 `7117/7254 = 98.11%` → `7127/7254 = 98.25%`。
 
-## 100. 本期明确不做（不属本切片）
+## 100. 张量包最后的未覆盖行
+
+`tensor/` 剩五行，三种原因，本轮走了四行（第五行 `create.mbt:107` 早已登记在 `docs/limits.md`）。
+
+`tensor/edges_sprint68_wbtest.mbt`（3 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 两扇构造门 | `from_owned([1,2,3], [2,2])` 报 `ShapeMismatch: data length 3 does not match shape [2, 2] (= 4)`；`from_buffer([1,2,3], [2,2])` 报 `ShapeMismatch: buffer length 3 != numel 4`；长度正确的同一数据从两扇门都进得去 |
+| `zero_grad_values` 的 `None` 臂 | 从没拿到过梯度的张量仍是 `grad = None`、不 panic；有梯度的张量保留缓冲并清零（`Some` 分支） |
+| 无限校验和 | `[inf, inf]` 与 `[-inf, -inf]` 各自往返成功（`[inf, -inf]` 的和是 `NaN`，属已覆盖的 `NaN` 分支）；把有限张量的校验和改成 `"Infinity"` 仍报 `IoError: checksum mismatch on load: tensor is corrupted` |
+
+长度是调用方数组与按 `numel` 读它的内核之间唯一的防线；`checksum_matches` 的 `stored.abs() == inf` 分支此前没被走过，是因为唯一覆盖的无限张量是 `[inf, -inf]`（和为 `NaN`）而不是 `[inf, inf]`。
+
+测试 `1210` → `1216`（含 0.1.289 的 3 条），全仓 `7180/8695 = 82.58%` → `7190/8698 = 82.66%`，仅库包 `7127/7254 = 98.25%` → `7137/7257 = 98.35%`。
+
+## 101. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
