@@ -23,6 +23,8 @@
 
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { parseArgs, rejectArgs } from './lib/argv.mjs';
 
 const DEFAULT_BASELINE = 'docs/perf-baseline.json';
 // 跨后端判定域的门限只在这里定义一次：既用于录制时筛清单，也写进基线供判定引用。
@@ -442,12 +444,86 @@ async function readList(value) {
   return { error: null, texts };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const opt = (k) => args.find((a) => a.startsWith(`--${k}=`))?.split('=').slice(1).join('=');
+/**
+ * 命令行契约。
+ *
+ * 旧实现是 `const opt = (k) => args.find((a) => a.startsWith(`--${k}=`))`，只认一种写法，
+ * 而且从不问「这些参数我认识几个」。五种长相共用同一个洞：
+ *   `--tgas`            → 无视，门照跑照绿
+ *   `--record=x`        → 不是 `--record`，于是「重录基线」静默变成「判定并绿」，基线一个字节没变
+ *   `--items=aut`       → mode 不匹配 auto，静默沿用旧清单
+ *   `--min-samples=abc` → `samples < NaN` 为假，「每目标 ≥3 份样本」的保护消失
+ *   `--mem memcheck.txt`→ 空格写法不认，PC-4 报「未提供 memcheck 输出」（其实提供了）
+ */
+export const PERF_SPEC = {
+  flags: ['self-test', 'record'],
+  values: [
+    'wasm',
+    'native',
+    'mem',
+    'profile',
+    'baseline',
+    'min-samples',
+    'items',
+    'os',
+    'cpu',
+    'cores',
+    'moon',
+    'host-cpu',
+    'host-cores',
+  ],
+  positional: 0,
+};
+
+const intAtLeast = (raw, lo, name) => {
+  if (raw === undefined) return { ok: true, n: undefined };
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < lo) {
+    return { ok: false, detail: `--${name} 必须是 ≥ ${lo} 的整数（收到 ${raw}）` };
+  }
+  return { ok: true, n };
+};
+
+export function resolveOptions(argv) {
+  const a = parseArgs(argv, PERF_SPEC);
+  if (!a.ok) return a;
+
+  const minSamples = intAtLeast(a.values['min-samples'], 1, 'min-samples');
+  if (!minSamples.ok) return minSamples;
+  const cores = intAtLeast(a.values.cores, 0, 'cores');
+  if (!cores.ok) return cores;
+  const hostCores = intAtLeast(a.values['host-cores'], 0, 'host-cores');
+  if (!hostCores.ok) return hostCores;
+
+  // 枚举型取值同样不能静默降级：`--items=aut` 曾让「按本次测量重算清单」变成
+  // 「沿用旧清单」，`--profile=referenc` 会让 PC-3 照着 reference 档判绝对值。
+  if (a.values.items !== undefined && a.values.items !== 'auto') {
+    return { ok: false, detail: `--items 只接受 auto（收到 ${a.values.items}）` };
+  }
+  if (a.values.profile !== undefined && !['reference', 'ci'].includes(a.values.profile)) {
+    return {
+      ok: false,
+      detail: `--profile 只接受 reference / ci（收到 ${a.values.profile}）`,
+    };
+  }
+
+  return {
+    ok: true,
+    selfTest: a.flags.has('self-test'),
+    record: a.flags.has('record'),
+    v: a.values,
+    minSamples: minSamples.n ?? 3,
+    cores: cores.n ?? 0,
+    hostCores: hostCores.n,
+  };
+}
+
+async function main(opt_) {
+  const v = opt_.v;
+  const opt = (k) => v[k];
   const profile = opt('profile') ?? 'reference';
   const baselinePath = opt('baseline') ?? DEFAULT_BASELINE;
-  const minSamples = Number(opt('min-samples') ?? 3);
+  const minSamples = opt_.minSamples;
 
   const wasm = await readList(opt('wasm'));
   const native = await readList(opt('native'));
@@ -462,7 +538,7 @@ async function main() {
 
   // --record：用同一条命令重建基线，避免手工抄写数字。要求每目标 ≥ minSamples 份输出，
   // 否则记下的是某一次抖动的快照，PC-3 会长期假红或长期假绿。
-  if (args.includes('--record')) {
+  if (opt_.record) {
     const samples = Math.min(wasm.texts.length, native.texts.length);
     if (samples < minSamples) {
       console.error(`perf gate 失败：--record 需要每个目标至少 ${minSamples} 份运行输出（当前 wasm=${wasm.texts.length}、native=${native.texts.length}），多文件用逗号分隔`);
@@ -504,7 +580,7 @@ async function main() {
       env: {
         os: opt('os') ?? process.platform,
         cpu: opt('cpu') ?? 'unknown',
-        cores: Number(opt('cores') ?? 0),
+        cores: opt_.cores,
         moon: opt('moon') ?? 'unknown',
         node: process.version,
         note: '同一台机器、同一 build target 才可比；跨机请只比 PC-1/PC-2',
@@ -550,13 +626,13 @@ async function main() {
     profile,
     // S95：把"我在不在录制基线的那台机器上"交给门禁自己判断。--host-cpu / --host-cores
     // 允许显式声明（容器、CI runner 里 os.cpus() 常只看到限额后的核数）。
-    host: hostFingerprint({ cpu: opt('host-cpu'), cores: opt('host-cores') }),
+    host: hostFingerprint({ cpu: opt('host-cpu'), cores: opt_.hostCores }),
   });
   const report = {
     schema: 'perf-commit@1',
     profile,
     baseline: { path: baselinePath, generated: baseline.generated, env: baseline.env?.cpu },
-    host: hostFingerprint({ cpu: opt('host-cpu'), cores: opt('host-cores') }),
+    host: hostFingerprint({ cpu: opt('host-cpu'), cores: opt_.hostCores }),
     ok: result.ok,
     notJudged: result.notJudged,
     checks: result.checks,
@@ -766,6 +842,42 @@ scaling softmax, 4x elements: ratio=4.00x
     && recordNoteRemoval && recordItemsThreshold
     && carryOverKept && autoFlagRecalcs && belowFloorKept && missingItemKept
     && hostMismatchNotJudged && hostMatchJudged && hostUnknownJudged && coresMismatchCaught;
+
+  // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
+  // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
+  //
+  // 护栏：子进程也会带 `--self-test`，若不打断，它会再 spawn 三个子进程，无限递归。
+  // 用环境变量在子进程里直接跳过探针（只跑纯计算那部分）。
+  let argvOk = true;
+  let argvStatus = { unknown: null, recordWithValue: null, badSamples: null };
+  if (!process.env.PERF_SELFTEST_CHILD) {
+    const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+    const childEnv = { ...process.env, PERF_SELFTEST_CHILD: '1' };
+    const cli = (args) =>
+      spawnSync(process.execPath, [SELF, ...args], { encoding: 'utf8', env: childEnv });
+    const text2 = (x) => `${x.stdout ?? ''}${x.stderr ?? ''}`;
+    const unknown = cli(['--tgas', '--self-test']);
+    const recordWithValue = cli(['--record=x', '--self-test']);
+    const badSamples = cli(['--min-samples=abc', '--self-test']);
+    const badEnum = cli(['--items=aut', '--self-test']);
+    argvStatus = {
+      unknown: unknown.status,
+      recordWithValue: recordWithValue.status,
+      badSamples: badSamples.status,
+      badEnum: badEnum.status,
+    };
+    argvOk =
+      unknown.status !== 0 &&
+      /unknown argument --tgas/.test(text2(unknown)) &&
+      recordWithValue.status !== 0 &&
+      /--record 不接受取值/.test(text2(recordWithValue)) &&
+      badSamples.status !== 0 &&
+      /min-samples/.test(text2(badSamples)) &&
+      badEnum.status !== 0 &&
+      /--items 只接受 auto/.test(text2(badEnum));
+  }
+
+  const allOk = passAll && argvOk;
   console.log(JSON.stringify({
     schema: 'perf-commit-selftest@1',
     cleanPass: okRun.ok,
@@ -799,13 +911,17 @@ scaling softmax, 4x elements: ratio=4.00x
     hostMatchJudged,
     hostUnknownJudged,
     coresMismatchCaught,
-    ok: passAll,
+    argv: argvStatus,
+    argvOk,
+    ok: allOk,
   }, null, 2));
-  return passAll;
+  return allOk;
 };
 
-if (process.argv.includes('--self-test')) {
+const BOOT = resolveOptions(process.argv.slice(2));
+if (!BOOT.ok) rejectArgs('check_perf_commit', BOOT.detail);
+if (BOOT.selfTest) {
   process.exit(SELF_TEST() ? 0 : 1);
 } else {
-  await main();
+  await main(BOOT);
 }

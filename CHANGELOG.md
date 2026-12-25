@@ -14,6 +14,29 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.250] - 2026-12-25
+
+### 修复
+
+- **`--record=x` 把「重录基线」静默变成了一次「判定并绿」**：`check_perf_commit.mjs` 用
+  `args.includes('--record')` 判断是否录制，写 `--record=x` 时该判断为假，于是走判定路径，
+  基线一个字节没变、报告 `"ok": true`——一次发布前的重录变成了什么都没发生。
+- 同一函数里的 `opt(k)` 只认 `--k=v` 一种写法，且从不问「这些参数我认识几个」，
+  于是同一个洞有五种长相：`--tgas` 被无视；`--items=aut` 静默沿用旧清单而不是按本次测量
+  重算；`--min-samples=abc` 让 `samples < NaN` 为假，「每目标 ≥3 份样本」的保护消失；
+  `--mem memcheck.txt`（空格）不认，PC-4 报「未提供 memcheck 输出」——其实提供了。
+
+### 门禁
+
+- 接入 `scripts/lib/argv.mjs`：`flags:['self-test','record']`、13 个取值参数、`positional:0`。
+  未知参数、多余的 `--record=x`、缺值一律 `argv-error@1` + 退出 1。
+- 取值增加类型与枚举校验：`--min-samples` ≥1 整数、`--cores` / `--host-cores` 非负整数、
+  `--items` 仅 `auto`、`--profile` 仅 `reference` / `ci`。
+- `--self-test` 增加四条子进程断言（`--tgas` / `--record=x` / `--min-samples=abc` /
+  `--items=aut`），全部不读文件，因此能在 CI 的 quality 作业里跑；子进程带
+  `PERF_SELFTEST_CHILD=1` 直接跳过探针，避免 `--self-test` 无限递归 spawn
+  （这一版之前的一次中间实现确实递归过，把本机拖到离线，护栏是补上的）。
+
 ## [0.1.249] - 2026-12-24
 
 ### 修复

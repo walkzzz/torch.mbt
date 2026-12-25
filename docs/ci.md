@@ -163,7 +163,12 @@ git tag v0.1.2 && git push origin main --tags
 `check_limits`、`check_quickstart`、`check_formal`（`--build`）、`check_release_ready`
 （`--tag` / `--version`，另有 `tagChecked` / `expectedVersion` 把「这一步没做」写成布尔值）。
 `check_coverage` 已接入（`--min` / `--min-lib` / `--self-test`）。
-`check_perf_commit` / `check_bench` / `check_convbench` / `check_readme_sync`
+`check_perf_commit` 已接入：十三个取值参数（`--wasm` / `--native` / `--mem` / `--profile` /
+`--baseline` / `--min-samples` / `--items` / `--os` / `--cpu` / `--cores` / `--moon` /
+`--host-cpu` / `--host-cores`）+ `--record`，`--min-samples` 须为 ≥1 整数、`--cores` /
+`--host-cores` 须为非负整数，`--items` 只接受 `auto`、`--profile` 只接受 `reference` / `ci`；
+`--record=x` 报「不接受取值」，不再静默变成一次判定。
+`check_bench` / `check_convbench` / `check_readme_sync`
 尚未接入，拼错仍会静默降级——见 `.csiv/issues.jsonl` 的同名 open 条。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
