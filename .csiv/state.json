@@ -2,7 +2,7 @@
   "task_id": "torch-nonfinite-roundtrip",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (G0-G5 通过；0.1.255 已发布，门清单四道证据齐全，11 道门在 CI 里都跑自检)",
+  "state": "RELEASE (G0-G5 通过；0.1.260 已发布；清单含自身检查，11 门 + bump_version 全部自证)",
   "rounds": [
     {
       "round": 1,
@@ -1017,18 +1017,50 @@
         "`git commit -m` 里含中文引号与单引号会撞 bash 的 `-lc '...'` 外层引号（`unexpected EOF while looking for matching`）；改用 `git commit -F <file>`",
         "技能侧 `sync_publish --mode auto` 本轮报 `local 1.6.0 / remote 1.5.0 / status same-version-different-content`——索引非单调（SKILL 0.1 第 49 行已记录），按纪律不重发"
       ]
+    },
+    {
+      "round": 52,
+      "task_id": "S112",
+      "published": "0.1.260",
+      "scope": "门禁清单把自己豁免出 --verify-gates（「跑自己就是递归」实为伪风险）：去掉豁免、自身进 runOne() 并写 gates.selfChecked；递归护栏改显式红（CSIV_GATE_CHILD=1 → selfSkippedRecursion + problem，rc=1）且只对默认 runner 生效",
+      "closed": [
+        "RED：把 SELF_TEST 返回的 ok 改成 false → --self-test 报 ok:false，而 --verify-gates 仍 ok:true、failingSelfTest:[]、exitOnlySelfTest:[]、problems:[]、rc=0",
+        "起点证伪：「跑自己就是递归」不成立——self-test 全程用注入 runner，一个子进程都不 spawn（1.2s）",
+        "GREEN：删掉 gate===selfName 的 continue；新增 selfChecked / selfSkippedRecursion；spawn 带 env.CSIV_GATE_CHILD=1；护栏只在 runner===null 时生效",
+        "GREEN：selfExcluded → selfNowChecked + selfBeatOk；--verify-gates 顶层 ok:true、selfChecked:true、门 11 项 + tools 五项全空、rc=0",
+        "变异：self-test 坏 → failingSelfTest 点名、rc=1；CSIV_GATE_CHILD=1 → selfSkippedRecursion 点名、rc=1",
+        "第一版护栏写错（注入 runner 也跳过 → selfNowChecked:false、self-test 必红），已修为 useGuard=runner===null"
+      ],
+      "gates": {
+        "bump": "rc=0，changed 四处 / unmoved [] / pending moon info",
+        "fmt_check_info": "rc=0 / rc=0 / rc=0",
+        "eleven_self_test": "release_ready --verify-gates 内逐门真跑，failing/exitOnly 全空、selfChecked:true",
+        "full_matrix": "1189/1189 x 四目标 x debug+release（8 次全绿）",
+        "coverage": "82.25%（7152/8695），库包 97.86%，--min-lib=97 rc=0",
+        "perf": "gate_rc=0、ok=true，PC-1..PC-5 全绿",
+        "release_ready": "--version 0.1.260 --verify-gates：ok:true、selfChecked:true、全空、rc=0；发布后 --tag v0.1.260 复核 tagChecked:true",
+        "publish": "rc=0，注册表 0.1.260"
+      },
+      "commits": {
+        "source": "b2208ec",
+        "tag": "v0.1.260"
+      },
+      "notes": [
+        "给被测对象加逃生门时必须区分默认 runner 与注入 runner，否则测试用例自己会走到逃生门上，断言永假",
+        "技能侧 sync_publish 本轮 already-published-pending-review（local 1.8.0 / remote 1.6.0）、content_matches_receipt:true、doctor:pass",
+        "scripts/quality_gate.ps1 与 scripts/sync_s61.ps1 不在任何清单里，尚未定性"
+      ]
     }
   ],
   "retrospective": {
-    "status": "blocked",
+    "status": "done",
     "issues_path": ".csiv/issues.json",
     "counts": {
-      "blocker": 1,
-      "major": 1,
+      "blocker": 0,
+      "major": 0,
       "minor": 22,
       "nit": 8
-    },
-    "reason": "blocker（凭据为空）与 major（`sync_publish --mode auto` 把版本号相等当内容相同）都在技能侧；项目侧代码无 open major"
+    }
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
@@ -1091,5 +1123,5 @@
     "coverage": "round25: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round26: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round27: 82.24%，库 7091/7246 = 97.86%，check_coverage rc=0; round28: 82.24%，库 7093/7248 = 97.86%，check_coverage rc=0; round29: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0; round30: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0（与上一轮同值：只改了两行判据，没有增删可执行行）; round36: 470 uncovered line(s) in 58 file(s)（moon clean 后单目标 wasm --enable-coverage；上一轮 504/60 是未 clean 的口径，两者不可比）",
     "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31; round21: ci 每批 rc=0；reference 首批即 62 项全绿（0 项需放宽），与上一轮 A/B 判环境漂移一致；PC-1 add 4.28/4.13、matmul 7.29/7.79、softmax 4.16/4.04；PC-2 最差 randn 2.60×；PC-4 13.86 MiB（图构建 8.31 MiB）；PC-5 31+31; round22: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.68/4.23、matmul 7.07/7.46、softmax 4.46/4.37；PC-2 最差 randn 2.85×；PC-4 13.32 MiB（图构建 8.19 MiB）；PC-5 31+31; round23: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 3.83/4.10、matmul 8.39/7.35、softmax 4.43/4.04；PC-2 最差 randn 2.80×；PC-4 13.8 MiB（图构建 8.25 MiB）；PC-5 31+31; round24: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.21/4.27、matmul 7.45/7.68、softmax 4.30/4.02；PC-2 最差 randn 2.61×（14 项参与）；PC-4 13.4 MiB（图构建 8.26 MiB）；PC-5 31+31; round25: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.38/4.09、matmul 7.33/7.71、softmax 4.79/4.28；PC-2 最差 randn 1.85×（14 项参与）；PC-4 13.77 MiB（图构建 8.22 MiB）；PC-5 31+31; round26: PC-1 add 4.1/3.9、matmul 6.94/8.14、softmax 4.74/4.1；PC-2 15 项最差 `Linear 32x784 -> 128 (fwd)` 1.91×；PC-3 首批 62 项全绿；PC-4 13.78 MiB（图构建 8.23 MiB）；PC-5 31+31; round27: PC-1 add 5.18/4.41、matmul 6.61/7.36、softmax 4.81/4.04；PC-2 15 项最差 conv2d 2.09×；PC-3 第二批 62 项全绿；PC-4 13.38 MiB（图构建 8.25 MiB）；PC-5 31+31; round28: PC-1 add 4.41/4.18、matmul 7.23/7.74、softmax 4.99/4.3；PC-2 14 项最差 randn 1.94×；PC-3 第二批 62 项全绿；PC-4 13.39 MiB（图构建 8.25 MiB）；PC-5 31+31; round29: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽，本机负载 30%–42%）；PC-1 add 4.25/4.32、matmul 7.28/7.68、softmax 5.63/3.99；PC-2 14 项最差 randn 1.88×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round30: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽；先测到负载 70%–100%、等到 20%–32% 才开跑）；PC-1 add 4.36/4.19、matmul 7.71/7.86、softmax 4.22/4.04；PC-2 15 项参与、最差 randn 1.96×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round36: PC-1 add 4.17/3.99、matmul 7.26/7.96、softmax 5.55/4.24；PC-2 清单 15 项、判定 14 项、最差 randn 1.89×、16 项未入清单；PC-3 62 项全绿（本机指纹与基线一致）；PC-4 13.93 MiB；PC-5 31+31；gate_rc=0 ok=true profile=reference"
   },
-  "window_note": "S106 / round 46 / 0.1.255"
+  "window_note": "S112 / round 52 / 0.1.260"
 }
