@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.293
+版本：0.1.294
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -538,6 +538,17 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 判据（为什么这不是措辞问题）：`{"wasm": "1.20", "default": 1.10}` 在旧实现下静默退到 1.10，wasm 门槛被改掉而报告一字不提；1.10 与 1.20 之间正是「整机漂移该不该剥离」的边界，判定结果被一个不可见的回退改掉了。而 `{"wasm": "1.20"}` 报「既没有 wasm」会把人引向加键，真问题（那对引号）永远找不到。
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
+
+### S68e 速查表里那七行从来没被校验（0.1.294，已完成）
+
+perf/gate 线自查清单里的 open nit「`check_errors` 不接受族级省略写法」。查下来根因不是省略号，是**表格解析**。
+
+- 事实：`docs/errors.md` 有 59 行表格行，`rows()` 只解析出 52 行。丢的 7 行分两类——条件列写转义竖线（`t < 0 \|\| t > 1`，4 行，裸 `|` 切列把第 4 列切成 `\`），实现位置写多个文件（3 行，旧正则只认单个路径）。两类都被 `.filter()` 静默丢掉，既不进校验也不进计数。
+- 交付：`scripts/check_errors.mjs` 的 `splitRow` 先换占位符再切列；`rows()` 返回 `paths[]`（保留 `path` 兼容）；新增 `checkRow` 定型「首项必须逐字包含，其余位置只要求存在并列进 `sameJudge`」；新增 `unparsedRows`，解析不出的行直接判红。
+- 判据（为什么不写省略号）：省略号会让下一个人以为这里收敛成了同一条；而读者是照消息原文搜索的，`got …` 搜不到任何东西。
+- 立刻抓出的两条真错（已改）：`needs \{N} elements` 的 N 在源码是小写 `\{n}`；`bce_loss … got …` 应为 `got \{t}`。
+- 退出：`check_errors --self-test` 全绿（新增 `escapedPipeOk` / `multiPathOk` / `checkRowOk` / `unparsedOk`）；`check_errors` 正式跑 `messages: 59`、`problems: []`、`sameJudge` 3 条；`quality_gate -QualityOnly` 23/23。
+- 备注：`docs/errors.md` 是混合换行（59 CRLF + 21 LF → 65 + 21），两次改动都按字节替换以保住既有换行，`git diff` 干净到行。
 
 ### S69 三个窗口拒绝（计划）
 

@@ -163,7 +163,7 @@ git tag v0.1.2 && git push origin main --tags
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径；`--min` / `--min-lib` 必须是 0..100 的数字，写错（拼错参数名、空格缺值、非数字）一律 `argv-error@1` 退出 1，且 `ok: false` 必配退出码 1 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
 | `scripts/check_convbench.mjs` | 模型包推理基准结构门（`convbench-gate@1`）；位置参数**恰好两个**（wasm、native）。读不到文件不是崩溃而是 `读不到（ENOENT）` 的 problem——**门崩溃不算结论** |
-| `scripts/check_errors.mjs` | 错误速查双向绑定（`errors-gate@2`）：文档消息须仍在源码（正向），diff 新增的 `raise` 消息须进文档（反向，锚点取最长静态片段，短到不可检索的条数计入 `reverse.hidden`） |
+| `scripts/check_errors.mjs` | 错误速查双向绑定（`errors-gate@2`）：文档消息须仍在源码（正向），diff 新增的 `raise` 消息须进文档（反向，锚点取最长静态片段，短到不可检索的条数计入 `reverse.hidden`）。**S139 起表格解析认两种写法**：单元格里转义的 `\|`（条件列写 `t < 0 \|\| t > 1`）不再把行切错；「实现位置」可写多个文件，**首项必须逐字包含该消息**，其余位置只要求文件存在并列进 `sameJudge`（同判据不同文案是常态）。解析不出消息或路径的行**判红**，不再静默丢弃——此前 59 行里只有 52 行进校验，藏着一处 `\{N}` 大小写写错与一处 `got …` 省略 |
 | `scripts/check_scope.mjs` | 公开 API 范围门（`--online` 联网核对 / `--self-test`） |
 | `scripts/check_limits.mjs` | 数值边界文档门：`docs/limits.md` 记下的每条边界都能在源码与测试里找到对应证据 |
 | `scripts/check_quickstart.mjs` | 快速上手门：README / `docs/usage.md` 里的示例与当前 API 签名一致 |
