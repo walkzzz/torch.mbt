@@ -195,17 +195,46 @@ const medianOf = (maps) => {
  * 没给 → 用默认 1.15（老基线照旧）；给了但类型/形状不认识 → 返回 problem，
  * 由调用方显式报错，而不是当成一个比较结果（`d >= {}` 恒 false 会把
  * 「整机慢」静默翻成「几十项回归」）。
+ *
+ * S138：对象内部再分三档——键在且是数字就用它；键在但值不是数字报「值错」；
+ * 键不在才退到 default。旧实现把前两档并成一档，于是 `{"wasm": "1.20"}`
+ * 被说成「对象里既没有 wasm」，而配上 default 时更是静默用了 default。
  */
+const describeCapValue = (v) => {
+  if (v === undefined) return 'undefined';
+  if (typeof v === 'string') return `字符串 ${JSON.stringify(v)}`;
+  try {
+    return JSON.stringify(v) ?? String(v);
+  } catch {
+    return String(v);
+  }
+};
+
 export const driftCapOf = (value, target) => {
   if (value === undefined || value === null) return { cap: 1.15 };
   if (Number.isFinite(value)) return { cap: value };
   if (typeof value === 'object' && !Array.isArray(value)) {
-    const own = value[target];
-    if (Number.isFinite(own)) return { cap: own };
-    if (Number.isFinite(value.default)) return { cap: value.default };
+    const has = (k) => Object.prototype.hasOwnProperty.call(value, k);
+    // 键在就必须能用。写成 `{"wasm": "1.20"}`（带引号）时值是个字符串，
+    // 如果退到 default，用户设的门槛从未生效，而报告里连一个字都没有。
+    if (has(target)) {
+      const own = value[target];
+      if (Number.isFinite(own)) return { cap: own };
+      return {
+        cap: null,
+        problem: `${target} 的值 ${describeCapValue(own)} 不是有限数字（只接受数字，带引号的 "1.20" 是字符串，不退回 default）`,
+      };
+    }
+    if (has('default')) {
+      if (Number.isFinite(value.default)) return { cap: value.default };
+      return {
+        cap: null,
+        problem: `default 的值 ${describeCapValue(value.default)} 不是有限数字（只接受数字）`,
+      };
+    }
     return {
       cap: null,
-      problem: `对象里既没有 ${target}，也没有 default（现有键：${Object.keys(value).join(', ') || '无'}）`,
+      problem: `对象里没有 ${target}，也没有 default（现有键：${Object.keys(value).join(', ') || '无'}）`,
     };
   }
   return {
@@ -1372,6 +1401,19 @@ scaling softmax, 4x elements: ratio=4.00x
     && driftCapOf({ default: 1.2 }, 'wasm').cap === 1.2
     && typeof driftCapOf({ wasm: 1.12 }, 'native').problem === 'string'
     && typeof driftCapOf([1.12], 'wasm').problem === 'string';
+  // S138：对象里「键不在」与「键在、但值不是数字」是两件事，不能都说成「没有这个键」。
+  // 最坏的一种是 `{wasm: "1.20", default: 1.10}`：值是个字符串，静默退到 default，
+  // 用户设的 wasm 门槛从未生效，而报告里连一个字都没有——配置看着已经改了。
+  const capTypedKey = driftCapOf({ wasm: '1.20' }, 'wasm');
+  const capTypedKeyWithDefault = driftCapOf({ wasm: '1.20', default: 1.1 }, 'wasm');
+  const capTypedDefault = driftCapOf({ default: '1.10' }, 'native');
+  const capMissingKey = driftCapOf({ native: 1.1 }, 'wasm');
+  const driftCapShapesOk = capTypedKey.cap === null
+    && /wasm/.test(capTypedKey.problem) && /1\.20/.test(capTypedKey.problem)
+    && !/没有 wasm/.test(capTypedKey.problem)
+    && capTypedKeyWithDefault.cap === null
+    && capTypedDefault.cap === null && /default/.test(capTypedDefault.problem)
+    && capMissingKey.cap === null && /没有 wasm/.test(capMissingKey.problem);
   // 基线没记机器指纹（老基线）：不能凭空认定"不是参考机"，仍判，只是无从比对。
   const onLegacyBaseline = evaluate({
     wasmText: slowOnAnyHost, nativeText, memText: mem,
@@ -1443,7 +1485,7 @@ scaling softmax, 4x elements: ratio=4.00x
     && overrideRespected && noCpuBoundary && cpuBoundaryPassed
     && driftNotJudged && driftOutlierCaught && driftQuietOk && driftNeedsSamples && medianValueOk
     && driftNoiseRelaxed && driftNoiseStillCaught && backendSplitReported && backendBothHigh
-    && driftCapPerBackend && driftCapUnreadable && driftCapOfOk
+    && driftCapPerBackend && driftCapUnreadable && driftCapOfOk && driftCapShapesOk
     && lowResNamed && lowResCapNamed
     && unlistedFastSplit && unlistedWideNamed
     && requiredExactNotSubstring && pc5Symmetry && pc5CleanOk
@@ -1566,6 +1608,7 @@ scaling softmax, 4x elements: ratio=4.00x
     driftCapPerBackend,
     driftCapUnreadable,
     driftCapOfOk,
+    driftCapShapesOk,
     lowResNamed,
     lowResCapNamed,
     unlistedFastSplit,
