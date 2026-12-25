@@ -505,7 +505,8 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
       for (const [name, base] of Object.entries(recorded)) {
         const now = current.get(name);
         if (now === undefined) {
-          missing.push(`${target}/${name} 缺测`);
+          // 只记是谁。定性交给报告那一段去说：这一项没有数据，不可判。
+          missing.push(`${target}/${name}`);
           continue;
         }
         items.push({
@@ -568,9 +569,11 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
         }
         const relBudget = Math.max(tolerance, it.noise);
         if (rel > relBudget) {
+          // 括号里说「超了谁」。没有漂移时它原本印的是同一个 `rel`，于是
+          // `2.00x（2.00x）` 看起来像两个不同的量；该印的是判它的那条预算。
           const compared = g.high
-            ? `${g.target} 中位 ${g.drift.toFixed(2)}x 之外另有 ${rel.toFixed(2)}x`
-            : `${rel.toFixed(2)}x`;
+            ? `${g.target} 中位 ${g.drift.toFixed(2)}x 之外另有 ${rel.toFixed(2)}x，预算 ${tolerance.toFixed(2)}x`
+            : `预算 ${tolerance.toFixed(2)}x`;
           outliers.push(
             `${it.target}/${it.name} ${it.r.toFixed(2)}x（${compared}`
               + `${relBudget > tolerance ? `，已按本机重复性放宽到 ${relBudget.toFixed(2)}x` : ''}）`,
@@ -615,8 +618,22 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
       const head = highGroups.length > 0
         ? `剥离 ${highGroups.map((g) => `${g.target} 中位 ${g.drift.toFixed(2)}x`).join(' / ')} 后仍有 `
         : '';
-      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false,
-        [`${head}${outliers.length + missing.length} 项超常：`, ...outliers, ...missing].join(' '));
+      // 两类问题处置方向相反，必须分开说：
+      //   超预算 → 这项真的比基线慢，要去查内核为什么回归（A/B、翻 git log、比编译产物）
+      //   没测到 → 这次根本没有数字，可能 benchmark 崩了、过滤器改错了、输出被截了，
+      //            去查性能是白费；更不能把它算进「几项超常」的计数里
+      // 原先合成 `${outliers.length + missing.length} 项超常`，一条
+      // 「1 项超常： wasm/matmul … 缺测」自己否定了自己。
+      const parts = [];
+      if (outliers.length > 0) {
+        parts.push(`${outliers.length} 项超过回归预算：${outliers.join('；')}`);
+      }
+      if (missing.length > 0) {
+        parts.push(
+          `${missing.length} 项本轮没测到，无数据可判（这不是回归，先查为什么没产出）：${missing.join('；')}`,
+        );
+      }
+      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false, `${head}${parts.join('；')}`);
     } else {
       // 没有任何一组整体慢 → 逐项判，这一支与 S128 之前逐字相同。
       const regressions = [];
@@ -1381,6 +1398,38 @@ scaling softmax, 4x elements: ratio=4.00x
   const noCpuBoundary =
     noCpuHost.cpu === 'unknown' && noCpuHost.cores === 0 && recordNeedsCpu(noCpuHost) === true;
   const cpuBoundaryPassed = recordNeedsCpu({ cpu: 'i5-12600KF' }) === false;
+  // S135：PC-3 把「没测到」也算进「N 项超常」，两类问题处置方向被合成一句。
+  // 真实触发（删 5 份 wasm 的 matmul 行）：`1 项超常： wasm/matmul … 缺测`——
+  // 冒号两边互相否定，而读者会先去查内核性能，性能数据根本不存在。
+  const pc3GoneText = wasmText.replace('matmul 128x784 @ 784x128: 8.00 ms/iter\n', '')
+    .replace('matmul 128x784 @ 784x128: 8.00 ms/iter', '');
+  const pc3Gone = evaluate({ wasmText: pc3GoneText, nativeText, memText: mem, baseline });
+  const pc3GoneDetail = (pc3Gone.checks.find((c) => c.id === 'PC-3') ?? {}).detail ?? '';
+  const pc3MissingNotOver = !pc3Gone.ok
+    && /1 项本轮没测到/.test(pc3GoneDetail)
+    && /无数据可判/.test(pc3GoneDetail)
+    && !/项超常/.test(pc3GoneDetail)
+    && !/缺测/.test(pc3GoneDetail);
+  // 反向：真的超预算时不许说「没测到」，且要保留「超过回归预算」的定性。
+  const pc3SlowDetail = (slowRun.checks.find((c) => c.id === 'PC-3') ?? {}).detail ?? '';
+  const pc3OverWording = !slowRun.ok
+    && /1 项超过回归预算/.test(pc3SlowDetail)
+    && !/没测到/.test(pc3SlowDetail);
+  // 括号里说的必须是「超了谁」。没有漂移时它原本印的就是同一个 rel，于是
+  // `1.50x（1.50x）` 两个数一模一样，读者会以为括号里是另一个量（S136）。
+  const pc3NoEcho = !slowRun.ok && !/(\d+\.\d\d)x（\1x/.test(pc3SlowDetail);
+  // 两类同时出现：必须分成两条说，且超预算在前（先可判的，再不可判的）。
+  const pc3Both = evaluate({
+    wasmText: pc3GoneText,
+    nativeText: nativeText.replace('matmul 128x784 @ 784x128: 6.00 ms/iter', 'matmul 128x784 @ 784x128: 12.00 ms/iter'),
+    memText: mem,
+    baseline,
+  });
+  const pc3BothDetail = (pc3Both.checks.find((c) => c.id === 'PC-3') ?? {}).detail ?? '';
+  const pc3BothSplit = /1 项超过回归预算/.test(pc3BothDetail)
+    && /1 项本轮没测到/.test(pc3BothDetail)
+    && pc3BothDetail.indexOf('超过回归预算') < pc3BothDetail.indexOf('没测到');
+
   const passAll = pass && domainStable && missingCaught && lowResCaught
     && recordNoteReported && recordNoteQuietWhenSame && recordNoteFirstTime
     && recordNoteRemoval && recordItemsThreshold
@@ -1397,7 +1446,8 @@ scaling softmax, 4x elements: ratio=4.00x
     && driftCapPerBackend && driftCapUnreadable && driftCapOfOk
     && lowResNamed && lowResCapNamed
     && unlistedFastSplit && unlistedWideNamed
-    && requiredExactNotSubstring && pc5Symmetry && pc5CleanOk;
+    && requiredExactNotSubstring && pc5Symmetry && pc5CleanOk
+    && pc3MissingNotOver && pc3OverWording && pc3NoEcho && pc3BothSplit;
 
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
@@ -1472,10 +1522,16 @@ scaling softmax, 4x elements: ratio=4.00x
       fastOut: (okPc2.detail ?? '').slice(0, 100),
       wideOut: (widePc2.detail ?? '').slice(0, 160),
       pc5Exact: (noSoftmaxPc5.detail ?? '').slice(0, 200),
+      pc3Missing: pc3GoneDetail.slice(0, 140),
+      pc3Both: pc3BothDetail.slice(0, 180),
     },
     domainItems: countOf(domainLow),
     domainStable,
     missingItemCaught: missingCaught,
+    pc3MissingNotOver,
+    pc3OverWording,
+    pc3NoEcho,
+    pc3BothSplit,
     lowResCapCaught: lowResCaught,
     recordNoteReported,
     recordNoteQuietWhenSame,
