@@ -33,6 +33,12 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
   `1191/1191`、`7156/8695 = 82.30%`（库包 `7103/7254 = 97.92%`）；`docs/acceptance.md`
   第 7 节的 `cmd/` 口径也补上第四个可执行程序 `cmd/convbench`（合计 1441 行）。
   `docs/roadmap.md` 的版本行从 `0.1.241` 改到当前版本。
+- **`.mbti` 的生成头措辞随工具链版本变，用旧工具链跑 `moon info` 会把 14 个快照的首行全改掉**。
+  CI 装 `latest`（`moon 0.1.20261218`），它写的首行是 `// Generated file, DON'T EDIT IT`；
+  本机是 `moon 0.1.20261126`，写的是 ``// Generated using `moon info`, DON'T EDIT IT``。
+  于是 `moon info` 之后 CI 的「Public interface drift」对 14 个 `pkg.generated.mbti` 全判红
+  （0.1.283 第一次发版就栽在这一行，Release 与 CI 各红一次）。首行已改回 CI 的措辞，
+  内容只差 0.1.283 的 `VERSION`；`docs/ci.md` 的「公开 API」一行写明了这处版本差异。
 
 ### 变更
 
