@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1202/1202 × native / wasm / wasm-gc / js
+moon test --target all            # 1205/1205 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,8 +145,8 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1202/1202 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7168/8695 = 82.44%；**仅库包 7115/7254 = 98.08%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 1205/1205 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7170/8695 = 82.46%；**仅库包 7117/7254 = 98.11%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（395 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）、`cmd/convbench`（93 行）是四个独立可执行程序，CI 用 `moon run` 端到端
@@ -2366,7 +2366,7 @@ GREEN 后 ops 包 `225/225`、全量 `1191/1191`。第二个测试守着闭区�
 - `DType` 没有 `F64`，而 `Tensor::from_data` 的默认 dtype 是 `F32`——`F32` 连 `Int32` 上限 `2147483647` 本身都会舍入成 `2147483648`，于是边界用例的标签张量必须用 `I64` 构造，否则「上限仍匹配」那半句根本测不出来。
 - `same_dims` 的长度分支与元素分支是两回事：`snapshot_shape_sprint78_wbtest.mbt` 覆盖的是 `[2, 3]` 对 `[3, 2]`（元素循环），`[2, 2]` 对 `[4]` 走的是长度分支。
 
-`train/batching.mbt`、`train/metrics.mbt`、`train/sweep_accum.mbt`、`train/best_weights.mbt` 随之全部收口：测试 `1191` → `1195`，全仓 `7156/8695 = 82.30%` → `7168/8695 = 82.44%`，仅库包 `7103/7254 = 97.92%` → `7115/7254 = 98.08%`。
+`train/batching.mbt`、`train/metrics.mbt`、`train/sweep_accum.mbt`、`train/best_weights.mbt` 随之全部收口：测试 `1191` → `1195`，全仓 `7156/8695 = 82.30%` → `7170/8695 = 82.46%`，仅库包 `7103/7254 = 97.92%` → `7117/7254 = 98.11%`。
 
 ## 96. 交叉熵累积驱动的 `on_nonfinite` 三臂
 
@@ -2382,7 +2382,7 @@ GREEN 后 ops 包 `225/225`、全量 `1191/1191`。第二个测试守着闭区�
 
 要点：`SkipBatch` 丢的是**整个逻辑批**，但它的两个切片都已经前向过，所以 `slices()` 照计为 2、`samples()` 为 0、`loss()` 为 0.0；`to_epoch_report()` 把 `skipped` 原样带进逐批报告的形状。`ZeroGrads` 则是步照走、批照算，只是零梯度乘任何学习率都不动权重。另一条干净 epoch（`accum_dataset` / `accum_model`）报 `skipped() == 0`、`batches() == 2`，守住访问器 `AccumEpochReport::skipped()` 本身没写错。
 
-`train/accum.mbt` 的 `104` 与 `235–241` 随之收口（`188` 的空批分支早已登记在 `docs/limits.md`）：测试 `1195` → `1199`，全仓 `7160/8695 = 82.35%` → `7168/8695 = 82.44%`，仅库包 `7107/7254 = 97.97%` → `7115/7254 = 98.08%`。
+`train/accum.mbt` 的 `104` 与 `235–241` 随之收口（`188` 的空批分支早已登记在 `docs/limits.md`）：测试 `1195` → `1199`，全仓 `7160/8695 = 82.35%` → `7170/8695 = 82.46%`，仅库包 `7107/7254 = 97.97%` → `7117/7254 = 98.11%`。
 
 ## 97. MSE 累积驱动剩下的两臂
 
@@ -2397,9 +2397,24 @@ GREEN 后 ops 包 `225/225`、全量 `1191/1191`。第二个测试守着闭区�
 
 第三条守住前两条的前提：**有限数据上 `ZeroGrads` 是空操作**——同种子（`67`）、同数据、同批大小的两次 `train_epoch_mse_accum`，`Step` 与 `ZeroGrads` 的报告字段相等、参数逐位相同（参数差 `0.0`）。
 
-`train/accum.mbt` 的 `501`、`506` 随之收口，该文件只剩两个已登记的空批分支（`188`、`465`）：测试 `1199` → `1202`，全仓 `7166/8695 = 82.42%` → `7168/8695 = 82.44%`，仅库包 `7113/7254 = 98.06%` → `7115/7254 = 98.08%`。
+`train/accum.mbt` 的 `501`、`506` 随之收口，该文件只剩两个已登记的空批分支（`188`、`465`）：测试 `1199` → `1202`，全仓 `7166/8695 = 82.42%` → `7170/8695 = 82.46%`，仅库包 `7113/7254 = 98.06%` → `7117/7254 = 98.11%`。
 
-## 98. 本期明确不做（不属本切片）
+## 98. `on_nonfinite` 全表的最后两格
+
+`on_nonfinite` 的判定分布在四份驱动里（逐批交叉熵 `train_epoch`、逐批 MSE `train_epoch_mse`、累积交叉熵 `train_epoch_accum`、累积 MSE `train_epoch_mse_accum`），三种策略共十二个格子。到 0.1.286 已覆盖十个：S74 覆盖逐批交叉熵的 `SkipBatch`、逐批 MSE 的三臂与累积 MSE 的 `SkipBatch`，S64 覆盖累积交叉熵的三臂，S65 补齐累积 MSE 剩下的两臂。缺的正是逐批交叉熵的默认 `Step` 与 `ZeroGrads`。
+
+`train/epoch_nonfinite_sprint66_wbtest.mbt`（3 条）。构造同 S64：`1e39` 在 f32 存储饱和为 `inf`，logits 为 `inf`，`softmax` 得 `NaN`，梯度为 `NaN`；一个 `1 → 2` 的线性层两权重均为 `1.0`，`batch_size=2`：
+
+| `on_nonfinite` | `batches()` | `samples()` | `skipped()` | 权重 |
+|---|---|---|---|---|
+| `Step`（默认） | 1 | 2 | 0 | `NaN` |
+| `ZeroGrads` | 1 | 2 | 0 | 仍为 `1.0` |
+
+第三条守住前提：**有限数据上 `ZeroGrads` 是空操作**——同种子（`68`）、同数据（`accum_dataset` / `accum_model`）两次 `train_epoch`，报告字段相等、参数逐位相同（参数差 `0.0`）。
+
+`train/epoch_run.mbt` 的 `143`、`148` 随之收口，该文件只剩已登记的空批分支（`124`）：测试 `1202` → `1205`，全仓 `7168/8695 = 82.44%` → `7170/8695 = 82.46%`，仅库包 `7115/7254 = 98.08%` → `7117/7254 = 98.11%`。
+
+## 99. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
