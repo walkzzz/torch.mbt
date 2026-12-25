@@ -1083,16 +1083,53 @@
         "技能侧 sync_publish 本轮 already-published-pending-review（local 1.9.0 / remote 1.8.0）、content_matches_receipt:true、doctor:pass",
         "记录问题.py 本轮输出多了 found_at 字段（并发会话改过），不影响关闭流程"
       ]
+    },
+    {
+      "round": 54,
+      "task_id": "S114",
+      "published": "0.1.262",
+      "scope": "注释伪装成调用：ci.yml 里对 quality_gate.ps1 的唯一引用是一句注释，剥掉注释后真调用为 0；新增 R6 判据（剥 YAML 注释后找真调用）并在 CI 加 windows job 真跑镜像",
+      "closed": [
+        "起点证伪：上一轮「镜子大概率跑不通」——实跑 -QualityOnly 24 步全过、failed 0、rc=0，它一直能跑，只是没人跑",
+        "RED：R6 接上后真实仓库 ok:false，唯一红项 ciRunsMirror:false，其余 6 项全绿，rc=1",
+        "grep -c quality_gate ci.yml = 1，但那 1 行是上一轮自己写的注释；剥注释后 = 0，对照 node scripts/ 真调用 27 处",
+        "GREEN：新增导出 stripYamlComments()，R6 在剥注释后的文本里找 quality_gate.ps1；阈值漂移判据一并改用剥注释文本",
+        "GREEN：ci.yml 新增 local-mirror job（windows-latest、needs: quality、pwsh -File scripts/quality_gate.ps1 -QualityOnly）",
+        "GREEN：quality_gate.ps1 的 mbti drift 判据加 --ignore-cr-at-eol（CI checkout LF vs 本机 moon info CRLF，不忽略是在测平台）",
+        "自检升 local-mirror-selftest@2，新增 ciCallOk / commentOnlyCaught（只含注释的样本必须红），九条断言全 true、rc=0",
+        "变异：拿掉 ci.yml 那一步 → ciRunsMirror 复红、rc=1；还原复绿"
+      ],
+      "gates": {
+        "bump": "rc=0，changed 四处（moon.mod / README.mbt.md / torch.mbt / docs/usage.md）/ unmoved []",
+        "fmt_check_info": "rc=0 / rc=0 / rc=0",
+        "twelve_self_test": "12/12 rc=0（新门 local-mirror-selftest@2）",
+        "full_matrix": "1189/1189 x 四目标 x debug+release（8 次全绿）",
+        "coverage": "全仓 83.21%（7152/8595），库 97.96%（7099/7247），--min-lib=97 rc=0",
+        "perf": "gate_rc=0、ok=true，PC-1..PC-5 全绿（add 4.17/3.99x、matmul 7.26/7.96x、softmax 5.55/4.24x；PC-2 清单 15 判 14 最差 randn 1.89x；PC-3 62 项；PC-4 13.93 MiB；PC-5 31+31）",
+        "mirror_run": "pwsh -File scripts/quality_gate.ps1 -QualityOnly：passed steps 24 / failed 0 / ALL GATES PASSED / rc=0",
+        "release_ready": "--version 0.1.262 --verify-gates：ok:true、count:12、failingSelfTest []、selfChecked:true、problems []、rc=0",
+        "publish": "rc=0、Server status 200 OK，注册表 0.1.262"
+      },
+      "commits": {
+        "source": "34fb5e3",
+        "tag": "v0.1.262"
+      },
+      "notes": [
+        "纸面上的引用比没有引用更危险：一句注释让 grep 有结果、diff 有痕迹，读代码的人扫到就默认「CI 里在跑」",
+        "moon coverage report 默认格式是 bisect，写到仓库根的 bisect.coverage 且该文件被 git 跟踪——每次跑覆盖率都脏工作区，本轮靠 git checkout -- 恢复（open nit）",
+        "moon coverage report -f sorted_summary 在本版本产出 0 字节且不报错；要 Total 行得用 -f summary；-p 匹配的是文件路径前缀不是包名",
+        "技能侧 sync_publish 本轮 same-version-different-content（local 1.10.0 / remote 1.10.0）、content_matches_receipt:false，按纪律不重发；doctor PASS"
+      ]
     }
   ],
   "retrospective": {
     "status": "done",
-    "issues_path": ".csiv/issues.json",
+    "task_id": "S114",
     "counts": {
       "blocker": 0,
       "major": 0,
       "minor": 22,
-      "nit": 8
+      "nit": 9
     }
   },
   "dispositions": {
@@ -1156,5 +1193,5 @@
     "coverage": "round25: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round26: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round27: 82.24%，库 7091/7246 = 97.86%，check_coverage rc=0; round28: 82.24%，库 7093/7248 = 97.86%，check_coverage rc=0; round29: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0; round30: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0（与上一轮同值：只改了两行判据，没有增删可执行行）; round36: 470 uncovered line(s) in 58 file(s)（moon clean 后单目标 wasm --enable-coverage；上一轮 504/60 是未 clean 的口径，两者不可比）",
     "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31; round21: ci 每批 rc=0；reference 首批即 62 项全绿（0 项需放宽），与上一轮 A/B 判环境漂移一致；PC-1 add 4.28/4.13、matmul 7.29/7.79、softmax 4.16/4.04；PC-2 最差 randn 2.60×；PC-4 13.86 MiB（图构建 8.31 MiB）；PC-5 31+31; round22: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.68/4.23、matmul 7.07/7.46、softmax 4.46/4.37；PC-2 最差 randn 2.85×；PC-4 13.32 MiB（图构建 8.19 MiB）；PC-5 31+31; round23: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 3.83/4.10、matmul 8.39/7.35、softmax 4.43/4.04；PC-2 最差 randn 2.80×；PC-4 13.8 MiB（图构建 8.25 MiB）；PC-5 31+31; round24: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.21/4.27、matmul 7.45/7.68、softmax 4.30/4.02；PC-2 最差 randn 2.61×（14 项参与）；PC-4 13.4 MiB（图构建 8.26 MiB）；PC-5 31+31; round25: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.38/4.09、matmul 7.33/7.71、softmax 4.79/4.28；PC-2 最差 randn 1.85×（14 项参与）；PC-4 13.77 MiB（图构建 8.22 MiB）；PC-5 31+31; round26: PC-1 add 4.1/3.9、matmul 6.94/8.14、softmax 4.74/4.1；PC-2 15 项最差 `Linear 32x784 -> 128 (fwd)` 1.91×；PC-3 首批 62 项全绿；PC-4 13.78 MiB（图构建 8.23 MiB）；PC-5 31+31; round27: PC-1 add 5.18/4.41、matmul 6.61/7.36、softmax 4.81/4.04；PC-2 15 项最差 conv2d 2.09×；PC-3 第二批 62 项全绿；PC-4 13.38 MiB（图构建 8.25 MiB）；PC-5 31+31; round28: PC-1 add 4.41/4.18、matmul 7.23/7.74、softmax 4.99/4.3；PC-2 14 项最差 randn 1.94×；PC-3 第二批 62 项全绿；PC-4 13.39 MiB（图构建 8.25 MiB）；PC-5 31+31; round29: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽，本机负载 30%–42%）；PC-1 add 4.25/4.32、matmul 7.28/7.68、softmax 5.63/3.99；PC-2 14 项最差 randn 1.88×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round30: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽；先测到负载 70%–100%、等到 20%–32% 才开跑）；PC-1 add 4.36/4.19、matmul 7.71/7.86、softmax 4.22/4.04；PC-2 15 项参与、最差 randn 1.96×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round36: PC-1 add 4.17/3.99、matmul 7.26/7.96、softmax 5.55/4.24；PC-2 清单 15 项、判定 14 项、最差 randn 1.89×、16 项未入清单；PC-3 62 项全绿（本机指纹与基线一致）；PC-4 13.93 MiB；PC-5 31+31；gate_rc=0 ok=true profile=reference"
   },
-  "window_note": "S113 / round 53 / 0.1.261"
+  "window_note": "S114 / round 54 / 0.1.262"
 }
