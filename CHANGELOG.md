@@ -14,6 +14,43 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.264] - 2026-12-25
+
+### 修复 — 发布链路是一张更短的清单
+
+`ci.yml` 根本不发布。真正把包推上注册表的是 `release.yml`，而它只跑**一道**门：
+
+```
+$ grep -n "scripts/check_\|verify-gates" .github/workflows/release.yml
+54:        run: node scripts/check_release_ready.mjs --tag "$TAG"
+```
+
+十二道门里另外十一道的 `--self-test`，在发布链路上**一次都没跑过**。
+
+清单有两只眼睛：一只盯着 `scripts/quality_gate.ps1`（R1–R5，S113）、一只盯着 `ci.yml`
+里那句是不是真调用（R6，S114）——**没有一只盯着唯一会发布的那个文件**。
+这和 0.1.261 里 `quality_gate.ps1` 只跑 6/11 门是同一个形状，只是换了个位置：
+那一次是「本地镜像比 CI 短」，这一次是「发布链路比 CI 短」。
+
+### 修法
+
+| 改动 | 说明 |
+| --- | --- |
+| 新增 R7 `publishersWithoutVerifyGates()` | 扫 `.github/workflows/*.yml`，**剥注释后**含 `moon publish` 的，必须含 `--verify-gates` |
+| 判据不认文件名 | 按「谁发布谁跑全套自检」写：新增一个会发布的工作流同样被抓住 |
+| `release.yml` 的 Release metadata 步骤 | 加 `--verify-gates`（一条顶「十二道门各 spawn 一次 `--self-test`」） |
+| `release.yml` 新增 Public interface drift | `moon info` + `git diff --exit-code --ignore-cr-at-eol -- '*.mbti'`：发出去的包若 `.mbti` 与源码不一致，消费者看到的就是一份不存在的 API |
+| self-test | `local-mirror-selftest@2` → `@3`，新增 `publishCaught` / `publishClean` / `nonPublisherIgnored` |
+
+### 证据
+
+- **RED**：新判据接上后跑真实仓库 → `ok:false`，**唯一红项是 `publishLackVerifyGates:["release.yml"]`**
+  （`missing:[]`、`extra:[]`、`skipNoReason:[]`、`thresholdDrift:[]`、`documented:true`、
+  `ciRunsMirror:true` 全绿），stderr 点名「这些工作流会 moon publish、却不跑 --verify-gates」。
+- **GREEN**：改 `release.yml` 后 → `ok:true`、`publishLackVerifyGates:[]`、rc=0。
+- 自检 `local-mirror-selftest@3` 十二条断言全 `true`（含 `nonPublisherIgnored`：
+  `moon publish` 只出现在注释里不算「会发布」——这条同时守住剥注释那一步）。
+
 ## [0.1.263] - 2026-12-25
 
 ### 修复 — 发布门不认工作区

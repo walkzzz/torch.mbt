@@ -102,7 +102,30 @@ export const stripYamlComments = (text) =>
     .map((l) => l.replace(/(^|\s)#.*$/, ''))
     .join('\n');
 
-export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText }) => {
+/**
+ * R7：**会执行 `moon publish` 的工作流，必须跑 `--verify-gates`。**
+ *
+ * R1–R6 全是对 `ci.yml` 说的，而 `ci.yml` 根本不发布。真正把包推上注册表的是
+ * `release.yml`，它只跑一道 `check_release_ready.mjs --tag`——十二道门里另外十一道的
+ * 自检，在发布链路上一次都没跑过。清单有两只眼睛，一只盯着 `quality_gate.ps1`、
+ * 一只盯着 `ci.yml`，没有一只盯着**唯一会发布的那个文件**。
+ *
+ * 判据按「谁发布谁跑全套自检」写，不认文件名：新增一个会 `moon publish` 的工作流，
+ * 同样被这条抓住。`--verify-gates` 一条就顶「十二道门逐个 spawn 一次 --self-test」，
+ * 所以它既能补覆盖、又不必把十二道门的正式跑都搬进发布链路（`check_bench` 那三道要真实产物，
+ * 发布链路上拿不到）。
+ */
+export const publishersWithoutVerifyGates = (workflows = {}) => {
+  const out = [];
+  for (const [file, text] of Object.entries(workflows)) {
+    const code = stripYamlComments(text);
+    if (!/moon\s+publish/.test(code)) continue;
+    if (!/--verify-gates/.test(code)) out.push(file);
+  }
+  return out.sort();
+};
+
+export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflows = {} }) => {
   const mentioned = gatesMentioned(mirrorText);
   const skip = parseSkipTable(mirrorText);
   const skipKeys = new Set((skip ?? []).map((r) => r.gate));
@@ -138,6 +161,9 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText }) => {
 
   const documented = /quality_gate\.ps1/.test(docsText ?? '');
 
+  // R7：唯一会发布的那个工作流有没有跑全套自检。
+  const publishLackVerifyGates = publishersWithoutVerifyGates(workflows);
+
   const ok =
     missing.length === 0 &&
     extra.length === 0 &&
@@ -147,7 +173,8 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText }) => {
     hasSelfTest &&
     thresholdDrift.length === 0 &&
     documented &&
-    ciRunsMirror;
+    ciRunsMirror &&
+    publishLackVerifyGates.length === 0;
 
   return {
     ok,
@@ -166,6 +193,7 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText }) => {
     thresholdDrift,
     documented,
     ciRunsMirror,
+    publishLackVerifyGates,
   };
 };
 
@@ -207,8 +235,35 @@ const SELF_TEST = async () => {
     '    pwsh -NoProfile -File scripts/quality_gate.ps1 -QualityOnly',
   ].join('\n');
   const docsText = '| `scripts/quality_gate.ps1` | 本地镜像 |';
+  // R7 样本：会 publish 的工作流只有跑了 --verify-gates 才算合格。
+  const publishWorkflows = {
+    'release.yml': [
+      'jobs:',
+      '  verify:',
+      '    steps:',
+      '      - run: node scripts/check_release_ready.mjs --tag "$TAG" --verify-gates',
+      '  publish:',
+      '    steps:',
+      '      - run: moon publish',
+    ].join('\n'),
+  };
+  const publishLacking = {
+    'release.yml': [
+      'jobs:',
+      '  verify:',
+      '    steps:',
+      '      - run: node scripts/check_release_ready.mjs --tag "$TAG"',
+      '  publish:',
+      '    steps:',
+      '      - run: moon publish > publish.log 2>&1',
+    ].join('\n'),
+  };
+  const nonPublisher = {
+    'docs.yml': 'jobs:\n  x:\n    steps:\n      - run: node scripts/check_scope.mjs\n',
+    'release.yml': '# moon publish 会在这里跑（只是注释）\njobs: {}\n',
+  };
 
-  const clean = inspectMirror({ mirrorText: cleanMirror, gateNames: names, ciText, docsText });
+  const clean = inspectMirror({ mirrorText: cleanMirror, gateNames: names, ciText, docsText, workflows: publishWorkflows });
   const dropped = inspectMirror({
     mirrorText: cleanMirror.replace(/check_beta/g, 'check_other'),
     gateNames: names,
@@ -264,6 +319,11 @@ const SELF_TEST = async () => {
   const docsCaught = undocumented.ok === false && undocumented.documented === false;
   const ciCallOk = clean.ciRunsMirror === true;
   const commentOnlyCaught = commentOnly.ok === false && commentOnly.ciRunsMirror === false;
+  // R7：发布工作流缺 --verify-gates 必须点名；合规样本与非发布工作流不许报。
+  const publishCaught = publishersWithoutVerifyGates(publishLacking).join(',') === 'release.yml';
+  const publishClean = publishersWithoutVerifyGates(publishWorkflows).length === 0;
+  // `moon publish` 只出现在注释里不算「会发布」——这条用例同时守住剥注释这一步。
+  const nonPublisherIgnored = publishersWithoutVerifyGates(nonPublisher).length === 0;
 
   // 子进程探针：未知参数必须让流水线停下。带护栏，否则 `--self-test` 会递归。
   let argvOk = true;
@@ -288,12 +348,15 @@ const SELF_TEST = async () => {
     docsCaught &&
     ciCallOk &&
     commentOnlyCaught &&
+    publishCaught &&
+    publishClean &&
+    nonPublisherIgnored &&
     argvOk;
 
   console.log(
     JSON.stringify(
       {
-        schema: 'local-mirror-selftest@2',
+        schema: 'local-mirror-selftest@3',
         cleanOk,
         dropCaught,
         ghostCaught,
@@ -303,6 +366,9 @@ const SELF_TEST = async () => {
         docsCaught,
         ciCallOk,
         commentOnlyCaught,
+        publishCaught,
+        publishClean,
+        nonPublisherIgnored,
         argv: argvStatus,
         argvOk,
         ok: pass,
@@ -321,6 +387,22 @@ const isMain = () => {
   } catch {
     return false;
   }
+};
+
+/** 读 `.github/workflows/` 下所有 yml/yaml，作为 R7 的输入。 */
+const workflowFiles = async () => {
+  const dir = path.join(ROOT, '.github', 'workflows');
+  const out = {};
+  let files = [];
+  try {
+    files = await readdir(dir);
+  } catch {
+    return out;
+  }
+  for (const f of files.filter((x) => /\.ya?ml$/.test(x)).sort()) {
+    out[f] = await readOr(path.posix.join('.github/workflows', f));
+  }
+  return out;
 };
 
 const main = async () => {
@@ -342,6 +424,7 @@ const report = inspectMirror({
   gateNames: await diskGates(),
   ciText: await readOr(CI),
   docsText: await readOr(DOCS),
+  workflows: await workflowFiles(),
 });
 
 console.log(JSON.stringify({ schema: 'local-mirror@1', mirror: MIRROR, ...report }, null, 2));
@@ -370,6 +453,11 @@ if (!report.ok) {
   }
   if (!report.documented) {
     console.error(`${DOCS} 没有提到 ${MIRROR}：没人知道它存在，等于不存在`);
+  }
+  if (report.publishLackVerifyGates.length) {
+    console.error(
+      `这些工作流会 moon publish、却不跑 --verify-gates（发布链路上十二道门的自检一次都没跑）：${report.publishLackVerifyGates.join('、')}`,
+    );
   }
 }
 

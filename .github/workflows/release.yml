@@ -44,14 +44,24 @@ jobs:
           moon fmt --check
           moon check --deny-warn
 
+      # 接口快照漂移：CI 里核过一次，发布链路上也要核——发出去的包如果 .mbti 与源码
+      # 不一致，消费者看到的就是一份不存在的 API。
+      # `--ignore-cr-at-eol`：行尾是平台差异，不是接口差异。
+      - name: Public interface drift
+        run: |
+          moon info
+          git diff --exit-code --ignore-cr-at-eol -- '*.mbti'
+
       - name: Tests (all targets, debug + release)
         run: |
           moon test --target all
           moon test --target all --release
 
       # tag 与 moon.mod version 不一致时立即失败：避免“发了 v0.1.3 但包里是 0.1.2”。
+      # `--verify-gates` 逐门真跑一次 `--self-test`：这是唯一会 `moon publish` 的工作流，
+      # 而它此前只跑这一道门——十二道门里另外十一道的自检，在发布链路上一次都没跑过。
       - name: Release metadata vs tag
-        run: node scripts/check_release_ready.mjs --tag "$TAG"
+        run: node scripts/check_release_ready.mjs --tag "$TAG" --verify-gates
 
   release:
     name: GitHub Release
