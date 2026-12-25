@@ -957,6 +957,36 @@
         "`记录问题.py` 的 `--help` 写的是 `[detail]`，源码里它是**文件路径**，路径不存在时静默降级成空串——本轮两条问题的 detail 因此一度全空（已记 open minor，target=skill）",
         "tag `v0.1.257` 曾指向漏改 `docs/usage.md` 的 `f66df98`；用 `--amend` 并入后重打 tag，最终 `81c07b3`"
       ]
+    },
+    {
+      "round": 50,
+      "task_id": "S110",
+      "published": "0.1.258",
+      "scope": "升版工具「搬一半就报成功」：bump_version 只改两处就 rc=0，torch.mbt 的 VERSION 与 docs/usage.md 仍停在旧版本",
+      "closed": [
+        "RED：旧版 `node scripts/bump_version.mjs 0.1.258` → rc=0、`changed: [\"moon.mod\",\"README.mbt.md\"]`，而 `torch.mbt:14` 与 `docs/usage.md:7`、`:12` 仍是 `0.1.257`",
+        "修法：`TARGETS` 扩到四处（`moon.mod` / `README.mbt.md` / `torch.mbt` 的 `pub const VERSION` / `docs/usage.md`），每个目标带 `current(text)` 提取器，三分成 `changed` / `aligned`（本来就是目标版本）/ `unmoved`（取不到锚点）；`unmoved` 非空即退出 1；`pending` 点名还需 `moon info`",
+        "新增 `--self-test`（纯函数 `planBump()`，不碰磁盘）：八项断言含 `allFour` / `verOk` / `usageOk` / `historyKept` / `unmovedCaught` / `alignedKept`",
+        "证据：新版同一命令 → `changed: [\"moon.mod\",\"torch.mbt\",\"docs/usage.md\"]`、`unmoved: []`、四处读回均 `0.1.258`；把 README 提前改成目标版本再跑，旧判据报 `unmoved: [\"README.mbt.md\"]`、新判据报 `aligned: [\"README.mbt.md\"]`"
+      ],
+      "gates": {
+        "fmt_check_info": "rc=0 / rc=0 / rc=0",
+        "eleven_self_test": "11/11 rc=0（另加 bump_version --self-test rc=0）",
+        "full_matrix": "1189/1189 x 四目标 x debug+release（8 次全绿）",
+        "coverage": "82.25%（7152/8695），库包 97.86%，--min-lib=97 rc=0",
+        "perf": "gate_rc=0、ok=true，PC-1..PC-5 全绿",
+        "release_ready": "ok:true、tagChecked:true、六项全空、rc=0",
+        "publish": "rc=0，注册表 0.1.258"
+      },
+      "commits": {
+        "source": "6d432d4",
+        "tag": "v0.1.258"
+      },
+      "notes": [
+        "上一轮我推断「release_ready 只核 docs/usage.md」——**实测是错的**：它同时核 `CHANGELOG.md`、`torch.mbt` 的 VERSION、`pkg.generated.mbti`，把 `torch.mbt` 留在旧值会立刻报「不一致」。门禁一直抓得到，缺的只是工具的搬运范围",
+        "`unmoved` 与 `aligned` 混成一个列表会产生假失败：README 已经是目标版本时会被报成「锚点缺失」。本轮实测踩到后拆成两个字段",
+        "技能侧新记 open major：`sync_publish --mode auto` 在 `local == remote` 时直接判 `up-to-date`，只比版本号不核指纹——而本机 `credentials.json` 的 orgs 长度为 0、`csiv_publish_receipts.json` 为空，这个结论没有任何本机证据（远端 1.4.37 很可能是别的会话发的）"
+      ]
     }
   ],
   "retrospective": {
@@ -964,11 +994,11 @@
     "issues_path": ".csiv/issues.json",
     "counts": {
       "blocker": 1,
-      "major": 0,
-      "minor": 23,
+      "major": 1,
+      "minor": 22,
       "nit": 8
     },
-    "reason": "唯一 blocker 是 SkillHub 凭据为空（~/.skillhub/credentials.json 的 orgs 为 0），技能 1.4.36 已过全部门禁并打包 273725 B，但 skillhub publish 报「未登录」；需用户执行 skillhub login --key"
+    "reason": "两个 blocker/major 都在技能侧、都需要 SkillHub 凭据：① 凭据为空（orgs 0）导致本地无法发布；② `--mode auto` 把「版本号相等」当成「内容相同」，本机无回执可比对仍报 up-to-date。项目侧代码无 open major"
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
