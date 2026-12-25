@@ -170,7 +170,10 @@ git tag v0.1.2 && git push origin main --tags
 `--record=x` 报「不接受取值」，不再静默变成一次判定。
 `check_readme_sync` 已接入（`--fix` / `--self-test`）：镜像本来就逐字一致时返回
 `fixed: false`——**没写文件就说没写**；写入后重新读取比对，真的收敛才报 `fixed: true`。
-`check_bench` / `check_convbench`
+`check_bench` 已接入（`--min-metrics` / `--summary` / `--self-test`）：位置参数**必须恰好一个**
+（不再默认读 `bench-wasm.txt`——工作区里残留一份旧输出就会被当成这一次的结果）；
+`--summary` 取完整字符串，路径里出现 `=` 不再被截断。
+`check_convbench`
 尚未接入，拼错仍会静默降级——见 `.csiv/issues.jsonl` 的同名 open 条。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、

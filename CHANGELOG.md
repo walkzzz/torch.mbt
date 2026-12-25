@@ -14,6 +14,34 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.252] - 2026-12-25
+
+### 修复
+
+- **不传文件时门会拿上一次的输出判绿**：`check_bench.mjs` 用
+  `args.find((a) => !a.startsWith('--')) ?? 'bench-wasm.txt'` 取输入，缺省落到固定文件名。
+  工作区里只要残留一份旧的 `bench-wasm.txt`，「这一次没跑」就被读成「这一次通过了」。
+  实测：多传五个文件时只取第一个（`file: "bench-wasm-1.txt"`，其余四个静默忽略）。
+- **`--min-metric=20`（少一个 s）静默退回 15**，`--min-metrics 20`（空格）同样不认；
+  门槛从 20 降到 15，少 5 条度量也绿。
+- **`--summary` 路径里出现 `=` 会被截断**：`--summary=out/a=b.md` 实际写到 `out/a`，
+  报告仍 `ok: true`，而人去 `a=b.md` 找不到表。
+
+### 门禁
+
+- 判定逻辑提成导出函数 `checkBench({ file, minMetrics, summaryPath })`，主流程只管参数、
+  打印与退出码；接入 `scripts/lib/argv.mjs`（`flags:['self-test']`、`values:['min-metrics','summary']`、
+  `positional:1`）。
+- 位置参数**必须恰好一个**，缺省时报「需要一份 bench 输出路径（不提供默认值：默认值会让
+  残留的旧输出冒充本次结果）」；`--min-metrics` 须为 ≥1 整数；`--summary` 取完整字符串。
+- 新增 `--self-test`：临时目录造四份输入（合格 / 度量不足 / 含 failed / 路径含 `=`），
+  其中路径含 `=` 的场景断言表**确实写在 `a=b.md` 而不是 `a`**；另加四条子进程断言
+  （`--tgas` / `--min-metric=20` / 两个位置参数 / 零位置参数），子进程带
+  `BENCH_SELFTEST_CHILD=1` 短路探针，避免 `--self-test` 递归 spawn。
+- 断言不只比退出码，还比**错误归因**：把「恰好一个位置参数」的检查改 `false &&` 后，
+  `twoFiles` / `noFile` 仍为 1，但 `argvOk` 复红——它们红在了「文件读不到」而不是
+  「参数不对」。
+
 ## [0.1.251] - 2026-12-25
 
 ### 修复
