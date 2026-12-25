@@ -927,6 +927,36 @@
         "publish": "moon publish rc=0，注册表 version/latest_version = 0.1.256",
         "red": "坏掉 scope 自检后 `release_ready` 仍 ok:true（前四道证据全是字符串匹配）"
       }
+    },
+    {
+      "round": 49,
+      "task_id": "S109",
+      "published": "0.1.257",
+      "scope": "门禁清单补第六道证据：第五道只看退出码，而 rc=0 同时代表「断言全过」与「一行没跑」——自检空转成 exit(0) 时清单照样全绿",
+      "closed": [
+        "RED：在 `check_scope.mjs` 顶部插 `if (process.argv.includes('--self-test')) process.exit(0);`，该门自检 rc=0、stdout 为空，而 `check_release_ready.mjs --tag v0.1.256 --version 0.1.256 --verify-gates` 仍 `ok:true`、`failingSelfTest:[]`、`problems:[]`、rc=0",
+        "修法：runner 由「回 status」改为「回 {status, stdout}」（仍接受裸数字以兼容 S108 注入式用例）；新增 `exitOnlySelfTest` 与导出的 `selfProves(stdout)`（只认 JSON 对象 + 非空 `schema` 字符串 + `ok !== false`）；`spawnSync` 补 `maxBuffer: 8 MiB`",
+        "self-test 增 `beatMute`（注入 scope 回 `{status:0,stdout:''}` 必须被点名且 `failingSelfTest` 为空）与 `noFalseAlarm`（全回合法 JSON 不得误报）；`ci.yml` 与 `docs/ci.md` 改为「六道证据」并写明三种坏法各有字段",
+        "证据：空转 scope → `ok:false`、`exitOnlySelfTest:['check_scope.mjs']`、problems 点名、rc=1；把 `if (!selfProves(stdout))` 改 `if (false)` 并保留同一空壳 → 立刻回到 `ok:true`、rc=0（证明该判据是唯一抓手）；还原 → 11 门六项全空、`ok:true`、rc=0"
+      ],
+      "gates": {
+        "fmt_check_info": "rc=0 / rc=0 / rc=0",
+        "eleven_self_test": "11/11 rc=0",
+        "full_matrix": "1189/1189 x wasm/wasm-gc/js/native x debug+release（8 次全绿）",
+        "coverage": "82.25%（7152/8695），库包 97.86%（7099/7254），--min-lib=97 rc=0",
+        "perf": "gate_rc=0、ok=true，PC-1..PC-5 全绿（add 4.17/3.99x、matmul 7.26/7.96x、softmax 5.55/4.24x；PC-2 清单 15 判 14 最差 randn 1.89x；PC-3 62 项；PC-4 13.93 MiB；PC-5 31/31）",
+        "release_ready": "ok:true、tagChecked:true、六项全空、rc=0",
+        "publish": "rc=0，注册表 0.1.257"
+      },
+      "commits": {
+        "source": "81c07b3",
+        "tag": "v0.1.257"
+      },
+      "notes": [
+        "`bump_version.mjs` 只改 `moon.mod` 与 `README.mbt.md`，落掉 `torch.mbt` 的 `pub const VERSION` 与 `docs/usage.md` 的版本标注；`release_ready` 报「docs/usage.md 标注版本 0.1.256 与 moon.mod 0.1.257 不一致」才发现（已记 open minor）",
+        "`记录问题.py` 的 `--help` 写的是 `[detail]`，源码里它是**文件路径**，路径不存在时静默降级成空串——本轮两条问题的 detail 因此一度全空（已记 open minor，target=skill）",
+        "tag `v0.1.257` 曾指向漏改 `docs/usage.md` 的 `f66df98`；用 `--amend` 并入后重打 tag，最终 `81c07b3`"
+      ]
     }
   ],
   "retrospective": {
@@ -935,10 +965,10 @@
     "counts": {
       "blocker": 1,
       "major": 0,
-      "minor": 21,
+      "minor": 23,
       "nit": 8
     },
-    "reason": "唯一 blocker 仍是 SkillHub 凭据被清空（credentials.json 的 orgs 为空），技能 1.4.31 已过全部门禁并打包但发不出去，需用户 `skillhub login --key`。项目侧 0.1.256 已完整发布、门禁全绿。"
+    "reason": "唯一 blocker 是 SkillHub 凭据为空（~/.skillhub/credentials.json 的 orgs 为 0），技能 1.4.36 已过全部门禁并打包 273725 B，但 skillhub publish 报「未登录」；需用户执行 skillhub login --key"
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
