@@ -13,6 +13,7 @@
 
 import { readFile, stat } from 'node:fs/promises';
 import { readdir } from 'node:fs/promises';
+import { readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -199,6 +200,35 @@ export const splitProcessDirty = (lines = [], prefixes = PROCESS_PREFIXES) => {
     (prefixes.some((pre) => p.startsWith(pre)) ? process : code).push(line);
   }
   return { code, process };
+};
+
+/**
+ * S127：`.csiv/复盘报告-SXX.md` 的**文件名是索引，首行是内容自述**，两者必须一致。
+ *
+ * 2026-12-25 实测：归档脚本用 `sed s/s124/s126/` 从上一轮的脚本派生，而路径常量是
+ * 大写 `复盘报告-S124.md`——小写 pattern 一个字符都没替到。脚本照旧打印
+ * `archived 104541 bytes`，看起来完全成功，实际把 S126 的复盘写进了 S124 的格子，
+ * 并且 S126 自己的归档根本不存在。**「文件大小」只能证明写成功，不能证明写对了谁。**
+ *
+ * 判据取「两个自我声明是否互相承认」：文件名里的 S 号必须出现在首行。不靠时间戳
+ * （提交时间会被 rebase 打乱）、不靠大小（同一天两轮复盘大小接近），只靠内容自己说它是谁。
+ */
+export const ledgerArchiveProblems = (entries) => {
+  const bad = [];
+  for (const { name, head } of entries ?? []) {
+    const fileTask = /复盘报告-(S\d+)\.md$/.exec(name)?.[1];
+    if (!fileTask) continue; // 复盘报告.md / 复盘报告-torch_mbt.md 不参与
+    const line = String(head ?? '').split('\n')[0];
+    const headTask = /复盘报告\s*[·:：]\s*(S\d+)/.exec(line)?.[1];
+    if (!headTask) {
+      bad.push(`${name}：首行「${line.slice(0, 40)}」里没有任务号，无法确认它是哪一轮的复盘`);
+      continue;
+    }
+    if (headTask !== fileTask) {
+      bad.push(`${name}：文件名是 ${fileTask}，内容自称 ${headTask}——归档把别人的内容放进了这个格子`);
+    }
+  }
+  return bad;
 };
 
 export function inspectVcs({
@@ -544,6 +574,22 @@ export async function checkReleaseReady({
       }
     }
   }
+  // `.csiv/复盘报告-SXX.md` 的归档归属。目录不存在（发布包 / shallow clone）时跳过，
+  // 不把「没这个目录」判成「归档错了」。
+  const archiveEntries = [];
+  try {
+    for (const name of await readdir(path.join(ROOT, '.csiv'))) {
+      if (!/^复盘报告-S\d+\.md$/.test(name)) continue;
+      const head = await read(path.join('.csiv', name)).catch(() => '');
+      archiveEntries.push({ name, head });
+    }
+  } catch {
+    /* 没有 .csiv 目录：不参与判定 */
+  }
+  const archiveProblems = ledgerArchiveProblems(archiveEntries);
+  problems.push(...archiveProblems);
+  facts.ledgerArchives = { count: archiveEntries.length, mismatched: archiveProblems.length };
+
   const DOCS = ['docs/usage.md', 'docs/architecture.md', 'docs/benchmarks.md', 'docs/acceptance.md', 'docs/ci.md', 'docs/roadmap.md', 'docs/formal.md', 'docs/perf-commitment.md'];
   for (const rel of DOCS) {
     if (!(await exists(rel))) problems.push(`文档 ${rel} 缺失`);
@@ -888,6 +934,49 @@ const SELF_TEST = async () => {
     wiredDirty.ok === false && wiredDirty.problems.some((p) => VCS_RX.test(p)) && wiredDirty.vcs.dirty.length === 1;
   const wiredCleanQuiet = wiredClean.problems.every((p) => !VCS_RX.test(p));
 
+  // 归档归属：文件名说 S124、内容自称 S126 是 2026-12-25 真实发生过的数据损坏。
+  // 三条各管一种失败：错位 / 无自称 / 正确配对不许报警（防止「全报红」也能让前两条变绿）。
+  const archiveMismatchCaught = (() => {
+    const got = ledgerArchiveProblems([
+      { name: '复盘报告-S124.md', head: '# 事后复盘报告 · S126\n\n- 时间: ...\n' },
+    ]);
+    return got.length === 1 && /放进了这个格子/.test(got[0]) && /S126/.test(got[0]) && /S124/.test(got[0]);
+  })();
+  const archiveUntitledCaught = (() => {
+    const got = ledgerArchiveProblems([{ name: '复盘报告-S120.md', head: '# 事后复盘报告 · torch.mbt\n' }]);
+    return got.length === 1 && /没有任务号/.test(got[0]);
+  })();
+  const archiveMatchQuiet = (() => {
+    const got = ledgerArchiveProblems([
+      { name: '复盘报告-S124.md', head: '# 事后复盘报告 · S124\n' },
+      { name: '复盘报告-S126.md', head: '# 事后复盘报告 · S126\n' },
+      { name: '复盘报告.md', head: '# 事后复盘报告 · S126\n' },
+      { name: '复盘报告-torch_mbt.md', head: '# 事后复盘报告 · torch.mbt\n' },
+    ]);
+    return got.length === 0;
+  })();
+  // 行为证据：磁盘上真实的归档全部自洽。这一条让上面三条不至于只是「纯函数被喂对了」。
+  const liveArchivesConsistent = (() => {
+    const dir = path.join(ROOT, '.csiv');
+    let names = [];
+    try {
+      names = readdirSync(dir).filter((n) => /^复盘报告-S\d+\.md$/.test(n));
+    } catch {
+      return { skipped: true, ok: true, count: 0 };
+    }
+    const entries = names.map((name) => {
+      let head = '';
+      try {
+        head = readFileSync(path.join(dir, name), 'utf8');
+      } catch {
+        /* 读不到就交给判据报「没有任务号」 */
+      }
+      return { name, head };
+    });
+    const bad = ledgerArchiveProblems(entries);
+    return { skipped: false, ok: bad.length === 0, count: entries.length, bad };
+  })();
+
   const ok =
     good.version === '0.1.1' &&
     good.license === 'Apache-2.0' &&
@@ -917,6 +1006,10 @@ const SELF_TEST = async () => {
     vcsOtherCaught &&
     wiredDirtyCaught &&
     wiredCleanQuiet &&
+    archiveMismatchCaught &&
+    archiveUntitledCaught &&
+    archiveMatchQuiet &&
+    liveArchivesConsistent.ok &&
     vcsProcessOnlyOk &&
     vcsBothCaught &&
     splitCorrect &&
@@ -966,6 +1059,12 @@ const SELF_TEST = async () => {
       behindQuiet,
       wiredBehindCaught,
       wiredBehindProcessOnly,
+    },
+    ledgerArchives: {
+      mismatchCaught: archiveMismatchCaught,
+      untitledCaught: archiveUntitledCaught,
+      matchQuiet: archiveMatchQuiet,
+      live: liveArchivesConsistent,
     },
     argsOk,
     emptyValueRejected,
