@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.257] - 2026-12-25
+
+### 修复 — 门禁清单的第六道证据：从「自检是绿的」到「自检说得清测了什么」
+
+上一版把清单自证推到「真的跑一次」，判据是 `spawnSync(...).status !== 0`。**退出码 0 有两种含义**：
+「断言全过了」和「一行都没跑」。在一道门的实际文件顶部插一句
+`if (process.argv.includes('--self-test')) process.exit(0);`，它立刻退化成一个什么都不做的空壳——
+实测 `--verify-gates` 仍 `ok: true`、`failingSelfTest: []`、`problems: []`、rc=0。
+
+- `inspectGates()`：runner 由「回 status」改为「回 `{status, stdout}`」（仍接受裸数字，兼容 S108 的注入式用例）；
+  新增 `exitOnlySelfTest`——rc=0 但 `selfProves(stdout)` 为假的那些门。
+- `selfProves(stdout)`（新导出）：只认三件事——stdout 是 JSON 对象、带非空 `schema` 字符串、`ok` 不为 `false`。
+  不要求 `schema` 含 `selftest` 字样，因为 `check_errors`/`check_limits`/`check_quickstart` 的自检复用的是门本体
+  schema（`errors-gate@2` 等），强求字样会误判三门。
+- `spawnSync` 补 `maxBuffer: 8 MiB`（默认 1 MiB 下，一门输出超限会被 kill 成假红）；`timeout: 180s` 沿用。
+- self-test 增两条断言：`beatMute`（注入「scope 回 `{status:0, stdout:''}`」的执行器，判据必须点名它且
+  `failingSelfTest` 为空）、`noFalseAlarm`（全部回合法自检 JSON 时不得误报）。
+- `ci.yml` 的 `--verify-gates` 步骤补第六道注释；`docs/ci.md` 改为「六道证据」，写明三种坏法各有字段：
+  `missingSelfTest`（没写）/ `failingSelfTest`（跑了但红）/ `exitOnlySelfTest`（跑了但空转）。
+
+### 证据
+
+- 变异（空转）：`check_scope.mjs` 顶部插入 `--self-test` → `exit(0)`，`--verify-gates` 得
+  `ok:false`、`failingSelfTest:[]`、`exitOnlySelfTest:['check_scope.mjs']`、
+  `problems:['这些门的 --self-test 只交了个退出码、没自证测了什么（无 JSON/schema/ok）：check_scope.mjs']`、rc=1。
+- 变异（判据失效）：把 `if (!selfProves(stdout))` 改成 `if (false)` 并保留同一个空壳门 → 立刻回到
+  `ok:true`、`exitOnlySelfTest:[]`、rc=0，证明该判据是唯一抓手。
+- 还原后 `--verify-gates`：11 门真跑、六项全空、`tagChecked:true`、`ok:true`、rc=0。
+- `--self-test`：`gateProof:{muted:['check_scope.mjs'], beatMute:true, noFalseAlarm:true}`、`ok:true`。
+
 ## [0.1.256] - 2026-12-25
 
 ### 修复 — 门禁清单的第五道证据：从「写了自检」到「自检是绿的」

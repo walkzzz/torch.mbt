@@ -153,6 +153,28 @@ async function checkTag(tag) {
 }
 
 /**
+ * 一道门的 `--self-test` 有没有**自证测了什么**。
+ *
+ * 只认三件事：stdout 是 JSON 对象、带非空 `schema` 字符串、`ok` 不为 `false`。
+ * 为什么不是「输出非空」——`echo ok` 也算非空；为什么不是「必须含 selftest 字样」——
+ * `check_errors`/`check_limits`/`check_quickstart` 的自检复用的是门本体 schema
+ * （`errors-gate@2` 等），强求字样会误判三门。`schema` 是这十一门唯一共同的自我描述。
+ */
+export function selfProves(stdout) {
+  const text = String(stdout ?? '').trim();
+  if (text === '') return false;
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+  if (typeof parsed.schema !== 'string' || parsed.schema.trim() === '') return false;
+  return parsed.ok !== false;
+}
+
+/**
  * 门禁清单自证：**没有任何一道门在检查「门自己还在不在」**。
  *
  * 四道证据缺一不可：门在磁盘上（`scripts/check_*.mjs`）、接了统一 argv、自己带 `--self-test`、
@@ -181,21 +203,46 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
   // `--self-test` 改成 `process.exit(1)`，`release_ready` 仍 `ok:true`、四项全空。
   // 「写了自检」和「自检是绿的」是两件事，前者靠 grep，后者只能靠执行。
   // 自身排除在外（跑自己就是递归）；默认不跑，`--verify-gates` 才开。
+  //
+  // 第六道证据：**自检要自报姓名**。第五道只看退出码，而退出码 0 有两种含义——
+  // 「断言全过了」和「一行都没跑」。2026-12-25 实测：在 `check_scope.mjs` 顶部插一句
+  // `if (process.argv.includes('--self-test')) process.exit(0);`，它立刻变成一个什么都不做的
+  // 空壳，而 `--verify-gates` 仍 `ok:true`、`failingSelfTest: []`、rc=0。
+  // 空的 exit 0 说不出自己测了什么，所以判据是：stdout 必须是 JSON、必须带 `schema` 字符串、
+  // 且 `ok` 不为 false。十一门本来就都吐 `<schema>@N` 的 JSON，这道门只是把它从「习惯」变成「契约」。
   let failingSelfTest = null;
+  let exitOnlySelfTest = null;
   if (runSelfTests) {
-    const exec = runner ?? ((file) => {
+    const runOne = runner ?? ((file) => {
       const r = spawnSync(process.execPath, [`scripts/${file}`, '--self-test'], {
-        cwd: ROOT, encoding: 'utf8', timeout: 180000,
+        cwd: ROOT, encoding: 'utf8', timeout: 180000, maxBuffer: 8 * 1024 * 1024,
       });
-      return r.status;
+      return { status: r.status, stdout: r.stdout ?? '' };
     });
     failingSelfTest = [];
+    exitOnlySelfTest = [];
     for (const gate of gates) {
       if (gate === 'check_release_ready.mjs') continue;
-      if (exec(gate) !== 0) failingSelfTest.push(gate);
+      const raw = runOne(gate);
+      // runner 允许只回一个数字（S108 的注入式用例就是这么写的），此时视作「无自证输出」。
+      const status = typeof raw === 'number' ? raw : raw?.status;
+      const stdout = typeof raw === 'number' ? '' : (raw?.stdout ?? '');
+      if (status !== 0) {
+        failingSelfTest.push(gate);
+        continue;
+      }
+      if (!selfProves(stdout)) exitOnlySelfTest.push(gate);
     }
   }
-  return { count: gates.length, missingArgv, missingSelfTest, missingDoc, missingCiSelfTest, failingSelfTest };
+  return {
+    count: gates.length,
+    missingArgv,
+    missingSelfTest,
+    missingDoc,
+    missingCiSelfTest,
+    failingSelfTest,
+    exitOnlySelfTest,
+  };
 }
 
 /**
@@ -344,6 +391,11 @@ export async function checkReleaseReady({ tag = null, version = null, verifyGate
   if (inv.failingSelfTest && inv.failingSelfTest.length > 0) {
     problems.push(`这些门的 --self-test 真的跑不通（rc≠0）：${inv.failingSelfTest.join(', ')}`);
   }
+  if (inv.exitOnlySelfTest && inv.exitOnlySelfTest.length > 0) {
+    problems.push(
+      `这些门的 --self-test 只交了个退出码、没自证测了什么（无 JSON/schema/ok）：${inv.exitOnlySelfTest.join(', ')}`,
+    );
+  }
   facts.gates = inv;
 
   if (tag) {
@@ -426,7 +478,8 @@ const SELF_TEST = async () => {
     inv.missingSelfTest.length === 0 &&
     inv.missingDoc.length === 0 &&
     inv.missingCiSelfTest.length === 0 &&
-    inv.failingSelfTest === null;
+    inv.failingSelfTest === null &&
+    inv.exitOnlySelfTest === null;
   // 第五道证据必须真的能抓坏人：注入一个「让 check_scope 自检失败」的执行器，
   // 判据要把它点名；同时自身必须排除（否则 --verify-gates 会递归跑自己）。
   const beaten = await inspectGates({
@@ -436,6 +489,21 @@ const SELF_TEST = async () => {
   const beatOk = Array.isArray(beaten.failingSelfTest)
     && beaten.failingSelfTest.join(',') === 'check_scope.mjs';
   const selfExcluded = !(beaten.failingSelfTest ?? []).includes('check_release_ready.mjs');
+  // 第六道证据必须能抓「空转的自检」：注入一个对 check_scope 只回 `{status:0, stdout:''}` 的执行器
+  // （等价于顶部 `process.exit(0)` 的空壳），其余门回一份合法自检 JSON。
+  // rc 全 0，所以第五道判据看不见它；只有「自报姓名」这一层能把它点名。
+  const muteRunner = (g) => (g === 'check_scope.mjs'
+    ? { status: 0, stdout: '' }
+    : { status: 0, stdout: JSON.stringify({ schema: 'stub-selftest@1', ok: true }) });
+  const muted = await inspectGates({ runSelfTests: true, runner: muteRunner });
+  const beatMute = Array.isArray(muted.exitOnlySelfTest)
+    && muted.exitOnlySelfTest.join(',') === 'check_scope.mjs'
+    && Array.isArray(muted.failingSelfTest)
+    && muted.failingSelfTest.length === 0;
+  // 反向：一份合法自检 JSON 不能被误判成空转。
+  const honestRunner = () => ({ status: 0, stdout: JSON.stringify({ schema: 'stub-selftest@1', ok: true }) });
+  const honest = await inspectGates({ runSelfTests: true, runner: honestRunner });
+  const noFalseAlarm = Array.isArray(honest.exitOnlySelfTest) && honest.exitOnlySelfTest.length === 0;
   const ok =
     good.version === '0.1.1' &&
     good.license === 'Apache-2.0' &&
@@ -450,7 +518,9 @@ const SELF_TEST = async () => {
     importableOk &&
     inventoryOk &&
     beatOk &&
-    selfExcluded;
+    selfExcluded &&
+    beatMute &&
+    noFalseAlarm;
   return {
     schema: 'release-ready-selftest@1',
     good,
@@ -466,6 +536,7 @@ const SELF_TEST = async () => {
     importable: { rc: importOnly.status, ok: importableOk },
     inventory: { ...inv, ok: inventoryOk },
     gateSelfTest: { beaten: beaten.failingSelfTest, beatOk, selfExcluded },
+    gateProof: { muted: muted.exitOnlySelfTest, beatMute, noFalseAlarm },
     argsOk,
     ok,
   };

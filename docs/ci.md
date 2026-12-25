@@ -136,7 +136,7 @@ git tag v0.1.2 && git push origin main --tags
 | 脚本 | 用途 |
 | --- | --- |
 | `scripts/lib/argv.mjs` | 门禁共用命令行解析：未知参数与缺值一律 `argv-error@1` + 退出 1；`--k=v` 与 `--k v` 两种写法都收 |
-| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test`（第五道证据）；**未知参数与缺值一律退出 1** |
+| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test` 并核它有没有自证（第五、六道证据）；**未知参数与缺值一律退出 1** |
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径；`--min` / `--min-lib` 必须是 0..100 的数字，写错（拼错参数名、空格缺值、非数字）一律 `argv-error@1` 退出 1，且 `ok: false` 必配退出码 1 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
 | `scripts/check_convbench.mjs` | 模型包推理基准结构门（`convbench-gate@1`）；位置参数**恰好两个**（wasm、native）。读不到文件不是崩溃而是 `读不到（ENOENT）` 的 problem——**门崩溃不算结论** |
@@ -187,15 +187,23 @@ git tag v0.1.2 && git push origin main --tags
 至此八道文档门全部接入 `scripts/lib/argv.mjs`，且每道门都能用 `--self-test` 在临时目录里
 自证「输入坏掉时我会红」。
 
-**门禁清单自证（五道证据）**：`check_release_ready.mjs` 会扫描 `scripts/check_*.mjs`，逐个校验
+**门禁清单自证（六道证据）**：`check_release_ready.mjs` 会扫描 `scripts/check_*.mjs`，逐个校验
 ① 接了 `scripts/lib/argv.mjs`；② 自己带 `--self-test`；③ 写进了本文件的脚本表；
-④ **在本工作流里真的跑了 `--self-test`**；⑤ **那个 `--self-test` 此刻真的返回 0**。
-前三项缺任一项即 `gates.missing*` 命中并退出 1；第四条是 S106 补的，第五条要 `--verify-gates` 才做。
+④ **在本工作流里真的跑了 `--self-test`**；⑤ **那个 `--self-test` 此刻真的返回 0**；
+⑥ **它返回 0 时还说得清自己测了什么**（stdout 是 JSON、带 `schema` 字符串、`ok` 不为 `false`）。
+前三项缺任一项即 `gates.missing*` 命中并退出 1；第四条是 S106 补的，第五、六条要 `--verify-gates` 才做。
 第四条补的是「门在磁盘上、也在文档里、CI 里却从不跑自检」——三道证据少一道，「全部已接入」就只是句承诺。
 第五条补的是更隐蔽的一层：**前四条全是字符串匹配**。把某道门的 `--self-test` 改成 `process.exit(1)`，
 前四项照样全空、`ok: true`——「写了自检」和「自检是绿的」是两件事，前者靠 `grep`，后者只能靠执行。
-`--verify-gates` 逐门 `spawnSync(node scripts/<门> --self-test)`（自身除外，否则递归），
-rc≠0 收进 `gates.failingSelfTest` 并退出 1；不开这个开关时该字段为 `null`，表示「没跑」，而不是「跑了没问题」。
+第六条补的是第五条的同类盲区：**退出码 0 有两种含义**——「断言全过了」和「一行都没跑」。在实际文件顶部插一句
+`if (process.argv.includes('--self-test')) process.exit(0);`，该门立刻变成空壳，而第五条只看 rc，
+照样 `ok: true`、`failingSelfTest: []`。所以第六道要 stdout：十一门的自检本来就都吐 `<schema>@N` 的 JSON，
+这道门只是把它从「习惯」变成「契约」。三种坏法各有各的字段：`missingSelfTest`（没写）、
+`failingSelfTest`（跑了但红）、`exitOnlySelfTest`（跑了但空转）；三者是同一条链上的三层。
+`--verify-gates` 逐门 `spawnSync(node scripts/<门> --self-test)`（自身除外，否则递归；
+`timeout` 180s、`maxBuffer` 8 MiB，一门挂住只会被判红，不会把清单挂死），
+rc≠0 收进 `gates.failingSelfTest`，rc=0 但拿不出自检 JSON 收进 `gates.exitOnlySelfTest`，任一非空即退出 1；
+不开这个开关时两个字段都为 `null`，表示「没跑」，而不是「跑了没问题」。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。
