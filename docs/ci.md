@@ -168,7 +168,9 @@ git tag v0.1.2 && git push origin main --tags
 `--host-cpu` / `--host-cores`）+ `--record`，`--min-samples` 须为 ≥1 整数、`--cores` /
 `--host-cores` 须为非负整数，`--items` 只接受 `auto`、`--profile` 只接受 `reference` / `ci`；
 `--record=x` 报「不接受取值」，不再静默变成一次判定。
-`check_bench` / `check_convbench` / `check_readme_sync`
+`check_readme_sync` 已接入（`--fix` / `--self-test`）：镜像本来就逐字一致时返回
+`fixed: false`——**没写文件就说没写**；写入后重新读取比对，真的收敛才报 `fixed: true`。
+`check_bench` / `check_convbench`
 尚未接入，拼错仍会静默降级——见 `.csiv/issues.jsonl` 的同名 open 条。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
