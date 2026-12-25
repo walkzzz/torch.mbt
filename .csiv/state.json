@@ -897,6 +897,36 @@
         "publish": "failed — `Error: 未登录。请先执行: skillhub login --key skh_xxx`",
         "project_side": "未改任何项目代码，moon.mod 仍 0.1.255，tag v0.1.255 不变"
       }
+    },
+    {
+      "round": 48,
+      "task_id": "S108",
+      "published": "0.1.256",
+      "scope": "门禁清单补第五道证据：前四道（磁盘/argv/docs/ci.yml）全是字符串匹配，一道门自检彻底坏掉时清单照样全绿",
+      "closed": [
+        "`inspectGates()` 四道证据全是 `includes()`：把 `check_scope.mjs` 的 `--self-test` 改成 `process.exit(1)`（rc=1），`release_ready` 仍 `ok:true`、四项全空、`problems: []`",
+        "修法：新增第五项 `failingSelfTest`，`--verify-gates` 时逐门 `spawnSync(node scripts/<门> --self-test)`（自身排除否则递归），rc≠0 点名并 exit 1；不开开关时为 `null`（「没跑」≠「跑了没问题」）",
+        "self-test 增 `beatOk`（注入 runner 让 scope 返 1 必须被点名）与 `selfExcluded`；`--self-test` 与 `--verify-gates` 混用拒绝",
+        "`ci.yml` Release metadata 加一行 `--verify-gates`；`docs/ci.md` 改「五道证据」并写明 `null` 语义",
+        "变异：坏掉 scope → `failingSelfTest:['check_scope.mjs']`、`ok:false`、problem 明写「真的跑不通（rc≠0）」、rc=1；还原 → `[]`、rc=0"
+      ],
+      "deferred": [
+        "blocker open：SkillHub 凭据仍空（`credentials.json` 的 `orgs` 为 0），1.4.31 技能包仍发不出去；需用户 `skillhub login --key`",
+        "PC-3 同机负载波动假红仍 open，待用户拍板口径",
+        "S104 的 open nit（self-test 与位置参数校验顺序写进 argv.mjs 注释）未做",
+        "`--auto-bump` 在同号不同内容时不升版仍 open minor"
+      ],
+      "verification": {
+        "source_commit": "777291d",
+        "tag": "v0.1.256",
+        "version": "0.1.256",
+        "tests": "1189/1189 × wasm/wasm-gc/js/native × debug+release（8 次全绿）",
+        "coverage": "total 7152/8695 = 82.25%，lib 7099/7254 = 97.86%，--min-lib=97 rc=0",
+        "perf": "gate_rc=0，PC-1..PC-5 全绿（add 4.17/3.99×、matmul 7.26/7.96×、softmax 5.55/4.24×、PC-2 清单 15 判 14 最差 randn 1.89×、PC-3 62 项、PC-4 13.93 MiB、PC-5 31/31）",
+        "gates": "十一门 --self-test 全 rc=0；release_ready `--tag v0.1.256 --version 0.1.256 --verify-gates` rc=0、ok:true、gates 五项全空、tagChecked:true",
+        "publish": "moon publish rc=0，注册表 version/latest_version = 0.1.256",
+        "red": "坏掉 scope 自检后 `release_ready` 仍 ok:true（前四道证据全是字符串匹配）"
+      }
     }
   ],
   "retrospective": {
@@ -908,7 +938,7 @@
       "minor": 21,
       "nit": 8
     },
-    "reason": "唯一 blocker 是真实待办而非判据缺陷：本机 SkillHub 凭据被清空（credentials.json 的 orgs 为空），1.4.31 已过全部门禁并打包，`skillhub publish` 报「未登录」。需用户执行 `skillhub login --key` 后重跑。已关闭的 major 是被证伪的误诊条（ISO-001 真因是 version 行，已修）。"
+    "reason": "唯一 blocker 仍是 SkillHub 凭据被清空（credentials.json 的 orgs 为空），技能 1.4.31 已过全部门禁并打包但发不出去，需用户 `skillhub login --key`。项目侧 0.1.256 已完整发布、门禁全绿。"
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
