@@ -51,7 +51,7 @@ macOS 只在 PR 与手动触发时进入矩阵。原因是 macOS runner 是这�
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 低于门槛或解析不到 `Total:` |
 | 基准 | `scripts/check_bench.mjs bench-*.txt` | 出现 `failed` 条目、度量数 < 15、缺关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute） |
 | 内存 | `moon run --target native cmd/memcheck` | 进程非 0 退出 |
-| 性能承诺 | `node scripts/check_perf_commit.mjs --profile=ci --wasm=bench-wasm.txt --native=bench-native.txt --mem=memcheck.txt` | 复杂度增长比出带（PC-1）/ wasm 相对 native 劣化 > 5×（PC-2，判定域为基线清单 `cross_backend_items` 的 15 项）/ 内存峰值 > 24 MiB（PC-4）/ 关键项缺失或 `failed`（PC-5）。reference 档另有 PC-3：每项 ≤ 基线 × max(1.35, 实测重复性)，且先算**整机中位漂移**——中位 ≥ `reference_drift_max_ratio`（默认 1.15）且可判项 ≥ 8 时剥离漂移只看单项，无单项超常则 `notJudged('machine-slow')`（不判绿也不判红，指向 §4 A/B）。条款见 `docs/perf-commitment.md` |
+| 性能承诺 | `node scripts/check_perf_commit.mjs --profile=ci --wasm=bench-wasm.txt --native=bench-native.txt --mem=memcheck.txt` | 复杂度增长比出带（PC-1）/ wasm 相对 native 劣化 > 5×（PC-2，判定域为基线清单 `cross_backend_items` 的 15 项）/ 内存峰值 > 24 MiB（PC-4）/ 关键项缺失或 `failed`（PC-5）。reference 档另有 PC-3：每项 ≤ 基线 × max(1.35, 实测重复性)，且先算**整机中位漂移**——中位 ≥ `reference_drift_max_ratio`（默认 1.15）且可判项 ≥ 8 时剥离漂移只看单项，单项预算为 `max(1.35, 该项实测重复性)`（换了统计量，噪声前提一并带过来），无单项超常则 `notJudged('machine-slow')`（不判绿也不判红，指向 §4 A/B）。条款见 `docs/perf-commitment.md` |
 
 基准不断言**绝对耗时**阈值：GitHub runner 抖动可达数倍，绝对毫秒只写进 step summary 与
 artifact 供人对比。可断言的是与机器无关的三类：复杂度增长比（PC-1）、跨后端比（PC-2）、

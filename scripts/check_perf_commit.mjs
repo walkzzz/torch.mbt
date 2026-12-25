@@ -457,6 +457,11 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
 
     if (driftHigh) {
       // 剥离整机漂移后仍超预算的项，才是「比同轮其他内核慢得更多」的真回归。
+      //
+      // S129：这里必须和下面那个分支用同一口径 `budget = max(1.35, 噪声)`。S128 第一版
+      // 只写了 `rel > 1.35`，等于把「1.35 是理想机器上的阈值、真实机器要被噪声抬起来」
+      // 这条老前提留在了旧分支里：一台对某项抖 1.68x 的机器，某项 rel=1.40x 被判成回归，
+      // 而 1.40x 完全在它自己的抖动带内。换了统计量（比 → 相对比），前提不会自己跟过来。
       const outliers = [];
       for (const it of items) {
         const rel = it.r / drift;
@@ -467,15 +472,27 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
           );
           continue;
         }
-        outliers.push(
-          `${it.target}/${it.name} ${it.r.toFixed(2)}x（整机漂移 ${drift.toFixed(2)}x 之外另有 ${rel.toFixed(2)}x）`,
-        );
+        const relBudget = Math.max(tolerance, it.noise);
+        if (rel > relBudget) {
+          outliers.push(
+            `${it.target}/${it.name} ${it.r.toFixed(2)}x（整机漂移 ${drift.toFixed(2)}x 之外另有 ${rel.toFixed(2)}x`
+              + `${relBudget > tolerance ? `，已按本机重复性放宽到 ${relBudget.toFixed(2)}x` : ''}）`,
+          );
+        } else if (relBudget > tolerance) {
+          widened.push({ target: it.target, name: it.name, budget: rel, noise: it.noise });
+        }
       }
       if (missing.length === 0 && outliers.length === 0) {
         const maxRel = Math.max(...items.map((i) => i.r / drift));
+        // 「≤ 1.35x」这句话只有在真的没有项越过理想线时才成立。被噪声放宽过的项
+        // 相对量会大于 1.35，此时照抄原句就是自相矛盾（1.40x ≤ 1.35x），必须换说法。
+        const relVerdict = widened.length === 0
+          ? `剥离这层漂移后最大单项 ${maxRel.toFixed(2)}x ≤ ${tolerance}x`
+          : `剥离这层漂移后最大单项 ${maxRel.toFixed(2)}x，其中 ${widened.length} 项越过理想阈值 ${tolerance}x，`
+            + `但都落在本机实测重复性带内（最宽 ${Math.max(...widened.map((w) => w.noise)).toFixed(2)}x）`;
         add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
           `不判定：${checked} 项的中位比率 ${drift.toFixed(2)}x ≥ ${driftCap}x，整机比录基线时慢；`
-            + `剥离这层漂移后最大单项 ${maxRel.toFixed(2)}x ≤ ${tolerance}x，没有任何内核单独超过整机。`
+            + `${relVerdict}，没有任何内核单独超过整机。`
             + `整机慢不是代码回归，但也不能判绿——请在空闲时重跑，或按 docs/perf-commitment.md §4 在上一版 worktree 上 A/B`,
           'machine-slow').skipped = true;
       } else {
@@ -1116,6 +1133,30 @@ scaling softmax, 4x elements: ratio=4.00x
     && medianValue([1, 2, 3, 4]) === 2.5
     && medianValue([]) === null
     && medianValue([1, null, 3]) === 2;
+  // S129：漂移分支必须带上逐项噪声补偿，不能把 1.35 当硬线。
+  // fixture 里 exp 的基线是 5.20/1.30 = 4.00，把它抬到 r=1.82 就是 rel = 1.40：
+  // 越过理想阈值 1.35，但本机对 exp 的重复性记录是 1.68x，1.40 在它自己的抖动带里。
+  const driftNoiseBase = {
+    ...driftBaseline,
+    noise: { wasm: { 'exp [256, 1024]': 1.68 }, native: {} },
+  };
+  const expAt = (r) => wasmText.replace(
+    'exp [256, 1024]: 5.20 ms/iter',
+    `exp [256, 1024]: ${(driftNoiseBase.reference.wasm['exp [256, 1024]'] * r).toFixed(3)} ms/iter`,
+  );
+  const driftNoiseRelax = evaluate({
+    wasmText: expAt(1.82), nativeText, memText: mem, baseline: driftNoiseBase, host: sameHost,
+  });
+  const driftNoiseRelaxPc3 = driftNoiseRelax.checks.find((c) => c.id === 'PC-3');
+  const driftNoiseRelaxed = driftNoiseRelaxPc3.ok === true && driftNoiseRelaxPc3.skipped === true
+    && /重复性带内/.test(driftNoiseRelaxPc3.detail);
+  // 反向：同一项抬到 rel=2.17，越过 1.68 的噪声带，仍必须红
+  const driftNoiseLoud = evaluate({
+    wasmText: expAt(2.821), nativeText, memText: mem, baseline: driftNoiseBase, host: sameHost,
+  });
+  const driftNoiseLoudPc3 = driftNoiseLoud.checks.find((c) => c.id === 'PC-3');
+  const driftNoiseStillCaught = driftNoiseLoudPc3.ok === false && !driftNoiseLoudPc3.skipped
+    && /已按本机重复性放宽到 1\.68x/.test(driftNoiseLoudPc3.detail);
   // 基线没记机器指纹（老基线）：不能凭空认定"不是参考机"，仍判，只是无从比对。
   const onLegacyBaseline = evaluate({
     wasmText: slowOnAnyHost, nativeText, memText: mem,
@@ -1153,7 +1194,8 @@ scaling softmax, 4x elements: ratio=4.00x
     && notJudgedCarriesDetail
     && recordCpuProbed && recordCoresProbed && blankCpuIgnored && blankCoresIgnored
     && overrideRespected && noCpuBoundary && cpuBoundaryPassed
-    && driftNotJudged && driftOutlierCaught && driftQuietOk && driftNeedsSamples && medianValueOk;
+    && driftNotJudged && driftOutlierCaught && driftQuietOk && driftNeedsSamples && medianValueOk
+    && driftNoiseRelaxed && driftNoiseStillCaught;
 
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
@@ -1218,6 +1260,7 @@ scaling softmax, 4x elements: ratio=4.00x
       outlier: (driftOutlier.checks.find((c) => c.id === 'PC-3')?.detail ?? '').slice(0, 80),
       few: (fewItems.checks.find((c) => c.id === 'PC-3')?.detail ?? '').slice(0, 80),
       systemic: systemicNote.slice(0, 80),
+      noise: (driftNoiseRelaxPc3.detail ?? '').slice(0, 80),
     },
     domainItems: countOf(domainLow),
     domainStable,
@@ -1249,6 +1292,8 @@ scaling softmax, 4x elements: ratio=4.00x
     driftOutlierCaught,
     driftQuietOk,
     driftNeedsSamples,
+    driftNoiseRelaxed,
+    driftNoiseStillCaught,
     medianValueOk,
     hostUnknownJudged,
     coresMismatchCaught,
