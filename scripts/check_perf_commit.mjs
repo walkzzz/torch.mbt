@@ -178,6 +178,32 @@ const medianOf = (maps) => {
   return out;
 };
 
+/**
+ * S131：漂移门槛的取值规则。
+ *
+ * 返回 `{ cap }` 或 `{ cap: null, problem }`。**「没给」与「给错」必须分开**：
+ * 没给 → 用默认 1.15（老基线照旧）；给了但类型/形状不认识 → 返回 problem，
+ * 由调用方显式报错，而不是当成一个比较结果（`d >= {}` 恒 false 会把
+ * 「整机慢」静默翻成「几十项回归」）。
+ */
+export const driftCapOf = (value, target) => {
+  if (value === undefined || value === null) return { cap: 1.15 };
+  if (Number.isFinite(value)) return { cap: value };
+  if (typeof value === 'object' && !Array.isArray(value)) {
+    const own = value[target];
+    if (Number.isFinite(own)) return { cap: own };
+    if (Number.isFinite(value.default)) return { cap: value.default };
+    return {
+      cap: null,
+      problem: `对象里既没有 ${target}，也没有 default（现有键：${Object.keys(value).join(', ') || '无'}）`,
+    };
+  }
+  return {
+    cap: null,
+    problem: `类型 ${Array.isArray(value) ? 'array' : typeof value} 不认识，只接受数字或 {wasm, native, default} 对象`,
+  };
+};
+
 // 一列数字的中位数。S128 用它算"整机漂移"：所有项一起变慢，中位数就跟着走。
 // 奇数取中间，偶数取中间两个的均值；空数组返回 null（不是 0——0 会被读成"普遍很快"）。
 const medianValue = (values) => {
@@ -450,7 +476,20 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
       }
     }
     const checked = items.length + missing.length;
-    const driftCap = baseline.reference_drift_max_ratio ?? 1.15;
+
+    // S131：门槛可以是数字（两个后端共用一个），也可以是按后端给的对象
+    // `{"wasm": 1.12, "native": 1.10}`（可带 `"default"`）。S130 把漂移改成按后端
+    // 分别量之后，「每后端一个门槛」是最自然的下一步配置写法，而当时那句
+    // `d >= (baseline.reference_drift_max_ratio ?? 1.15)` 对对象是 NaN 比较、恒 false，
+    // 于是两个后端都不达门槛、漂移剥离整段被跳过，一次整机慢被静默报成 30 项回归。
+    // `??` 只挡 null/undefined，挡不住类型不对——所以这里把「没给」与「给错」分开。
+    const capProblems = [];
+    const capByTarget = {};
+    for (const target of ['wasm', 'native']) {
+      const r = driftCapOf(baseline.reference_drift_max_ratio, target);
+      if (r.problem) capProblems.push(`${target}: ${r.problem}`);
+      capByTarget[target] = r.cap;
+    }
 
     // S130：漂移必须**按后端分别量**。
     //
@@ -462,11 +501,13 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     const groups = ['wasm', 'native'].map((target) => {
       const own = items.filter((i) => i.target === target);
       const d = medianValue(own.map((i) => i.r));
+      const cap = capByTarget[target];
       return {
         target,
         items: own,
         drift: d,
-        high: d !== null && d >= driftCap && own.length >= DRIFT_MIN_ITEMS,
+        cap,
+        high: cap !== null && d !== null && d >= cap && own.length >= DRIFT_MIN_ITEMS,
       };
     });
     const highGroups = groups.filter((g) => g.high);
@@ -502,10 +543,16 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     // 漂移报告：说清是哪一组慢、量到多少、没达门槛的那组又量到多少。
     const driftReport = groups
       .map((g) => `${g.target} 中位 ${g.drift === null ? '-' : g.drift.toFixed(2)}x`
-        + `（${g.items.length} 项${g.high ? '' : '，未达门槛改逐项判'}）`)
+        + `（${g.items.length} 项，门槛 ${g.cap === null ? '-' : `${g.cap.toFixed(2)}x`}${g.high ? '' : '，未达门槛改逐项判'}）`)
       .join(' / ');
 
-    if (highGroups.length > 0 && missing.length === 0 && outliers.length === 0) {
+    if (capProblems.length > 0) {
+      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false,
+        `baseline.reference_drift_max_ratio 取值不认识（${capProblems.join('；')}）。`
+          + `可以写一个数字（两个后端共用），或写成 {"wasm": 1.12, "native": 1.10}（可带 "default"）。`
+          + `不认识时不允许静默退化成逐项判——那样一次整机慢会被报成几十项回归，`
+          + `读者会去查内核而不是查配置。`);
+    } else if (highGroups.length > 0 && missing.length === 0 && outliers.length === 0) {
       // 至少一组整体慢、且剥离后没有任何项单独超常 → 不可判定，不是绿。
       const peeled = groups.filter((g) => g.high);
       const maxRel = Math.max(...peeled.flatMap((g) => g.items.map((it) => it.r / g.drift)));
@@ -519,7 +566,7 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
         ? '整机比录基线时慢'
         : `只有 ${highGroups.map((g) => g.target).join(' / ')} 后端比录基线时慢`;
       add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
-        `不判定：${who}（${driftReport}，门槛 ${driftCap}x）；${relVerdict}，`
+        `不判定：${who}（${driftReport}）；${relVerdict}，`
           + `没有任何内核单独超过它所在后端。`
           + `整机慢不是代码回归，但也不能判绿——请在空闲时重跑，或按 docs/perf-commitment.md §4 在上一版 worktree 上 A/B`,
         'machine-slow').skipped = true;
@@ -1207,6 +1254,26 @@ scaling softmax, 4x elements: ratio=4.00x
     && /整机比录基线时慢/.test(bothPc3.detail)
     && /wasm 中位 1\.40x/.test(bothPc3.detail)
     && /native 中位 1\.40x/.test(bothPc3.detail);
+  // S131：门槛可以是数字、也可以按后端给。给错类型时必须显式报错——`d >= {}` 是
+  // NaN 比较恒 false，会把「整机慢」静默翻成「几十项回归」，比不判更糟。
+  const perBackendCap = { ...bothBaseline, reference_drift_max_ratio: { wasm: 1.12, native: 1.1 } };
+  const perBackendRun = evaluate({ wasmText, nativeText, memText: mem, baseline: perBackendCap, host: sameHost });
+  const perBackendPc3 = perBackendRun.checks.find((c) => c.id === 'PC-3');
+  const driftCapPerBackend = perBackendPc3.ok === true && perBackendPc3.skipped === true
+    && /门槛 1\.12x/.test(perBackendPc3.detail)
+    && /门槛 1\.10x/.test(perBackendPc3.detail);
+  const unreadableCap = { ...bothBaseline, reference_drift_max_ratio: 'loose' };
+  const unreadableRun = evaluate({ wasmText, nativeText, memText: mem, baseline: unreadableCap, host: sameHost });
+  const unreadablePc3 = unreadableRun.checks.find((c) => c.id === 'PC-3');
+  const driftCapUnreadable = unreadablePc3.ok === false && !unreadablePc3.skipped
+    && /取值不认识/.test(unreadablePc3.detail);
+  // 纯函数：没给 / 数字 / 对象取本后端 / 对象只给 default / 对象缺键 / 数组
+  const driftCapOfOk = driftCapOf(undefined, 'wasm').cap === 1.15
+    && driftCapOf(1.2, 'native').cap === 1.2
+    && driftCapOf({ wasm: 1.12, native: 1.1 }, 'native').cap === 1.1
+    && driftCapOf({ default: 1.2 }, 'wasm').cap === 1.2
+    && typeof driftCapOf({ wasm: 1.12 }, 'native').problem === 'string'
+    && typeof driftCapOf([1.12], 'wasm').problem === 'string';
   // 基线没记机器指纹（老基线）：不能凭空认定"不是参考机"，仍判，只是无从比对。
   const onLegacyBaseline = evaluate({
     wasmText: slowOnAnyHost, nativeText, memText: mem,
@@ -1245,7 +1312,8 @@ scaling softmax, 4x elements: ratio=4.00x
     && recordCpuProbed && recordCoresProbed && blankCpuIgnored && blankCoresIgnored
     && overrideRespected && noCpuBoundary && cpuBoundaryPassed
     && driftNotJudged && driftOutlierCaught && driftQuietOk && driftNeedsSamples && medianValueOk
-    && driftNoiseRelaxed && driftNoiseStillCaught && backendSplitReported && backendBothHigh;
+    && driftNoiseRelaxed && driftNoiseStillCaught && backendSplitReported && backendBothHigh
+    && driftCapPerBackend && driftCapUnreadable && driftCapOfOk;
 
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
@@ -1313,6 +1381,8 @@ scaling softmax, 4x elements: ratio=4.00x
       noise: (driftNoiseRelaxPc3.detail ?? '').slice(0, 80),
       split: (splitPc3.detail ?? '').slice(0, 80),
       both: (bothPc3.detail ?? '').slice(0, 80),
+      cap: (perBackendPc3.detail ?? '').slice(0, 80),
+      capBad: (unreadablePc3.detail ?? '').slice(0, 120),
     },
     domainItems: countOf(domainLow),
     domainStable,
@@ -1348,6 +1418,9 @@ scaling softmax, 4x elements: ratio=4.00x
     driftNoiseStillCaught,
     backendSplitReported,
     backendBothHigh,
+    driftCapPerBackend,
+    driftCapUnreadable,
+    driftCapOfOk,
     medianValueOk,
     hostUnknownJudged,
     coresMismatchCaught,
