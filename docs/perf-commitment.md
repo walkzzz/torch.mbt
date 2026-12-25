@@ -42,7 +42,8 @@
    输出会指向 §4 的 A/B 复测，而不是让人去逐个内核找不存在的死代码。
 5. **PC-3 只在参考机上判。** 门禁跑 `--profile=reference` 时会先拿本机指纹
    （`os.cpus()[0].model` 的型号包含匹配 + 逻辑核数相等）与基线 `env` 比对；不符时
-   PC-3 标 `skipped` 并进报告顶层的 `notJudged`，而不是给出一个"通过"或"回归"。
+   PC-3 标 `skipped` 并进报告顶层的 `notJudged`（`[{id, reason: 'host-mismatch', detail}]`），
+   而不是给出一个"通过"或"回归"。
    理由很直接：绝对耗时换台机器就换了一套数，拿环境差异冒充代码回归（或反过来用
    慢机基线在快机上全绿）都是无效结论。容器 / CI runner 里 `os.cpus()` 常只看到限额后的
    核数，可显式 `--host-cpu= --host-cores=` 声明。基线没记 cpu 时无从比对，仍按旧行为判。
@@ -79,8 +80,12 @@ node scripts/check_perf_commit.mjs \
 
 这句话不是提醒，是门禁行为：判定前会把本机 `os.cpus()[0].model` 与基线 `env.cpu` 做包含
 匹配、并要求逻辑核数相等（`scripts/check_perf_commit.mjs` 的 `describeHostMismatch`）。
-不符时 PC-3 不判定——报告里出现 `"notJudged": ["PC-3"]` 和一条写明两边指纹的 `skipped`
-明细，PC-1/PC-2/PC-4/PC-5 照判（这三项是与机器无关的比值与结构检查）。
+不符时 PC-3 不判定——报告里出现
+`"notJudged": [{"id": "PC-3", "reason": "host-mismatch", "detail": "skipped：非参考机：cpu …"}]`
+和一条写明两边指纹的 `skipped` 明细，PC-1/PC-2/PC-4/PC-5 照判（这三项是与机器无关的比值与结构检查）。
+`reason` 是机器可读的跳过理由（`host-mismatch` / `ci-profile`），因为同一份 `perf-commit.json`
+被单独归档后，光看 `["PC-3"]` 分不清「ci 档本来不判」和「这台机器不是参考机」——两种情况的
+处置截然不同（前者无事，后者要换机重跑）。
 
 ## 2. 承诺条款
 

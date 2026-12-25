@@ -14,6 +14,55 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.272] - 2026-12-25
+
+### 修复 — 「不判定」要说不判定的理由，不能只报个编号
+
+`check_perf_commit.mjs` 报告顶层的 `notJudged` 原来只有一个 id 数组：
+
+```
+$ node scripts/check_perf_commit.mjs --profile=reference … --host-cpu "AMD Ryzen 9 7950X 16-Core Processor" --host-cores 32
+ok true   notJudged ["PC-3"]
+   PC-3 detail: skipped：非参考机：cpu 基线 12th Gen Intel(R) Core(TM) i5-12600KF / 本机 AMD Ryzen 9 7950X …
+
+$ node scripts/check_perf_commit.mjs --profile=ci …
+ok true   notJudged ["PC-3"]
+   PC-3 detail: skipped：ci 档不与参考机基线比绝对值（只在参考机跑 --profile=reference）
+```
+
+两种完全不同的情况，顶层长得一模一样。原因只在下层的 `detail` 中文句子里，
+而 `perf-commit.json` 经常被单独归档（发布证据、issue 附件）——那时读的人看到
+`["PC-3"]`，分不清「ci 档本来就不判绝对值」（无事）和「这台机器不是参考机」
+（要换机重跑）。**结论有了，理由留在下一层。**
+
+### 修法
+
+`notJudged` 变成 `[{id, reason, detail}]`，`reason` 是机器可读的枚举而不是从中文里猜：
+
+| 改动 | 说明 |
+| --- | --- |
+| `add(id, name, ok, detail, reason)` | 跳过项自带 `reason` 并返回句柄 |
+| `NOT_JUDGED_REASONS = ['host-mismatch', 'ci-profile']` | 白名单，`unspecified` 不在其中 |
+| `collectNotJudged(checks)` | 缺 `reason` 的落成 `'unspecified'`，不静默省略字段 |
+| `schema: perf-commit@1 → @2` | 结构变了，schema 跟着变 |
+
+`unspecified` 不是兜底而是**报警**：新增一条跳过分支却忘了写 `reason`，报告里会出现
+`unspecified`，自检断言把它当缺陷报出来。少了这一步，以后的跳过分支会继续悄悄混进
+`notJudged`，规则只在文档里，不在门里。
+
+### 验证
+
+自检新增 4 条断言，全部 `true`：`ciProfileNotJudged`、`reasonsDistinguishable`、
+`unspecifiedSurfaced`、`reasonWhitelistHonest`、`notJudgedCarriesDetail`。
+
+端到端三档（真命令行）：
+
+| 场景 | `notJudged` |
+| --- | --- |
+| 冒充他机 + `reference` | `[{"id":"PC-3","reason":"host-mismatch"}]`，detail 写明两边指纹 |
+| `--profile=ci` | `[{"id":"PC-3","reason":"ci-profile"}]` |
+| 真参考机 + 单份样本 | `[]`，红 1 项「采样数不一致」（与改动前的脚本逐项一致） |
+
 ## [0.1.271] - 2026-12-25
 
 ### 修复 — tag 在 HEAD 的历史上，不等于 tag 就是 HEAD

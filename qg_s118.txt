@@ -1,0 +1,585 @@
+MoonBit local quality gate (root: D:\forMoonbit\torch.mbt)
+
+==> moon version --all
+moon 0.1.20261218 (6ec65ea 2026-12-18) ~\.moon\bin\moon.exe
+moonc v1.0.0-rc3+59b6157b9 (2026-12-22) ~\.moon\bin\moonc.exe
+moonrun 0.1.20261218 (6ec65ea 2026-12-18) ~\.moon\bin\moonrun.exe
+PASS moon version --all
+
+==> moon fmt --check
+Finished. moon: no work to do
+PASS moon fmt --check
+
+==> moon check --deny-warn --target native
+Finished. moon: no work to do
+PASS moon check --deny-warn --target native
+
+==> moon check --deny-warn --target wasm
+Finished. moon: no work to do
+PASS moon check --deny-warn --target wasm
+
+==> moon check --deny-warn --target wasm-gc
+Finished. moon: no work to do
+PASS moon check --deny-warn --target wasm-gc
+
+==> moon check --deny-warn --target js
+Finished. moon: no work to do
+PASS moon check --deny-warn --target js
+
+==> moon info + mbti drift
+Finished. moon: ran 14 tasks, now up to date
+warning: in the working copy of 'pkg.generated.mbti', LF will be replaced by CRLF the next time Git touches it
+diff --git a/pkg.generated.mbti b/pkg.generated.mbti
+index 7c70e18..203f25c 100644
+--- a/pkg.generated.mbti
++++ b/pkg.generated.mbti
+@@ -2,7 +2,7 @@
+ package "walkzzz/torch"
+ 
+ // Values
+-pub const VERSION : String = "0.1.265"
++pub const VERSION : String = "0.1.266"
+ 
+ pub fn operator_groups() -> Array[String]
+ 
+FAIL moon info + mbti drift (exit=1)
+
+==> node scripts/check_release_ready.mjs --self-test
+{
+  "schema": "release-ready-selftest@2",
+  "good": {
+    "name": "walkzzz/torch",
+    "version": "0.1.1",
+    "license": "Apache-2.0"
+  },
+  "bad": {
+    "version": "0.1",
+    "license": "MIT"
+  },
+  "multiline": {
+    "name": "walkzzz/torch",
+    "repository": "https://github.com/walkzzz/torch.mbt",
+    "keywords": [
+      "torch",
+      "wasm"
+    ],
+    "preferred_target": "wasm"
+  },
+  "args": {
+    "typo": {
+      "rc": 1,
+      "text": "check_release_ready 参数错误：unknown argument --tga（认：--self-test / --verify-gates / --tag=<值> / --version=<值>）"
+    },
+    "missingValue": {
+      "rc": 1,
+      "text": "check_release_ready 参数错误：--tag 缺少取值（认：--self-test / --verify-gates / --tag=<值> / --version=<值>）"
+    },
+    "wrongVersion": {
+      "rc": 1,
+      "text": " - --version 0.0.1 与 moon.mod 0.1.266 不一致"
+    }
+  },
+  "tagWithSelfTest": {
+    "rc": 1,
+    "ok": true
+  },
+  "dottedTag": {
+    "rc": 1,
+    "ok": true
+  },
+  "importable": {
+    "rc": 0,
+    "ok": true
+  },
+  "inventory": {
+    "count": 13,
+    "missingArgv": [],
+    "missingSelfTest": [],
+    "missingDoc": [],
+    "missingCiSelfTest": [],
+    "failingSelfTest": null,
+    "exitOnlySelfTest": null,
+    "selfChecked": false,
+    "selfSkippedRecursion": null,
+    "tools": {
+      "count": 1,
+      "missingSelfTest": [],
+      "missingDoc": [],
+      "missingCiSelfTest": [],
+      "failingSelfTest": null,
+      "exitOnlySelfTest": null
+    },
+    "ok": true
+  },
+  "gateSelfTest": {
+    "beaten": [
+      "check_scope.mjs"
+    ],
+    "beatOk": true,
+    "selfNowChecked": true,
+    "selfBeatOk": true
+  },
+  "gateProof": {
+    "muted": [
+      "check_scope.mjs"
+    ],
+    "beatMute": true,
+    "noFalseAlarm": true
+  },
+  "toolCoverage": {
+    "drop": [
+      "bump_version.mjs"
+    ],
+    "toolDropCaught": true,
+    "toolCleanOk": true,
+    "toolNoSelfTestCaught": true
+  },
+  "vcs": {
+    "cleanOk": true,
+    "dirtyCaught": true,
+    "noTagCaught": true,
+    "otherCommitCaught": true,
+    "wiredDirtyCaught": true,
+    "wiredCleanQuiet": true
+  },
+  "argsOk": true,
+  "ok": true
+}
+PASS node scripts/check_release_ready.mjs --self-test
+
+==> node scripts/check_release_ready.mjs
+{
+  "schema": "release-ready@1",
+  "ok": true,
+  "module": "walkzzz/torch",
+  "version": "0.1.266",
+  "tag": null,
+  "problems": [],
+  "name": "walkzzz/torch",
+  "expectedVersion": null,
+  "exportedVersion": "0.1.266",
+  "mbtiVersion": "0.1.266",
+  "docVersions": [
+    {
+      "file": "docs/usage.md",
+      "version": "0.1.266"
+    }
+  ],
+  "strayMedia": 0,
+  "ignoredDirs": 5,
+  "gates": {
+    "count": 13,
+    "missingArgv": [],
+    "missingSelfTest": [],
+    "missingDoc": [],
+    "missingCiSelfTest": [],
+    "failingSelfTest": null,
+    "exitOnlySelfTest": null,
+    "selfChecked": false,
+    "selfSkippedRecursion": null,
+    "tools": {
+      "count": 1,
+      "missingSelfTest": [],
+      "missingDoc": [],
+      "missingCiSelfTest": [],
+      "failingSelfTest": null,
+      "exitOnlySelfTest": null
+    }
+  },
+  "tagChecked": false
+}
+PASS node scripts/check_release_ready.mjs
+
+==> node scripts/check_scope.mjs --self-test
+{
+  "schema": "declared-scope-selftest@1",
+  "ok": true,
+  "failures": []
+}
+PASS node scripts/check_scope.mjs --self-test
+
+==> node scripts/check_scope.mjs
+{
+  "schema": "declared-scope@1",
+  "ok": true,
+  "module": "walkzzz/torch",
+  "version": "0.1.266",
+  "items": 11,
+  "problems": [],
+  "facts": {
+    "tensor-abstraction": {
+      "ok": true,
+      "fields": [
+        "shape",
+        "dtype",
+        "strides",
+        "device",
+        "requires_grad"
+      ],
+      "missing": []
+    },
+    "mvp-operators": {
+      "ok": true,
+      "declared": 25,
+      "present": 25,
+      "packageExports": 61,
+      "missing": []
+    },
+    "autograd": {
+      "ok": true,
+      "backward": true,
+      "no_grad": true,
+      "zero_grads": true,
+      "finiteDifference": [
+        "check",
+        "assert_ok",
+        "check_vjp"
+      ]
+    },
+    "nn-modules": {
+      "ok": true,
+      "present": [
+        "Linear",
+        "Conv2d",
+        "ReLU",
+        "BatchNorm2d",
+        "LayerNorm",
+        "Sequential"
+      ],
+      "softmax": true,
+      "missing": []
+    },
+    "optimizers": {
+      "ok": true,
+      "sgd": true,
+      "adam": true,
+      "adamw": true
+    },
+    "cpu-and-wasm": {
+      "ok": true,
+      "referenceKernel": true,
+      "wasmSubsetTest": true,
+      "backendBoundary": true
+    },
+    "examples": {
+      "ok": true,
+      "mlpMnist": true,
+      "cnnInference": true
+    },
+    "cross-backend": {
+      "ok": true,
+      "parityHarness": true
+    },
+    "ci-three-os": {
+      "ok": true,
+      "runners": [
+        "ubuntu-latest",
+        "windows-latest",
+        "macos-latest"
+      ],
+      "debugAndRelease": true
+    },
+    "docs": {
+      "ok": true,
+      "readme": true,
+      "installCommand": true,
+      "pages": [
+        "docs/usage.md",
+        "docs/architecture.md",
+        "docs/acceptance.md"
+      ]
+    },
+    "license-and-publish": {
+      "ok": true,
+      "license": "Apache-2.0",
+      "licenseFirstByte": true,
+      "notice": true,
+      "version": "0.1.266",
+      "exportedVersion": "0.1.266"
+    }
+  }
+}
+PASS node scripts/check_scope.mjs
+
+==> node scripts/check_formal.mjs --self-test
+{
+  "schema": "formal-proofs-selftest@1",
+  "ok": true,
+  "failures": []
+}
+PASS node scripts/check_formal.mjs --self-test
+
+==> node scripts/check_formal.mjs
+{
+  "schema": "formal-proofs@1",
+  "ok": true,
+  "problems": [],
+  "facts": {
+    "files": {
+      "required": 7,
+      "missing": []
+    },
+    "toolchain": {
+      "value": "leanprover/lean4:v4.36.0",
+      "pinned": true
+    },
+    "proofs": {
+      "files": 5,
+      "theorems": 16,
+      "names": [
+        "formal/MTorch/Accum.lean:gsum_append",
+        "formal/MTorch/Accum.lean:gsum_reverse",
+        "formal/MTorch/Accum.lean:gsum_weighted",
+        "formal/MTorch/Accum.lean:dropLastCover",
+        "formal/MTorch/Accum.lean:dropLastRemainder",
+        "formal/MTorch/Clip.lean:clip_bounds",
+        "formal/MTorch/Clip.lean:clip_idempotent",
+        "formal/MTorch/Clip.lean:clip_eq_self",
+        "formal/MTorch/Clip.lean:clip_fixes_endpoints",
+        "formal/MTorch/Shape.lean:strides_length",
+        "formal/MTorch/Shape.lean:strides_singleton",
+        "formal/MTorch/Shape.lean:numel_nil",
+        "formal/MTorch/Shape.lean:offset_lt_numel",
+        "formal/MTorch/Softmax.lean:nsum_map_mul",
+        "formal/MTorch/Softmax.lean:scaled_denominator",
+        "formal/MTorch/Softmax.lean:single_class_weight"
+      ]
+    },
+    "soundness": {
+      "offences": []
+    },
+    "lakeBuild": {
+      "ran": false
+    }
+  }
+}
+PASS node scripts/check_formal.mjs
+
+==> node scripts/check_quickstart.mjs --self-test
+{
+  "schema": "quickstart-gate@1",
+  "selfTest": true,
+  "same": true,
+  "ok": true
+}
+PASS node scripts/check_quickstart.mjs --self-test
+
+==> node scripts/check_quickstart.mjs
+{
+  "schema": "quickstart-gate@1",
+  "lines": 3,
+  "problems": [],
+  "ok": true
+}
+PASS node scripts/check_quickstart.mjs
+
+==> node scripts/check_limits.mjs --self-test
+{
+  "schema": "limits-gate@1",
+  "selfTest": true,
+  "paths": [
+    "ops/reduce.mbt",
+    "examples/minimal.mbt"
+  ],
+  "ok": true
+}
+PASS node scripts/check_limits.mjs --self-test
+
+==> node scripts/check_limits.mjs
+{
+  "schema": "limits-gate@1",
+  "paths": 98,
+  "problems": [],
+  "ok": true
+}
+PASS node scripts/check_limits.mjs
+
+==> node scripts/check_errors.mjs --self-test
+{
+  "schema": "errors-gate@2",
+  "selfTest": true,
+  "parsed": [
+    {
+      "message": "needs at least one axis",
+      "path": "ops/topk.mbt",
+      "line": "| `needs at least one axis` | 条件 | 处理 | `ops/topk.mbt` |"
+    }
+  ],
+  "messages": [
+    "layernorm needs a non-empty batch",
+    "is unknown to both operands",
+    "bmm needs at least one batch entry"
+  ],
+  "mid": [
+    "has two arrows",
+    "does not exist"
+  ],
+  "midScan": {
+    "anchors": [
+      "has two arrows",
+      "does not exist"
+    ],
+    "hidden": [
+      "op \\{op.to_str()} expects \\{op.arity()} inputs, got \\{inputs.length()}"
+    ]
+  },
+  "argv": {
+    "rc": 1
+  },
+  "argvOk": true,
+  "ok": true
+}
+PASS node scripts/check_errors.mjs --self-test
+
+==> node scripts/check_errors.mjs
+{
+  "schema": "errors-gate@2",
+  "messages": 52,
+  "reverse": {
+    "base": "origin/main",
+    "checked": 0,
+    "hidden": 0,
+    "ok": true
+  },
+  "problems": [],
+  "ok": true
+}
+PASS node scripts/check_errors.mjs
+
+==> node scripts/check_readme_sync.mjs --self-test
+{
+  "schema": "readme-sync-selftest@1",
+  "alreadySameFixed": false,
+  "alreadySameQuiet": true,
+  "driftCheckCaught": true,
+  "driftFixWrote": true,
+  "afterFixClean": true,
+  "missingCaught": true,
+  "missingSrcCaught": true,
+  "argv": {
+    "typoFix": 1,
+    "unknown": 1
+  },
+  "argvOk": true,
+  "ok": true
+}
+PASS node scripts/check_readme_sync.mjs --self-test
+
+==> node scripts/check_readme_sync.mjs
+{
+  "schema": "readme-sync@1",
+  "ok": true,
+  "fixed": false,
+  "bytes": 21131,
+  "note": "README.md is a byte-identical mirror of README.mbt.md"
+}
+PASS node scripts/check_readme_sync.mjs
+
+==> node scripts/check_local_mirror.mjs --self-test
+{
+  "schema": "local-mirror-selftest@5",
+  "cleanOk": true,
+  "dropCaught": true,
+  "ghostCaught": true,
+  "verifyCaught": true,
+  "reasonCaught": true,
+  "looserCaught": true,
+  "docsCaught": true,
+  "ciCallOk": true,
+  "commentOnlyCaught": true,
+  "publishCaught": true,
+  "publishClean": true,
+  "nonPublisherIgnored": true,
+  "evidenceSwallowCaught": true,
+  "evidenceClean": true,
+  "evidenceUnassertedCaught": true,
+  "nonEvidenceIgnored": true,
+  "evidenceGateAccept": true,
+  "evidenceGateMiss": true,
+  "argv": {
+    "unknown": 1
+  },
+  "argvOk": true,
+  "ok": true
+}
+PASS node scripts/check_local_mirror.mjs --self-test
+
+==> node scripts/check_local_mirror.mjs
+{
+  "schema": "local-mirror@1",
+  "mirror": "scripts/quality_gate.ps1",
+  "ok": true,
+  "gates": {
+    "disk": 13,
+    "mirror": 9,
+    "skipped": 4
+  },
+  "missing": [],
+  "extra": [],
+  "skipTableMissing": false,
+  "skipNoReason": [],
+  "hasVerifyGates": true,
+  "selfTestRuns": 4,
+  "hasSelfTest": true,
+  "thresholdDrift": [],
+  "documented": true,
+  "ciRunsMirror": true,
+  "publishLackVerifyGates": [],
+  "swallowedEvidence": [],
+  "unassertedEvidence": []
+}
+PASS node scripts/check_local_mirror.mjs
+
+==> node scripts/check_release_ready.mjs --verify-gates
+{
+  "schema": "release-ready@1",
+  "ok": true,
+  "module": "walkzzz/torch",
+  "version": "0.1.266",
+  "tag": null,
+  "problems": [],
+  "name": "walkzzz/torch",
+  "expectedVersion": null,
+  "exportedVersion": "0.1.266",
+  "mbtiVersion": "0.1.266",
+  "docVersions": [
+    {
+      "file": "docs/usage.md",
+      "version": "0.1.266"
+    }
+  ],
+  "strayMedia": 0,
+  "ignoredDirs": 5,
+  "gates": {
+    "count": 13,
+    "missingArgv": [],
+    "missingSelfTest": [],
+    "missingDoc": [],
+    "missingCiSelfTest": [],
+    "failingSelfTest": [],
+    "exitOnlySelfTest": [],
+    "selfChecked": true,
+    "selfSkippedRecursion": null,
+    "tools": {
+      "count": 1,
+      "missingSelfTest": [],
+      "missingDoc": [],
+      "missingCiSelfTest": [],
+      "failingSelfTest": [],
+      "exitOnlySelfTest": []
+    }
+  },
+  "tagChecked": false
+}
+PASS node scripts/check_release_ready.mjs --verify-gates
+
+==> skipped gates (declared, not silent)
+    SKIP check_bench: 需要 cmd/bench 的真实 benchmark 产物，本地镜像只做静态门
+    SKIP check_convbench: 需要 wasm 与 native 两份 convbench 输出，CI 里跑
+    SKIP check_perf_commit: 需要 perf JSON 实测数据，单次判定数分钟，CI 里跑
+    SKIP check_release_evidence: 需要 release job 的 bench / memcheck 产物；本地镜像里只有 --self-test 能跑
+
+===== quality gate summary =====
+passed steps: 23
+failed steps: 1
+failed: moon info + mbti drift

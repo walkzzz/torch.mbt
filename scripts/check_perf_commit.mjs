@@ -19,7 +19,7 @@
 //   PC-5 结构完备：关键指标齐全、无 failed 条目
 //
 // 退出码：0 全部通过；1 有承诺违约；2 用法/基线/输入错误。
-// 输出：一行 JSON（schema=perf-commit@1）。
+// 输出：一行 JSON（schema=perf-commit@2）。
 
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -205,7 +205,14 @@ export const describeHostMismatch = (baselineEnv, host) => {
 
 export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'reference', host = null }) {
   const checks = [];
-  const add = (id, name, ok, detail) => checks.push({ id, name, ok, detail });
+  // 跳过（skipped）的项必须自带机器可读的 reason：报告顶层 notJudged 只留 id 的话，
+  // 「ci 档本来不判绝对值」和「这台机器不是参考机」在归档产物里长得一模一样。
+  const add = (id, name, ok, detail, reason) => {
+    const c = { id, name, ok, detail };
+    if (reason) c.reason = reason;
+    checks.push(c);
+    return c;
+  };
 
   if (!baseline || !baseline.reference) {
     return { ok: false, error: 'baseline-missing', checks };
@@ -345,12 +352,12 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
   const hostNote = describeHostMismatch(baseline.env, host);
   if (hostNote) {
     add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
-      `skipped：${hostNote}。PC-3 是绝对耗时承诺，只在录制基线的同一台机器上成立；本项不参与违约判定，PC-1/PC-2/PC-4/PC-5 仍判`);
-    checks[checks.length - 1].skipped = true;
+      `skipped：${hostNote}。PC-3 是绝对耗时承诺，只在录制基线的同一台机器上成立；本项不参与违约判定，PC-1/PC-2/PC-4/PC-5 仍判`,
+      'host-mismatch').skipped = true;
   } else if (profile === 'ci') {
     add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
-      'skipped：ci 档不与参考机基线比绝对值（只在参考机跑 --profile=reference）');
-    checks[checks.length - 1].skipped = true;
+      'skipped：ci 档不与参考机基线比绝对值（只在参考机跑 --profile=reference）',
+      'ci-profile').skipped = true;
   } else if (
     Number.isFinite(baseline.samples)
     && (wasmRuns.length !== baseline.samples || nativeRuns.length !== baseline.samples)
@@ -428,7 +435,25 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     }
   }
 
-  return { ok: checks.every((c) => c.ok), checks, notJudged: checks.filter((c) => c.skipped).map((c) => c.id) };
+  return {
+    ok: checks.every((c) => c.ok),
+    checks,
+    notJudged: collectNotJudged(checks),
+  };
+}
+
+// 跳过原因的白名单：新增一条跳过分支却不写 reason 时，report 里会出现
+// 'unspecified'，self-test 会把它当缺陷报出来，而不是让它混进 notJudged 了事。
+export const NOT_JUDGED_REASONS = ['host-mismatch', 'ci-profile'];
+
+export function collectNotJudged(checks) {
+  return checks
+    .filter((c) => c.skipped)
+    .map((c) => ({
+      id: c.id,
+      reason: c.reason ?? 'unspecified',
+      detail: c.detail,
+    }));
 }
 
 async function readOrNull(path) {
@@ -549,7 +574,7 @@ async function main(opt_) {
       'perf gate 失败：--record 不能在 ci 档跑。ci 档的语义是「不与参考机基线比绝对值」（PC-3 直接 skip），用它录出来的基线自相矛盾——一份不该比绝对值的测量，会被写成「要跟谁比」的那把尺子',
     );
     console.log(
-      JSON.stringify({ schema: 'perf-commit@1', ok: false, error: 'record-not-in-ci' }, null, 2),
+      JSON.stringify({ schema: 'perf-commit@2', ok: false, error: 'record-not-in-ci' }, null, 2),
     );
     process.exit(2);
   }
@@ -559,7 +584,7 @@ async function main(opt_) {
   const mem = await readList(opt('mem'));
   if (wasm.texts.length === 0 || native.texts.length === 0) {
     console.error(`perf gate 失败：需要 --wasm= 与 --native= 两份基准输出（多个文件用逗号分隔）${wasm.error ? `；读不到 ${wasm.error}` : ''}${native.error ? `；读不到 ${native.error}` : ''}`);
-    console.log(JSON.stringify({ schema: 'perf-commit@1', ok: false, error: 'args' }, null, 2));
+    console.log(JSON.stringify({ schema: 'perf-commit@2', ok: false, error: 'args' }, null, 2));
     process.exit(2);
   }
   const memPeaks = mem.texts.map(parsePeakMib).filter((v) => v !== null);
@@ -571,7 +596,7 @@ async function main(opt_) {
     const samples = Math.min(wasm.texts.length, native.texts.length);
     if (samples < minSamples) {
       console.error(`perf gate 失败：--record 需要每个目标至少 ${minSamples} 份运行输出（当前 wasm=${wasm.texts.length}、native=${native.texts.length}），多文件用逗号分隔`);
-      console.log(JSON.stringify({ schema: 'perf-commit@1', ok: false, error: 'record-needs-samples' }, null, 2));
+      console.log(JSON.stringify({ schema: 'perf-commit@2', ok: false, error: 'record-needs-samples' }, null, 2));
       process.exit(2);
     }
     const w = minOf(wasm.texts.map(parseMetrics).map((r) => r.metrics));
@@ -590,7 +615,7 @@ async function main(opt_) {
         'perf gate 失败：--record 不能用一份说不出机器型号的指纹录基线（cpu 落成了 unknown）。PC-3 比的是绝对耗时，基线不记「跟谁比」，判定时只能按默认判——请传 --cpu，或在一台 os.cpus() 报得出型号的机器上录',
       );
       console.log(
-        JSON.stringify({ schema: 'perf-commit@1', ok: false, error: 'record-needs-cpu' }, null, 2),
+        JSON.stringify({ schema: 'perf-commit@2', ok: false, error: 'record-needs-cpu' }, null, 2),
       );
       process.exit(2);
     }
@@ -661,7 +686,7 @@ async function main(opt_) {
     baseline = JSON.parse(await readFile(baselinePath, 'utf8'));
   } catch (e) {
     console.error(`perf gate 失败：读不到基线 ${baselinePath}（${e.message}）`);
-    console.log(JSON.stringify({ schema: 'perf-commit@1', ok: false, error: 'baseline-unreadable' }, null, 2));
+    console.log(JSON.stringify({ schema: 'perf-commit@2', ok: false, error: 'baseline-unreadable' }, null, 2));
     process.exit(2);
   }
 
@@ -676,7 +701,7 @@ async function main(opt_) {
     host: hostFingerprint({ cpu: opt('host-cpu'), cores: opt_.hostCores }),
   });
   const report = {
-    schema: 'perf-commit@1',
+    schema: 'perf-commit@2',
     profile,
     baseline: { path: baselinePath, generated: baseline.generated, env: baseline.env?.cpu },
     host: hostFingerprint({ cpu: opt('host-cpu'), cores: opt_.hostCores }),
@@ -869,7 +894,28 @@ scaling softmax, 4x elements: ratio=4.00x
   const onOtherHost = evaluate({ wasmText: slowOnAnyHost, nativeText, memText: mem, baseline, host: otherHost });
   const pc3Other = onOtherHost.checks.find((c) => c.id === 'PC-3');
   const hostMismatchNotJudged = pc3Other.ok === true && pc3Other.skipped === true
-    && pc3Other.detail.includes('非参考机') && onOtherHost.notJudged.includes('PC-3');
+    && pc3Other.detail.includes('非参考机')
+    && onOtherHost.notJudged.some((n) => n.id === 'PC-3' && n.reason === 'host-mismatch');
+  // 同一条 notJudged 里必须能分出「ci 档本来不判绝对值」：只报 id 时，归档的
+  // perf-commit.json 与外机跳过长得一模一样，读的人只能去猜或者翻原文。
+  const onCiProfile = evaluate({ wasmText: slowOnAnyHost, nativeText, memText: mem, baseline, profile: 'ci' });
+  const ciProfileNotJudged = onCiProfile.ok === true
+    && onCiProfile.notJudged.length === 1
+    && onCiProfile.notJudged[0].id === 'PC-3'
+    && onCiProfile.notJudged[0].reason === 'ci-profile'
+    && typeof onCiProfile.notJudged[0].detail === 'string'
+    && onCiProfile.notJudged[0].detail.length > 0;
+  const reasonsDistinguishable = hostMismatchNotJudged && ciProfileNotJudged
+    && onOtherHost.notJudged[0].reason !== onCiProfile.notJudged[0].reason;
+  // 新增跳过分支却忘了写 reason：必须落成 'unspecified' 而不是静默省略字段，
+  // 否则「没写原因」和「没有原因」在报告里是同一件事。
+  const unspecifiedSurfaced = collectNotJudged([
+    { id: 'PC-X', skipped: true, detail: '未知分支' },
+  ])[0].reason === 'unspecified';
+  const reasonWhitelistHonest = NOT_JUDGED_REASONS.every((r) => r !== 'unspecified');
+  // 不判定的项仍要带 detail：只有 reason 没有原文，等于把「为什么」换个名字接着藏。
+  const notJudgedCarriesDetail = onOtherHost.notJudged.every(
+    (n) => typeof n.detail === 'string' && n.detail.length > 0);
   const sameHost = { cpu: '12th Gen Intel(R) Core(TM) i5-12600KF', cores: 16, os: 'win32' };
   const onSameHost = evaluate({ wasmText: slowOnAnyHost, nativeText, memText: mem, baseline, host: sameHost });
   const pc3Same = onSameHost.checks.find((c) => c.id === 'PC-3');
@@ -905,6 +951,8 @@ scaling softmax, 4x elements: ratio=4.00x
     && recordNoteRemoval && recordItemsThreshold
     && carryOverKept && autoFlagRecalcs && belowFloorKept && missingItemKept
     && hostMismatchNotJudged && hostMatchJudged && hostUnknownJudged && coresMismatchCaught
+    && reasonsDistinguishable && unspecifiedSurfaced && reasonWhitelistHonest
+    && notJudgedCarriesDetail
     && recordCpuProbed && recordCoresProbed && blankCpuIgnored && blankCoresIgnored
     && overrideRespected && noCpuBoundary && cpuBoundaryPassed;
 
@@ -979,6 +1027,11 @@ scaling softmax, 4x elements: ratio=4.00x
     belowFloorKept,
     missingItemKept,
     hostMismatchNotJudged,
+    ciProfileNotJudged,
+    reasonsDistinguishable,
+    unspecifiedSurfaced,
+    reasonWhitelistHonest,
+    notJudgedCarriesDetail,
     hostMatchJudged,
     hostUnknownJudged,
     coresMismatchCaught,
