@@ -449,22 +449,34 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
         });
       }
     }
-    let checked = items.length + missing.length;
-    let over = missing.length;
+    const checked = items.length + missing.length;
     const driftCap = baseline.reference_drift_max_ratio ?? 1.15;
-    const drift = medianValue(items.map((i) => i.r));
-    const driftHigh = drift !== null && drift >= driftCap && items.length >= DRIFT_MIN_ITEMS;
 
-    if (driftHigh) {
-      // 剥离整机漂移后仍超预算的项，才是「比同轮其他内核慢得更多」的真回归。
-      //
-      // S129：这里必须和下面那个分支用同一口径 `budget = max(1.35, 噪声)`。S128 第一版
-      // 只写了 `rel > 1.35`，等于把「1.35 是理想机器上的阈值、真实机器要被噪声抬起来」
-      // 这条老前提留在了旧分支里：一台对某项抖 1.68x 的机器，某项 rel=1.40x 被判成回归，
-      // 而 1.40x 完全在它自己的抖动带内。换了统计量（比 → 相对比），前提不会自己跟过来。
-      const outliers = [];
-      for (const it of items) {
-        const rel = it.r / drift;
+    // S130：漂移必须**按后端分别量**。
+    //
+    // 承诺写的是「同机同目标不出现性能回归」，而一个混合中位数把两个后端摊平了：
+    // wasm 31 项全 1.40x、native 31 项全 1.00x 时，混合中位数（偶数取两中均值）是 1.20x，
+    // 于是报告写「整机慢 20%」——这个数**不存在于任何一个后端**，而真相是「wasm 后端
+    // 整体退化 40%、native 没动」。它把处置方向也指反了：整机慢该去降负载重跑，后端慢
+    // 该去查那个后端。一个后端不该用另一个后端的正常当自己的挡箭牌。
+    const groups = ['wasm', 'native'].map((target) => {
+      const own = items.filter((i) => i.target === target);
+      const d = medianValue(own.map((i) => i.r));
+      return {
+        target,
+        items: own,
+        drift: d,
+        high: d !== null && d >= driftCap && own.length >= DRIFT_MIN_ITEMS,
+      };
+    });
+    const highGroups = groups.filter((g) => g.high);
+    const allHigh = highGroups.length > 0 && highGroups.length === groups.length;
+
+    // 每项按「本组自己的漂移」剥离：判据与非漂移分支同一口径 max(1.35, 该项噪声)。
+    const outliers = [];
+    for (const g of groups) {
+      for (const it of g.items) {
+        const rel = g.high ? it.r / g.drift : it.r;
         if (rel <= tolerance) continue;
         if (it.noise > noiseCap) {
           outliers.push(
@@ -474,34 +486,52 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
         }
         const relBudget = Math.max(tolerance, it.noise);
         if (rel > relBudget) {
+          const compared = g.high
+            ? `${g.target} 中位 ${g.drift.toFixed(2)}x 之外另有 ${rel.toFixed(2)}x`
+            : `${rel.toFixed(2)}x`;
           outliers.push(
-            `${it.target}/${it.name} ${it.r.toFixed(2)}x（整机漂移 ${drift.toFixed(2)}x 之外另有 ${rel.toFixed(2)}x`
+            `${it.target}/${it.name} ${it.r.toFixed(2)}x（${compared}`
               + `${relBudget > tolerance ? `，已按本机重复性放宽到 ${relBudget.toFixed(2)}x` : ''}）`,
           );
         } else if (relBudget > tolerance) {
-          widened.push({ target: it.target, name: it.name, budget: rel, noise: it.noise });
+          widened.push({ target: it.target, name: it.name, rel, noise: it.noise });
         }
       }
-      if (missing.length === 0 && outliers.length === 0) {
-        const maxRel = Math.max(...items.map((i) => i.r / drift));
-        // 「≤ 1.35x」这句话只有在真的没有项越过理想线时才成立。被噪声放宽过的项
-        // 相对量会大于 1.35，此时照抄原句就是自相矛盾（1.40x ≤ 1.35x），必须换说法。
-        const relVerdict = widened.length === 0
-          ? `剥离这层漂移后最大单项 ${maxRel.toFixed(2)}x ≤ ${tolerance}x`
-          : `剥离这层漂移后最大单项 ${maxRel.toFixed(2)}x，其中 ${widened.length} 项越过理想阈值 ${tolerance}x，`
-            + `但都落在本机实测重复性带内（最宽 ${Math.max(...widened.map((w) => w.noise)).toFixed(2)}x）`;
-        add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
-          `不判定：${checked} 项的中位比率 ${drift.toFixed(2)}x ≥ ${driftCap}x，整机比录基线时慢；`
-            + `${relVerdict}，没有任何内核单独超过整机。`
-            + `整机慢不是代码回归，但也不能判绿——请在空闲时重跑，或按 docs/perf-commitment.md §4 在上一版 worktree 上 A/B`,
-          'machine-slow').skipped = true;
-      } else {
-        add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false,
-          [`整机中位漂移 ${drift.toFixed(2)}x，剥离后仍有 ${outliers.length + missing.length} 项超常：`,
-            ...outliers, ...missing].join(outliers.length + missing.length > 0 ? '' : ' '));
-        over = outliers.length + missing.length;
-      }
+    }
+
+    // 漂移报告：说清是哪一组慢、量到多少、没达门槛的那组又量到多少。
+    const driftReport = groups
+      .map((g) => `${g.target} 中位 ${g.drift === null ? '-' : g.drift.toFixed(2)}x`
+        + `（${g.items.length} 项${g.high ? '' : '，未达门槛改逐项判'}）`)
+      .join(' / ');
+
+    if (highGroups.length > 0 && missing.length === 0 && outliers.length === 0) {
+      // 至少一组整体慢、且剥离后没有任何项单独超常 → 不可判定，不是绿。
+      const peeled = groups.filter((g) => g.high);
+      const maxRel = Math.max(...peeled.flatMap((g) => g.items.map((it) => it.r / g.drift)));
+      // 「≤ 1.35x」这句话只有在真的没有项越过理想线时才成立。被噪声放宽过的项相对量会
+      // 大于 1.35，照抄原句就是自相矛盾（1.40x ≤ 1.35x），必须换说法。
+      const relVerdict = widened.length === 0
+        ? `剥离后最大单项 ${maxRel.toFixed(2)}x ≤ ${tolerance}x`
+        : `剥离后最大单项 ${maxRel.toFixed(2)}x，其中 ${widened.length} 项越过理想阈值 ${tolerance}x，`
+          + `但都落在本机实测重复性带内（最宽 ${Math.max(...widened.map((w) => w.noise)).toFixed(2)}x）`;
+      const who = allHigh
+        ? '整机比录基线时慢'
+        : `只有 ${highGroups.map((g) => g.target).join(' / ')} 后端比录基线时慢`;
+      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
+        `不判定：${who}（${driftReport}，门槛 ${driftCap}x）；${relVerdict}，`
+          + `没有任何内核单独超过它所在后端。`
+          + `整机慢不是代码回归，但也不能判绿——请在空闲时重跑，或按 docs/perf-commitment.md §4 在上一版 worktree 上 A/B`,
+        'machine-slow').skipped = true;
+    } else if (outliers.length > 0 || missing.length > 0) {
+      const head = highGroups.length > 0
+        ? `剥离 ${highGroups.map((g) => `${g.target} 中位 ${g.drift.toFixed(2)}x`).join(' / ')} 后仍有 `
+        : '';
+      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false,
+        [`${head}${outliers.length + missing.length} 项超常：`, ...outliers, ...missing].join(' '));
     } else {
+      // 没有任何一组整体慢 → 逐项判，这一支与 S128 之前逐字相同。
+      const regressions = [];
       for (const it of items) {
         const { target, name, r, noise } = it;
         if (r <= tolerance) continue;
@@ -509,7 +539,6 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
           regressions.push(
             `${target}/${name} ${r.toFixed(2)}x 超预算，且本项重复性 ${noise.toFixed(2)}x > 补偿上限 ${noiseCap}x（本轮不可判定，先降负载重跑）`,
           );
-          over += 1;
           continue;
         }
         const budget = Math.max(tolerance, noise);
@@ -517,21 +546,18 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
           regressions.push(
             `${target}/${name} ${r.toFixed(2)}x > ${budget.toFixed(2)}x${budget > tolerance ? `（已按实测重复性 ${noise.toFixed(2)}x 放宽）` : ''}`,
           );
-          over += 1;
         } else {
           widened.push({ target, name, budget, noise });
         }
       }
+      const widenedNote = widened.length === 0
+        ? ''
+        : `；按实测重复性放宽 ${widened.length} 项（最宽 ${Math.max(...widened.map((w) => w.noise)).toFixed(2)}x）`;
+      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, regressions.length === 0,
+        regressions.length === 0
+          ? `${checked} 项对照基线（两侧均为最小-of-N，逐项阈值 ≥ 本机实测重复性）${widenedNote}`
+          : regressions.join('; '));
     }
-    // 「整机降速」的判定已上移成漂移分支：items >= 8 且过半项超预算时，中位漂移必然
-    // >= 1.35 > 上限，走的一定是 notJudged('machine-slow')。这里只处理漂移正常的情形。
-    const widenedNote = widened.length === 0
-      ? ''
-      : `；按实测重复性放宽 ${widened.length} 项（最宽 ${Math.max(...widened.map((w) => w.budget)).toFixed(2)}x）`;
-    add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, regressions.length === 0,
-      regressions.length === 0
-        ? `${checked} 项对照基线（两侧均为最小-of-N，逐项阈值 ≥ 本机实测重复性）${widenedNote}`
-        : regressions.join('; '));
   }
 
   // PC-4 内存峰值
@@ -1157,6 +1183,30 @@ scaling softmax, 4x elements: ratio=4.00x
   const driftNoiseLoudPc3 = driftNoiseLoud.checks.find((c) => c.id === 'PC-3');
   const driftNoiseStillCaught = driftNoiseLoudPc3.ok === false && !driftNoiseLoudPc3.skipped
     && /已按本机重复性放宽到 1\.68x/.test(driftNoiseLoudPc3.detail);
+  // S130：漂移要按后端分别量。wasm 31 项全 1.40x、native 31 项全 1.00x 时，混合中位数
+  // 是 1.20x——那个数不存在于任何一个后端，而报告会写「整机慢 20%」，把处置方向指反。
+  const splitBaseline = {
+    ...baseline,
+    reference: { wasm: mkRef(wasmText, 1.40), native: mkRef(nativeText, 1.00) },
+  };
+  const splitRun = evaluate({ wasmText, nativeText, memText: mem, baseline: splitBaseline, host: sameHost });
+  const splitPc3 = splitRun.checks.find((c) => c.id === 'PC-3');
+  const backendSplitReported = splitPc3.ok === true && splitPc3.skipped === true
+    && /只有 wasm 后端比录基线时慢/.test(splitPc3.detail)
+    && /wasm 中位 1\.40x/.test(splitPc3.detail)
+    && /native 中位 1\.00x/.test(splitPc3.detail)
+    && splitRun.notJudged.some((n) => n.id === 'PC-3' && n.reason === 'machine-slow');
+  // 反向：两个后端都慢 1.40x 时，仍要说「整机」——分组不许把真·整机慢拆丢
+  const bothBaseline = {
+    ...baseline,
+    reference: { wasm: mkRef(wasmText, 1.40), native: mkRef(nativeText, 1.40) },
+  };
+  const bothRun = evaluate({ wasmText, nativeText, memText: mem, baseline: bothBaseline, host: sameHost });
+  const bothPc3 = bothRun.checks.find((c) => c.id === 'PC-3');
+  const backendBothHigh = bothPc3.ok === true && bothPc3.skipped === true
+    && /整机比录基线时慢/.test(bothPc3.detail)
+    && /wasm 中位 1\.40x/.test(bothPc3.detail)
+    && /native 中位 1\.40x/.test(bothPc3.detail);
   // 基线没记机器指纹（老基线）：不能凭空认定"不是参考机"，仍判，只是无从比对。
   const onLegacyBaseline = evaluate({
     wasmText: slowOnAnyHost, nativeText, memText: mem,
@@ -1195,7 +1245,7 @@ scaling softmax, 4x elements: ratio=4.00x
     && recordCpuProbed && recordCoresProbed && blankCpuIgnored && blankCoresIgnored
     && overrideRespected && noCpuBoundary && cpuBoundaryPassed
     && driftNotJudged && driftOutlierCaught && driftQuietOk && driftNeedsSamples && medianValueOk
-    && driftNoiseRelaxed && driftNoiseStillCaught;
+    && driftNoiseRelaxed && driftNoiseStillCaught && backendSplitReported && backendBothHigh;
 
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
@@ -1261,6 +1311,8 @@ scaling softmax, 4x elements: ratio=4.00x
       few: (fewItems.checks.find((c) => c.id === 'PC-3')?.detail ?? '').slice(0, 80),
       systemic: systemicNote.slice(0, 80),
       noise: (driftNoiseRelaxPc3.detail ?? '').slice(0, 80),
+      split: (splitPc3.detail ?? '').slice(0, 80),
+      both: (bothPc3.detail ?? '').slice(0, 80),
     },
     domainItems: countOf(domainLow),
     domainStable,
@@ -1294,6 +1346,8 @@ scaling softmax, 4x elements: ratio=4.00x
     driftNeedsSamples,
     driftNoiseRelaxed,
     driftNoiseStillCaught,
+    backendSplitReported,
+    backendBothHigh,
     medianValueOk,
     hostUnknownJudged,
     coresMismatchCaught,
