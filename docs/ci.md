@@ -64,9 +64,12 @@ artifact 供人对比。可断言的是与机器无关的三类：复杂度增�
 PC-3 的回归预算
 （≤ 基线 1.35×）只在参考机档 `--profile=reference` 生效，换机不与基线比。新增基准项时
 必须同时更新 `docs/perf-baseline.json`（用 `--record`，禁止手抄数字），否则 PC-3 报缺测。
-`--record` 默认沿用基线里的 `cross_backend_items`（判定域不因重录改变），只把本次
-测得够慢但不在清单/清单内本次变快或没测到的项报到 stderr；要让清单按本次测量重算，
-显式加 `--items=auto` 并在 PR 里说明为什么改承诺范围。
+`--record` 默认沿用基线里的 `cross_backend_items`（判定域不因重录改变），把本次
+测得够慢但不在清单/清单内本次变快或没测到的项报到 stderr，**同时写进基线本身的
+`cross_backend_items_diff`**（`mode` / `prev_count` / `count` / `added` / `removed`，
+沿用档另带 `unlisted` / `below` / `missing`）。要让清单按本次测量重算，显式加
+`--items=auto` 并在 PR 里说明为什么改承诺范围。这条差异以前只在 stderr：基线文件
+被覆盖后只剩一个新数组，`conv2d` 是什么时候、因为什么离开判定域的，谁都答不上来。
 
 ## 3. 本地等价命令
 

@@ -141,7 +141,13 @@ node scripts/check_perf_commit.mjs \
 
    **重录不改判定域**：默认沿用基线里已有的 `cross_backend_items`，只更新耗时与噪声。
    本次测得 ≥ 0.5 ms 但不在清单里的项、以及清单内本次低于 0.5 ms 或没测到的项，都逐项
-   报到 stderr，由人决定是否改清单。要按本次测量重算清单必须显式 `--items=auto`——
+   报到 stderr，并写进基线新增的 `cross_backend_items_diff` 字段（`mode` 为 `carry` 时
+   另带 `unlisted` / `below` / `missing` 三组；`auto` 时带 `added` / `removed` 与前后计数）。
+   **为什么要落进基线**：stderr 只有当场的人看得见，而基线是被提交、被归档、被下一个
+   人（或下一轮的我）读的那份东西。域变了却只在终端留痕，等于「承诺覆盖哪些项」变成
+   一次不可追的决定——基线里只剩一个 14 项的数组，没人说得清 `conv2d` 何时离开。
+   该字段对判定完全无影响（判定只读 `cross_backend_items`），因此没有升
+   `perf-baseline@1` 的 schema：schema 版本表达「读方必须理解的结构」，不是变更戳。要按本次测量重算清单必须显式 `--items=auto`——
    清单是承诺覆盖哪些项，不该由一次重录重新投票（0.1.242 的基线若直接用旧口径重录，
    `conv2d`（记录 0.582 ms）会掉到门限以下，15 项静默变 14）。
 5. **禁止**：放宽 `regression_max_ratio`、把 `noise_compensation_max_ratio` 抬到噪声以上、

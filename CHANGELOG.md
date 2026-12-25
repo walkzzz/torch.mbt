@@ -14,6 +14,60 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.273] - 2026-12-25
+
+### 修复 — 判定域变了，只在终端说是不够的
+
+`--record` 重录基线时，清单的增减只写到 stderr：
+
+```
+$ node scripts/check_perf_commit.mjs --record --items=auto --wasm …(5 份) --native …(5 份) \
+    --mem … --baseline /tmp/prev.json > /tmp/stdout.json 2> /tmp/stderr.txt
+rec_rc=0
+stderr: 基线清单 14 项（较上次 +0 新增 / -1 移除）：- conv2d 3x32x32 -> 8x32x32 k3。
+        判定域已变，承诺覆盖的项数随之变化，请同步 docs/perf-commitment.md
+
+$ 把 stdout 单独归档 —— 它就是被写进 docs/perf-baseline.json 的那份
+keys: [schema, generated, sampling, samples, env, …, cross_backend_items, …]
+items: 14
+域变更字段: 无
+```
+
+stderr 只有当场的人看得见。而基线是被提交进 git、被归档、被下一个人（或下一轮的
+自己）读的那份东西——**域变了却只在终端留痕，等于让「承诺覆盖哪些项」变成一次
+不可追的决定**。基线文件里只剩一个 14 项的数组，没人说得清 `conv2d` 是何时、
+因为什么离开判定域的。
+
+### 修法
+
+差异先成为结构，再渲染成一句话给终端：
+
+| 改动 | 说明 |
+| --- | --- |
+| `itemsDiff(prevItems, nextItems, extra)` | 纯函数，返回 `{first, prev_count, count, added, removed, …}` |
+| `describeItemsDiff` | 改为基于 `itemsDiff` 渲染，字符串口径不变 |
+| `resolveItems` 三个返回点 | 都带 `diff`；沿用档另带 `unlisted` / `below` / `missing` |
+| 基线新增 `cross_backend_items_diff` | `--record` 写进基线本身，随 git 一起留痕 |
+
+沿用清单时域的名义没变，但三类偏差（够慢却不在内 / 在内却够快 / 在内却没测到）
+正是「下一次该不该动清单」的唯一证据，所以一并写进 `diff`。
+
+`perf-baseline@1` 的 schema 没升：这个字段对判定完全无影响（判定只读
+`cross_backend_items`），而 schema 版本表达的是「读方必须理解的结构」，不是变更戳。
+
+### 验证
+
+自检新增 6 条断言，全 `true`：`diffRecordsRemoval`、`autoDiffWired`、`carryDiff`、
+`firstTimeFlags`、`diffQuietWhenSame`、`noteMatchesDiff`。
+
+端到端（真命令行，临时基线）：
+
+| 场景 | 基线里的 `cross_backend_items_diff` |
+| --- | --- |
+| `--items=auto`（清单 15 → 14） | `{first:false, prev_count:15, count:14, added:[], removed:["conv2d …"], mode:"auto"}` |
+| 默认沿用（carry） | `{mode:"carry", unlisted:[], below:["conv2d …"], missing:[]}`，清单仍 15 项 |
+| 判定路径（`--profile=reference`） | 改前改后逐项一致，`ok` 全等——判定逻辑一个字没动 |
+
 ## [0.1.272] - 2026-12-25
 
 ### 修复 — 「不判定」要说不判定的理由，不能只报个编号

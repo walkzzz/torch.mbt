@@ -67,22 +67,38 @@ export const itemsFromNative = (nativeMap, minNativeMs) => [...nativeMap.entries
   .map(([k]) => k)
   .sort();
 
+// S94 只把这句差异写到 stderr，于是「承诺覆盖哪些项」变了这件事活在终端里：
+// 基线文件被覆盖后只剩一个新数组，谁都说不出 `conv2d` 是什么时候、因为什么离开
+// 判定域的。所以差异先做成结构（`itemsDiff`），再渲染成一句话给终端。
+export const itemsDiff = (prevItems, nextItems, extra = {}) => {
+  const first = !Array.isArray(prevItems) || prevItems.length === 0;
+  const next = [...(nextItems ?? [])];
+  const added = first ? [...next] : next.filter((x) => !prevItems.includes(x));
+  const removed = first ? [] : prevItems.filter((x) => !next.includes(x));
+  return {
+    first,
+    prev_count: first ? 0 : prevItems.length,
+    count: next.length,
+    added,
+    removed,
+    ...extra,
+  };
+};
+
 // prevItems 为 null/空 → 首次固化；相同 → 无变化；否则逐项列出进出。
 export const describeItemsDiff = (prevItems, nextItems) => {
-  const next = [...(nextItems ?? [])];
+  const d = itemsDiff(prevItems, nextItems);
   const head = (list) => (list.length > 4 ? `${list.slice(0, 4).join('、')}…` : list.join('、'));
-  if (!Array.isArray(prevItems) || prevItems.length === 0) {
-    return `基线清单首次固化 ${next.length} 项：${head(next)}`;
+  if (d.first) {
+    return `基线清单首次固化 ${d.count} 项：${head(d.added)}`;
   }
-  const added = next.filter((x) => !prevItems.includes(x));
-  const removed = prevItems.filter((x) => !next.includes(x));
-  if (added.length === 0 && removed.length === 0) {
-    return `基线清单 ${next.length} 项（较上次无变化），跨后端判定域未改动`;
+  if (d.added.length === 0 && d.removed.length === 0) {
+    return `基线清单 ${d.count} 项（较上次无变化），跨后端判定域未改动`;
   }
   const parts = [];
-  if (added.length > 0) parts.push(`+ ${added.join('、')}`);
-  if (removed.length > 0) parts.push(`- ${removed.join('、')}`);
-  return `基线清单 ${next.length} 项（较上次 +${added.length} 新增 / -${removed.length} 移除）：${parts.join('；')}`
+  if (d.added.length > 0) parts.push(`+ ${d.added.join('、')}`);
+  if (d.removed.length > 0) parts.push(`- ${d.removed.join('、')}`);
+  return `基线清单 ${d.count} 项（较上次 +${d.added.length} 新增 / -${d.removed.length} 移除）：${parts.join('；')}`
     + '。判定域已变，承诺覆盖的项数随之变化，请同步 docs/perf-commitment.md';
 };
 
@@ -92,10 +108,18 @@ export const describeItemsDiff = (prevItems, nextItems) => {
 export const resolveItems = ({ prevItems, nativeMap, mode }) => {
   const measured = itemsFromNative(nativeMap, CROSS_BACKEND_MIN_NATIVE_MS);
   if (!Array.isArray(prevItems) || prevItems.length === 0) {
-    return { items: measured, note: describeItemsDiff(null, measured) };
+    return {
+      items: measured,
+      note: describeItemsDiff(null, measured),
+      diff: itemsDiff(null, measured, { mode: 'first' }),
+    };
   }
   if (mode === 'auto') {
-    return { items: measured, note: describeItemsDiff(prevItems, measured) };
+    return {
+      items: measured,
+      note: describeItemsDiff(prevItems, measured),
+      diff: itemsDiff(prevItems, measured, { mode: 'auto' }),
+    };
   }
   const unlisted = measured.filter((x) => !prevItems.includes(x));
   const below = prevItems.filter((x) => nativeMap.has(x) && nativeMap.get(x) < CROSS_BACKEND_MIN_NATIVE_MS);
@@ -110,7 +134,18 @@ export const resolveItems = ({ prevItems, nativeMap, mode }) => {
   if (missing.length > 0) {
     parts.push(`${missing.length} 项本次未测到：${missing.join('、')}（仍留在域内，判定时会判红）`);
   }
-  return { items: [...prevItems], note: parts.join('；') };
+  // 沿用旧清单时域的名义没变，但三类偏差（够慢却不在内 / 在内却够快 / 在内却没测到）
+  // 正是「下一次该不该动清单」的唯一证据，一起落进 diff。
+  return {
+    items: [...prevItems],
+    note: parts.join('；'),
+    diff: itemsDiff(prevItems, prevItems, {
+      mode: 'carry',
+      unlisted,
+      below,
+      missing,
+    }),
+  };
 };
 
 // 同一构建的两次运行可差 1.5×（亚毫秒项 2×以上，实测见 docs/perf-commitment.md），
@@ -664,7 +699,11 @@ async function main(opt_) {
       // S93：参与域固化进基线。记录时按"参考耗时 ≥ 门限"定一次清单，之后判定只认
       // 清单。这样"承诺覆盖哪些项"是一次可审计的决定，不是每次测量的副产品。
       // S94：清单的增减在 stderr 逐项报告（见上），写入侧不再静默。
+      // S125：同一份差异也写进基线本身。stderr 只有当场的人看得见，而基线是被
+      // 提交进 git、被归档、被下一个人读的那份东西——域变了却不在里面留痕，
+      // 等于让「承诺覆盖哪些项」变成一次不可追的决定。
       cross_backend_items: decided.items,
+      cross_backend_items_diff: decided.diff,
       memory_max_mib: 24,
       scaling: { add: [2.8, 6.5], matmul: [4.0, 12.5], softmax: [3.0, 7.5] },
       noise: {
@@ -886,6 +925,47 @@ scaling softmax, 4x elements: ratio=4.00x
   const missingKept = resolveItems({ prevItems, nativeMap: gapMap });
   const missingItemKept = missingKept.items.includes('log [256, 1024]')
     && missingKept.note.includes('未测到');
+  // S125：清单变了这件事只写在 stderr，基线文件里只剩新数组——域的变化不可追。
+  // 差异要先成为结构，才可能被写进基线、被归档、被下一个人读到。
+  // 取一个不在自测基线清单里的名字：用已在清单内的名字会让 prev 出现重复项，
+  // removed 数成 2，断言就测不到它想测的东西。
+  const removedName = 'deleted_op [128, 128]';
+  const prev15 = [...prevItems, removedName];
+  // 精确场景：上一份基线含这个算子，本次测量里它整个没出现（重命名/删项）。
+  const mapNoConv2d = new Map(prevItems.map((n) => [n, 5.0]));
+  const autoDiff = resolveItems({ prevItems: prev15, nativeMap: mapNoConv2d, mode: 'auto' });
+  const pureDiff = itemsDiff(prev15, prevItems, { mode: 'auto' });
+  const diffRecordsRemoval = pureDiff.mode === 'auto'
+    && pureDiff.prev_count === prev15.length
+    && pureDiff.count === prevItems.length
+    && pureDiff.removed.length === 1 && pureDiff.removed.includes(removedName)
+    && pureDiff.added.length === 0
+    && pureDiff.first === false;
+  // 结构层做对还不够：resolveItems 必须真的把它带出去，否则调用方拿不到。
+  const autoDiffWired = autoDiff.diff.mode === 'auto'
+    && autoDiff.diff.count === autoDiff.items.length;
+  // 沿用清单时域的名义没变，但三类偏差必须留在 diff 里：它们是下一次该不该动
+  // 清单的唯一证据，只存在于那行 stderr 就等于不存在。
+  const carryDiff = carry.diff.mode === 'carry'
+    && Array.isArray(carry.diff.unlisted)
+    && Array.isArray(carry.diff.below)
+    && Array.isArray(carry.diff.missing)
+    && carry.diff.added.length === 0 && carry.diff.removed.length === 0;
+  // 首次固化：没有上一份可 diff，`first` 必须为真、added 是全量，removed 为空。
+  const firstDiff = resolveItems({ prevItems: null, nativeMap: nativeMap13 }).diff;
+  const firstTimeFlags = firstDiff.first === true
+    && firstDiff.prev_count === 0
+    && firstDiff.removed.length === 0
+    && firstDiff.added.length === firstDiff.count;
+  // 没变的时候 diff 也必须是「空的却写着」：added/removed 皆空、两侧计数相等，
+  // 否则「无变化」与「没记录」在产物里分不开。
+  const sameDiff = itemsDiff(['a', 'b'], ['a', 'b']);
+  const diffQuietWhenSame = sameDiff.added.length === 0 && sameDiff.removed.length === 0
+    && sameDiff.count === sameDiff.prev_count && sameDiff.count === 2;
+  // 渲染层与结构层必须说同一件事：note 里的 +/- 计数要与 diff 对齐。
+  const noteMatchesDiff = describeItemsDiff(prev15, prevItems)
+    .includes(`+${pureDiff.added.length} 新增 / -${pureDiff.removed.length} 移除`)
+    && pureDiff.removed.length === 1;
   // S95 参考机：PC-3 是绝对耗时承诺，只在录制基线的机器上成立。基线里记了
   // env.cpu / env.cores，但判定时从不读——换机跑 reference 档，会把 CPU 差异
   // 整片判成回归，报告里却没有任何一行说"你不是在一号机上"。
@@ -950,6 +1030,8 @@ scaling softmax, 4x elements: ratio=4.00x
     && recordNoteReported && recordNoteQuietWhenSame && recordNoteFirstTime
     && recordNoteRemoval && recordItemsThreshold
     && carryOverKept && autoFlagRecalcs && belowFloorKept && missingItemKept
+    && diffRecordsRemoval && autoDiffWired && carryDiff && firstTimeFlags && diffQuietWhenSame
+    && noteMatchesDiff
     && hostMismatchNotJudged && hostMatchJudged && hostUnknownJudged && coresMismatchCaught
     && reasonsDistinguishable && unspecifiedSurfaced && reasonWhitelistHonest
     && notJudgedCarriesDetail
@@ -1026,6 +1108,12 @@ scaling softmax, 4x elements: ratio=4.00x
     autoFlagRecalcs,
     belowFloorKept,
     missingItemKept,
+    diffRecordsRemoval,
+    autoDiffWired,
+    carryDiff,
+    firstTimeFlags,
+    diffQuietWhenSame,
+    noteMatchesDiff,
     hostMismatchNotJudged,
     ciProfileNotJudged,
     reasonsDistinguishable,
