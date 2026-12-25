@@ -7,7 +7,7 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.254`；首选目标：`wasm`
+- 版本：`0.1.255`；首选目标：`wasm`
 - 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1188/1188 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 性能承诺：五条可判定的门槛（复杂度增长比 / 跨后端比 / 参考机回归预算 / 内存上限 / 基准完备性），逐条绑定可跑命令与 CI 门禁 —— 见下文[《性能承诺》](#性能承诺)，一页纸承诺书在 [docs/perf-commitment-letter.md](docs/perf-commitment-letter.md)
 - 许可证：Apache-2.0
@@ -35,7 +35,7 @@
 CI 门禁（`node scripts/check_perf_commit.mjs`，`perf-commit@1`）。不承诺跨机器的绝对毫秒（同一构建
 连跑两次可差 1.5×，wasm 与 native 差 1.2–3.4×），只承诺**比值与上限**。
 
-| 编号 | 承诺 | 门槛（判定条件） | 最近一次采集（`0.1.254`，最小-of-5） | 与机器无关 |
+| 编号 | 承诺 | 门槛（判定条件） | 最近一次采集（`0.1.255`，最小-of-5） | 与机器无关 |
 | --- | --- | --- | --- | --- |
 | PC-1 | 复杂度不超线性增长 | add 4× 元素 ∈ [2.8, 6.5]；matmul 8× FLOPs ∈ [4, 12.5]；softmax 4× 元素 ∈ [3, 7.5]（含下界，防止把没测到的工作算成加速） | add 4.17×/3.99×、matmul 7.26×/7.96×、softmax 5.55×/4.24×（wasm/native） | 是 |
 | PC-2 | 默认目标劣化有上界 | 判定域由基线清单固定（`cross_backend_items`，15 项），每项 wasm/native ≤ 5.0×；某项本轮 native < 0.5 ms 记为「分辨率不足」，不判违约但逐项列出（超 3 项判红） | 清单 15 项、判定 14 项（`conv2d` 分辨率不足），最差 `randn` 1.89× | 是 |
@@ -77,10 +77,10 @@ node scripts/check_perf_commit.mjs --profile=ci \
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.254`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.255`）：
 
 ```
-moon add walkzzz/torch@0.1.254
+moon add walkzzz/torch@0.1.255
 ```
 
 最小前向（三行；`scripts/check_quickstart.mjs` 保证它与 `examples/minimal.mbt` 逐字一致，

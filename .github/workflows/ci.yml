@@ -68,7 +68,9 @@ jobs:
       # GitHub 不把 `README.mbt.md` 当仓库 README（`GET /repos/.../readme` 返回 404），
       # 根目录的 `README.md` 是它的逐字镜像；这条挡住两者漂移。
       - name: README mirror
-        run: node scripts/check_readme_sync.mjs
+        run: |
+          node scripts/check_readme_sync.mjs --self-test
+          node scripts/check_readme_sync.mjs
 
       # 申报范围逐条核验：Tensor 五项字段、25 个 MVP 算子、autograd、nn/optim
       # 点名模块、示例、跨后端一致性、三 OS 矩阵、文档与许可证。
@@ -179,7 +181,9 @@ jobs:
           moon coverage report -f summary | tee coverage-summary.txt
 
       - name: Enforce threshold
-        run: node scripts/check_coverage.mjs coverage-summary.txt --min=60 --min-lib=80
+        run: |
+          node scripts/check_coverage.mjs --self-test
+          node scripts/check_coverage.mjs coverage-summary.txt --min=60 --min-lib=80
 
       - name: Step summary
         if: always()
@@ -239,6 +243,7 @@ jobs:
         run: |
           moon run --release cmd/convbench | tee convbench-wasm.txt
           moon run --target native --release cmd/convbench | tee convbench-native.txt
+          node scripts/check_convbench.mjs --self-test
           node scripts/check_convbench.mjs convbench-wasm.txt convbench-native.txt
 
       - name: Memory probe (native)

@@ -149,6 +149,33 @@ async function checkTag(tag) {
 }
 
 /**
+ * 门禁清单自证：**没有任何一道门在检查「门自己还在不在」**。
+ *
+ * 四道证据缺一不可：门在磁盘上（`scripts/check_*.mjs`）、接了统一 argv、自己带 `--self-test`、
+ * 写进了 `docs/ci.md`、**并且在 `ci.yml` 里真的跑了 `--self-test`**。
+ * 最后一条是 S106 补的：前三条都过、CI 里却从不跑自检的门，等于没人验证过它「输入坏掉时会不会红」。
+ */
+export async function inspectGates() {
+  const gates = (await readdir(path.join(ROOT, 'scripts')))
+    .filter((f) => /^check_.*\.mjs$/.test(f))
+    .sort();
+  const ciDoc = await read('docs/ci.md').catch(() => '');
+  const ciYml = await read('.github/workflows/ci.yml').catch(() => '');
+  const missingArgv = [];
+  const missingSelfTest = [];
+  const missingDoc = [];
+  const missingCiSelfTest = [];
+  for (const gate of gates) {
+    const src = await read(`scripts/${gate}`).catch(() => '');
+    if (!src.includes('lib/argv.mjs')) missingArgv.push(gate);
+    if (!src.includes("'self-test'") && !src.includes('"self-test"')) missingSelfTest.push(gate);
+    if (!ciDoc.includes(gate)) missingDoc.push(gate);
+    if (!ciYml.includes(`${gate} --self-test`)) missingCiSelfTest.push(gate);
+  }
+  return { count: gates.length, missingArgv, missingSelfTest, missingDoc, missingCiSelfTest };
+}
+
+/**
  * 纯判定：给定 `{ tag, version }`，返回完整报告对象。**不再 exit、不再读 argv。**
  *
  * 之前它叫 `main()`，里面有 `process.exit(1)`，顶层还有一句 `await main()`——
@@ -277,38 +304,21 @@ export async function checkReleaseReady({ tag = null, version = null } = {}) {
   facts.strayMedia = stray.length;
   facts.ignoredDirs = ignored.size;
 
-  // 门禁清单自证：**没有任何一道门在检查「门自己还在不在」**。
-  // 新增一个 `check_*.mjs` 却忘了接 `lib/argv.mjs`、忘了 `--self-test`、或忘了写进
-  // `docs/ci.md`，此前不会有任何东西变红——文档会静静地变成假话。
-  // 这一项把「几道门」从人记的数字变成算出来的数字。
-  const gates = (await readdir(path.join(ROOT, 'scripts')))
-    .filter((f) => /^check_.*\.mjs$/.test(f))
-    .sort();
-  const ciDoc = await read('docs/ci.md').catch(() => '');
-  const missingArgv = [];
-  const missingSelfTest = [];
-  const missingDoc = [];
-  for (const gate of gates) {
-    const src = await read(`scripts/${gate}`).catch(() => '');
-    if (!src.includes('lib/argv.mjs')) missingArgv.push(gate);
-    if (!src.includes("'self-test'") && !src.includes('"self-test"')) missingSelfTest.push(gate);
-    if (!ciDoc.includes(gate)) missingDoc.push(gate);
+  // 门禁清单自证（四道证据见 `inspectGates`）。
+  const inv = await inspectGates();
+  if (inv.missingArgv.length > 0) {
+    problems.push(`这些门没接 scripts/lib/argv.mjs：${inv.missingArgv.join(', ')}`);
   }
-  if (missingArgv.length > 0) {
-    problems.push(`这些门没接 scripts/lib/argv.mjs：${missingArgv.join(', ')}`);
+  if (inv.missingSelfTest.length > 0) {
+    problems.push(`这些门没有 --self-test：${inv.missingSelfTest.join(', ')}`);
   }
-  if (missingSelfTest.length > 0) {
-    problems.push(`这些门没有 --self-test：${missingSelfTest.join(', ')}`);
+  if (inv.missingDoc.length > 0) {
+    problems.push(`这些门没写进 docs/ci.md 的脚本表：${inv.missingDoc.join(', ')}`);
   }
-  if (missingDoc.length > 0) {
-    problems.push(`这些门没写进 docs/ci.md 的脚本表：${missingDoc.join(', ')}`);
+  if (inv.missingCiSelfTest.length > 0) {
+    problems.push(`这些门在 .github/workflows/ci.yml 里从不跑 --self-test：${inv.missingCiSelfTest.join(', ')}`);
   }
-  facts.gates = {
-    count: gates.length,
-    missingArgv,
-    missingSelfTest,
-    missingDoc,
-  };
+  facts.gates = inv;
 
   if (tag) {
     const r = await checkTag(tag);
@@ -382,6 +392,14 @@ const SELF_TEST = async () => {
   const dottedTagOk = dottedTag.status !== 0 && /!=/.test(dottedText) && !/unknown argument/.test(dottedText);
   // 导入本模块不应该跑一次发布检查（改前顶层有 `await main()`）。
   const importableOk = !/release-ready@1/.test(importText);
+  // 门禁清单自证的四项：本仓此刻应当是全绿的；只要有一项不空，说明有门漏接了某处。
+  const inv = await inspectGates();
+  const inventoryOk =
+    inv.count >= 11 &&
+    inv.missingArgv.length === 0 &&
+    inv.missingSelfTest.length === 0 &&
+    inv.missingDoc.length === 0 &&
+    inv.missingCiSelfTest.length === 0;
   const ok =
     good.version === '0.1.1' &&
     good.license === 'Apache-2.0' &&
@@ -393,7 +411,8 @@ const SELF_TEST = async () => {
     argsOk &&
     tagWithSelfTestOk &&
     dottedTagOk &&
-    importableOk;
+    importableOk &&
+    inventoryOk;
   return {
     schema: 'release-ready-selftest@1',
     good,
@@ -407,6 +426,7 @@ const SELF_TEST = async () => {
     tagWithSelfTest: { rc: tagWithSelfTest.status, ok: tagWithSelfTestOk },
     dottedTag: { rc: dottedTag.status, ok: dottedTagOk },
     importable: { rc: importOnly.status, ok: importableOk },
+    inventory: { ...inv, ok: inventoryOk },
     argsOk,
     ok,
   };

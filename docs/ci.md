@@ -187,6 +187,12 @@ git tag v0.1.2 && git push origin main --tags
 至此八道文档门全部接入 `scripts/lib/argv.mjs`，且每道门都能用 `--self-test` 在临时目录里
 自证「输入坏掉时我会红」。
 
+**门禁清单自证（四道证据）**：`check_release_ready.mjs` 会扫描 `scripts/check_*.mjs`，逐个校验
+① 接了 `scripts/lib/argv.mjs`；② 自己带 `--self-test`；③ 写进了本文件的脚本表；
+④ **在本工作流里真的跑了 `--self-test`**。缺任一项即 `gates.missing*` 命中并退出 1。
+第四条是 S106 补的：门在磁盘上、也在文档里、CI 里却从不跑自检，等于没人验证过它会不会红——
+三道证据少一道，「全部已接入」就只是句承诺。
+
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。
 

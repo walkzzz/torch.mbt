@@ -14,6 +14,29 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.255] - 2026-12-25
+
+### 修复
+
+- **三道门在 CI 里从不跑 `--self-test`**：`check_readme_sync` / `check_coverage` / `check_convbench`
+  在 `.github/workflows/ci.yml` 里只有一次真检查调用（`grep -c '<门> --self-test'` 为 0）。
+  其余八道门都是「先自检、再判定」两步，这三道只判定——**没人验证过它们「输入坏掉时会不会红」**。
+- **门清单自证只核了四道证据里的三道**：S105 加的自证只检查磁盘、argv、docs/ci.md，
+  对「CI 里跑没跑自检」完全无感——上面三道门因此一直是绿的。判定域少一道，就等于少一道门。
+
+### 门禁
+
+- `check_release_ready.mjs` 把清单逻辑提成导出 `inspectGates()`，新增第四项
+  `missingCiSelfTest`：读 `.github/workflows/ci.yml`，要求出现 `<门> --self-test`。
+- `.github/workflows/ci.yml` 三处补上自检：
+  - `README mirror` 改为两步（`--self-test` + 真检查）；
+  - `Enforce threshold` 改为两步（`--self-test` + `coverage-summary.txt --min=60 --min-lib=80`）；
+  - `Bundle inference bench` 在判定前加 `check_convbench.mjs --self-test`。
+- `--self-test` 增 `inventory` 断言：`count >= 11` 且四项 `missing*` 全空。
+- 变异验证：把 `ci.yml` 里 `check_convbench.mjs --self-test` 那行去掉 →
+  `missingCiSelfTest: ['check_convbench.mjs']`、`inventory.ok:false`、rc=1；还原复绿。
+  主流程侧同样复红（`ok:false`、rc=1），确认「自检」和「判定」两条路径都看得见这件事。
+
 ## [0.1.254] - 2026-12-25
 
 ### 修复
