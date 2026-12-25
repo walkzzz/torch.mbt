@@ -135,7 +135,11 @@ git tag v0.1.2 && git push origin main --tags
    只跑这一道门——十二道门里另外十一道的自检，在发布链路上一次都没跑过。这条由
    `check_local_mirror.mjs` 的 R7 守着（判据按「谁发布谁跑全套自检」写，不认文件名：
    新增一个会 `moon publish` 的工作流同样被抓住）；
-2. `release`：跑一遍 wasm / native 基准与 native 内存探针，作为附件挂到 GitHub Release；
+2. `release`：跑一遍 wasm / native 基准与 native 内存探针，作为附件挂到 GitHub Release。
+   三段命令都**不带 `|| true`**，随后 `Assert evidence is real` 用 `test -s` 与「至少 5 行」
+   断言这三份文件，再交给 `gh release create`。理由：`|| true` 会把「基准跑了」降级成
+   「基准被调用过」——bench 编译失败时 `bench-wasm.txt` 里躺着的是一段报错文本，
+   这一步照样绿，报错被当成证据挂上去。这条由 `check_local_mirror.mjs` 的 R8 守着；
 3. `publish`：若仓库配置了 secret `MOONCAKES_CREDENTIALS`（内容即 `~/.moon/credentials.json`），
    写入后执行 `moon publish`；未配置时只打 notice，不阻断。`409 Conflict` 表示该版本已发布，
    按幂等处理。
@@ -159,7 +163,7 @@ git tag v0.1.2 && git push origin main --tags
 | `scripts/check_formal.mjs` | 形式化文档门（`--build` 顺带编译脚本 / `--self-test`） |
 | `scripts/check_perf_commit.mjs` | 性能承诺门（PC-1..PC-5），十三个取值参数全部校验类型与枚举；`--record` 重录基线 |
 | `scripts/check_readme_sync.mjs` | `README.md` 必须是 `README.mbt.md` 的逐字镜像；`--fix` 修完**重读比对**，收敛才报 `fixed: true` |
-| `scripts/check_local_mirror.mjs` | 本地镜像一致性门（`local-mirror@1`）：`scripts/quality_gate.ps1` 里的门 ∪ 显式 `$skip` 表必须等于磁盘上的 `scripts/check_*.mjs`（多一个少一个都红）；`$skip` 每项必须带非空理由；镜像必须跑 `--verify-gates`；出现 `--min` / `--min-lib` 时必须与 CI 同值；`docs/ci.md` 必须提到该脚本；**R6**：`ci.yml` 剥掉 YAML 注释后必须真的调用 `quality_gate.ps1`（注释不算调用）；**R7**：任何包含 `moon publish` 的工作流都必须跑 `--verify-gates`，违者列进 `publishLackVerifyGates` |
+| `scripts/check_local_mirror.mjs` | 本地镜像一致性门（`local-mirror@1`）：`scripts/quality_gate.ps1` 里的门 ∪ 显式 `$skip` 表必须等于磁盘上的 `scripts/check_*.mjs`（多一个少一个都红）；`$skip` 每项必须带非空理由；镜像必须跑 `--verify-gates`；出现 `--min` / `--min-lib` 时必须与 CI 同值；`docs/ci.md` 必须提到该脚本；**R6**：`ci.yml` 剥掉 YAML 注释后必须真的调用 `quality_gate.ps1`（注释不算调用）；**R7**：任何包含 `moon publish` 的工作流都必须跑 `--verify-gates`，违者列进 `publishLackVerifyGates`；**R8**：被 `gh release create` 归档的发布证据，生产命令不许带 `|| true`（违者进 `swallowedEvidence`），且必须被 `test -s` 断言过（违者进 `unassertedEvidence`）——证据的价值在于它能不能不成立 |
 | `scripts/quality_gate.ps1` | **本地 Windows 镜像门禁**，把 CI 里那几道静态门按同一份清单跑一遍：`moon fmt --check`、四目标 `moon check --deny-warn`、`moon info` + `.mbti` 漂移、8 道 `check_*.mjs`（各自 `--self-test` + 正式跑）、`check_release_ready --verify-gates`；`-QualityOnly` 跳过测试与覆盖率，`-SkipCoverage` 只跳覆盖率。跑不了的三道（`check_bench` / `check_convbench` / `check_perf_commit`）写在 `$skip` 表里并给出理由，由 `check_local_mirror.mjs` 守着这张表不许悄悄变短 |
 | `scripts/bump_version.mjs` | 一次搬全四处「当前版本」引用（`moon.mod` / `README.mbt.md` / `torch.mbt` 的 `pub const VERSION` / `docs/usage.md`）；`current()` 三分成 `changed` / `aligned`（已经是目标版本）/ `unmoved`（锚点找不到）；`unmoved` 非空即退出 1，`pending` 点名还需 `moon info` 刷 `pkg.generated.mbti`；`--self-test` 用纯函数 `planBump()` 验四处全改、历史版本不动、`unmoved` 与 `aligned` 不混 |
 

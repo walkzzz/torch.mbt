@@ -19,6 +19,9 @@
 //   R3 镜像必须跑 `--verify-gates`（第五、六道证据：逐门自检真的跑通、且认得出空转）
 //   R4 镜像出现 `--min` / `--min-lib` 时必须与 CI 同值（本地不许比 CI 松）
 //   R5 `docs/ci.md` 必须提到这个脚本（没人知道它存在 = 等于不存在）
+//   R6 CI 里必须**真调用**这个脚本（剥掉 YAML 注释后再看，注释里的引用不算）
+//   R7 会 `moon publish` 的工作流必须跑 `--verify-gates`（发布链路上要跑全套自检）
+//   R8 被 `gh release create` 归档的发布证据：生产命令不许带 `|| true`，且必须被 `test -s` 断言
 //
 // 用法：
 //   node scripts/check_local_mirror.mjs
@@ -125,6 +128,59 @@ export const publishersWithoutVerifyGates = (workflows = {}) => {
   return out.sort();
 };
 
+const EVIDENCE_FILE_RE = /(?:^|\s)>{1,2}\s*([A-Za-z0-9_./-]+\.(?:txt|log|json|csv|md))\b/;
+const BARE_FILE_RE = /([A-Za-z0-9_./-]+\.(?:txt|log|json|csv|md))\b/g;
+
+/**
+ * R8：**发布证据不许由「不会失败」的命令生成。**
+ *
+ * `release` job 的三条证据命令全带着 `|| true`：
+ *   moon run --release cmd/bench > bench-wasm.txt 2>&1 || true
+ * 于是 bench 编译失败时，`bench-wasm.txt` 里躺着的是一段报错文本，而这一步照样是绿的；
+ * 紧接着 `gh release create` 把这份「证据」原样传上 GitHub Release。
+ *
+ * **证据的价值在于它能不能不成立。** 用 `|| true` 兜住，等于把「基准跑了」降级成
+ * 「基准被调用过」——和 R1 的「镜子里漏了 5 道门」、R6 的「CI 里只有一行注释」
+ * 是同一族的缺陷，只是这次被兜住的不是门，是**门赖以判定的那份输入**。
+ *
+ * 判据两条：
+ *   R8a 被 `gh release create` 归档的文件，其 `> file` 生产行不许带 `|| true`
+ *   R8b 每个归档文件必须在工作流里被 `test -s` 断言过（非空）
+ *
+ * 只对「会归档发布证据的工作流」生效：`ci.yml` 里的重定向不是证据，不参与判定。
+ * 边界：这里只认 `|| true`。`set +e` / `cmd; exit 0` 之类的等价写法仍是盲区
+ * （`release.yml` 的 `moon publish > publish.log` 就在 `set +e` 下，但那不是证据，
+ * 且 409 幂等的分支是有意为之）。
+ */
+export const evidenceNeverFails = (workflows = {}) => {
+  const swallowed = [];
+  const unasserted = [];
+  for (const [workflow, text] of Object.entries(workflows)) {
+    const code = stripYamlComments(text);
+    const anchor = /gh\s+release\s+create/.exec(code);
+    if (!anchor) continue;
+    // 证据文件表就地取自 `gh release create` 之后的参数窗口——不另立一份清单，
+    // 否则清单与命令会各自漂移（这正是 R1 的老毛病）。
+    const win = code.slice(anchor.index, anchor.index + 600);
+    const evidence = new Set();
+    for (const m of win.matchAll(BARE_FILE_RE)) evidence.add(path.posix.basename(m[1]));
+    if (evidence.size === 0) continue;
+
+    for (const line of code.split('\n')) {
+      const r = EVIDENCE_FILE_RE.exec(line);
+      if (!r) continue;
+      const file = path.posix.basename(r[1]);
+      if (!evidence.has(file)) continue;
+      if (/\|\|\s*true/.test(line)) swallowed.push({ workflow, file });
+    }
+    for (const file of [...evidence].sort()) {
+      const esc = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!new RegExp(`test\\s+-s\\s+"?${esc}"?`).test(code)) unasserted.push({ workflow, file });
+    }
+  }
+  return { swallowed, unasserted };
+};
+
 export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflows = {} }) => {
   const mentioned = gatesMentioned(mirrorText);
   const skip = parseSkipTable(mirrorText);
@@ -164,6 +220,9 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflo
   // R7：唯一会发布的那个工作流有没有跑全套自检。
   const publishLackVerifyGates = publishersWithoutVerifyGates(workflows);
 
+  // R8：发布证据是不是被兜出来的。
+  const { swallowed: swallowedEvidence, unasserted: unassertedEvidence } = evidenceNeverFails(workflows);
+
   const ok =
     missing.length === 0 &&
     extra.length === 0 &&
@@ -174,7 +233,9 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflo
     thresholdDrift.length === 0 &&
     documented &&
     ciRunsMirror &&
-    publishLackVerifyGates.length === 0;
+    publishLackVerifyGates.length === 0 &&
+    swallowedEvidence.length === 0 &&
+    unassertedEvidence.length === 0;
 
   return {
     ok,
@@ -194,6 +255,8 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflo
     documented,
     ciRunsMirror,
     publishLackVerifyGates,
+    swallowedEvidence,
+    unassertedEvidence,
   };
 };
 
@@ -263,6 +326,62 @@ const SELF_TEST = async () => {
     'release.yml': '# moon publish 会在这里跑（只是注释）\njobs: {}\n',
   };
 
+  // R8 样本：证据命令带 `|| true`（兜住）vs 不带 `|| true` 且被 `test -s` 断言（成立）。
+  const evidenceSwallowed = {
+    'release.yml': [
+      'jobs:',
+      '  release:',
+      '    steps:',
+      '      - name: Bench snapshot',
+      '        run: |',
+      '          moon run --release cmd/bench > bench-wasm.txt 2>&1 || true',
+      '      - name: Create release with evidence',
+      '        run: gh release create "$TAG" bench-wasm.txt',
+      '  publish:',
+      '    steps:',
+      '      - run: node scripts/check_release_ready.mjs --tag "$TAG" --verify-gates',
+      '      - run: moon publish',
+    ].join('\n'),
+  };
+  const evidenceAsserted = {
+    'release.yml': [
+      'jobs:',
+      '  release:',
+      '    steps:',
+      '      - name: Bench snapshot',
+      '        run: |',
+      '          moon run --release cmd/bench > bench-wasm.txt 2>&1',
+      '      - name: Assert evidence',
+      '        run: test -s bench-wasm.txt',
+      '      - name: Create release with evidence',
+      '        run: gh release create "$TAG" bench-wasm.txt',
+      '  publish:',
+      '    steps:',
+      '      - run: node scripts/check_release_ready.mjs --tag "$TAG" --verify-gates',
+      '      - run: moon publish',
+    ].join('\n'),
+  };
+  const evidenceUnasserted = {
+    'release.yml': [
+      'jobs:',
+      '  release:',
+      '    steps:',
+      '      - name: Bench snapshot',
+      '        run: moon run --release cmd/bench > bench-wasm.txt 2>&1',
+      '      - name: Create release with evidence',
+      '        run: gh release create "$TAG" bench-wasm.txt',
+    ].join('\n'),
+  };
+  // 重定向了、带了 `|| true`，但这份文件从不归档——不是发布证据，不许报。
+  const evidenceNotArchived = {
+    'ci.yml': [
+      'jobs:',
+      '  quality:',
+      '    steps:',
+      '      - run: moon test > test.log 2>&1 || true',
+    ].join('\n'),
+  };
+
   const clean = inspectMirror({ mirrorText: cleanMirror, gateNames: names, ciText, docsText, workflows: publishWorkflows });
   const dropped = inspectMirror({
     mirrorText: cleanMirror.replace(/check_beta/g, 'check_other'),
@@ -324,6 +443,24 @@ const SELF_TEST = async () => {
   const publishClean = publishersWithoutVerifyGates(publishWorkflows).length === 0;
   // `moon publish` 只出现在注释里不算「会发布」——这条用例同时守住剥注释这一步。
   const nonPublisherIgnored = publishersWithoutVerifyGates(nonPublisher).length === 0;
+  // R8：证据被 `|| true` 兜住必须点名；`|| true` 但没归档的不许报；没断言的必须点名。
+  const swallowedRaw = evidenceNeverFails(evidenceSwallowed);
+  const evidenceSwallowCaught =
+    swallowedRaw.swallowed.length === 1 &&
+    swallowedRaw.swallowed[0].file === 'bench-wasm.txt' &&
+    swallowedRaw.swallowed[0].workflow === 'release.yml';
+  const evidenceClean = (() => {
+    const r = evidenceNeverFails(evidenceAsserted);
+    return r.swallowed.length === 0 && r.unasserted.length === 0;
+  })();
+  const evidenceUnassertedCaught = (() => {
+    const r = evidenceNeverFails(evidenceUnasserted);
+    return r.unasserted.length === 1 && r.unasserted[0].file === 'bench-wasm.txt';
+  })();
+  const nonEvidenceIgnored = (() => {
+    const r = evidenceNeverFails(evidenceNotArchived);
+    return r.swallowed.length === 0 && r.unasserted.length === 0;
+  })();
 
   // 子进程探针：未知参数必须让流水线停下。带护栏，否则 `--self-test` 会递归。
   let argvOk = true;
@@ -351,12 +488,16 @@ const SELF_TEST = async () => {
     publishCaught &&
     publishClean &&
     nonPublisherIgnored &&
+    evidenceSwallowCaught &&
+    evidenceClean &&
+    evidenceUnassertedCaught &&
+    nonEvidenceIgnored &&
     argvOk;
 
   console.log(
     JSON.stringify(
       {
-        schema: 'local-mirror-selftest@3',
+        schema: 'local-mirror-selftest@4',
         cleanOk,
         dropCaught,
         ghostCaught,
@@ -369,6 +510,10 @@ const SELF_TEST = async () => {
         publishCaught,
         publishClean,
         nonPublisherIgnored,
+        evidenceSwallowCaught,
+        evidenceClean,
+        evidenceUnassertedCaught,
+        nonEvidenceIgnored,
         argv: argvStatus,
         argvOk,
         ok: pass,
@@ -457,6 +602,16 @@ if (!report.ok) {
   if (report.publishLackVerifyGates.length) {
     console.error(
       `这些工作流会 moon publish、却不跑 --verify-gates（发布链路上十二道门的自检一次都没跑）：${report.publishLackVerifyGates.join('、')}`,
+    );
+  }
+  for (const s of report.swallowedEvidence) {
+    console.error(
+      `${s.workflow} 里 ${s.file} 由带 || true 的命令生成：证据永远不会失败，等于没有证据`,
+    );
+  }
+  for (const s of report.unassertedEvidence) {
+    console.error(
+      `${s.workflow} 把 ${s.file} 归档成发布证据，却从没用 test -s 断言过它非空`,
     );
   }
 }

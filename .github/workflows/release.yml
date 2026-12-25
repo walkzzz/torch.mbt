@@ -78,13 +78,30 @@ jobs:
       - name: Update registry index
         run: moon update
 
+      # 证据必须先成立，再归档：`|| true` 会把「基准跑了」降级成「基准被调用过」——
+      # bench 编译失败时 bench-wasm.txt 里躺着的是一段报错文本，而这一步照样是绿的，
+      # 紧接着 `gh release create` 就把这份「证据」原样传上去了。
       - name: Bench snapshot (wasm + native)
         run: |
-          moon run --release cmd/bench > bench-wasm.txt 2>&1 || true
-          moon run --target native --release cmd/bench > bench-native.txt 2>&1 || true
+          moon run --release cmd/bench > bench-wasm.txt 2>&1
+          moon run --target native --release cmd/bench > bench-native.txt 2>&1
 
       - name: Memory snapshot (native)
-        run: moon run --target native cmd/memcheck > memcheck.txt 2>&1 || true
+        run: |
+          moon run --target native cmd/memcheck > memcheck.txt 2>&1
+
+      # `test -s` 挡住「文件在、但里面只有一句报错」；再要求每个文件至少 5 行——
+      # 正常输出是几十行（本地实测 bench 57 行 ×2、memcheck 22 行），
+      # 少于 5 行说明它根本没真跑。
+      - name: Assert evidence is real
+        run: |
+          set -eu
+          test -s bench-wasm.txt
+          test -s bench-native.txt
+          test -s memcheck.txt
+          for f in bench-wasm.txt bench-native.txt memcheck.txt; do
+            test "$(wc -l < "$f")" -ge 5
+          done
 
       # 基准与内存快照作为发布证据一起归档；--generate-notes 自动汇总提交与 PR。
       - name: Create release with evidence

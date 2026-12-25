@@ -14,6 +14,55 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.265] - 2026-12-25
+
+### 修复 — 证据不许失败，就等于没有证据
+
+`release` job 要把三份文件挂到 GitHub Release 上，作为「这一版真的跑过基准」的证据：
+
+```
+$ grep -n "|| true" .github/workflows/release.yml
+83:  moon run --release cmd/bench > bench-wasm.txt 2>&1 || true
+84:  moon run --target native --release cmd/bench > bench-native.txt 2>&1 || true
+87:  run: moon run --target native cmd/memcheck > memcheck.txt 2>&1 || true
+```
+
+三条命令全被 `|| true` 兜住。于是 bench 编译失败时，`bench-wasm.txt` 里躺着的是一段报错
+文本，这一步**照样是绿的**，紧接着 `gh release create` 就把这份「证据」原样传上去了。
+而且全程没有任何一步去看文件里是什么——文件在，就算证据在。
+
+这与前几轮是同一族缺陷，只是这次被兜住的不是门，是**门赖以判定的那份输入**：
+0.1.261 镜子里漏了 5 道门、0.1.262 CI 里只有一行注释、0.1.264 发布链路少跑 11 道自检，
+**0.1.265 是「门跑了，但它的输入可以不成立」。**
+
+### 修法
+
+| 改动 | 说明 |
+| --- | --- |
+| 新增 R8 `evidenceNeverFails()` | 被 `gh release create` 归档的文件，其 `> file` 生产行不许带 `|| true`；且必须被 `test -s` 断言过 |
+| 证据文件表就地取 | 从 `gh release create` 的参数窗口里读，不另立一份清单——清单与命令会各自漂移，这正是 R1 的老毛病 |
+| 只对归档证据的工作流生效 | `ci.yml` 里的重定向不是证据，不参与判定 |
+| `release.yml` 去掉三处 `|| true` | 本地实测三条命令 rc 全 0（bench 57 行 ×2、memcheck 22 行），`|| true` 纯属多余防御 |
+| `release.yml` 新增 `Assert evidence is real` | `test -s` ×3 + 每个文件至少 5 行 |
+
+`unassertedEvidence` 这条反向判据同样重要：光去掉 `|| true` 还不够——`moon run` 成功但输出被
+截断、或重定向写错文件名，文件依旧可能存在且非空。`test -s` + 行数下限才让「证据成立」有判据。
+
+### 证据
+
+RED（R8 接上后跑真实仓库）：
+
+```
+ok False
+swallowedEvidence  [{release.yml, bench-wasm.txt}, {release.yml, bench-native.txt}, {release.yml, memcheck.txt}]
+unassertedEvidence [{release.yml, bench-native.txt}, {release.yml, bench-wasm.txt}, {release.yml, memcheck.txt}]
+publishLackVerifyGates []   ciRunsMirror True   gates {disk:12, mirror:9, skipped:3}
+rc=1
+```
+
+GREEN：`ok:true`、两项均为空、rc=0。自检升 `local-mirror-selftest@4`（16 条断言，
+新增 `evidenceSwallowCaught` / `evidenceClean` / `evidenceUnassertedCaught` / `nonEvidenceIgnored`）。
+
 ## [0.1.264] - 2026-12-25
 
 ### 修复 — 发布链路是一张更短的清单
