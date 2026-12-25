@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.209
+版本：0.1.210
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -454,11 +454,17 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 判据：这些方法只能在 `&Module` 上被调到，而层层嵌套时用户正是这样拿的——`Sequential` 里的 `LayerNorm` 走 `forward` 而不是 `apply`，套娃的 `Sequential` 由 `name` 命名。没有一条测试直接经过 trait，就等于没人确认分派之后的路能跑。
 - 退出：`nn/norm.mbt`、`nn/sequential.mbt`、`nn/attention.mbt`、`nn/checkpoint.mbt` 全部收口；库包覆盖率 97.86% → 97.95%，全仓 82.11% → 82.19%，测试 987 → 991。`nn/init.mbt:180`（`None` 分支）与循环层的 `set_training` 仍未覆盖，前者按构造不可达、后者留给 S62。
 
-### S62 循环层的 trait 面（计划）
+### S62 循环层的 trait 面（0.1.210，已完成）
 
-- 交付：拟新增测试覆盖 `GRUCell` 与 `LSTMCell` 的 `Module::set_training`，并把 `nn/init.mbt` 的 `None` 分支登记进 `docs/limits.md`。
-- 判据：循环层没有 dropout，`set_training` 只能是空操作；空操作也必须被调用过，否则它是不是 panic 没人知道。
-- 退出：`nn/rnn.mbt`、`nn/lstm.mbt` 的余行收口，`nn/` 只在 `init.mbt` 保留一条已登记的结构不可达。
+- 交付：`nn/recurrent_trait_sprint62_wbtest.mbt`（2 条）——`GRUCell` 与 `LSTMCell` 经 `&Module` 的 `set_training(false)`：切换前后同一输入的前向逐位相同，`LSTMCell` 的隐藏态与细胞态两路都验证，且切回训练态后不累积任何变化；`nn/init.mbt` 的 `None` 分支登记进 `docs/limits.md`。
+- 判据：循环层没有 dropout 与 running stats，`set_training` 只能是空操作——但它在每次切推理时都会被调用，一旦 panic 只在推理侧暴露。空操作也必须真的被调用一次。
+- 退出：`nn/rnn.mbt`、`nn/lstm.mbt` 全部收口，`nn/` 只剩 `init.mbt` 一条已登记的结构不可达；库包覆盖率 97.95% → 98.01%，全仓 82.19% → 82.23%，测试 991 → 993，`docs/limits.md` 证据 37 → 38 条。
+
+### S63 训练驱动的边角（计划）
+
+- 交付：拟新增测试覆盖 `train/batching.mbt`、`train/evaluate.mbt`、`train/regress.mbt`、`train/confusion.mbt`、`train/sweep_accum.mbt` 的余行。
+- 判据：这些行都在「调用方给了不常见的参数」那一侧——空预测、单一类别、累积窗口大于数据量——出错时返回的是 NaN 或静默截断，而非报错。
+- 退出：五个文件余行收口，或登记 `docs/limits.md`。
 
 ## 风险与不做的事
 

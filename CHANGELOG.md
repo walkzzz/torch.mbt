@@ -14,6 +14,32 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.210] - 2026-12-22
+
+### Added
+
+- `nn/recurrent_trait_sprint62_wbtest.mbt`: `GRUCell` and `LSTMCell` through
+  `&Module::set_training`.
+
+  Neither cell has dropout or running statistics, so the flag reaches nothing -- which
+  is exactly why the method is easy to leave untested and easy to break without
+  noticing: it is called on every layer whenever a model is switched to eval, so a
+  panic or a stray side effect there would surface only at inference. Both cells are
+  shown bit-identical across the switch, `LSTMCell` on both its hidden and cell state
+  (checking one output would miss the other half), and switching back to training
+  accumulates nothing.
+
+### Changed
+
+- `docs/limits.md`: the `None` arm of the initialiser `match` in `nn/init.mbt` is
+  recorded as structurally unreachable -- `Init` has exactly uniform, normal and zero,
+  so the arm is a fallback for a future variant rather than a behaviour. Evidence
+  paths 37 -> 38.
+- Coverage: `nn/rnn.mbt` and `nn/lstm.mbt` reach full line coverage; `nn/` keeps only
+  that one recorded line. Warehouse coverage 6823/8302 = 82.19% ->
+  **6827/8302 = 82.23%**, library-only 6778/6920 = 97.95% -> **6782/6920 = 98.01%**,
+  tests 991 -> **993**.
+
 ## [0.1.209] - 2026-12-22
 
 ### Added

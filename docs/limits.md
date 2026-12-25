@@ -28,6 +28,7 @@
 | `equal_mask` 的 `catch` 分支 | `tracked_output(data, out_shape, F32, device, [], ...)` 的 `data` 长度就是 `numel_of(out_shape)` 且没有父节点，`from_data` 的长度校验不会失败；该 `catch` 保留为防御 | `ops/elementwise_guard_sprint52_wbtest.mbt` |
 | `broadcast_index_map` 的零 stride 分支 | `out_strides[od] == 0` 只在输出轴长为 0 时出现，而那时 `numel_of` 为 0、循环一次也不进；该分支保留为除零防护 | `ops/broadcast_sprint20_wbtest.mbt` |
 | `Tensor::max_value` / `min_value` | 这两者签名不 `raise`，空张量上仍会 panic；守卫只能加在 `ops` 层，不要在裸 `Tensor` 上先调再判空 | `ops/reduce.mbt` |
+| 初始化器的 `None` 分支 | `nn/init.mbt` 里 `match` 的 `None => @tensor.zeros(...)` 不可达：`Init` 只有 uniform / normal / zero 三种取值，其它臂已覆盖；保留为新增初始化变体时的兜底 | `nn/init.mbt` |
 
 ## 3. 训练语义
 
