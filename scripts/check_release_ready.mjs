@@ -174,7 +174,13 @@ async function checkTag(tag) {
  * 无关。而 SKILL 要求「发现问题立刻落盘」，所以它**每次发布前必然脏**：不分开，就只能靠
  * 「先提一次台账让门变绿」，让门的要求反过来改写工作流。
  * 分出来不等于不记录：`facts.vcs.dirtyProcess` 照样带出来，只是不参与 `ok`。
+ *
+ * 0.1.271：同一条口径也适用于「tag 之后还有没有提交」。`release.yml` 的四个 job 全都
+ * `ref: <tag>`——CI 构建的是 **tag 那份代码**；而本地 `moon publish` 发的是 **磁盘上的代码**。
+ * 原先只查 `tagIsAncestor`（tag 在 HEAD 历史上），于是「打完 tag 又提交了源码」照样绿灯：
+ * 两条路由发出两份不同的东西。这里只数**非 `.csiv`** 的提交——过程台账不在包里，与上一条同理。
  */
+export const PROCESS_PATHSPEC = ':(exclude).csiv';
 export const PROCESS_PREFIXES = ['.csiv/'];
 
 /** porcelain 行 → 路径。改名行取箭头右边，引号包裹的路径去引号。 */
@@ -200,6 +206,7 @@ export function inspectVcs({
   dirtyProcess = [],
   tagExists = true,
   tagIsAncestor = true,
+  commitsAfter = 0,
 } = {}) {
   const problems = [];
   if (dirty.length > 0) {
@@ -207,6 +214,11 @@ export function inspectVcs({
     const more = dirty.length > 5 ? ` 等 ${dirty.length} 项` : '';
     problems.push(
       `工作区有未提交改动（${head}${more}）：moon publish 发的是磁盘上的代码，tag 指的是 commit，两者不是同一份`,
+    );
+  }
+  if (commitsAfter > 0) {
+    problems.push(
+      `tag 之后还有 ${commitsAfter} 个源码提交：moon publish 发的是磁盘上的代码，而 release.yml 的四个 job 都 \`ref: <tag>\`、构建的是 tag 那份——两条路会发出两份不同的东西`,
     );
   }
   if (!tagExists) {
@@ -229,7 +241,21 @@ export const readVcs = (tag) => {
   const rev = run(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
   const tagExists = rev.status === 0 && rev.stdout.trim() !== '';
   const anc = tagExists ? run(['merge-base', '--is-ancestor', ref, 'HEAD']) : { status: 1 };
-  return { dirty, dirtyProcess, tagExists, tagIsAncestor: tagExists && anc.status === 0 };
+  // tag 之后有多少提交：总数、以及排除过程台账后的「源码提交数」。
+  const lag = tagExists ? run(['rev-list', '--count', `${ref}..HEAD`]) : { status: 1, stdout: '' };
+  const lagCode = tagExists
+    ? run(['rev-list', '--count', `${ref}..HEAD`, '--', PROCESS_PATHSPEC])
+    : { status: 1, stdout: '' };
+  const commitsAfterAny = tagExists && lag.status === 0 ? Number(lag.stdout.trim()) || 0 : 0;
+  const commitsAfter = tagExists && lagCode.status === 0 ? Number(lagCode.stdout.trim()) || 0 : 0;
+  return {
+    dirty,
+    dirtyProcess,
+    tagExists,
+    tagIsAncestor: tagExists && anc.status === 0,
+    commitsAfter,
+    commitsAfterAny,
+  };
 };
 
 
@@ -604,6 +630,8 @@ export async function checkReleaseReady({
     facts.vcs = vcsFacts;
     // 过程台账脏不参与 ok，但必须看得见——否则「绿」就等于把 .csiv 的改动藏起来了。
     facts.vcsProcessOnly = (vcsFacts.dirty ?? []).length === 0 && (vcsFacts.dirtyProcess ?? []).length > 0;
+    // 同理：tag 之后只有台账提交时放行，但要说出来（vcs.commitsAfter 仍是 0，不参与 ok）。
+    facts.commitsAfterProcessOnly = (vcsFacts.commitsAfter ?? 0) === 0 && (vcsFacts.commitsAfterAny ?? 0) > 0;
     problems.push(...inspectVcs(vcsFacts));
   }
   // 没传 `--tag` 时把「tag 这一步没做」写进报告，而不是留一个 `tag: null` 让人猜。
@@ -786,6 +814,11 @@ const SELF_TEST = async () => {
     && split.code.length === 2
     && split.code.join('|') === ' M docs/ci.md| M scripts/check_perf_commit.mjs';
   const splitPath = porcelainPath('R  old.mbt -> .csiv/x.md') === '.csiv/x.md';
+  // S123：tag 之后有源码提交必须拦；只有台账提交必须放行。
+  const behind = inspectVcs({ commitsAfter: 2, commitsAfterAny: 2, tagExists: true, tagIsAncestor: true });
+  const behindCaught = behind.length === 1 && /tag 之后还有 2 个源码提交/.test(behind[0]);
+  const behindProcessOnly = inspectVcs({ commitsAfter: 0, commitsAfterAny: 3, tagExists: true, tagIsAncestor: true });
+  const behindQuiet = behindProcessOnly.length === 0;
   // 接线层：注入脏工作区走一遍完整判定，必须 ok:false 且点名工作区。
   // 干净时只断言「不报这三类」，不要求整体 ok——否则仓库里任何一处别的红都会冒充这条断言失败。
   const liveTag = `v${parseMoonMod(await read('moon.mod')).version}`;
@@ -816,6 +849,20 @@ const SELF_TEST = async () => {
     wiredProcessCounted.ok === false
     && wiredProcessCounted.vcsProcessOnly === false
     && wiredProcessCounted.problems.some((p) => VCS_RX.test(p));
+  // 接线层第三向：tag 之后有源码提交必须红；只有台账提交时必须绿而且写出来。
+  const wiredBehind = await checkReleaseReady({
+    tag: liveTag,
+    vcs: { dirty: [], dirtyProcess: [], tagExists: true, tagIsAncestor: true, commitsAfter: 1, commitsAfterAny: 2 },
+  });
+  const wiredBehindCaught =
+    wiredBehind.ok === false && wiredBehind.problems.some((p) => /tag 之后还有 1 个源码提交/.test(p));
+  const wiredBehindProcess = await checkReleaseReady({
+    tag: liveTag,
+    vcs: { dirty: [], dirtyProcess: [], tagExists: true, tagIsAncestor: true, commitsAfter: 0, commitsAfterAny: 2 },
+  });
+  const wiredBehindProcessOnly =
+    wiredBehindProcess.problems.every((p) => !/tag 之后还有/.test(p))
+    && wiredBehindProcess.commitsAfterProcessOnly === true;
   const wiredDirtyCaught =
     wiredDirty.ok === false && wiredDirty.problems.some((p) => VCS_RX.test(p)) && wiredDirty.vcs.dirty.length === 1;
   const wiredCleanQuiet = wiredClean.problems.every((p) => !VCS_RX.test(p));
@@ -852,7 +899,11 @@ const SELF_TEST = async () => {
     splitCorrect &&
     splitPath &&
     wiredProcessOnlyReleased &&
-    wiredProcessNoSlip;
+    wiredProcessNoSlip &&
+    behindCaught &&
+    behindQuiet &&
+    wiredBehindCaught &&
+    wiredBehindProcessOnly;
   return {
     schema: 'release-ready-selftest@2',
     good,
@@ -883,6 +934,10 @@ const SELF_TEST = async () => {
       splitPath,
       wiredProcessOnlyReleased,
       wiredProcessNoSlip,
+      behindCaught,
+      behindQuiet,
+      wiredBehindCaught,
+      wiredBehindProcessOnly,
     },
     argsOk,
     ok,

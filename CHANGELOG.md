@@ -14,6 +14,50 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.271] - 2026-12-25
+
+### 修复 — tag 在 HEAD 的历史上，不等于 tag 就是 HEAD
+
+`release.yml` 的四个 job 全都 `ref: <tag>`：CI 构建的是 **tag 那份代码**。
+本地 `moon publish` 发的是 **磁盘上的代码**。而发布门只查 `tagIsAncestor`（tag 在 HEAD 历史上）：
+
+```
+$ git log --oneline v0.1.270..HEAD
+acc0cab docs: vcs 判据要写清 tag 之后不许有源码提交     ← 源码（文档）提交
+3d53c20 ledger: S122 / 0.1.270 复盘与处置              ← 台账提交
+
+$ node scripts/check_release_ready.mjs --tag v0.1.270 --version 0.1.270
+rr_rc=0
+ok True   problems []
+vcs: { dirty: [], dirtyProcess: [], tagExists: true, tagIsAncestor: true }
+```
+
+门全绿。可 tag 之后明明有一个改了 `docs/ci.md` 的提交——**本地发出去的会是这份新文档，
+CI 从 tag 构建的是旧文档**，两条路发出两份不同的东西。
+
+这条判据的形状是「tag 是不是祖先」。它回答不了「要发的和要构建的是不是同一份」——
+tag 可以既是祖先，又落后三个提交。
+
+### 修法
+
+同一条口径（S121 已为「工作区干净」建立），现在也用到「tag 之后还有没有提交」上：
+**只数非 `.csiv` 的提交**。过程台账不在 `moon publish` 的包里，不该替发布门做决定。
+
+| 改动 | 说明 |
+| --- | --- |
+| `readVcs` 新增 `commitsAfter` / `commitsAfterAny` | `git rev-list --count <tag>..HEAD -- ':(exclude).csiv'` 与不排除的两个数 |
+| `inspectVcs` 接受 `commitsAfter` | `> 0` 即报：两条路会发出两份不同的东西 |
+| 报告新增 `commitsAfterProcessOnly` | tag 之后只有台账提交时放行，但必须写出来 |
+
+### 证据
+
+| 场景 | 结果 |
+| --- | --- |
+| tag 之后有 1 个源码提交（修复前） | `ok=true`、`problems []` |
+| 同上（修复后） | `ok=false`，点名「tag 之后还有 1 个源码提交」 |
+| tag 之后只有台账提交 | 放行，`commitsAfterProcessOnly=true` |
+| `--self-test` | 新增 `behindCaught` / `behindQuiet` / `wiredBehindCaught` / `wiredBehindProcessOnly` 全 true |
+
 ## [0.1.270] - 2026-12-25
 
 ### 修复 — 打印也算一步的话，步数就是假的
