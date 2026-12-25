@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.284
+版本：0.1.285
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -468,11 +468,18 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 缺口：写测试时发现 `DType` 没有 `F64`，默认的 `F32` 连 `Int32` 上限本身都会舍入成 `2^31`，所以边界用例的标签张量必须用 `I64` 构造（已写进测试注释）。
 - 退出：`train/batching.mbt`、`train/metrics.mbt`、`train/sweep_accum.mbt`、`train/best_weights.mbt` 四个文件全部收口；库包覆盖率 97.92% → 97.97%，全仓 82.30% → 82.35%，测试 1191 → 1195。
 
-### S64 累积路径上的非有限梯度（计划）
+### S64 累积路径上的非有限梯度（0.1.285，已完成）
 
-- 交付：拟新增测试覆盖 `train/accum.mbt` 的 `on_nonfinite` 三种策略（`Step` / `SkipBatch` / `ZeroGrads`）与 `AccumEpochReport::skipped()`：用能产生 `NaN` 梯度的输入或学习率，逐策略断言 `skipped()`、`batches()`、参数是否被写坏。
-- 判据：`train_epoch` 侧的非有限处理已有测试，累积路径（`fit_accum` / `fit_validated_accum`）是同一策略的第二份实现——一份挡住不代表同族都挡住。
-- 退出：`train/accum.mbt` 的 `235–241`、`104` 收口，空批 `188` 若按构造不可达则登记 `docs/limits.md`。
+- 交付：`train/accum_nonfinite_sprint64_wbtest.mbt`（4 条）——交叉熵累积驱动 `train_epoch_accum` 的 `on_nonfinite` 三臂：`SkipBatch`（整批丢弃、`slices() == 2` 仍计入、权重逐位不变、`to_epoch_report().skipped() == 1`）、`ZeroGrads`（步与批照算、权重不动）、默认 `Step`（权重变 `NaN`），外加干净 epoch 报 `skipped() == 0`。
+- 判据：`train_epoch` 与 `train_epoch_mse_accum` 的三臂在 0.1.222 已固定，但交叉熵累积驱动只有默认臂被正常训练经过；同一策略的第二份实现，一份挡住不代表同族都挡住。
+- 缺口：`AccumEpochReport::skipped()` 访问器此前只经字段读取，测试走它一遍才知道它没写错；`count == 0` 的空批分支仍未覆盖且早已登记 `docs/limits.md`。
+- 退出：`train/accum.mbt` 的 `104`、`235–241` 收口；库包覆盖率 97.97% → 98.06%，全仓 82.35% → 82.42%，测试 1195 → 1199。
+
+### S65 回归累积驱动的两臂（计划）
+
+- 交付：拟新增测试覆盖 `train/accum.mbt` 里 `train_epoch_mse_accum` 的 `Step` 与 `ZeroGrads` 两臂（`501`、`506`：0.1.222 只测了它的 `SkipBatch` 臂），并顺带核 `RegressionAccumEpoch::skipped()`。
+- 判据：同一个 `on_nonfinite` 判定在 MSE 累积驱动上还剩两臂没走；`Step` 臂是默认值，`ZeroGrads` 臂决定「批照算但梯度清零」，两者被写反都不会在正常训练里暴露。
+- 退出：`train/accum.mbt` 的 `501`、`506` 收口（`465` 的空批分支维持已登记），或登记 `docs/limits.md`。
 
 ## 风险与不做的事
 

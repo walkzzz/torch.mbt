@@ -14,6 +14,30 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.285] - 2026-12-25
+
+### 新增
+
+- **`train/accum_nonfinite_sprint64_wbtest.mbt`：交叉熵累积驱动的 `on_nonfinite` 三臂（S64）**。
+  `train_epoch` 与 `train_epoch_mse_accum` 的三种策略在 0.1.222 已被固定，唯独交叉熵累积驱动
+  `train_epoch_accum` 只有默认的 `Step` 臂有测试经过：`SkipBatch` 与 `ZeroGrads` 两臂无人覆盖。
+  输入取 `1e39`（f32 存储饱和为 `inf` → logits 为 `inf` → `softmax` 得 `NaN` → 梯度为 `NaN`），
+  `batch_size=2`、`micro_batch=1`：
+  - `SkipBatch`：整个逻辑批被丢——`skipped() == 1`、`batches() == 0`、`samples() == 0`、
+    `loss() == 0.0`，但两个切片都已经前向过，`slices() == 2`；权重逐位保持 `1.0`；
+    `to_epoch_report().skipped()` 同样为 `1`。
+  - `ZeroGrads`：步照走、批照算——`batches() == 1`、`samples() == 2`、`skipped() == 0`，
+    权重仍是 `1.0`（零梯度乘任何学习率都不动）。
+  - 默认 `Step`：`batches() == 1`、`skipped() == 0`，权重变为 `NaN`（旧行为保留）。
+  - 干净的累积 epoch（`accum_dataset` / `accum_model`）报 `skipped() == 0`、`batches() == 2`。
+
+### 变更
+
+- 覆盖率：`train/accum.mbt` 的 `AccumEpochReport::skipped()` 访问器与交叉熵累积驱动的
+  `SkipBatch` / `ZeroGrads` 两臂收口（空批 `count == 0` 分支早已登记在 `docs/limits.md`）。
+  全仓 `7160/8695 = 82.35%` → **`7166/8695 = 82.42%`**，仅库包 `7107/7254 = 97.97%` →
+  **`7113/7254 = 98.06%`**，测试 `1195` → **`1199`**（四个目标全绿）。
+
 ## [0.1.284] - 2026-12-25
 
 ### 新增

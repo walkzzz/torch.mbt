@@ -7,8 +7,8 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.284`；首选目标：`wasm`
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1195/1195 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 版本：`0.1.285`；首选目标：`wasm`
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1199/1199 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 性能承诺：五条可判定的门槛（复杂度增长比 / 跨后端比 / 参考机回归预算 / 内存上限 / 基准完备性），逐条绑定可跑命令与 CI 门禁 —— 见下文[《性能承诺》](#性能承诺)，一页纸承诺书在 [docs/perf-commitment-letter.md](docs/perf-commitment-letter.md)
 - 许可证：Apache-2.0
 
@@ -77,10 +77,10 @@ node scripts/check_perf_commit.mjs --profile=ci \
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.284`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.285`）：
 
 ```
-moon add walkzzz/torch@0.1.284
+moon add walkzzz/torch@0.1.285
 ```
 
 最小前向（三行；`scripts/check_quickstart.mjs` 保证它与 `examples/minimal.mbt` 逐字一致，
@@ -220,7 +220,7 @@ pub(open) trait Backend {
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs`、`scripts/check_scope.mjs`（申报范围逐条核验） |
 | `test` / `test-release` | ubuntu / Windows × debug、release；macOS 只在 PR 与手动触发时加入（稀缺 runner 会让 `main` 连推互相排队，理由见 [docs/ci.md](docs/ci.md)） |
 | `consumer` | 发布后在空模块里按注册表版本装一次并跑通最小程序（`6` / `1`），验证「别人装得上、算得对」 |
-| `coverage` | native 覆盖率双门：全仓 60% + 仅库包 80%（当前 82.35% = 7160/8695，库包 **97.97%** = 7107/7254；`cmd/` 四个可执行程序不参与，理由见 [docs/acceptance.md](docs/acceptance.md)） |
+| `coverage` | native 覆盖率双门：全仓 60% + 仅库包 80%（当前 82.42% = 7166/8695，库包 **98.06%** = 7113/7254；`cmd/` 四个可执行程序不参与，理由见 [docs/acceptance.md](docs/acceptance.md)） |
 | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + 模型包推理基准 `cmd/convbench`（`scripts/check_convbench.mjs`）+ native 内存探针 + 性能承诺门 `scripts/check_perf_commit.mjs --profile=ci`（PC-1/2/4/5，与机器无关） |
 
 `.github/workflows/release.yml` 在推送 `v*` tag 时校验 tag 与 `moon.mod` 版本一致、跑完整测试，
@@ -231,8 +231,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 1195/1195（native）
-moon test --target all     # 1195/1195 × native / wasm / wasm-gc / js
+moon test                  # 1199/1199（native）
+moon test --target all     # 1199/1199 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
