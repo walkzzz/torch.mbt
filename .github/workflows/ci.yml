@@ -63,6 +63,8 @@ jobs:
       - name: Release metadata
         run: |
           node scripts/check_release_ready.mjs --self-test
+          # 升版工具自己也带自检：它一次要搬四处版本引用，搬漏一处就得靠人补。
+          node scripts/bump_version.mjs --self-test
           node scripts/check_release_ready.mjs
           # 第五道证据：前四道（磁盘 / argv / 文档 / CI）全是字符串匹配，一道门自检
           # 彻底坏掉时它们照样全空。这一条真的逐门跑一次 `--self-test`，rc≠0 即红。

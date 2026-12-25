@@ -147,7 +147,7 @@ git tag v0.1.2 && git push origin main --tags
 | `scripts/check_formal.mjs` | 形式化文档门（`--build` 顺带编译脚本 / `--self-test`） |
 | `scripts/check_perf_commit.mjs` | 性能承诺门（PC-1..PC-5），十三个取值参数全部校验类型与枚举；`--record` 重录基线 |
 | `scripts/check_readme_sync.mjs` | `README.md` 必须是 `README.mbt.md` 的逐字镜像；`--fix` 修完**重读比对**，收敛才报 `fixed: true` |
-| `scripts/bump_version.mjs` | 版本号对齐 `moon.mod` 与 README 安装命令 |
+| `scripts/bump_version.mjs` | 一次搬全四处「当前版本」引用（`moon.mod` / `README.mbt.md` / `torch.mbt` 的 `pub const VERSION` / `docs/usage.md`）；`current()` 三分成 `changed` / `aligned`（已经是目标版本）/ `unmoved`（锚点找不到）；`unmoved` 非空即退出 1，`pending` 点名还需 `moon info` 刷 `pkg.generated.mbti`；`--self-test` 用纯函数 `planBump()` 验四处全改、历史版本不动、`unmoved` 与 `aligned` 不混 |
 
 `check_errors.mjs` 的反向半程需要一个可比的基线，`quality` 作业因此 `fetch-depth: 0`（浅克隆没有
 `origin/main`）。基线依次尝试 `--since`、`ERRORS_GATE_BASE`、`origin/$GITHUB_BASE_REF`、`origin/main`、

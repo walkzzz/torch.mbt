@@ -14,6 +14,48 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.258] - 2026-12-25
+
+### 修复 — 升版工具「搬一半就报成功」：版本引用从两处到四处
+
+`bump_version.mjs` 原来只改 `moon.mod` 与 `README.mbt.md`，然后 `changed: [moon.mod, README.mbt.md]`、
+rc=0。实测 `node scripts/bump_version.mjs 0.1.258` 之后：
+
+| 位置 | 值 |
+| --- | --- |
+| `moon.mod` | `0.1.258` ✓ |
+| `README.mbt.md` | `0.1.258` ✓ |
+| `torch.mbt` 的 `pub const VERSION` | `0.1.257` ✗ |
+| `docs/usage.md` 的版本标注与安装命令 | `0.1.257` ✗ |
+
+工具宣布成功，实际只搬了一半；剩下两处要么靠人手补，要么等 `release_ready` 事后报错才发现。
+**「工具说成功」和「改完了」是两个词。**
+
+- 版本引用的四个目标统一进 `TARGETS`：`moon.mod`（`version = "x"`）、`README.mbt.md`（`版本：\`x\`` /
+  `@x`）、`torch.mbt`（`pub const VERSION : String = "x"`）、`docs/usage.md`（同 README 的两种写法）。
+- 每个目标带 `current(text)` 提取器，先判「这一处现在是哪个版本」，再做三分：等于目标 → `aligned`（不用改）；
+  等于当前版本 → 改；两者都不是或取不到 → `unmoved`（想改但改不了）。**`aligned` 与 `unmoved` 必须分开**——
+  混成一个列表会把「README 已经是新版本」误报成「锚点缺失」，这条假失败在本轮实测踩到过。
+- `unmoved` 非空即**退出 1** 并打印哪几个文件找不到锚点，不再静默成功。
+- `pkg.generated.mbti` 由 `moon info` 生成，本脚本不代跑，只把「还需 `moon info`」写进 `pending`。
+- 新增 `--self-test`（纯函数 `planBump()`，不碰磁盘）：四处全改、`VERSION` 常量、usage 两处写法、
+  历史版本句子不被碰、锚点缺失进 `unmoved`、已对齐进 `aligned` 且不报错。
+- 输出 schema 升到 `bump-version@2`（多出 `unmoved` / `aligned` / `pending` 三个字段）。
+
+### 证据
+
+- RED：旧版 `bump_version.mjs 0.1.257 → 0.1.258` → `changed: ["moon.mod","README.mbt.md"]`、rc=0，
+  而 `torch.mbt:14` 与 `docs/usage.md:7`、`:12` 仍是 `0.1.257`。
+- GREEN：新版同一命令 → `changed: ["moon.mod","torch.mbt","docs/usage.md"]`、
+  `pending: ["moon info（刷新 pkg.generated.mbti 的 VERSION）"]`，`unmoved: []`；四处读回都是 `0.1.258`。
+- 假失败复现：把 README 提前改成目标版本再跑 → 旧判据报 `unmoved: ["README.mbt.md"]`；
+  新判据报 `aligned: ["README.mbt.md"]`、`unmoved: []`。
+- `--self-test`：`allFour / modOk / verOk / usageOk / readmeOk / historyKept / unmovedCaught / alignedKept`
+  八项全 true、`ok: true`、rc=0。
+- `release_ready` 侧无需改动：它本来就核 `CHANGELOG.md`、`torch.mbt`、`pkg.generated.mbti` 三处
+  （实测把 `torch.mbt` 留在 `0.1.257` 时，它报 `torch.mbt VERSION=0.1.257 与 moon.mod 0.1.258 不一致`）——
+  也就是说**门禁一直抓得到，只是工具没搬全**。
+
 ## [0.1.257] - 2026-12-25
 
 ### 修复 — 门禁清单的第六道证据：从「自检是绿的」到「自检说得清测了什么」
