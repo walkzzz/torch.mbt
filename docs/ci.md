@@ -173,8 +173,12 @@ git tag v0.1.2 && git push origin main --tags
 `check_bench` 已接入（`--min-metrics` / `--summary` / `--self-test`）：位置参数**必须恰好一个**
 （不再默认读 `bench-wasm.txt`——工作区里残留一份旧输出就会被当成这一次的结果）；
 `--summary` 取完整字符串，路径里出现 `=` 不再被截断。
-`check_convbench`
-尚未接入，拼错仍会静默降级——见 `.csiv/issues.jsonl` 的同名 open 条。
+`check_convbench` 已接入（`--self-test`，位置参数**恰好两个**：wasm 输出、native 输出）：
+读不到的文件不再让进程甩 Node 堆栈，而是一个 `读不到（ENOENT）` 的 problem 加一份
+`convbench-gate@1` 报告——**门崩溃不算一种结论，`ok:false` 才算**。
+
+至此八道文档门全部接入 `scripts/lib/argv.mjs`，且每道门都能用 `--self-test` 在临时目录里
+自证「输入坏掉时我会红」。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。

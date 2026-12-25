@@ -14,6 +14,34 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.253] - 2026-12-25
+
+### 修复
+
+- **门崩溃了，报告却不存在**：`check_convbench.mjs` 直接 `await readFile(...)`，文件缺失时
+  进程甩出一段 Node 堆栈就退出 1——`convbench-gate@1` 报告**一次都没打印**。CI 里拿
+  `jq .ok` 的一方读到空输出，既不知道「哪一份报告坏了」，也拿不到「结论是失败」这个结论本身。
+  实测：传两份合格报告 + 第三个不存在的路径，前两份明明都过，判词整体消失。
+- **一切未知开关被 `filter` 静默丢弃**：`filter((a) => !a.startsWith('--'))` 让
+  `--tgas convbench-wasm.txt convbench-native.txt` 返回 **rc=0**；`--help` 更糟，被当成
+  「没给文件」而报「需要 wasm 与 native 两份输出」——用户想知道怎么用，得到的是一条误诊。
+  同一条 `filter` 还让以 `--` 开头的文件名永远传不进来。
+- **判词形状随参数个数变化**：只给一份时仍然解析并输出半份 `summary`，同时压入一条
+  「需要两份」；给三份则三份全收下。
+
+### 门禁
+
+- 判定逻辑提成导出函数 `checkConvbench({ wasmPath, nativePath })`：固定两份，不再 `for` 任意长度；
+  每份文件的读取各包一层 `try/catch`，失败记 `读不到（ENOENT）` 并继续——**无论输入多坏，
+  输出都是一个能被 `jq .ok` 读的 `convbench-gate@1`**。
+- 接入 `scripts/lib/argv.mjs`（`flags:['self-test']`、`positional:2`），位置参数**必须恰好两个**。
+- 新增 `--self-test`：临时目录造五份输入（合格 / 缺 `bundle/plain ratio` / 含 `benchmark failed` /
+  ratio 为 0 / 两份都不存在），断言五个 `Caught` + `absentNoThrow`；另加四条子进程断言
+  （`--tgas` / 一个位置 / 三个位置 / `--help`），子进程带 `CONVBENCH_SELFTEST_CHILD=1` 防递归。
+- 变异验证：`catch` 改 `throw err` → `absentCaught:false`、`absentNoThrow:false`、
+  `absentOkField:null`（报告真的不存在）、rc=1；还原复绿。
+- 至此八道文档门全部接入统一 argv，并各自带 `--self-test`。
+
 ## [0.1.252] - 2026-12-25
 
 ### 修复
