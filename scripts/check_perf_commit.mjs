@@ -363,7 +363,11 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
   const worst = [];
   const missing = [];
   const lowRes = [];
-  let unlisted = 0;
+  // S133：域外也分两类。`unlistedWide` 是本轮够长却没被清单覆盖（真域缺口，
+  // 承诺说覆盖而实际不管它）；`unlistedFast` 是本轮太短、本来就不该进域。
+  // 混成一个数字时，读者无法分辨「我数过 16 个都不用管」与「有 16 个我根本没管」。
+  const unlistedWide = [];
+  const unlistedFast = [];
   if (listed) {
     for (const name of listed) {
       const w = wasmMed.get(name);
@@ -376,7 +380,8 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
       worst.push({ name, ratio: w / n });
     }
     for (const name of wasmMed.keys()) {
-      if (!listed.includes(name) && nativeMed.has(name)) unlisted += 1;
+      if (listed.includes(name) || !nativeMed.has(name)) continue;
+      (nativeMed.get(name) < minNativeMs ? unlistedFast : unlistedWide).push(name);
     }
   } else {
     const refNative = baseline.reference?.native ?? {};
@@ -393,7 +398,17 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
   const domainNote = listed
     ? `清单固定 ${listed.length} 项`
     : `清单未固化，按基线参考值判定，请 --record 重建`;
-  const unlistedNote = unlisted > 0 ? `；${unlisted} 项未入清单，不参与` : '';
+  const clip3 = (arr) => `${arr.slice(0, 3).join('; ')}${arr.length > 3 ? ' 等' : ''}`;
+  // 两类分开写，截断口径与 missing/lowRes 一致。够长却没覆盖的那类是域缺口，
+  // 必须点明——它和「太短所以不用管」在报告里绝不能长得一样。
+  const unlistedNote = [
+    unlistedWide.length > 0
+      ? `；${unlistedWide.length} 项本轮 ≥ ${minNativeMs} ms 但不在清单内：${clip3(unlistedWide)}（够长却没覆盖，属域缺口，请 --record 重建或手工加入）`
+      : '',
+    unlistedFast.length > 0
+      ? `；${unlistedFast.length} 项本轮 < ${minNativeMs} ms，不进判定域`
+      : '',
+  ].join('');
   // 域内多数项都快到测不准，说明这份基线已不适用于这台机器：不允许靠"分辨率
   // 不足"把判定面积悄悄缩掉。
   const lowResCap = 3;
@@ -1052,6 +1067,23 @@ scaling softmax, 4x elements: ratio=4.00x
   const lowResNamedAtCap = domainLowRes.checks.find((c) => c.id === 'PC-2');
   const lowResCapNamed = !domainLowRes.ok
     && /上限 3）：elementwise add \[256, 1024\]; matmul 128x784/.test(lowResNamedAtCap.detail);
+  // S133：域外项分两类写。真实 perf 里 16 项域外全部太短（< 0.5 ms），但报告原来
+  // 只说「16 项未入清单」——「我数过它们都不用管」与「有 16 个我根本没管」长得一样。
+  const okPc2 = okRun.checks.find((c) => c.id === 'PC-2');
+  const unlistedFastSplit = /2 项本轮 < 0\.5 ms，不进判定域/.test(okPc2.detail)
+    && !/但不在清单内/.test(okPc2.detail);
+  // 域外够长项（native 0.20 → 0.80，wasm 仍 0.20）是域缺口，必须点名并说清它是缺口，
+  // 不能混进「太短所以不用管」。
+  const wideOut = evaluate({
+    wasmText,
+    nativeText: nativeText.replace('IR execute 6 nodes (bs=32): 0.20 ms/iter', 'IR execute 6 nodes (bs=32): 0.80 ms/iter'),
+    memText: mem,
+    baseline,
+  });
+  const widePc2 = wideOut.checks.find((c) => c.id === 'PC-2');
+  const unlistedWideNamed = wideOut.ok === true
+    && /1 项本轮 ≥ 0\.5 ms 但不在清单内：IR execute 6 nodes \(bs=32\)（够长却没覆盖，属域缺口/.test(widePc2.detail)
+    && /1 项本轮 < 0\.5 ms，不进判定域/.test(widePc2.detail);
   // S94 写入侧：判定域被固定进基线后，产生它的那一步仍可静默改写它。重录时贴边项
   // （native 记录值贴着 0.5 ms）在 +0.05 / −0.05 之间进出，判定域就换了一批项，
   // 而 stdout 只有一份新基线——没有一行字说"域变了"。同一形状的第二个问题：
@@ -1331,7 +1363,8 @@ scaling softmax, 4x elements: ratio=4.00x
     && driftNotJudged && driftOutlierCaught && driftQuietOk && driftNeedsSamples && medianValueOk
     && driftNoiseRelaxed && driftNoiseStillCaught && backendSplitReported && backendBothHigh
     && driftCapPerBackend && driftCapUnreadable && driftCapOfOk
-    && lowResNamed && lowResCapNamed;
+    && lowResNamed && lowResCapNamed
+    && unlistedFastSplit && unlistedWideNamed;
 
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
@@ -1403,6 +1436,8 @@ scaling softmax, 4x elements: ratio=4.00x
       capBad: (unreadablePc3.detail ?? '').slice(0, 120),
       lowRes: (oneLowResPc2.detail ?? '').slice(0, 80),
       lowResCap: (lowResNamedAtCap.detail ?? '').slice(0, 140),
+      fastOut: (okPc2.detail ?? '').slice(0, 100),
+      wideOut: (widePc2.detail ?? '').slice(0, 160),
     },
     domainItems: countOf(domainLow),
     domainStable,
@@ -1443,6 +1478,8 @@ scaling softmax, 4x elements: ratio=4.00x
     driftCapOfOk,
     lowResNamed,
     lowResCapNamed,
+    unlistedFastSplit,
+    unlistedWideNamed,
     medianValueOk,
     hostUnknownJudged,
     coresMismatchCaught,
