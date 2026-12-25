@@ -19,3 +19,6 @@ bench-native-*.txt
 convbench-*.txt
 coverage-summary.txt
 *.log
+# moon coverage report 的默认输出（-f bisect 直接写到工作区根，68 KiB 的本机数据）
+# 它曾被 git 跟踪：每次跑覆盖率工作区就脏，而发布门此前从不看工作区
+bisect.coverage

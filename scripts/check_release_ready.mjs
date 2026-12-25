@@ -153,6 +153,53 @@ async function checkTag(tag) {
 }
 
 /**
+ * 发布门核的一直是三个字符串：版本号、tag 名、文档里写的版本。
+ * 它从不核**代码**。于是两种假绿都能成立：
+ *
+ *   1. **工作区脏**：`moon publish` 打的是磁盘上的文件，而 tag 指的是 commit。
+ *      改了没提交就发版，注册表里的代码与 tag 里的代码不是同一份，事后 `git checkout vX`
+ *      拿到的不是用户装到的东西。
+ *   2. **tag 指着别的提交**：0.1.257 那次 `--amend` 重打 tag 就是这么来的——旧 tag 指着
+ *      漏改 `docs/usage.md` 的 `f66df98`，而 `--tag v0.1.257` 只做了一次字符串相等比较，
+ *      一路绿灯。
+ *
+ * 判据只在带 `--tag` 时生效：CI 与本地镜像跑 `--verify-gates` 不带 tag（工作区里有构建产物是正常的），
+ * 而「我要发这个版」这个动作本身，理应要求工作区干净、tag 指在当前历史里。
+ *
+ * `dirty` 只看**已跟踪**文件（`git status --porcelain -uno`）：未跟踪的构建产物
+ * （`bench-*.txt`、`pcfull.json`）按 `.gitignore` 本就该被忽略，不该让它们替发布门做决定。
+ */
+export function inspectVcs({ dirty = [], tagExists = true, tagIsAncestor = true } = {}) {
+  const problems = [];
+  if (dirty.length > 0) {
+    const head = dirty.slice(0, 5).join(', ');
+    const more = dirty.length > 5 ? ` 等 ${dirty.length} 项` : '';
+    problems.push(
+      `工作区有未提交改动（${head}${more}）：moon publish 发的是磁盘上的代码，tag 指的是 commit，两者不是同一份`,
+    );
+  }
+  if (!tagExists) {
+    problems.push('tag 在本地不存在：--tag 只比了字符串，没有任何指向可核');
+  } else if (!tagIsAncestor) {
+    problems.push('tag 不在 HEAD 的历史上：它指的是一份不是当前代码的提交');
+  }
+  return problems;
+}
+
+/** 从真实仓库读出 `inspectVcs` 的输入。`-uno` = 只看已跟踪文件。 */
+export const readVcs = (tag) => {
+  const run = (args) => spawnSync('git', args, { encoding: 'utf8' });
+  const st = run(['status', '--porcelain', '-uno']);
+  const dirty = st.status === 0 ? st.stdout.split(/\r?\n/).filter((l) => l.trim() !== '') : [];
+  const ref = `refs/tags/${tag}`;
+  const rev = run(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  const tagExists = rev.status === 0 && rev.stdout.trim() !== '';
+  const anc = tagExists ? run(['merge-base', '--is-ancestor', ref, 'HEAD']) : { status: 1 };
+  return { dirty, tagExists, tagIsAncestor: tagExists && anc.status === 0 };
+};
+
+
+/**
  * 一道门的 `--self-test` 有没有**自证测了什么**。
  *
  * 只认三件事：stdout 是 JSON 对象、带非空 `schema` 字符串、`ok` 不为 `false`。
@@ -338,7 +385,12 @@ export function inspectToolCoverage({ sources = {}, ciDoc = '', ciYml = '', tool
  * 于是 `import('./check_release_ready.mjs')` 会**跑一次完整检查并可能把导入方杀死**。
  * 想单测 `parseArgs` 只能起子进程，想复用 `parseMoonMod` 就得连带跑一遍发布检查。
  */
-export async function checkReleaseReady({ tag = null, version = null, verifyGates = false } = {}) {
+export async function checkReleaseReady({
+  tag = null,
+  version = null,
+  verifyGates = false,
+  vcs = null,
+} = {}) {
   const problems = [];
   const facts = {};
 
@@ -513,6 +565,10 @@ export async function checkReleaseReady({ tag = null, version = null, verifyGate
     const r = await checkTag(tag);
     facts.tag = tag;
     if (!r.ok) problems.push(r.detail);
+    // S115：核完字符串，还要核代码——工作区干净吗、tag 指着当前历史吗。
+    const vcsFacts = vcs ?? readVcs(tag);
+    facts.vcs = vcsFacts;
+    problems.push(...inspectVcs(vcsFacts));
   }
   // 没传 `--tag` 时把「tag 这一步没做」写进报告，而不是留一个 `tag: null` 让人猜。
   facts.tagChecked = Boolean(tag);
@@ -658,6 +714,33 @@ const SELF_TEST = async () => {
   const honestRunner = () => ({ status: 0, stdout: JSON.stringify({ schema: 'stub-selftest@1', ok: true }) });
   const honest = await inspectGates({ runSelfTests: true, runner: honestRunner });
   const noFalseAlarm = Array.isArray(honest.exitOnlySelfTest) && honest.exitOnlySelfTest.length === 0;
+
+  // S115：发布门必须核代码，不只是核字符串。
+  // 纯函数层：三种坏法各一条，加一条「干净时不许报」。
+  const vcsClean = inspectVcs({ dirty: [], tagExists: true, tagIsAncestor: true });
+  const vcsDirty = inspectVcs({ dirty: [' M docs/ci.md'], tagExists: true, tagIsAncestor: true });
+  const vcsNoTag = inspectVcs({ dirty: [], tagExists: false, tagIsAncestor: false });
+  const vcsOther = inspectVcs({ dirty: [], tagExists: true, tagIsAncestor: false });
+  const vcsCleanOk = vcsClean.length === 0;
+  const vcsDirtyCaught = vcsDirty.length === 1 && /工作区有未提交改动/.test(vcsDirty[0]);
+  const vcsNoTagCaught = vcsNoTag.length === 1 && /tag 在本地不存在/.test(vcsNoTag[0]);
+  const vcsOtherCaught = vcsOther.length === 1 && /不在 HEAD 的历史上/.test(vcsOther[0]);
+  // 接线层：注入脏工作区走一遍完整判定，必须 ok:false 且点名工作区。
+  // 干净时只断言「不报这三类」，不要求整体 ok——否则仓库里任何一处别的红都会冒充这条断言失败。
+  const liveTag = `v${parseMoonMod(await read('moon.mod')).version}`;
+  const wiredDirty = await checkReleaseReady({
+    tag: liveTag,
+    vcs: { dirty: [' M docs/ci.md'], tagExists: true, tagIsAncestor: true },
+  });
+  const wiredClean = await checkReleaseReady({
+    tag: liveTag,
+    vcs: { dirty: [], tagExists: true, tagIsAncestor: true },
+  });
+  const VCS_RX = /工作区有未提交改动|tag 在本地不存在|不在 HEAD 的历史上/;
+  const wiredDirtyCaught =
+    wiredDirty.ok === false && wiredDirty.problems.some((p) => VCS_RX.test(p)) && wiredDirty.vcs.dirty.length === 1;
+  const wiredCleanQuiet = wiredClean.problems.every((p) => !VCS_RX.test(p));
+
   const ok =
     good.version === '0.1.1' &&
     good.license === 'Apache-2.0' &&
@@ -678,9 +761,15 @@ const SELF_TEST = async () => {
     selfNowChecked &&
     selfBeatOk &&
     beatMute &&
-    noFalseAlarm;
+    noFalseAlarm &&
+    vcsCleanOk &&
+    vcsDirtyCaught &&
+    vcsNoTagCaught &&
+    vcsOtherCaught &&
+    wiredDirtyCaught &&
+    wiredCleanQuiet;
   return {
-    schema: 'release-ready-selftest@1',
+    schema: 'release-ready-selftest@2',
     good,
     bad,
     multiline,
@@ -696,6 +785,14 @@ const SELF_TEST = async () => {
     gateSelfTest: { beaten: beaten.failingSelfTest, beatOk, selfNowChecked, selfBeatOk },
     gateProof: { muted: muted.exitOnlySelfTest, beatMute, noFalseAlarm },
     toolCoverage: { drop: toolDrop.missingCiSelfTest, toolDropCaught, toolCleanOk, toolNoSelfTestCaught },
+    vcs: {
+      cleanOk: vcsCleanOk,
+      dirtyCaught: vcsDirtyCaught,
+      noTagCaught: vcsNoTagCaught,
+      otherCommitCaught: vcsOtherCaught,
+      wiredDirtyCaught,
+      wiredCleanQuiet,
+    },
     argsOk,
     ok,
   };

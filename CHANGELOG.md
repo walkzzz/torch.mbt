@@ -14,6 +14,60 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.263] - 2026-12-25
+
+### 修复 — 发布门不认工作区
+
+发布门核的一直是**三个字符串**：版本号、tag 名、文档里写的版本。它从不核**代码**。
+
+而发布链上恰好有两个对象不是字符串：
+
+| 对象 | 是什么 |
+| --- | --- |
+| `moon publish` 打包的东西 | **磁盘上的文件** |
+| `git tag` 指着的东西 | **一个 commit** |
+
+两者不是同一份时，注册表里的代码与 tag 里的代码就分叉了——用户按 tag 安装，拿到的却是另一份。
+
+### 证据
+
+造脏（往 `docs/ci.md` 追加一行）后跑发布门：
+
+```
+$ git status --porcelain -uno
+ M docs/ci.md
+$ node scripts/check_release_ready.mjs --tag v0.1.262 --version 0.1.262
+"ok": true, "tagChecked": true, "problems": []
+rc=0
+```
+
+**脏工作区 + 带 tag = 全绿。** 这不是假设：`0.1.257` 的 `--amend` 重打 tag 事故（旧 tag 指着漏改
+`docs/usage.md` 的提交）走的正是这条路，当时 `--tag v0.1.257` 也一路绿灯。
+
+### 修法
+
+| 改动 | 说明 |
+| --- | --- |
+| `inspectVcs()` | 纯函数，三类 problem：工作区有未提交改动 / tag 在本地不存在 / tag 不在 HEAD 的历史上 |
+| `readVcs(tag)` | `git status --porcelain -uno`（只看已跟踪）+ `rev-parse --verify refs/tags/<tag>` + `merge-base --is-ancestor` |
+| 接线 | 只在带 `--tag` 时判：CI 与本地镜像的 `--verify-gates` 不带 tag，工作区里有构建产物是正常的 |
+| `.gitignore` + `git rm --cached` | `bisect.coverage`（`moon coverage report` 的默认输出，68 KiB 本机数据）此前**被 git 跟踪**：跑一次覆盖率工作区就脏，而当时没有任何判据在乎工作区 |
+| self-test | `release-ready-selftest@1` → `@2`，新增 `vcs` 六条断言（cleanOk / dirtyCaught / noTagCaught / otherCommitCaught / wiredDirtyCaught / wiredCleanQuiet） |
+
+### 结果
+
+```
+$ node scripts/check_release_ready.mjs --tag v0.1.262 --version 0.1.262
+"ok": false
+"vcs": {"dirty": [" M docs/ci.md", " M scripts/check_release_ready.mjs"], "tagExists": true, "tagIsAncestor": true}
+"problems": ["工作区有未提交改动（ M docs/ci.md, M scripts/check_release_ready.mjs）：
+             moon publish 发的是磁盘上的代码，tag 指的是 commit，两者不是同一份"]
+rc=1
+```
+
+`-uno` 是有意的：`bench-*.txt`、`pcfull.json` 这类构建产物按 `.gitignore` 本就该被忽略，
+不该让它们替发布门做决定；但**被跟踪**的文件改了一行，就是「磁盘与 commit 不一致」。
+
 ## [0.1.262] - 2026-12-25
 
 ### 修复 — 注释伪装成调用

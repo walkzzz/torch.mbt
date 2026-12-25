@@ -123,6 +123,13 @@ git tag v0.1.2 && git push origin main --tags
 
 1. `verify`：`fmt --check`、`check --deny-warn`、`test --target all`（debug + release）、
    `check_release_ready.mjs --tag v0.1.2`——tag 与 `moon.mod` 版本不一致直接失败；
+   **`--tag` 还会核代码**：工作区必须干净（`git status --porcelain -uno` 为空）、tag 必须指在
+   HEAD 的历史上（`git merge-base --is-ancestor`）。发布门此前核的一直是三个字符串——版本号、
+   tag 名、文档里写的版本——从不核「代码」。而 `moon publish` 打的是**磁盘上的文件**，
+   tag 指的是 **commit**：改了没提交就发版，注册表里的代码与 tag 里的代码不是同一份。
+   `0.1.257` 那次 `--amend` 重打 tag（旧 tag 指着漏改 `docs/usage.md` 的提交）走的正是这条路，
+   当时 `--tag v0.1.257` 一路绿灯。不带 `--tag` 的调用（CI、本地镜像的 `--verify-gates`）不判这两项，
+   因为那种场景下工作区里有构建产物是正常的；
 2. `release`：跑一遍 wasm / native 基准与 native 内存探针，作为附件挂到 GitHub Release；
 3. `publish`：若仓库配置了 secret `MOONCAKES_CREDENTIALS`（内容即 `~/.moon/credentials.json`），
    写入后执行 `moon publish`；未配置时只打 notice，不阻断。`409 Conflict` 表示该版本已发布，
@@ -136,7 +143,7 @@ git tag v0.1.2 && git push origin main --tags
 | 脚本 | 用途 |
 | --- | --- |
 | `scripts/lib/argv.mjs` | 门禁共用命令行解析：未知参数与缺值一律 `argv-error@1` + 退出 1；`--k=v` 与 `--k v` 两种写法都收 |
-| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test` 并核它有没有自证（第五、六道证据，**含清单自身**，结果见 `gates.selfChecked`），同时对 `TOOL_SELF_TESTS` 里的工具用同一套判据（结果在 `gates.tools`）；`CSIV_GATE_CHILD=1` 下跳过自身会记进 `selfSkippedRecursion` 并判红；**未知参数与缺值一律退出 1** |
+| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致**并且核代码**（工作区必须干净、tag 必须指在 HEAD 的历史上，见 `vcs` 字段）、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test` 并核它有没有自证（第五、六道证据，**含清单自身**，结果见 `gates.selfChecked`），同时对 `TOOL_SELF_TESTS` 里的工具用同一套判据（结果在 `gates.tools`）；`CSIV_GATE_CHILD=1` 下跳过自身会记进 `selfSkippedRecursion` 并判红；**未知参数与缺值一律退出 1** |
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径；`--min` / `--min-lib` 必须是 0..100 的数字，写错（拼错参数名、空格缺值、非数字）一律 `argv-error@1` 退出 1，且 `ok: false` 必配退出码 1 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
 | `scripts/check_convbench.mjs` | 模型包推理基准结构门（`convbench-gate@1`）；位置参数**恰好两个**（wasm、native）。读不到文件不是崩溃而是 `读不到（ENOENT）` 的 problem——**门崩溃不算结论** |
