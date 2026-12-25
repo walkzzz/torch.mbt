@@ -36,6 +36,16 @@ const SCALING_NAMES = {
   softmax: 'scaling softmax, 4x elements',
 };
 const REQUIRED = ['matmul', 'MLP 784-128-10 train step', 'conv2d', 'softmax', 'IR execute'];
+// S134：关键指标必须按「精确名」认，不能按子串。子串匹配下 `log_softmax [256, 1024] dim=1`
+// 会让 `softmax` 判为「有」——两个不同内核互相冒充，而这条正是 PC-1 的缩放带和 PC-3 的
+// 62 项里都单独承诺过的。锚在行首 + 空格，`log_` 前缀自然落选。
+const REQUIRED_EXACT = [
+  { key: 'matmul', re: /^matmul \d/ },
+  { key: 'MLP 784-128-10 train step', re: /^MLP 784-128-10 train step/ },
+  { key: 'conv2d', re: /^conv2d / },
+  { key: 'softmax', re: /^softmax / },
+  { key: 'IR execute', re: /^IR execute / },
+];
 
 // 基准打印 `name: 1.89 ms/iter`；wasm 运行时偶发把相邻两行并成一行，所以按
 // `ms/iter` 切块再从块尾取 `label: value`，与 check_bench.mjs 保持同一口径。
@@ -316,12 +326,22 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
   const structural = [];
   for (const [label, parsed] of [['wasm', wasm], ['native', native]]) {
     if (parsed.failed.length > 0) structural.push(`${label} failed: ${parsed.failed.join(', ')}`);
-    for (const key of REQUIRED) {
-      if (![...parsed.metrics.keys()].some((k) => k.includes(key))) {
-        structural.push(`${label} 缺指标: ${key}`);
-      }
+    const names = [...parsed.metrics.keys()];
+    for (const req of REQUIRED_EXACT) {
+      if (names.some((k) => req.re.test(k))) continue;
+      // 精确名不在时，若存在「长得像」的项要点名——不然读者会以为指标真缺了，
+      // 而实际是被同名前缀的另一个内核顶替。
+      const lookalike = names.filter((k) => k.includes(req.key));
+      structural.push(lookalike.length > 0
+        ? `${label} 缺指标: ${req.key}（只有近似项 ${lookalike.slice(0, 2).join('、')}，不是同一项）`
+        : `${label} 缺指标: ${req.key}`);
     }
     if (parsed.metrics.size < 12) structural.push(`${label} 只有 ${parsed.metrics.size} 条度量`);
+  }
+  // 「结构完备」包含两侧是同一批项。条数不等说明一侧少了度量，这条与 PC-2 的 missing
+  // 互为印证而不重复：PC-2 说的是「清单内哪一项没测到」，这里说的是「两侧不对称」。
+  if (wasm.metrics.size !== native.metrics.size) {
+    structural.push(`两侧条数不等：${wasm.metrics.size} wasm / ${native.metrics.size} native`);
   }
   add('PC-5', '结构完备（关键指标齐全、无 failed）', structural.length === 0,
     structural.length === 0
@@ -1084,6 +1104,18 @@ scaling softmax, 4x elements: ratio=4.00x
   const unlistedWideNamed = wideOut.ok === true
     && /1 项本轮 ≥ 0\.5 ms 但不在清单内：IR execute 6 nodes \(bs=32\)（够长却没覆盖，属域缺口/.test(widePc2.detail)
     && /1 项本轮 < 0\.5 ms，不进判定域/.test(widePc2.detail);
+  // S134：关键指标按精确名认。`softmax` 那条整行消失时，`log_softmax` 曾靠子串冒充它，
+  // 让「结构完备」在 PC-2 报「没测到」的同一份输入上判绿——两个检查项互相矛盾。
+  const noSoftmax = wasmText.replace('softmax [256, 1024] dim=1: 7.00 ms/iter\n', '');
+  const noSoftmaxRun = evaluate({ wasmText: noSoftmax, nativeText, memText: mem, baseline });
+  const noSoftmaxPc5 = noSoftmaxRun.checks.find((c) => c.id === 'PC-5');
+  const requiredExactNotSubstring = noSoftmaxPc5.ok === false
+    && /缺指标: softmax（只有近似项 log_softmax \[256, 1024\] dim=1，不是同一项）/.test(noSoftmaxPc5.detail);
+  // 两侧不是同一批项时，「结构完备」不能只说数字。少的那一侧恰好少 1 条——
+  // 用差值判，不写死条数（fixture 一改数字就假红）。
+  const symMatch = /两侧条数不等：(\d+) wasm \/ (\d+) native/.exec(noSoftmaxPc5.detail ?? '');
+  const pc5Symmetry = symMatch !== null && Number(symMatch[2]) - Number(symMatch[1]) === 1;
+  const pc5CleanOk = okRun.checks.find((c) => c.id === 'PC-5')?.ok === true;
   // S94 写入侧：判定域被固定进基线后，产生它的那一步仍可静默改写它。重录时贴边项
   // （native 记录值贴着 0.5 ms）在 +0.05 / −0.05 之间进出，判定域就换了一批项，
   // 而 stdout 只有一份新基线——没有一行字说"域变了"。同一形状的第二个问题：
@@ -1364,7 +1396,8 @@ scaling softmax, 4x elements: ratio=4.00x
     && driftNoiseRelaxed && driftNoiseStillCaught && backendSplitReported && backendBothHigh
     && driftCapPerBackend && driftCapUnreadable && driftCapOfOk
     && lowResNamed && lowResCapNamed
-    && unlistedFastSplit && unlistedWideNamed;
+    && unlistedFastSplit && unlistedWideNamed
+    && requiredExactNotSubstring && pc5Symmetry && pc5CleanOk;
 
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
@@ -1438,6 +1471,7 @@ scaling softmax, 4x elements: ratio=4.00x
       lowResCap: (lowResNamedAtCap.detail ?? '').slice(0, 140),
       fastOut: (okPc2.detail ?? '').slice(0, 100),
       wideOut: (widePc2.detail ?? '').slice(0, 160),
+      pc5Exact: (noSoftmaxPc5.detail ?? '').slice(0, 200),
     },
     domainItems: countOf(domainLow),
     domainStable,
@@ -1480,6 +1514,9 @@ scaling softmax, 4x elements: ratio=4.00x
     lowResCapNamed,
     unlistedFastSplit,
     unlistedWideNamed,
+    requiredExactNotSubstring,
+    pc5Symmetry,
+    pc5CleanOk,
     medianValueOk,
     hostUnknownJudged,
     coresMismatchCaught,

@@ -14,6 +14,24 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.282] - 2026-12-25
+
+### 修复
+
+- **PC-5 的必检指标靠子串匹配，`log_softmax` 能冒充 `softmax`**。五个必检项
+  （`matmul` / `MLP 784-128-10 train step` / `conv2d` / `softmax` / `IR execute`）一直用
+  `keys.some(k => k.includes(key))` 判存在，而 metrics 里同时有 `softmax [256, 1024] dim=1`
+  与 `log_softmax [256, 1024] dim=1`——后者含子串 "softmax"。把 wasm 五份输出里的 softmax
+  整行删掉后，同一份输入给出两个相反判断：PC-5 `ok=true`「30 wasm / 31 native 条度量」，
+  PC-2 `ok=false`「清单内 1 项本轮没测到：softmax」。而 PC-2 的兜底依赖
+  `cross_backend_items`（`--record` 写的），某次重录若换掉 softmax，两个检查项会同时失守。
+  现在必检指标按「行首锚 + 空格」的精确名认（`/^softmax /`），精确名不在但存在近似项时点名：
+  `wasm 缺指标: softmax（只有近似项 log_softmax [256, 1024] dim=1，不是同一项）`。
+- **PC-5 对「两侧不是同一批项」不置可否**：30 wasm / 31 native 只写进句子、仍判绿。现在
+  条数不等也判红（`两侧条数不等：30 wasm / 31 native`），与 PC-2 的 missing 互为印证——
+  PC-2 说「清单内哪一项没测到」，这里说「两侧不对称」。self-test 新增
+  `requiredExactNotSubstring` / `pc5Symmetry` / `pc5CleanOk` 三条断言。
+
 ## [0.1.281] - 2026-12-25
 
 ### 修复
