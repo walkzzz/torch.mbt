@@ -60,9 +60,10 @@ function Invoke-Step {
 try {
   Write-Host "MoonBit local quality gate (root: $Root)"
 
-  Invoke-Step "moon version --all" {
-    & moon version --all
-  }
+  # 只打印，不作任何断言：工具链版本印出来是给人看的，不进 steps。
+  # 它曾经是一个 Invoke-Step，于是 `passed steps: 24` 里有 1 步什么都没验。
+  Write-Host "==> toolchain (info only, not a step)" -ForegroundColor DarkGray
+  & moon version --all
 
   Invoke-Step "moon fmt --check" {
     & moon fmt --check
@@ -162,7 +163,7 @@ try {
 
 Write-Host ""
 Write-Host "===== quality gate summary ====="
-Write-Host "passed steps: $script:Passes"
+Write-Host "passed steps: $script:Passes / $($script:Passes + $script:Failures.Count)"
 Write-Host "failed steps: $($script:Failures.Count)"
 if ($script:Failures.Count -gt 0) {
   Write-Host "failed: $($script:Failures -join '; ')" -ForegroundColor Red

@@ -185,8 +185,45 @@ export const evidenceNeverFails = (workflows = {}) => {
   return { swallowed, unasserted };
 };
 
-export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflows = {} }) => {
-  const mentioned = gatesMentioned(mirrorText);
+/**
+ * R9：镜像里每个 `Invoke-Step` 都得真的能红。
+ *
+ * `passed steps: 24` 曾经把 `moon version --all` 算进去——那条命令只打印工具链版本，
+ * 退出码恒为 0，**一步什么都没验，却让分母多了一**。汇总行是个数字，而数字的含义
+ * 由「什么算一步」决定；判据是「这一步有没有可能失败」，不是「它有没有被 Invoke-Step 包起来」。
+ *
+ * 判据取「块体里出现至少一个会红的命令」：`--check` / `--exit-code` / `--deny-warn` /
+ * `node scripts/`（门脚本自己会红）/ `--verify-gates` / `--self-test` / `moon test` / `git diff`。
+ */
+const ASSERTING_RX = /--check\b|--exit-code|--deny-warn|node\s+"?scripts\/|--verify-gates|--self-test|moon test|coverage|git diff/;
+
+/** 抽出所有 `Invoke-Step "NAME" { ... }` 的块体（按花括号配平，不做完整 PS 解析）。 */
+export const stepBlocks = (text) => {
+  const src = String(text ?? '');
+  const out = [];
+  const rx = /Invoke-Step\s+"([^"]+)"\s*\{/g;
+  let m;
+  while ((m = rx.exec(src)) !== null) {
+    let i = rx.lastIndex;
+    let depth = 1;
+    while (i < src.length && depth > 0) {
+      const ch = src[i];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+      i += 1;
+    }
+    out.push({ name: m[1], body: src.slice(rx.lastIndex, i - 1) });
+  }
+  return out;
+};
+
+/** 返回「被包成一步、但块体里没有任何会红的命令」的步骤名。 */
+export const nonAssertingSteps = (text) =>
+  stepBlocks(text)
+    .filter((s) => !ASSERTING_RX.test(s.body))
+    .map((s) => s.name);
+
+export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflows = {} }) => {  const mentioned = gatesMentioned(mirrorText);
   const skip = parseSkipTable(mirrorText);
   const skipKeys = new Set((skip ?? []).map((r) => r.gate));
 
@@ -227,6 +264,9 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflo
   // R8：发布证据是不是被兜出来的。
   const { swallowed: swallowedEvidence, unasserted: unassertedEvidence } = evidenceNeverFails(workflows);
 
+  // R9：被包成一步、却不可能变红的步骤（打印、echo、`moon version`）。
+  const nonAsserting = nonAssertingSteps(mirrorText);
+
   const ok =
     missing.length === 0 &&
     extra.length === 0 &&
@@ -239,7 +279,8 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflo
     ciRunsMirror &&
     publishLackVerifyGates.length === 0 &&
     swallowedEvidence.length === 0 &&
-    unassertedEvidence.length === 0;
+    unassertedEvidence.length === 0 &&
+    nonAsserting.length === 0;
 
   return {
     ok,
@@ -261,6 +302,7 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflo
     publishLackVerifyGates,
     swallowedEvidence,
     unassertedEvidence,
+    nonAsserting,
   };
 };
 
@@ -488,6 +530,23 @@ const SELF_TEST = async () => {
     return r.unasserted.length === 1 && r.unasserted[0].file === 'memcheck.txt';
   })();
 
+  // R9：被包成一步却不可能会红的步骤，必须点名；真的能红的块不许误报。
+  const fakeStep = [
+    'Invoke-Step "moon version --all" {',
+    '  & moon version --all',
+    '}',
+    'Invoke-Step "moon fmt --check" {',
+    '  & moon fmt --check',
+    '}',
+  ].join('\n');
+  const fakeReported = nonAssertingSteps(fakeStep);
+  const nonAssertingCaught = fakeReported.length === 1 && fakeReported[0] === 'moon version --all';
+  // 真实镜像必须一个都不报——这是这条门唯一不会自证的地方：它得看真文件。
+  const liveMirrorText = (await readOr(MIRROR)) ?? '';
+  const liveNonAsserting = nonAssertingSteps(liveMirrorText);
+  const liveStepCount = stepBlocks(liveMirrorText).length;
+  const liveNonAssertingClean = liveNonAsserting.length === 0 && liveStepCount >= 8;
+
   // 子进程探针：未知参数必须让流水线停下。带护栏，否则 `--self-test` 会递归。
   let argvOk = true;
   let argvStatus = { unknown: null };
@@ -520,12 +579,14 @@ const SELF_TEST = async () => {
     nonEvidenceIgnored &&
     evidenceGateAccept &&
     evidenceGateMiss &&
+    nonAssertingCaught &&
+    liveNonAssertingClean &&
     argvOk;
 
   console.log(
     JSON.stringify(
       {
-        schema: 'local-mirror-selftest@5',
+        schema: 'local-mirror-selftest@6',
         cleanOk,
         dropCaught,
         ghostCaught,
@@ -544,6 +605,10 @@ const SELF_TEST = async () => {
         nonEvidenceIgnored,
         evidenceGateAccept,
         evidenceGateMiss,
+        nonAssertingCaught,
+        liveNonAsserting,
+        liveStepCount,
+        liveNonAssertingClean,
         argv: argvStatus,
         argvOk,
         ok: pass,
@@ -629,6 +694,11 @@ if (!report.ok) {
   if (!report.documented) {
     console.error(`${DOCS} 没有提到 ${MIRROR}：没人知道它存在，等于不存在`);
   }
+  if (report.nonAsserting.length) {
+    console.error(
+      `这些步骤被包成了 Invoke-Step、块体里却没有一条会红的命令（打印也算一步的话，步数就是假的）：${report.nonAsserting.join('、')}`,
+    );
+  }
   if (report.publishLackVerifyGates.length) {
     console.error(
       `这些工作流会 moon publish、却不跑 --verify-gates（发布链路上十二道门的自检一次都没跑）：${report.publishLackVerifyGates.join('、')}`,
@@ -639,8 +709,7 @@ if (!report.ok) {
       `${s.workflow} 里 ${s.file} 由带 || true 的命令生成：证据永远不会失败，等于没有证据`,
     );
   }
-  for (const s of report.unassertedEvidence) {
-    console.error(
+  for (const s of report.unassertedEvidence) {    console.error(
       `${s.workflow} 把 ${s.file} 归档成发布证据，却从没用 test -s 断言过它非空`,
     );
   }

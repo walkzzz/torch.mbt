@@ -14,6 +14,43 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.270] - 2026-12-25
+
+### 修复 — 打印也算一步的话，步数就是假的
+
+```
+$ pwsh -NoProfile -File ./scripts/quality_gate.ps1 -QualityOnly
+...
+PASS moon version --all
+passed steps: 24
+failed steps: 0
+```
+
+`moon version --all` 的退出码恒为 0，块体里没有任何断言——它只是把工具链版本印出来给人看。
+但它被包在 `Invoke-Step` 里，于是进了 `$script:Passes`：**一步什么都没验，分子分母同时多了一**。
+
+判据的问题在于「什么算一步」被实现成了「有没有被 `Invoke-Step` 包起来」，
+而不是「这一步有没有可能失败」。汇总行是个数字，数字的含义由这个定义决定；
+定义错了，`24` 就不再是证据。
+
+### 修法
+
+| 改动 | 说明 |
+| --- | --- |
+| `moon version --all` 移出 `Invoke-Step` | 改为 `==> toolchain (info only, not a step)` 后直接打印 |
+| 汇总行改为 `passed steps: N / N` | 分母 = 通过 + 失败，不再是凭空数出来的单个数 |
+| 新增镜像规则 **R9** `nonAssertingSteps()` | 抽出所有 `Invoke-Step` 块，块体里必须至少有一个会红的命令（`--check` / `--exit-code` / `--deny-warn` / `node "scripts/` / `--verify-gates` / `--self-test` / `moon test` / `coverage` / `git diff`） |
+| `local-mirror-selftest` 升 **@6** | 新增 `nonAssertingCaught`、`liveNonAsserting`、`liveStepCount ≥ 8` 三条断言 |
+
+### 证据
+
+| 场景 | 结果 |
+| --- | --- |
+| 修复前 | `PASS moon version --all`、`passed steps: 24` |
+| 修复后 | `==> toolchain (info only, not a step)`、`passed steps: 23 / 23`、`failed steps: 0`、rc=0 |
+| 把旧写法临时放回 | `patched_rc=1`，stderr 点名「moon version --all」 |
+| 恢复后 | `restored_rc=0` |
+
 ## [0.1.269] - 2026-12-25
 
 ### 修复 — 「工作区干净」管到了不该管的文件
