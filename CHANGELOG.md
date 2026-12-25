@@ -14,6 +14,21 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.292] - 2026-12-25
+
+### 变更
+
+- **两条执行线的写域与号归属写进仓库。** 同一夜里有两条线在这个仓库各自读
+  `docs/roadmap.md` 选题，写了等价的两套 `tensor/` 测试（其中一套作废），版本号也被抢了三次。
+  两次都不是能力问题：同一份仓库没有写谁写什么，也没有比「谁先上传」更早的号归属。
+  - `AGENTS.md` 新增「Concurrent agent lines」：perf/gate 线拿 `scripts/**`、`.csiv/**`、
+    `docs/perf-commitment.md`、`docs/perf-baseline.json`、`docs/ci.md`、`docs/release-tags.md`；
+    src 线拿 `core/ tensor/ ops/ nn/ optim/ train/` 的源码与测试。`CHANGELOG.md` 与
+    `docs/roadmap.md` 两边都写，各写各的节；`README.md` 只由 `bump_version.mjs` 写。
+  - `docs/release-tags.md` 是号的单一事实源：**占号提交只改这一个文件、不动 `moon.mod`**，
+    所以已发布版本号不变、窗口里没有门会红；跑完门禁再 bump 并 `--atomic` 推 main + tag。
+    号不该被「谁先跑完门禁」丢掉，而占号只在上传那一秒做等于没占。
+
 ## [0.1.291] - 2026-12-25
 
 ### 修复

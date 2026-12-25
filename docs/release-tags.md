@@ -19,15 +19,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.292 |
-| line | perf/gate |
-| at | 2026-12-25 |
+| claimed | — |
+| line | — |
+| at | — |
 | next | 0.1.293 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.292 | perf/gate | 两条执行线的写域与占号规则（AGENTS.md + 本文件） |
 | 0.1.291 | perf/gate | PC-3 两类定性拆分 + 括号印预算（S135 修复落地） |
 | 0.1.290 | src | `tensor/` 五行收口（`edges_sprint68_wbtest.mbt`） |
 | 0.1.289 | perf/gate | 续训文档直嵌 history/plateau（S67b） |

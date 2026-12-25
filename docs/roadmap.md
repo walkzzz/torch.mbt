@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.291
+版本：0.1.292
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -26,6 +26,10 @@
 - 每个 Sprint 的合并门槛固定为：`moon fmt --check` → `moon check --deny-warn --target all` → `moon test --target all` → 覆盖率双门（全仓 60% / 库包 80%）→ `check_release_ready.mjs --tag vX` → `check_scope.mjs` → tag → push → 等 CI 与 Release 变绿、注册表 `build=success`。
 - 增量口径：要么补一条此前**从未执行过**的分支/守卫，要么补一个**对外可观察**的行为不变量；只增加行数的重构不计入 Sprint。
 - 一个 Sprint 失败即回滚到上一个 tag，不做「带病发版」。
+- **两条执行线**：写域与占号规则见仓库根 `AGENTS.md` 的「Concurrent agent lines」，号的归属只认
+  [`release-tags.md`](release-tags.md)。占号是跑门禁**之前**的一次单文件提交、不动 `moon.mod`，
+  所以窗口里已发布版本号不变、没有门会红；跑完门禁再 bump 并 `--atomic` 推 main + tag。
+  撞号会暴露在那一个文件上，而不是在「门禁跑完、上传失败」那一刻。
 
 ## Phase 1：数值内核的可信度（S1–S3）
 
