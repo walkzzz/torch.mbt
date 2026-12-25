@@ -80,6 +80,13 @@ jobs:
           node scripts/check_readme_sync.mjs --self-test
           node scripts/check_readme_sync.mjs
 
+      # 本地镜像门禁也是一张清单：`scripts/quality_gate.ps1` 自称「CI 的本地镜像」，
+      # 但没人引用它，于是它停在几轮之前的门数上也没人发现。
+      - name: Local mirror parity
+        run: |
+          node scripts/check_local_mirror.mjs --self-test
+          node scripts/check_local_mirror.mjs
+
       # 申报范围逐条核验：Tensor 五项字段、25 个 MVP 算子、autograd、nn/optim
       # 点名模块、示例、跨后端一致性、三 OS 矩阵、文档与许可证。
       - name: Declared scope

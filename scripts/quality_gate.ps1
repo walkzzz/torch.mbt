@@ -87,7 +87,9 @@ try {
     "check_formal",
     "check_quickstart",
     "check_limits",
-    "check_errors"
+    "check_errors",
+    "check_readme_sync",
+    "check_local_mirror"
   )) {
     Invoke-Step "node scripts/$gate.mjs --self-test" {
       & node "scripts/$gate.mjs" --self-test
@@ -95,6 +97,25 @@ try {
     Invoke-Step "node scripts/$gate.mjs" {
       & node "scripts/$gate.mjs"
     }
+  }
+
+  # 清单自身也在被检查之列：逐门真跑一次 --self-test，并核它有没有自证。
+  # 上面那个循环只保证「自检返回 0」，而 rc=0 有两种含义——断言全过了，和一行都没跑。
+  Invoke-Step "node scripts/check_release_ready.mjs --verify-gates" {
+    & node "scripts/check_release_ready.mjs" --verify-gates
+  }
+
+  # 跑不了的门必须写在这里，并给出理由。
+  # `check_local_mirror.mjs` 会核这张表：磁盘上有、这里既不跑也不豁免的门，一律判红。
+  $skip = @{
+    "check_bench"     = "需要 cmd/bench 的真实 benchmark 产物，本地镜像只做静态门"
+    "check_convbench" = "需要 wasm 与 native 两份 convbench 输出，CI 里跑"
+    "check_perf_commit" = "需要 perf JSON 实测数据，单次判定数分钟，CI 里跑"
+  }
+  Write-Host ""
+  Write-Host "==> skipped gates (declared, not silent)" -ForegroundColor Yellow
+  foreach ($name in ($skip.Keys | Sort-Object)) {
+    Write-Host ("    SKIP {0}: {1}" -f $name, $skip[$name]) -ForegroundColor Yellow
   }
 
   if (-not $QualityOnly) {

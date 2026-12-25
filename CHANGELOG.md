@@ -14,6 +14,74 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.261] - 2026-12-25
+
+### 修复 — 本地镜像门禁是一张更短的清单
+
+`scripts/quality_gate.ps1` 的第一行写着：
+
+```powershell
+# quality_gate.ps1 -- local Windows mirror of the CI quality gates.
+```
+
+`scripts/sync_s61.ps1` 甚至拿它当「推送前一票否决」的关卡。但它镜像的是**几轮之前的 CI**：
+
+| 事实 | 结果 |
+| --- | --- |
+| `scripts/check_*.mjs` 实际有 11 个 | `$gate` 循环只列了 **6** 个 |
+| 它漏掉 | `check_bench`、`check_convbench`、`check_coverage`、`check_perf_commit`、`check_readme_sync` |
+| `grep -rn quality_gate` 全仓（除 `.ps1` 自身） | **0 处** |
+| 它跑 `--verify-gates` | 从不 |
+
+没有人引用它，所以没有人发现它停在那里。**镜子照的是旧的我，而我说「本地全绿」。**
+
+### 修法 — 第十二道门 `check_local_mirror.mjs`
+
+判据不是「跑得对不对」，而是「清单还在不在」：
+
+| 判据 | 内容 |
+| --- | --- |
+| R1 | 镜像里的门 ∪ 显式 `$skip` 表 == 磁盘上的 `scripts/check_*.mjs`（多一个少一个都红） |
+| R2 | `$skip` 每一项必须带**非空理由**——跑不了的门必须写出来，不能靠沉默 |
+| R3 | 镜像必须跑 `--verify-gates`（第五、六道证据在本地也要有） |
+| R4 | 镜像出现 `--min` / `--min-lib` 时必须与 CI 同值（本地不许比 CI 松） |
+| R5 | `docs/ci.md` 必须提到这个脚本（没人知道它存在 = 等于不存在） |
+
+同时修 `quality_gate.ps1`：门循环补 `check_readme_sync` + `check_local_mirror`（6 → 8），
+加 `--verify-gates`，跑不了的三道写进 `$skip` 表并逐条打印理由。
+`check_release_ready.mjs` 的清单长度断言由 `>= 11` 改为 `>= 12`——**这个数字故意写死**：
+它挡的是「门被删掉」这种静默退化，用动态值等于每次跟自己比。
+
+### 证据
+
+- RED：新门第一次跑真实仓库 → `ok:false`、`missing:['check_bench','check_convbench',
+  'check_local_mirror','check_perf_commit','check_readme_sync']`、`skipTableMissing:true`、
+  `hasVerifyGates:false`、`documented:false`、rc=1。
+- GREEN：补齐镜像与文档后 → `ok:true`、`gates:{disk:12, mirror:9, skipped:3}`、rc=0。
+- 五个变异各自被抓住（还原后回绿）：
+
+| 变异 | 结果 |
+| --- | --- |
+| 镜像删掉 `"check_readme_sync",` | `missing:['check_readme_sync']`、rc=1 |
+| `$skip` 删掉 `check_bench` 一行 | `missing:['check_bench']`、rc=1 |
+| `--min-lib=80` 改 `50` | `thresholdDrift:[{key:'min-lib',mirror:50,ci:80}]`、rc=1 |
+| 去掉全部 `--self-test` | `hasSelfTest:false`、rc=1 |
+| 去掉全部 `--verify-gates` | `hasVerifyGates:false`、rc=1 |
+
+- 自检：`local-mirror-selftest@1`，七条断言 `cleanOk` / `dropCaught` / `ghostCaught` /
+  `verifyCaught` / `reasonCaught` / `looserCaught` / `docsCaught` + argv 探针，`ok:true`、rc=0。
+- 十二门 `--self-test` 12/12 rc=0（每门都自报 schema）；
+  `release_ready --version 0.1.261 --verify-gates`：`count:12`、`selfChecked:true`、九项全空、rc=0。
+
+### 第一版写错（本轮自纠）
+
+1. 镜像把门名列在 `foreach ($gate in @("a","b"))` 里、运行时用 `"scripts/$gate.mjs"` 变量路径。
+   第一版只按字面 `scripts/check_x.mjs` 提取，**认不出循环里的任何一门**，干净样本被判红。
+   补了循环清单解析。
+2. 判据曾写「`--self-test` 出现次数 ≥ 门数」。循环体里它只出现一次却覆盖所有门，
+   正确写法反被判红。改为「至少出现过一次」——真正的强度由 R3（`--verify-gates` 逐门真跑）提供。
+3. 模块缺 `isMain()` 守卫，被 `import` 时直接跑主流程；补上之后 self-test 才能在进程内调用纯函数。
+
 ## [0.1.260] - 2026-12-25
 
 ### 修复 — 递归豁免变成盲区：清单自己也被检查

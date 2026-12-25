@@ -582,9 +582,13 @@ const SELF_TEST = async () => {
   // 导入本模块不应该跑一次发布检查（改前顶层有 `await main()`）。
   const importableOk = !/release-ready@1/.test(importText);
   // 门禁清单自证：四道静态证据（磁盘 / argv / 文档 / CI）+ 一道行为证据。
+  //
+  // 下面的 12 是**故意写死的**：它挡的是「门被删掉」这种静默退化。加门时必须来这里 +1，
+  // 而删门时忘了改，这里就成了唯一的报警器——用动态值（`inv.count === 磁盘门数`）
+  // 等于每次都跟自己比，永远相等，等于没检查。
   const inv = await inspectGates();
   const inventoryOk =
-    inv.count >= 11 &&
+    inv.count >= 12 &&
     inv.missingArgv.length === 0 &&
     inv.missingSelfTest.length === 0 &&
     inv.missingDoc.length === 0 &&

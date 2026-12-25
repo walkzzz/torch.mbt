@@ -147,6 +147,8 @@ git tag v0.1.2 && git push origin main --tags
 | `scripts/check_formal.mjs` | 形式化文档门（`--build` 顺带编译脚本 / `--self-test`） |
 | `scripts/check_perf_commit.mjs` | 性能承诺门（PC-1..PC-5），十三个取值参数全部校验类型与枚举；`--record` 重录基线 |
 | `scripts/check_readme_sync.mjs` | `README.md` 必须是 `README.mbt.md` 的逐字镜像；`--fix` 修完**重读比对**，收敛才报 `fixed: true` |
+| `scripts/check_local_mirror.mjs` | 本地镜像一致性门（`local-mirror@1`）：`scripts/quality_gate.ps1` 里的门 ∪ 显式 `$skip` 表必须等于磁盘上的 `scripts/check_*.mjs`（多一个少一个都红）；`$skip` 每项必须带非空理由；镜像必须跑 `--verify-gates`；出现 `--min` / `--min-lib` 时必须与 CI 同值；`docs/ci.md` 必须提到该脚本 |
+| `scripts/quality_gate.ps1` | **本地 Windows 镜像门禁**，把 CI 里那几道静态门按同一份清单跑一遍：`moon fmt --check`、四目标 `moon check --deny-warn`、`moon info` + `.mbti` 漂移、8 道 `check_*.mjs`（各自 `--self-test` + 正式跑）、`check_release_ready --verify-gates`；`-QualityOnly` 跳过测试与覆盖率，`-SkipCoverage` 只跳覆盖率。跑不了的三道（`check_bench` / `check_convbench` / `check_perf_commit`）写在 `$skip` 表里并给出理由，由 `check_local_mirror.mjs` 守着这张表不许悄悄变短 |
 | `scripts/bump_version.mjs` | 一次搬全四处「当前版本」引用（`moon.mod` / `README.mbt.md` / `torch.mbt` 的 `pub const VERSION` / `docs/usage.md`）；`current()` 三分成 `changed` / `aligned`（已经是目标版本）/ `unmoved`（锚点找不到）；`unmoved` 非空即退出 1，`pending` 点名还需 `moon info` 刷 `pkg.generated.mbti`；`--self-test` 用纯函数 `planBump()` 验四处全改、历史版本不动、`unmoved` 与 `aligned` 不混 |
 
 `check_errors.mjs` 的反向半程需要一个可比的基线，`quality` 作业因此 `fetch-depth: 0`（浅克隆没有
@@ -216,6 +218,18 @@ rc≠0 收进 `gates.failingSelfTest`，rc=0 但拿不出自检 JSON 收进 `gat
 `gates.selfSkippedRecursion`——**并且照样判红**（problem 写明「本次运行不能作为发布依据」），
 所以这个护栏不是后门：`CSIV_GATE_CHILD=1 node scripts/check_release_ready.mjs --verify-gates` 实测 rc=1。
 护栏只对默认 runner（真 spawn）生效；注入 runner 时不跳过，否则 self-test 里「自己必须被检查」的断言会永远为假。
+
+**本地镜像门禁也是一张清单（`check_local_mirror.mjs`）**：`scripts/quality_gate.ps1` 自称
+"local Windows mirror of the CI quality gates"，`sync_s61.ps1` 还拿它当推送前的关卡。
+但它镜像的是**几轮之前的 CI**：磁盘上 11 道门，它的 `$gate` 循环只列了 6 道；它从不跑
+`--verify-gates`；而 `grep -rn quality_gate` 在整个仓库里是 **0 处**——没有人引用它，
+所以没有人发现它停在那里。
+
+现在由第十二道门守着它：镜像里的门 ∪ 显式 `$skip` 表必须等于磁盘上的 `scripts/check_*.mjs`；
+`$skip` 每一项必须带理由（跑不了的门要写出来，不能靠沉默）；镜像必须跑 `--verify-gates`；
+出现 `--min` / `--min-lib` 时必须与 CI 同值；`docs/ci.md` 必须提到它。
+`check_release_ready.mjs` 里的清单长度断言由 `>= 11` 改为 `>= 12`，**这个数字故意写死**——
+它挡的是「门被删掉」这种静默退化，改成动态值就等于每次跟自己比。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。
