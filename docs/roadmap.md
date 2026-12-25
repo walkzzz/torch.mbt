@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.292
+版本：0.1.293
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -529,6 +529,15 @@ CSIV 第 75 轮（S135）查出 `scripts/check_perf_commit.mjs` 的 PC-3 把「�
 - 判据：两类问题处置方向相反，合并成一句会让读者先去查一个根本不存在的性能数据；而同值回声是同一条报告里的第二种误导——它不改变判定，只让人读不懂判定。
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 74 条布尔断言全真（含新增 `pc3MissingNotOver` / `pc3OverWording` / `pc3NoEcho` / `pc3BothSplit`）；十三门与 `quality_gate -QualityOnly` 23/23。
 - 备注：本线 0.1.290 曾独立做完一套等价的 `tensor/` 五行收口，与另一条线的 `tensor/edges_sprint68_wbtest.mbt` 撞在同一批行上，重复的那份已放弃（仅留本地分支 `local-s68b-dup`，不入库）。两条线读同一份 roadmap 是撞车的直接原因。
+
+### S68d 门槛对象里的三种错不是一种错（0.1.293，已完成）
+
+perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把「键缺失」与「键在但值不是有限数字」说成同一句「对象里既没有 X，也没有 default」。
+
+- 交付：`scripts/check_perf_commit.mjs` 的 `driftCapOf` 对象分支按三档分开——键在且是有限数字用它；键在但值不是数字判红并印出那个值，**不退回 `default`**；键不在才退到 `default`，`default` 自身写错时单独说 `default`。新增 `describeCapValue` 负责把值印成人能读的形态（字符串单列，避免「不认识的值」只剩 `[object Object]`）。
+- 判据（为什么这不是措辞问题）：`{"wasm": "1.20", "default": 1.10}` 在旧实现下静默退到 1.10，wasm 门槛被改掉而报告一字不提；1.10 与 1.20 之间正是「整机漂移该不该剥离」的边界，判定结果被一个不可见的回退改掉了。而 `{"wasm": "1.20"}` 报「既没有 wasm」会把人引向加键，真问题（那对引号）永远找不到。
+- 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
+- 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
 ### S69 三个窗口拒绝（计划）
 
