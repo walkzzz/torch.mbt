@@ -14,6 +14,53 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.268] - 2026-12-25
+
+### 修复 — 机器名就在手边，代码写的是 `?? 'unknown'`
+
+PC-3 比的是「某台机器上的绝对耗时」，基线的 `env` 就是那把尺子的刻度。录一份不传参的：
+
+```
+$ node scripts/check_perf_commit.mjs --record --wasm=… --native=… --mem=memcheck.txt
+record_nocpu_rc=0
+env_cpu 'unknown'   cores 0   os 'win32'
+```
+
+同一台机器上，型号与核数一直问得到：
+
+```
+$ node -e "console.log(require('os').cpus()[0].model)"
+12th Gen Intel(R) Core(TM) i5-12600KF
+$ node -e "console.log(require('os').cpus().length)"
+16
+```
+
+最锋利的一点：**同一个文件里，判定侧的 `hostFingerprint` 早就真去问 `os.cpus()`，
+录制侧写的是 `cpu: opt('cpu') ?? 'unknown'` / `cores: opt_.cores`。不是不会问，是只在一边问了。**
+
+而 `unknown` 与 `0` 在 `describeHostMismatch` 里的处置是「比不出来，照判」——
+基线不记「跟谁比」，判定就按默认判；换台机器跑 reference 档，CPU 差异会被算成代码回归。
+
+### 修法
+
+| 改动 | 说明 |
+| --- | --- |
+| `hostFingerprint` 支持注入 `cpus` | 好让自检造出「这台机器报不出型号」的情形 |
+| override 只在真的给了值时才生效 | 空白串与 `0` 都算没给，否则 `--cpu=" "` / `--cores=0` 会把探测值顶掉，指纹又变回「不知道」 |
+| `--record` 的 `env` 改用同一套 `hostFingerprint` | 录制侧与判定侧从此用同一个提问方式 |
+| 新增 `recordNeedsCpu(host)` | `--record` 时若 cpu 仍是 `unknown` → 退出 2、`error: record-needs-cpu` |
+
+### 证据
+
+| 场景 | 结果 |
+| --- | --- |
+| 修复前（不传参） | `env_cpu 'unknown'`、`cores 0` |
+| 修复后（不传参） | `12th Gen Intel(R) Core(TM) i5-12600KF`、`cores 16`、rc=0 |
+| `--cpu=9900K --cores=4` | `9900K` / `4`（显式仍生效） |
+| `--cpu="   "` | 落到探测值（空白被忽略） |
+| `--profile=ci` 判定 | rc=0（不假红） |
+| 自检 | 新增 `recordCpuProbed` / `recordCoresProbed` / `blankCpuIgnored` / `blankCoresIgnored` / `overrideRespected` / `noCpuBoundary` / `cpuBoundaryPassed` 七条全 true |
+
 ## [0.1.267] - 2026-12-25
 
 ### 修复 — `--record` 不看你站在哪一档

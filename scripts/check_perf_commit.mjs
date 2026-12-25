@@ -170,11 +170,19 @@ const near = (name, keys) => keys.find((k) => name.includes(k));
 // 本机指纹。PC-3 的基线是"某台机器上的绝对耗时"，换台机器比绝对值等于拿环境
 // 差异冒充代码回归。基线里记了 env（cpu / cores），但判定时从不读——门禁知道
 // 自己需要参考机，却从不检查自己在不在参考机上。
-export const hostFingerprint = (override = {}) => ({
-  cpu: String(override.cpu ?? os.cpus()[0]?.model ?? 'unknown').trim(),
-  cores: Number(override.cores ?? os.cpus().length ?? 0),
+//
+// 0.1.268：`override` 只在**真的给了值**时才算数。空白串与 0 都被当成"没给"，
+// 否则 `--cpu=" "` / `--cores=0` 会把探测值顶掉，指纹又变回"不知道"。
+// `cpus` 可注入，好让自检造出"这台机器报不出型号"的情形。
+export const hostFingerprint = (override = {}, cpus = os.cpus()) => ({
+  cpu: String(override.cpu ?? '').trim() || String(cpus[0]?.model ?? '').trim() || 'unknown',
+  cores: Number(override.cores) > 0 ? Number(override.cores) : cpus.length || 0,
   os: os.platform(),
 });
+
+/** `--record` 的准入：基线必须能说出"这是哪台机器"，否则 PC-3 的整个前提是空的。 */
+export const recordNeedsCpu = (host) => String(host?.cpu ?? '').trim().toLowerCase() === 'unknown';
+
 
 // 返回 null 表示"可以判"；返回字符串表示"不是参考机"及原因。
 // 比对口径刻意宽松：基线记的是人写的短型号（`i5-12600KF`），本机取的是 `os.cpus()`
@@ -568,6 +576,24 @@ async function main(opt_) {
     }
     const w = minOf(wasm.texts.map(parseMetrics).map((r) => r.metrics));
     const n = minOf(native.texts.map(parseMetrics).map((r) => r.metrics));
+    // 基线必须记得住自己在哪台机器上录的：PC-3 比的是绝对耗时，`env` 就是那把尺子的
+    // 刻度。此前这里写 `cpu: opt('cpu') ?? 'unknown'` / `cores: opt_.cores`——
+    // 同一份文件里，判定侧（`hostFingerprint`）真去问 `os.cpus()`，录制侧没问。
+    // 于是 `--record` 不传参就录出 `cpu 'unknown'`、`cores 0` 的基线，而这两个值
+    // 在 `describeHostMismatch` 里都表示"比不出来，照判"。
+    const recHost = hostFingerprint({
+      cpu: opt('cpu'),
+      cores: opt_.cores > 0 ? opt_.cores : undefined,
+    });
+    if (recordNeedsCpu(recHost)) {
+      console.error(
+        'perf gate 失败：--record 不能用一份说不出机器型号的指纹录基线（cpu 落成了 unknown）。PC-3 比的是绝对耗时，基线不记「跟谁比」，判定时只能按默认判——请传 --cpu，或在一台 os.cpus() 报得出型号的机器上录',
+      );
+      console.log(
+        JSON.stringify({ schema: 'perf-commit@1', ok: false, error: 'record-needs-cpu' }, null, 2),
+      );
+      process.exit(2);
+    }
     // 记录时顺手记下每项在 N 份样本里的重复性：判定时 `max(本次噪声, 记录噪声)`
     // 才是这台机器的真实分辨率，避免"某次录到三份恰好挨得很近"把预算收紧到不可测。
     const noiseOf = (texts) => {
@@ -600,8 +626,8 @@ async function main(opt_) {
       samples,
       env: {
         os: opt('os') ?? process.platform,
-        cpu: opt('cpu') ?? 'unknown',
-        cores: opt_.cores,
+        cpu: recHost.cpu,
+        cores: recHost.cores,
         moon: opt('moon') ?? 'unknown',
         node: process.version,
         note: '同一台机器、同一 build target 才可比；跨机请只比 PC-1/PC-2',
@@ -858,11 +884,29 @@ scaling softmax, 4x elements: ratio=4.00x
   // 核数不同也算不符：同一型号换核数（关核/超线程关掉）绝对性能已不可比。
   const coresDiffer = describeHostMismatch({ cpu: 'i5-12600KF', cores: 16 }, { cpu: 'i5-12600KF', cores: 8 });
   const coresMismatchCaught = typeof coresDiffer === 'string' && coresDiffer.includes('非参考机');
+  // 录制侧必须与判定侧用同一套提问方式：`--record` 不传 --cpu 时，
+  // 指纹也得是这台机器的真型号，而不是 'unknown'。
+  const probedHost = hostFingerprint({});
+  const recordCpuProbed =
+    probedHost.cpu !== 'unknown' && probedHost.cpu === String(os.cpus()[0]?.model ?? '').trim();
+  const recordCoresProbed = probedHost.cores === os.cpus().length;
+  const blankCpuIgnored = hostFingerprint({ cpu: '   ' }).cpu === probedHost.cpu;
+  const blankCoresIgnored = hostFingerprint({ cores: 0 }).cores === probedHost.cores;
+  const overrideRespected =
+    hostFingerprint({ cpu: '9900K', cores: 3 }).cpu === '9900K' &&
+    hostFingerprint({ cpu: '9900K', cores: 3 }).cores === 3;
+  // 拿不到型号的机器：指纹是 unknown，而 --record 的准入必须拒绝它。
+  const noCpuHost = hostFingerprint({}, []);
+  const noCpuBoundary =
+    noCpuHost.cpu === 'unknown' && noCpuHost.cores === 0 && recordNeedsCpu(noCpuHost) === true;
+  const cpuBoundaryPassed = recordNeedsCpu({ cpu: 'i5-12600KF' }) === false;
   const passAll = pass && domainStable && missingCaught && lowResCaught
     && recordNoteReported && recordNoteQuietWhenSame && recordNoteFirstTime
     && recordNoteRemoval && recordItemsThreshold
     && carryOverKept && autoFlagRecalcs && belowFloorKept && missingItemKept
-    && hostMismatchNotJudged && hostMatchJudged && hostUnknownJudged && coresMismatchCaught;
+    && hostMismatchNotJudged && hostMatchJudged && hostUnknownJudged && coresMismatchCaught
+    && recordCpuProbed && recordCoresProbed && blankCpuIgnored && blankCoresIgnored
+    && overrideRespected && noCpuBoundary && cpuBoundaryPassed;
 
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
@@ -938,6 +982,13 @@ scaling softmax, 4x elements: ratio=4.00x
     hostMatchJudged,
     hostUnknownJudged,
     coresMismatchCaught,
+    recordCpuProbed,
+    recordCoresProbed,
+    blankCpuIgnored,
+    blankCoresIgnored,
+    overrideRespected,
+    noCpuBoundary,
+    cpuBoundaryPassed,
     recordInCiRejected: argvStatus.recordInCi === 2,
     argv: argvStatus,
     argvOk,
