@@ -14,6 +14,48 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.260] - 2026-12-25
+
+### 修复 — 递归豁免变成盲区：清单自己也被检查
+
+`--verify-gates` 逐门真跑 `--self-test` 时有一句豁免：
+
+```js
+if (gate === 'check_release_ready.mjs') continue;   // 「跑自己就是递归」
+```
+
+这个理由在本文件上不成立：`--self-test` 全程用注入 runner，**一个子进程都不 spawn**（实测 1.2s）。
+而豁免的代价是——把 `SELF_TEST()` 的返回值改成 `ok:false`：
+
+| 命令 | 结果 |
+| --- | --- |
+| `node scripts/check_release_ready.mjs --self-test` | `ok:false`（自己知道自己坏了） |
+| `node scripts/check_release_ready.mjs --verify-gates` | `ok:true`、`failingSelfTest:[]`、`exitOnlySelfTest:[]`、`problems:[]`、rc=**0** |
+
+**唯一没人检查的对象，是检查者本人。**
+
+- 去掉豁免：清单自己也进 `runOne()`，结果写进 `gates.selfChecked`（`true` = 这一轮真的检查了自己）。
+- 递归护栏改成「显式红」：spawn 时带 `env.CSIV_GATE_CHILD = '1'`；若子进程内再跑 `--verify-gates`，
+  遇到自己时记进 `gates.selfSkippedRecursion` **并 push 一条 problem**（「本次运行不能作为发布依据」），
+  所以它不是后门——`CSIV_GATE_CHILD=1 node scripts/check_release_ready.mjs --verify-gates` 实测 rc=1。
+- 护栏只在默认 runner（真 spawn）时生效。**注入 runner 时不跳过**，否则 self-test 里
+  「自己必须被检查」的断言会永远为假——这在本轮改第一个版本时实测踩到（`selfNowChecked:false`）。
+- self-test 断言调整：`selfExcluded`（「自身不在结果里」）删除，换成 `selfNowChecked`（自身在检查之列）
+  与 `selfBeatOk`（注入「自身返 1」，判据必须点名 `check_release_ready.mjs`）。
+- `ci.yml` 的 `--verify-gates` 步骤补一句注释；`docs/ci.md` 增「清单自身也在被检查之列」一段。
+
+### 证据
+
+- RED：`SELF_TEST` 返回 `ok:false` → `--verify-gates` 仍 `ok:true`、两项全空、rc=0。
+- GREEN（自身坏掉）：同一状态下 → `ok:false`、`failingSelfTest:['check_release_ready.mjs']`、
+  `problems:['这些门的 --self-test 真的跑不通（rc≠0）：check_release_ready.mjs']`、rc=1。
+- GREEN（后门）：`CSIV_GATE_CHILD=1 … --verify-gates` → `ok:false`、
+  `selfSkippedRecursion:'check_release_ready.mjs'`、problems 点名、rc=1。
+- GREEN（正常）：顶层 `--verify-gates` → `ok:true`、`selfChecked:true`、`failingSelfTest:[]`、
+  `exitOnlySelfTest:[]`、`tools` 五项全空、rc=0。
+- `--self-test`：`ok:true`、`gateSelfTest:{beaten:['check_scope.mjs'], beatOk:true,
+  selfNowChecked:true, selfBeatOk:true}`。
+
 ## [0.1.259] - 2026-12-25
 
 ### 修复 — 清单的边界是文件名：工具自检纳入同一套判据

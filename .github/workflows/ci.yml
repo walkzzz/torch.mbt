@@ -70,6 +70,7 @@ jobs:
           # 彻底坏掉时它们照样全空。这一条真的逐门跑一次 `--self-test`，rc≠0 即红。
           # 第六道：rc=0 也有两种含义——「断言全过了」和「一行都没跑」。所以还要看 stdout
           # 有没有 JSON/schema，空转的自检收进 exitOnlySelfTest 一样判红。
+          # 清单自己也在这张表里：原先为了防递归把自己摘出去，于是唯一没人检查的是检查者本人。
           node scripts/check_release_ready.mjs --verify-gates
 
       # GitHub 不把 `README.mbt.md` 当仓库 README（`GET /repos/.../readme` 返回 404），

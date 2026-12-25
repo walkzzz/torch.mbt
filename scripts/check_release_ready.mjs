@@ -219,17 +219,39 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
 
   let failingSelfTest = null;
   let exitOnlySelfTest = null;
+  let selfChecked = false;
+  let selfSkippedRecursion = null;
   if (runSelfTests) {
     const runOne = runner ?? ((file) => {
       const r = spawnSync(process.execPath, [`scripts/${file}`, '--self-test'], {
-        cwd: ROOT, encoding: 'utf8', timeout: 180000, maxBuffer: 8 * 1024 * 1024,
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 180000,
+        maxBuffer: 8 * 1024 * 1024,
+        // 递归护栏：子进程再 `--verify-gates` 时能认出「我在上一层的子进程里」。
+        env: { ...process.env, CSIV_GATE_CHILD: '1' },
       });
       return { status: r.status, stdout: r.stdout ?? '' };
     });
     failingSelfTest = [];
     exitOnlySelfTest = [];
+    // **自己也要被检查。** 原来这里有一句 `if (gate === 'check_release_ready.mjs') continue;`，
+    // 理由是「跑自己就是递归」。2026-12-25 实测这个理由不成立：本文件的 `--self-test`
+    // 全程用注入 runner、**一个子进程都不 spawn**（耗时 1.2s）。而那条豁免的代价是——
+    // 把 `SELF_TEST` 的返回值改成 `ok:false` 后，`--verify-gates` 仍 `ok:true`、两项全空、rc=0。
+    // 递归豁免变成了盲区：**唯一没人检查的对象，是检查者本人。**
+    // 现在照跑；真出现子进程自调用时，靠 `CSIV_GATE_CHILD` 标记识别并明确记 `selfSkippedRecursion`，
+    // 而不是静默跳过。
+    // 递归护栏只在**真 spawn**（默认 runner）时生效：注入 runner 不会递归，
+    // 若在那里也跳过自己，self-test 的「自己必须被检查」断言会永远为假（S112 实测踩到）。
+    const useGuard = runner === null;
+    const selfName = 'check_release_ready.mjs';
     for (const gate of gates) {
-      if (gate === 'check_release_ready.mjs') continue;
+      if (useGuard && gate === selfName && process.env.CSIV_GATE_CHILD === '1') {
+        selfSkippedRecursion = gate;
+        continue;
+      }
+      if (gate === selfName) selfChecked = true;
       const raw = runOne(gate);
       // runner 允许只回一个数字（S108 的注入式用例就是这么写的），此时视作「无自证输出」。
       const status = typeof raw === 'number' ? raw : raw?.status;
@@ -262,6 +284,8 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
     missingCiSelfTest,
     failingSelfTest,
     exitOnlySelfTest,
+    selfChecked,
+    selfSkippedRecursion,
     tools: toolsInv,
   };
 }
@@ -477,6 +501,12 @@ export async function checkReleaseReady({ tag = null, version = null, verifyGate
       `这些工具的 --self-test 只交了个退出码、没自证测了什么（无 JSON/schema/ok）：${tl.exitOnlySelfTest.join(', ')}`,
     );
   }
+  // 递归护栏不许成为后门：谁设了 `CSIV_GATE_CHILD=1` 让清单跳过自己，这次运行就不算数。
+  if (inv.selfSkippedRecursion) {
+    problems.push(
+      `清单在子进程里跳过了自身（CSIV_GATE_CHILD=1）：${inv.selfSkippedRecursion} —— 本次运行不能作为发布依据`,
+    );
+  }
   facts.gates = inv;
 
   if (tag) {
@@ -600,7 +630,15 @@ const SELF_TEST = async () => {
   });
   const beatOk = Array.isArray(beaten.failingSelfTest)
     && beaten.failingSelfTest.join(',') === 'check_scope.mjs';
-  const selfExcluded = !(beaten.failingSelfTest ?? []).includes('check_release_ready.mjs');
+  // 自己必须也在被检查之列（S112）：原来 `selfExcluded` 断言「自身不在结果里」，
+  // 那正是盲区本身。现在要求 `selfChecked === true`，且注入「自己返 1」时必须被点名。
+  const selfNowChecked = beaten.selfChecked === true;
+  const selfBeat = await inspectGates({
+    runSelfTests: true,
+    runner: (g) => (g === 'check_release_ready.mjs' ? 1 : 0),
+  });
+  const selfBeatOk = Array.isArray(selfBeat.failingSelfTest)
+    && selfBeat.failingSelfTest.join(',') === 'check_release_ready.mjs';
   // 第六道证据必须能抓「空转的自检」：注入一个对 check_scope 只回 `{status:0, stdout:''}` 的执行器
   // （等价于顶部 `process.exit(0)` 的空壳），其余门回一份合法自检 JSON。
   // rc 全 0，所以第五道判据看不见它；只有「自报姓名」这一层能把它点名。
@@ -633,7 +671,8 @@ const SELF_TEST = async () => {
     toolCleanOk &&
     toolNoSelfTestCaught &&
     beatOk &&
-    selfExcluded &&
+    selfNowChecked &&
+    selfBeatOk &&
     beatMute &&
     noFalseAlarm;
   return {
@@ -650,7 +689,7 @@ const SELF_TEST = async () => {
     dottedTag: { rc: dottedTag.status, ok: dottedTagOk },
     importable: { rc: importOnly.status, ok: importableOk },
     inventory: { ...inv, ok: inventoryOk },
-    gateSelfTest: { beaten: beaten.failingSelfTest, beatOk, selfExcluded },
+    gateSelfTest: { beaten: beaten.failingSelfTest, beatOk, selfNowChecked, selfBeatOk },
     gateProof: { muted: muted.exitOnlySelfTest, beatMute, noFalseAlarm },
     toolCoverage: { drop: toolDrop.missingCiSelfTest, toolDropCaught, toolCleanOk, toolNoSelfTestCaught },
     argsOk,

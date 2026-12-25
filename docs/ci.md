@@ -136,7 +136,7 @@ git tag v0.1.2 && git push origin main --tags
 | 脚本 | 用途 |
 | --- | --- |
 | `scripts/lib/argv.mjs` | 门禁共用命令行解析：未知参数与缺值一律 `argv-error@1` + 退出 1；`--k=v` 与 `--k v` 两种写法都收 |
-| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test` 并核它有没有自证（第五、六道证据），同时对 `TOOL_SELF_TESTS` 里的工具用同一套判据（结果在 `gates.tools`）；**未知参数与缺值一律退出 1** |
+| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test` 并核它有没有自证（第五、六道证据，**含清单自身**，结果见 `gates.selfChecked`），同时对 `TOOL_SELF_TESTS` 里的工具用同一套判据（结果在 `gates.tools`）；`CSIV_GATE_CHILD=1` 下跳过自身会记进 `selfSkippedRecursion` 并判红；**未知参数与缺值一律退出 1** |
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径；`--min` / `--min-lib` 必须是 0..100 的数字，写错（拼错参数名、空格缺值、非数字）一律 `argv-error@1` 退出 1，且 `ok: false` 必配退出码 1 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
 | `scripts/check_convbench.mjs` | 模型包推理基准结构门（`convbench-gate@1`）；位置参数**恰好两个**（wasm、native）。读不到文件不是崩溃而是 `读不到（ENOENT）` 的 problem——**门崩溃不算结论** |
@@ -204,6 +204,18 @@ git tag v0.1.2 && git push origin main --tags
 `timeout` 180s、`maxBuffer` 8 MiB，一门挂住只会被判红，不会把清单挂死），
 rc≠0 收进 `gates.failingSelfTest`，rc=0 但拿不出自检 JSON 收进 `gates.exitOnlySelfTest`，任一非空即退出 1；
 不开这个开关时两个字段都为 `null`，表示「没跑」，而不是「跑了没问题」。
+
+**清单自身也在被检查之列（`selfChecked`）**：`--verify-gates` 原先有一句
+`if (gate === 'check_release_ready.mjs') continue;`，理由是「跑自己就是递归」。实测这个理由不成立：
+本文件的 `--self-test` 全程用注入 runner、**一个子进程都不 spawn**（耗时 1.2s）。而那条豁免的代价是——
+把 `SELF_TEST()` 的返回值改成 `ok:false` 后，`--verify-gates` 仍 `ok:true`、`failingSelfTest` 与
+`exitOnlySelfTest` 全空、rc=0。**唯一没人检查的对象，是检查者本人。**
+
+现在清单自己也照跑，结果写进 `gates.selfChecked`（`true` 表示这一轮真的检查了自己）。
+真出现「子进程再 `--verify-gates`」的递归场景时，靠 `CSIV_GATE_CHILD=1` 标记识别并记进
+`gates.selfSkippedRecursion`——**并且照样判红**（problem 写明「本次运行不能作为发布依据」），
+所以这个护栏不是后门：`CSIV_GATE_CHILD=1 node scripts/check_release_ready.mjs --verify-gates` 实测 rc=1。
+护栏只对默认 runner（真 spawn）生效；注入 runner 时不跳过，否则 self-test 里「自己必须被检查」的断言会永远为假。
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。
