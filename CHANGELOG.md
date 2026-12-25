@@ -14,6 +14,47 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.254] - 2026-12-25
+
+### 修复
+
+- **十一道门里只有这一道自己抄了一份命令行解析**：`check_release_ready.mjs` 自写 `parseArgs`，
+  与 `scripts/lib/argv.mjs` 并行演化。共享库修的 bug 它不跟——`--tag=v0.1.999` 这种写法
+  别的门都认，它报 `unexpected`/`unknown`。
+- **它的错误文本自己打自己**：detail 写「只认 `--tag <值>` / `--version <值>` / `--self-test`」，
+  而 `parseArgs(['--self-test'])` 实际返回 `unknown argument --self-test（只认 … --self-test）`
+  ——一句话同时说「不认识你」和「我只认你」。
+- **`--tag v0.1.999 --self-test` 把 tag 静默丢掉**：`--self-test` 的判断写在 `parseArgs` 之前，
+  于是混用时走自检分支，那个 tag **一个字都没被检查过**，rc=0，输出里 `v0.1.999` 出现 0 次。
+  人以为「自检通过且 tag 合规」，实际只跑了自检。
+- **唯一不可 import 的门**：顶层 `await main()` + 函数内 `process.exit(1)`，
+  `import('./check_release_ready.mjs')` 会跑一次完整发布检查、甚至把导入方杀掉。
+  想单测 `parseArgs` 只能起子进程——本轮就是这么发现上述三条的。
+
+### 门禁
+
+- 接入 `scripts/lib/argv.mjs`（`SPEC = { flags: ['self-test'], values: ['tag','version'], positional: 0 }`）；
+  `--self-test` 与 `--tag` / `--version` 混用时**明确拒绝**，不再静默丢弃。
+- 判定逻辑提成导出 `checkReleaseReady({ tag, version })`，返回报告对象、不 exit；
+  `main()` 只负责参数、打印、退出码；顶层加 direct-run 守卫（`isMain()`），
+  `import` 本模块不再产生任何副作用。
+- 路径解析改 `fileURLToPath`，去掉手写的 `/^\/[A-Za-z]:/` 修正。
+- **新增「门禁清单自证」**：扫描 `scripts/check_*.mjs`，逐个校验三件事——
+  接了 `lib/argv.mjs`、含 `--self-test`、写进了 `docs/ci.md` 的脚本表。
+  缺任何一项即 `problems` 命中、rc=1。至此「共几道门」从人记的数字变成算出来的数字。
+- `--self-test` 增三条子进程断言：`--tag v0.0.1 --self-test` 必须 rc≠0 且提到 `--self-test`；
+  `--tag=v0.0.1` 必须走到 tag 校验（文本含 `!=`、不是 `unknown argument`）；
+  `import` 本模块必须**不**打印 `release-ready@1`。
+- 变异验证：混用拒绝改 `false &&` → `tagWithSelfTest.rc` 从 1 变 0、`ok:false`、rc=1；还原复绿。
+- 临时造一个 `scripts/check_zzz_probe.mjs`（不接 argv、无 self-test、未写文档）→
+  `count: 12`、三项各命中、三条 problem、rc=1；探针已删。
+
+### 文档
+
+- `docs/ci.md` 的脚本表此前只列了 4 道门（coverage / bench / errors / release_ready），
+  漏了 scope / limits / quickstart / formal / perf_commit / readme_sync / convbench 七道。
+  补全为 11 道，并写明各自的参数与「会红在哪」。
+
 ## [0.1.253] - 2026-12-25
 
 ### 修复

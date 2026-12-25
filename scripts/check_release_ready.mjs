@@ -15,8 +15,11 @@ import { readFile, stat } from 'node:fs/promises';
 import { readdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs as parseSharedArgs, rejectArgs } from './lib/argv.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const SELF_PATH = fileURLToPath(import.meta.url);
+const ROOT = path.resolve(path.dirname(SELF_PATH), '..');
 
 const read = (rel) => readFile(path.join(ROOT, rel), 'utf8');
 const exists = async (rel) => {
@@ -126,34 +129,16 @@ async function walk(dir, acc = [], ignored = new Set()) {
 }
 
 /**
- * 解析命令行。只认 `--tag <值>` 与 `--version <值>`；未知参数与缺值都返回 `{ok:false}`。
+ * 命令行契约交给 `scripts/lib/argv.mjs`——**这一份曾经是十一道门里唯一的「私有副本」**。
  *
- * 为什么不「忽略不认识的东西」：`--tags`、`--tga`、`--version` 这三个拼写都会被旧实现静默吞掉，
- * 而 `--tag` 是 G4 里唯一核对 git tag 与 `moon.mod` 的一步——少做一道检查、报告仍是
- * `"ok": true, "tag": null`，没有人会去读那个 null。
+ * 私有副本带来三个具体后果（S105 实测）：
+ *   1. 共享库修的 bug 它不跟着修（`--k=v` 写法它就不认，别的门都认）；
+ *   2. 它的 detail 文本写着「只认 --tag <值> / --version <值> / --self-test」，
+ *      而它自己并不认 `--self-test`——一句话同时说「不认识你」和「我只认你」；
+ *   3. `--self-test` 的判断写在 `parseArgs` 之前，于是 `--tag v0.1.999 --self-test`
+ *      会走自检分支，**那个 tag 一个字都没被检查过**，rc=0。
  */
-export function parseArgs(argv) {
-  const out = { ok: true, tag: null, version: null };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === '--tag' || arg === '--version') {
-      const value = argv[i + 1];
-      if (value === undefined || value.startsWith('--')) {
-        return { ok: false, detail: `${arg} 缺少取值（用法：${arg} <值>）` };
-      }
-      out[arg === '--tag' ? 'tag' : 'version'] = value;
-      i += 1;
-    } else if (arg.startsWith('--')) {
-      return {
-        ok: false,
-        detail: `unknown argument ${arg}（只认 --tag <值> / --version <值> / --self-test）`,
-      };
-    } else {
-      return { ok: false, detail: `unexpected positional argument ${arg}` };
-    }
-  }
-  return out;
-}
+export const SPEC = { flags: ['self-test'], values: ['tag', 'version'], positional: 0 };
 
 async function checkTag(tag) {
   const mod = parseMoonMod(await read('moon.mod'));
@@ -163,17 +148,14 @@ async function checkTag(tag) {
     : { ok: false, detail: `tag ${tag} != v${mod.version}` };
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (!args.ok) {
-    console.log(
-      JSON.stringify({ schema: 'release-ready@1', ok: false, problems: [args.detail] }, null, 2),
-    );
-    console.error(`release-ready 参数错误：${args.detail}`);
-    process.exit(1);
-  }
-  const tag = args.tag;
-
+/**
+ * 纯判定：给定 `{ tag, version }`，返回完整报告对象。**不再 exit、不再读 argv。**
+ *
+ * 之前它叫 `main()`，里面有 `process.exit(1)`，顶层还有一句 `await main()`——
+ * 于是 `import('./check_release_ready.mjs')` 会**跑一次完整检查并可能把导入方杀死**。
+ * 想单测 `parseArgs` 只能起子进程，想复用 `parseMoonMod` 就得连带跑一遍发布检查。
+ */
+export async function checkReleaseReady({ tag = null, version = null } = {}) {
   const problems = [];
   const facts = {};
 
@@ -186,10 +168,10 @@ async function main() {
 
   if (mod.name !== 'walkzzz/torch') problems.push(`moon.mod name=${mod.name}，期望 walkzzz/torch`);
   if (!/^\d+\.\d+\.\d+$/.test(mod.version ?? '')) problems.push(`moon.mod version=${mod.version} 不是 MAJOR.MINOR.PATCH`);
-  if (args.version && args.version !== mod.version) {
-    problems.push(`--version ${args.version} 与 moon.mod ${mod.version} 不一致`);
+  if (version && version !== mod.version) {
+    problems.push(`--version ${version} 与 moon.mod ${mod.version} 不一致`);
   }
-  facts.expectedVersion = args.version ?? null;
+  facts.expectedVersion = version ?? null;
   if (mod.license !== 'Apache-2.0') problems.push(`moon.mod license=${mod.license}，期望 Apache-2.0`);
   if (mod.preferred_target !== 'wasm') problems.push(`moon.mod preferred_target=${mod.preferred_target}，期望 wasm`);
   if (mod.repository !== 'https://github.com/walkzzz/torch.mbt') {
@@ -295,6 +277,39 @@ async function main() {
   facts.strayMedia = stray.length;
   facts.ignoredDirs = ignored.size;
 
+  // 门禁清单自证：**没有任何一道门在检查「门自己还在不在」**。
+  // 新增一个 `check_*.mjs` 却忘了接 `lib/argv.mjs`、忘了 `--self-test`、或忘了写进
+  // `docs/ci.md`，此前不会有任何东西变红——文档会静静地变成假话。
+  // 这一项把「几道门」从人记的数字变成算出来的数字。
+  const gates = (await readdir(path.join(ROOT, 'scripts')))
+    .filter((f) => /^check_.*\.mjs$/.test(f))
+    .sort();
+  const ciDoc = await read('docs/ci.md').catch(() => '');
+  const missingArgv = [];
+  const missingSelfTest = [];
+  const missingDoc = [];
+  for (const gate of gates) {
+    const src = await read(`scripts/${gate}`).catch(() => '');
+    if (!src.includes('lib/argv.mjs')) missingArgv.push(gate);
+    if (!src.includes("'self-test'") && !src.includes('"self-test"')) missingSelfTest.push(gate);
+    if (!ciDoc.includes(gate)) missingDoc.push(gate);
+  }
+  if (missingArgv.length > 0) {
+    problems.push(`这些门没接 scripts/lib/argv.mjs：${missingArgv.join(', ')}`);
+  }
+  if (missingSelfTest.length > 0) {
+    problems.push(`这些门没有 --self-test：${missingSelfTest.join(', ')}`);
+  }
+  if (missingDoc.length > 0) {
+    problems.push(`这些门没写进 docs/ci.md 的脚本表：${missingDoc.join(', ')}`);
+  }
+  facts.gates = {
+    count: gates.length,
+    missingArgv,
+    missingSelfTest,
+    missingDoc,
+  };
+
   if (tag) {
     const r = await checkTag(tag);
     facts.tag = tag;
@@ -303,15 +318,18 @@ async function main() {
   // 没传 `--tag` 时把「tag 这一步没做」写进报告，而不是留一个 `tag: null` 让人猜。
   facts.tagChecked = Boolean(tag);
 
-  const result = { schema: 'release-ready@1', ok: problems.length === 0, module: mod.name, version: mod.version, tag, problems, ...facts };
-  console.log(JSON.stringify(result, null, 2));
-  if (problems.length > 0) {
-    console.error(`release-ready 检查失败：\n - ${problems.join('\n - ')}`);
-    process.exit(1);
-  }
+  return {
+    schema: 'release-ready@1',
+    ok: problems.length === 0,
+    module: mod.name,
+    version: mod.version,
+    tag,
+    problems,
+    ...facts,
+  };
 }
 
-if (process.argv.includes('--self-test')) {
+const SELF_TEST = async () => {
   const good = parseMoonMod('name = "walkzzz/torch"\nversion = "0.1.1"\nlicense = "Apache-2.0"\n');
   const bad = parseMoonMod('version = "0.1"\nlicense = "MIT"\n');
   const multiline = parseMoonMod(
@@ -328,14 +346,29 @@ if (process.argv.includes('--self-test')) {
   );
   // 命令行契约：`--tag` 拼错时门禁不能当没写过这个参数。
   // 只认 `--tag <v>` / `--version <v>`，其余参数与缺值都必须非 0，并指名是哪一个。
-  const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-  const cli = (args) => spawnSync(process.execPath, [SELF, ...args], { encoding: 'utf8' });
+  const cli = (args) => spawnSync(process.execPath, [SELF_PATH, ...args], { encoding: 'utf8' });
   const typo = cli(['--tga', 'v0.0.1']);
   const missingValue = cli(['--tag']);
   const wrongVersion = cli(['--version', '0.0.1']);
+  // S105 新增三条：这三条在改之前都是「静默变绿」。
+  const tagWithSelfTest = cli(['--tag', 'v0.0.1', '--self-test']);
+  const dottedTag = cli(['--tag=v0.0.1']);
+  const importOnly = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `await import(${JSON.stringify(`file://${SELF_PATH.replace(/\\/g, '/')}`)});`,
+    ],
+    { cwd: ROOT, encoding: 'utf8' },
+  );
   const typoText = `${typo.stdout}${typo.stderr}`;
   const missingText = `${missingValue.stdout}${missingValue.stderr}`;
   const wrongText = `${wrongVersion.stdout}${wrongVersion.stderr}`;
+  const tagSelfText = `${tagWithSelfTest.stdout}${tagWithSelfTest.stderr}`;
+  const dottedText = `${dottedTag.stdout}${dottedTag.stderr}`;
+  const importText = `${importOnly.stdout}${importOnly.stderr}`;
+
   const argsOk =
     typo.status !== 0 &&
     /unknown argument --tga/.test(typoText) &&
@@ -343,6 +376,12 @@ if (process.argv.includes('--self-test')) {
     /--tag/.test(missingText) &&
     wrongVersion.status !== 0 &&
     /moon\.mod/.test(wrongText);
+  // `--self-test` 与 `--tag` 同时出现时必须拒绝，而不是把 tag 丢掉只跑自检。
+  const tagWithSelfTestOk = tagWithSelfTest.status !== 0 && /--self-test/.test(tagSelfText);
+  // `--tag=v0.0.1` 是共享 argv 的合法写法；私有副本不认，会报 unknown argument。
+  const dottedTagOk = dottedTag.status !== 0 && /!=/.test(dottedText) && !/unknown argument/.test(dottedText);
+  // 导入本模块不应该跑一次发布检查（改前顶层有 `await main()`）。
+  const importableOk = !/release-ready@1/.test(importText);
   const ok =
     good.version === '0.1.1' &&
     good.license === 'Apache-2.0' &&
@@ -351,27 +390,60 @@ if (process.argv.includes('--self-test')) {
     multiline.keywords.join(',') === 'torch,wasm' &&
     multiline.repository === 'https://github.com/walkzzz/torch.mbt' &&
     multiline.preferred_target === 'wasm' &&
-    argsOk;
-  console.log(
-    JSON.stringify(
-      {
-        schema: 'release-ready-selftest@1',
-        good,
-        bad,
-        multiline,
-        args: {
-          typo: { rc: typo.status, text: typoText.trim().split('\n').slice(-1)[0] ?? '' },
-          missingValue: { rc: missingValue.status, text: missingText.trim().split('\n').slice(-1)[0] ?? '' },
-          wrongVersion: { rc: wrongVersion.status, text: wrongText.trim().split('\n').slice(-1)[0] ?? '' },
-        },
-        argsOk,
-        ok,
-      },
-      null,
-      2,
-    ),
-  );
-  if (!ok) process.exit(1);
-} else {
-  await main();
-}
+    argsOk &&
+    tagWithSelfTestOk &&
+    dottedTagOk &&
+    importableOk;
+  return {
+    schema: 'release-ready-selftest@1',
+    good,
+    bad,
+    multiline,
+    args: {
+      typo: { rc: typo.status, text: typoText.trim().split('\n').slice(-1)[0] ?? '' },
+      missingValue: { rc: missingValue.status, text: missingText.trim().split('\n').slice(-1)[0] ?? '' },
+      wrongVersion: { rc: wrongVersion.status, text: wrongText.trim().split('\n').slice(-1)[0] ?? '' },
+    },
+    tagWithSelfTest: { rc: tagWithSelfTest.status, ok: tagWithSelfTestOk },
+    dottedTag: { rc: dottedTag.status, ok: dottedTagOk },
+    importable: { rc: importOnly.status, ok: importableOk },
+    argsOk,
+    ok,
+  };
+};
+
+const isMain = () => {
+  try {
+    return path.resolve(process.argv[1] ?? '') === path.resolve(SELF_PATH);
+  } catch {
+    return false;
+  }
+};
+
+const main = async () => {
+  const args = parseSharedArgs(process.argv.slice(2), SPEC);
+  if (!args.ok) rejectArgs('check_release_ready', args.detail);
+
+  if (args.flags.has('self-test')) {
+    // 混用两种语义没有意义：要么自检，要么检查工作区。静默丢掉 tag 才是真问题。
+    if (args.values.tag || args.values.version) {
+      rejectArgs('check_release_ready', '--self-test 不接受 --tag / --version（请分两次运行）');
+    }
+    const r = await SELF_TEST();
+    console.log(JSON.stringify(r, null, 2));
+    if (!r.ok) process.exit(1);
+    return;
+  }
+
+  const result = await checkReleaseReady({
+    tag: args.values.tag ?? null,
+    version: args.values.version ?? null,
+  });
+  console.log(JSON.stringify(result, null, 2));
+  if (!result.ok) {
+    console.error(`release-ready 检查失败：\n - ${result.problems.join('\n - ')}`);
+    process.exit(1);
+  }
+};
+
+if (isMain()) await main();

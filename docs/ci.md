@@ -139,7 +139,14 @@ git tag v0.1.2 && git push origin main --tags
 | `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约；**未知参数与缺值一律退出 1** |
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径；`--min` / `--min-lib` 必须是 0..100 的数字，写错（拼错参数名、空格缺值、非数字）一律 `argv-error@1` 退出 1，且 `ok: false` 必配退出码 1 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
+| `scripts/check_convbench.mjs` | 模型包推理基准结构门（`convbench-gate@1`）；位置参数**恰好两个**（wasm、native）。读不到文件不是崩溃而是 `读不到（ENOENT）` 的 problem——**门崩溃不算结论** |
 | `scripts/check_errors.mjs` | 错误速查双向绑定（`errors-gate@2`）：文档消息须仍在源码（正向），diff 新增的 `raise` 消息须进文档（反向，锚点取最长静态片段，短到不可检索的条数计入 `reverse.hidden`） |
+| `scripts/check_scope.mjs` | 公开 API 范围门（`--online` 联网核对 / `--self-test`） |
+| `scripts/check_limits.mjs` | 数值边界文档门：`docs/limits.md` 记下的每条边界都能在源码与测试里找到对应证据 |
+| `scripts/check_quickstart.mjs` | 快速上手门：README / `docs/usage.md` 里的示例与当前 API 签名一致 |
+| `scripts/check_formal.mjs` | 形式化文档门（`--build` 顺带编译脚本 / `--self-test`） |
+| `scripts/check_perf_commit.mjs` | 性能承诺门（PC-1..PC-5），十三个取值参数全部校验类型与枚举；`--record` 重录基线 |
+| `scripts/check_readme_sync.mjs` | `README.md` 必须是 `README.mbt.md` 的逐字镜像；`--fix` 修完**重读比对**，收敛才报 `fixed: true` |
 | `scripts/bump_version.mjs` | 版本号对齐 `moon.mod` 与 README 安装命令 |
 
 `check_errors.mjs` 的反向半程需要一个可比的基线，`quality` 作业因此 `fetch-depth: 0`（浅克隆没有
