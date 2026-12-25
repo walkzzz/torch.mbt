@@ -70,7 +70,7 @@
 | 归一化的两条路径 | 训练态折叠批统计进 running buffers（`momentum` 加权），推理态只读 buffers；`rv=0` 时靠 `eps` 得到 `0` 而非 `NaN`；`LayerNorm` 常值行归零 | `nn/norm_eval_sprint14_wbtest.mbt` |
 | 调度组合 | 组合是**乘积**不是替换：warmup `0.36` × plateau `0.5` = `0.18`，替换会给 `0.36` | `optim/schedule_combos_sprint6_wbtest.mbt` |
 | `ReduceLROnPlateau` | `patience=1`、40 个恒定 metric 时 `reductions=19`，终值 `0.5^19 = 1.9073486328125e-6`；metric 每轮改善则 `reductions=0` | `optim/schedule_combos_sprint6_wbtest.mbt` |
-| 训练文档写入侧的嵌入守卫 | `save` 里「曲线 / 调度器嵌入失败」两条 `IoError` 不可达：`History::to_json_string()` 与 `ReduceLROnPlateau::state_json()` 只产出合法 JSON，解析必然成功；`_checkpoint_of` 的「缺 tensor 列表」同理，`load` 先经 `peek` 拦住 | `train/training_doc_sprint33_wbtest.mbt` |
+| 训练文档写入侧的嵌入守卫（已消除） | 原先 `save` 有两处「曲线 / 调度器嵌入失败」的 `IoError`，靠「写出去再读回来」拼装文档，解析端与写入端同源故两条都不可达。0.1.288 起改为直接嵌入 JSON 值（`History::to_json` / `ReduceLROnPlateau::state_json_value`），两行随代码消失，不需要再登记为死代码。`_checkpoint_of` 的「缺 tensor 列表」也一并消除：取列表的动作收进唯一的 `document_tensors`，`peek` 与 `load` 共用，缺失时由 `peek` 用例覆盖 | `train/training_state_sections_sprint67_wbtest.mbt` |
 | `seed_bytes` 的补零分支 | `pad < 0` 不可达：前缀 12 字符 + `seed % 100000000` 最多 8 位 = 20，恒小于目标 32；该守卫保留为长度上限变化时的自证 | `tensor/create_view_sprint37_wbtest.mbt` |
 | `#cfg(not(target="native"))` 的两行 | `sin_turns` / `cos_turns` 的非 native 转发只在 wasm / wasm-gc / js 编译，native 覆盖率运行看不到它们；功能由这三个目标的测试运行覆盖，数字不计入 native 覆盖率 | `numerics/fast_log_sprint38_wbtest.mbt` |
 | 算子内核的非 native 转发 | `ops/math_kernel.mbt` 的 `fast_tanh` / `fast_pow` 与同构的 `ops/exp_kernel.mbt` `approx_exp` 转发只在 wasm / wasm-gc / js 编译，native 覆盖率看不到；功能由三目标测试运行覆盖 | `ops/pow_kernel_sprint51_wbtest.mbt` |
@@ -108,7 +108,7 @@
 | 内存峰值 | `cmd/memcheck` 读 OS 工作集，仅在 native 目标有意义 | `cmd/memcheck` |
 | 图节点越界守卫 | `Graph::infer_shapes` 里「读到尚未定义的值」的检查是第二道防线：`Graph::add_node` 先以 `IndexOutOfBounds: node input N is not yet defined` 拒绝，故该分支不可达 | `ir/shape_refusal_sprint30_wbtest.mbt` |
 | 池化窗口 | `max_pool2d` 与 `avg_pool2d` 均在除法前比较窗口与输入（整数除法向零截断，否则越界窗口会推成 `out=1`）；`oh<1` 后的守卫因此不可达 | `ir/shape_infer.mbt` |
-| 训练文档的嵌入与重包装 | `save` 里 `@json.parse(curve.to_json_string())` 与 `@json.parse(schedule.state_json())` 两处 `catch` 不可达：写入端与解析端同源，且 `History::append` 已拒绝非有限值；`_checkpoint_of` 的「缺 tensor list」分支被 `load` → `peek` 的同名守卫先拦截 | `train/history_finite_sprint56_wbtest.mbt` |
+| 训练文档的嵌入与重包装（已消除） | 同一件事的第二处登记。0.1.288 起 `save` 不再把曲线与调度器序列化成字符串再解析回来，两条 `catch` 连同它们要防的往返一起删掉了；`_checkpoint_of` 改为接收已取到的 tensor 列表，缺列表只剩 `document_tensors` 一个拒绝点，由 `peek` 的既有用例走到 | `train/training_state_sections_sprint67_wbtest.mbt` |
 | 空批次守卫 | `train_epoch` / `train_epoch_accum` / `train_epoch_mse_accum` 里「批次为空则跳过」的分支不可达：批次由 `epoch_batches` 产出，只在 `start < stop` 时压入，空批次不会出现；守卫留给未来的批次来源 | `train/accum_epoch_run_sprint54_wbtest.mbt` |
 | einsum 零维分解 | `einsum_decompose` 里「某一维为 0 时坐标取 0」的分支不可达：任一无量纲为 0 都会让收缩或输出的连乘结果为 0，调用前的循环不进入 | `ops/einsum_norm_guard_sprint53_wbtest.mbt` |
 | `clip_grad_norm_per_param` 的无梯度分支 | `match params[i].grad { Some(g) => 缩放, None => () }` 的 `None` 分支不可达：同一函数的 `norms` 由 `grad_norms(params)` 给出，而它对 `grad = None` 记的范数是 `0.0`，进不了 `norm > max_norm`（入口已要求 `max_norm > 0.0`）。守卫留给未来换用其它范数来源时 | `optim/guard_edges_sprint67_wbtest.mbt`、`optim/sgd.mbt` |

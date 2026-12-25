@@ -153,19 +153,13 @@ pub fn save(
   // The curve is optional and sits inside the same document: a run's numbers are
   // part of what the run produced, and a second file is a second thing to lose.
   if history is Some(curve) {
-    let parsed = @json.parse(curve.to_json_string()) catch {
-      e => raise @core.IoError("cannot embed history: \{e.to_string()}")
-    }
-    obj.set("history", parsed)
+    obj.set("history", curve.to_json())
   }
   // The plateau schedule is state, not configuration: restored from its base rate
   // it would undo every reduction the first half of the run earned, so it travels
   // in the same document as the weights it decided.
   if plateau is Some(schedule) {
-    let parsed = @json.parse(schedule.state_json()) catch {
-      e => raise @core.IoError("cannot embed plateau state: \{e.to_string()}")
-    }
-    obj.set("plateau", parsed)
+    obj.set("plateau", schedule.state_json_value())
   }
   @json.Json::object(obj).stringify()
 }
@@ -217,11 +211,36 @@ pub fn load_plateau(
 /// without building (`Dropout` seeds, device placement, …) the model first.
 pub fn peek(payload : String) -> TrainingState raise @core.TorchError {
   let obj = document_object(payload)
-  let items = if obj.get("tensors") is Some(@json.Json::Array(xs)) {
+  peek_in(obj, document_tensors(obj))
+}
+
+///|
+/// The tensor list, or the one refusal for its absence.
+///
+/// Single reader on purpose. `peek` and `load` both need this list, and when each
+/// took it for itself the second copy could never fire: `load` peeks first, so a
+/// document without tensors was already refused one line earlier. One reader means
+/// one branch, and that branch is reached by every document that lacks the list.
+fn document_tensors(
+  obj : Map[String, @json.Json],
+) -> Array[@json.Json] raise @core.TorchError {
+  if obj.get("tensors") is Some(@json.Json::Array(xs)) {
     xs
   } else {
     raise @core.IoError("training state has no tensor list")
   }
+}
+
+///|
+/// Validates the counters of an already-parsed document.
+///
+/// Split out so `load` can read a payload once: it needs the same object for the
+/// nested checkpoint, and parsing the same string twice only to get at two halves
+/// of it is work whose result cannot differ.
+fn peek_in(
+  obj : Map[String, @json.Json],
+  items : Array[@json.Json],
+) -> TrainingState raise @core.TorchError {
   let step = document_number(obj, "step")
   let epoch = document_number(obj, "epoch")
   let lr = document_number(obj, "lr")
@@ -258,14 +277,16 @@ pub fn load(
   optimizer : &@optim.OptimizerState,
   payload : String,
 ) -> TrainingState raise @core.TorchError {
-  let state = peek(payload)
+  let obj = document_object(payload)
+  let tensors = document_tensors(obj)
+  let state = peek_in(obj, tensors)
   let params = model.parameters()
   if state.tensors != params.length() {
     raise @core.ShapeMismatch(
       "training state holds \{state.tensors} tensors, module has \{params.length()}",
     )
   }
-  @nn.load_parameters(model, _checkpoint_of(payload)) |> ignore
+  @nn.load_parameters(model, _checkpoint_of(tensors)) |> ignore
   optimizer.restore_state(state.optimizer_state)
   state
 }
@@ -276,15 +297,10 @@ pub fn load(
 /// The tensors are already in the document in `parameters()` order, which is
 /// exactly the shape `nn.load_parameters` expects, so the nesting is only a
 /// re-wrap rather than a second serialization of the data.
-fn _checkpoint_of(payload : String) -> String raise @core.TorchError {
-  let obj = document_object(payload)
+fn _checkpoint_of(tensors : Array[@json.Json]) -> String {
   let inner : Map[String, @json.Json] = Map([])
   inner.set("format", @json.Json::string("mtorch-checkpoint/1"))
-  if obj.get("tensors") is Some(tensors) {
-    inner.set("tensors", tensors)
-  } else {
-    raise @core.IoError("training state has no tensor list")
-  }
+  inner.set("tensors", @json.Json::array(tensors))
   @json.Json::object(inner).stringify()
 }
 

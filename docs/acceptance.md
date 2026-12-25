@@ -790,8 +790,8 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
   epoch；悄悄跳过会让它按手里的旧速率接着跑，而日志看起来毫无异常。
 
 `train/training_state.mbt` 行覆盖 108/121 → 118/121，剩余三行是写入侧的嵌入守卫
-（`save` 的两条 `cannot embed …`、`_checkpoint_of` 的缺列表分支），源码上不可达，已记入
-[limits.md](limits.md)。
+（`save` 的两条 `cannot embed …`、`_checkpoint_of` 的缺列表分支）。这三处已在 0.1.288
+随「直接嵌入 JSON 值」的改动一起消除，不再是需要登记的不可达分支
 
 ## 38. 模块级梯度检查：失败要说清是哪个张量
 
@@ -1182,7 +1182,7 @@ JSON 没有 `Infinity` 与 `NaN` 字面量，所以直觉上曲线里不会出�
 
 第二条断言的意义在于责任划分：写入端拒绝非有限值，读者这一层是给**不是这个写入端产出的**文档准备的。少了任何一层，要么会写出无法读回的文档，要么会把一个溢出的损失报成格式错误。
 
-`train/history_json.mbt` 53/55 → **55/55**。`train/training_state.mbt` 剩余 3 行（`save` 里两处嵌入 `try` 的 `catch`、`_checkpoint_of` 的缺 `tensors` 分支）分析为不可达：前两者要 `History::to_json_string()` 或 `state_json()` 产出自己解析不了的字符串，而 `append` 已拒绝非有限值；后者被 `load` → `peek` 的同名守卫先拦截。三者记入 [limits.md](limits.md)。
+`train/history_json.mbt` 53/55 → **55/55**。`train/training_state.mbt` 当时剩 3 行（`save` 里两处嵌入 `try` 的 `catch`、`_checkpoint_of` 的缺 `tensors` 分支），分析为不可达并记入 [limits.md](limits.md)。这 3 行在 **0.1.288** 被消掉而不是留着：`save` 改为直接嵌入 `History::to_json()` / `ReduceLROnPlateau::state_json_value()` 的值（不再写出去再读回来），`_checkpoint_of` 改为接收已取到的 tensor 列表，缺列表只剩 `document_tensors` 一个拒绝点、由 `peek` 的既有用例覆盖。`train/training_state.mbt` 因此满覆盖。
 
 ## 61. 空输入、形状对与无 bias 的线性层
 

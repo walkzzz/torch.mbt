@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.289] - 2026-12-25
+
+### 修复
+
+- **续训文档不该把曲线和调度器写出去再读回来**。`save` 原先用
+  `@json.parse(curve.to_json_string())` 与 `@json.parse(schedule.state_json())` 把两段
+  可选内容拼进同一个文档：一次没人读的序列化，加一次对本程序刚产出的字符串的解析。
+  两处各带一个 `cannot embed history` / `cannot embed plateau state` 的 `catch`，而它只在
+  写入端与解析端互相不认识时才可能触发——没有任何用例能到达，此前一直登记在
+  `docs/limits.md` 里当作「不可达」。现在改为直接嵌入值：`History::to_json()` 与
+  `ReduceLROnPlateau::state_json_value()` 返回 `Json`，`to_json_string()` / `state_json()`
+  变成它们加一次 `stringify()`。往返与两条分支一起消失。
+- **`_checkpoint_of` 的「缺 tensor 列表」分支与 `peek` 重复**。`load` 先调 `peek`，而 `peek`
+  已经拒绝缺列表的文档，于是 `_checkpoint_of` 里那一句永远排不到。取列表的动作收进唯一的
+  `document_tensors`，`peek` 与 `load` 共用；`load` 也不再为拿两半内容把同一个字符串解析
+  两遍（`document_object` → `peek_in` → `_checkpoint_of(tensors)`）。
+- `train/training_state.mbt` 因此**满覆盖**，`train` 包未覆盖行 9 → 6；`docs/limits.md` 两条
+  与 `docs/acceptance.md` 两处「不可达」记录改为「已消除」——死代码消掉了就不必再登记它。
+
+### 测试
+
+- `train/training_state_sections_sprint67_wbtest.mbt`（3 条）：带曲线保存后 `history` 段与
+  `to_json_string()` 的文本逐字相同、末行无 metric 时不得补 `"metric":null`；带调度器保存后
+  `plateau` 段与 `state_json()` 相同、读回后 `reductions` 与 `current` 一致；两段同时在时往返
+  仍成立，且 `to_json` / `state_json_value` 与旧的字符串入口逐字相等。
+- `train` 包 237 → 240，全仓 1210 → 1213，四目标 × debug/release 各 1213/1213；库包覆盖率
+  98.25%（7123/7250）→ 98.39%（7133/7250），全仓 82.58% → 83.58%（7186/8598），
+  `check_coverage --min=60 --min-lib=97` rc=0。
+
 ## [0.1.288] - 2026-12-25
 
 ### 新增

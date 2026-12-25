@@ -2,6 +2,7 @@
 package "walkzzz/torch/optim"
 
 import {
+  "moonbitlang/core/json",
   "walkzzz/torch/core",
   "walkzzz/torch/tensor",
 }
@@ -127,6 +128,7 @@ pub fn ReduceLROnPlateau::reductions(Self) -> Int32
 pub fn ReduceLROnPlateau::reset(Self) -> Unit
 pub fn ReduceLROnPlateau::seen(Self) -> Int32
 pub fn ReduceLROnPlateau::state_json(Self) -> String
+pub fn ReduceLROnPlateau::state_json_value(Self) -> @json.Json
 
 pub struct SGD {
   params : Array[@tensor.Tensor]

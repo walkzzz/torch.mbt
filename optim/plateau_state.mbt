@@ -16,6 +16,19 @@ let plateau_format : String = "mtorch-plateau/1"
 
 ///|
 pub fn ReduceLROnPlateau::state_json(self : ReduceLROnPlateau) -> String {
+  self.state_json_value().stringify()
+}
+
+///|
+/// The same document as `state_json`, as a value rather than text.
+///
+/// Kept next to the writer because the two must agree: `training_state.save` embeds
+/// the schedule in the run document, and doing that by writing a string and parsing
+/// it back would add a round trip whose only failure mode is the two halves of this
+/// package disagreeing about their own format.
+pub fn ReduceLROnPlateau::state_json_value(
+  self : ReduceLROnPlateau,
+) -> @json.Json {
   let obj : Map[String, @json.Json] = Map([])
   obj.set("format", @json.Json::string(plateau_format))
   obj.set("base", @json.Json::number(self.base))
@@ -29,7 +42,7 @@ pub fn ReduceLROnPlateau::state_json(self : ReduceLROnPlateau) -> String {
   obj.set("cooldown_left", @json.Json::number(self.cooldown_left.to_double()))
   obj.set("seen", @json.Json::number(self.seen.to_double()))
   obj.set("reductions", @json.Json::number(self.reductions.to_double()))
-  @json.Json::object(obj).stringify()
+  @json.Json::object(obj)
 }
 
 ///|

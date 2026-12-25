@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.288
+版本：0.1.289
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -494,6 +494,19 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 缺口：`optim/sgd.mbt:223` 的 `None => ()` 按构造不可达（`grad_norms` 对无梯度参数记 `0.0`，进不了 `norm > max_norm`），已登记进 `docs/limits.md`（证据路径 100 → 101）。
 - 退出：`optim/` 只剩这一条已登记分支；库包覆盖率 98.11% → 98.25%，全仓 82.46% → 82.58%，测试 1205 → 1210。
 - 备注：原计划的 `train/training_state.mbt` 三行（`157`、`166`、`286`）在 `docs/limits.md` 已登记为不可达（写入端与解析端同源 + `peek` 先拦截），故本轮改攻 `optim/`。
+
+### S67b 可续训文档里的 history 与 plateau（0.1.289，已完成）
+
+两条执行线同日都拿了 S67 号：S67 走 `optim/`，本节走 `train/`，故记 S67b。前一处 S67
+的备注写「原计划的 `train/training_state.mbt` 三行已登记为不可达，故本轮改攻 `optim/`」——
+这个判断从 0.1.289 起不再成立：那三行是被**消掉**的，不是被登记的。
+
+- 交付：`train/training_state_sections_sprint67_wbtest.mbt`（3 条）——带曲线保存后，文档里的 `history` 段与 `History::to_json_string()` 的文本逐字相同（不是「能读回」而是「就是同一份」）、末行无 metric 时不得补一个 `"metric":null`；带调度器保存后 `plateau` 段与 `state_json()` 相同，读回后 `reductions` 与 `current` 与存档一致；两段同时在时往返仍成立，且新入口 `to_json` / `state_json_value` 与旧的字符串入口逐字相等。
+- 判据：曲线与 plateau 状态是「这次运行产出了什么」的一部分，只存过不带曲线的状态就不知道这两段真能落盘并读回；而「能读回」比「同一份」弱得多——少一个字段、补一个空列，`load_history` 都可能照样通过。
+- **本轮把三行不可达消掉，而不是登记它们。** `save` 原先 `@json.parse(curve.to_json_string())` 再嵌进文档，即「写出去再读回来」，那两条 `cannot embed …` 的 `catch` 只在写入端与解析端互相不认识时才可能触发——没有任何用例能到达，写进 `docs/limits.md` 也只是把死代码记了个名字。现在改为直接嵌入 `History::to_json()` 与 `ReduceLROnPlateau::state_json_value()` 返回的值，往返连同两条 `catch` 一起消失。
+- 第三行同理：`_checkpoint_of` 的「缺 tensor 列表」分支与 `peek` 的同名守卫重复，而 `load` 先调 `peek`，于是后者永远排不到。取列表的动作收进唯一的 `document_tensors`，`peek` 与 `load` 共用，缺失时只剩一个拒绝点、且被 `peek` 的既有用例走到；`load` 也不再为拿两半内容把同一个字符串解析两遍。
+- 退出：`train/training_state.mbt` **满覆盖**（不再出现在 `moon coverage analyze -p walkzzz/torch/train` 的未覆盖清单里）；`train` 包未覆盖行 9 → 6，`docs/limits.md` 两条与 `docs/acceptance.md` 两处「不可达」记录改为「已消除」。
+- 实测（0.1.289，含 S67 的 `optim/` 改动）：`train` 包 237 → 240，全仓 1210 → 1213，四目标 × debug/release 各 1213/1213；库包覆盖率 98.25%（7123/7250）→ **98.39%（7133/7250）**，全仓 82.58% → **83.58%（7186/8598）**，`check_coverage --min=60 --min-lib=97` rc=0；`train` 包未覆盖行 9 → 6，`moon coverage analyze -p walkzzz/torch/train` 输出 `6 uncovered line(s) in 5 file(s)`，`training_state.mbt` 不在其中。
 
 ### S68 张量构造的拒绝与空梯度分支（计划）
 

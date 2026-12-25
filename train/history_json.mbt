@@ -10,6 +10,18 @@ let history_format : String = "mtorch-history/1"
 /// encodes it: a reader that only sees the rows can still tell a truncated file
 /// from a complete one.
 pub fn History::to_json_string(self : History) -> String {
+  self.to_json().stringify()
+}
+
+///|
+/// The curve as a JSON value, for embedding in a document that is being built.
+///
+/// `save` used to write this value out to a string and parse it straight back to
+/// splice it into the training document: one serialization nobody reads and one
+/// parse of a string this program just produced, plus a `catch` that could only
+/// fire if the writer disagreed with the reader. Handing the value over skips
+/// both, and the impossible branch goes with them.
+pub fn History::to_json(self : History) -> @json.Json {
   let rows : Array[@json.Json] = []
   for row in self.rows {
     let obj : Map[String, @json.Json] = Map([])
@@ -23,7 +35,7 @@ pub fn History::to_json_string(self : History) -> String {
   let doc : Map[String, @json.Json] = Map([])
   doc.set("format", @json.Json::string(history_format))
   doc.set("rows", @json.Json::array(rows))
-  @json.Json::object(doc).stringify()
+  @json.Json::object(doc)
 }
 
 ///|

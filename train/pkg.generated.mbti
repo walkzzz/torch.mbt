@@ -2,6 +2,7 @@
 package "walkzzz/torch/train"
 
 import {
+  "moonbitlang/core/json",
   "walkzzz/torch/core",
   "walkzzz/torch/nn",
   "walkzzz/torch/optim",
@@ -219,6 +220,7 @@ pub fn History::metric_at(Self, Int32) -> Double? raise @core.TorchError
 pub fn History::new() -> Self
 pub fn History::reset(Self) -> Unit
 pub fn History::to_csv(Self) -> String
+pub fn History::to_json(Self) -> @json.Json
 pub fn History::to_json_string(Self) -> String
 pub fn History::window_mean_loss(Self, Int32) -> Double? raise @core.TorchError
 
