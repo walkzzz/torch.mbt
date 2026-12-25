@@ -194,7 +194,7 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
   for (const gate of gates) {
     const src = await read(`scripts/${gate}`).catch(() => '');
     if (!src.includes('lib/argv.mjs')) missingArgv.push(gate);
-    if (!src.includes("'self-test'") && !src.includes('"self-test"')) missingSelfTest.push(gate);
+    if (!src.includes('--self-test')) missingSelfTest.push(gate);
     if (!ciDoc.includes(gate)) missingDoc.push(gate);
     if (!ciYml.includes(`${gate} --self-test`)) missingCiSelfTest.push(gate);
   }
@@ -210,6 +210,13 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
   // 空壳，而 `--verify-gates` 仍 `ok:true`、`failingSelfTest: []`、rc=0。
   // 空的 exit 0 说不出自己测了什么，所以判据是：stdout 必须是 JSON、必须带 `schema` 字符串、
   // 且 `ok` 不为 false。十一门本来就都吐 `<schema>@N` 的 JSON，这道门只是把它从「习惯」变成「契约」。
+  // 工具（不在 `check_*.mjs` 里）走同一套静态判据。
+  const toolSources = {};
+  for (const tool of TOOL_SELF_TESTS) {
+    toolSources[tool] = await read(`scripts/${tool}`).catch(() => '');
+  }
+  const toolsInv = inspectToolCoverage({ sources: toolSources, ciDoc, ciYml });
+
   let failingSelfTest = null;
   let exitOnlySelfTest = null;
   if (runSelfTests) {
@@ -233,6 +240,19 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
       }
       if (!selfProves(stdout)) exitOnlySelfTest.push(gate);
     }
+    // 工具用同一套判据真跑一遍（它们不在 `check_*.mjs` 里，所以要单独跑）。
+    toolsInv.failingSelfTest = [];
+    toolsInv.exitOnlySelfTest = [];
+    for (const tool of TOOL_SELF_TESTS) {
+      const raw = runOne(tool);
+      const status = typeof raw === 'number' ? raw : raw?.status;
+      const stdout = typeof raw === 'number' ? '' : (raw?.stdout ?? '');
+      if (status !== 0) {
+        toolsInv.failingSelfTest.push(tool);
+        continue;
+      }
+      if (!selfProves(stdout)) toolsInv.exitOnlySelfTest.push(tool);
+    }
   }
   return {
     count: gates.length,
@@ -242,6 +262,48 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
     missingCiSelfTest,
     failingSelfTest,
     exitOnlySelfTest,
+    tools: toolsInv,
+  };
+}
+
+/**
+ * **不在 `check_` 前缀里的工具，也有自检** —— 但清单从来只管 `scripts/check_*.mjs`。
+ *
+ * 2026-12-25 实测：把 `ci.yml` 里那行 `node scripts/bump_version.mjs --self-test` 整段删掉，
+ * `grep -c bump_version` 归零，而 `release_ready` 仍 `ok:true`、六个 gates 字段全空、rc=0。
+ * 原因是清单的门槛是**文件名**：`bump_version.mjs` 不以 `check_` 开头，所以它既不进
+ * `missingSelfTest`，也不进 `missingCiSelfTest`——它的自检可以被静默删除，没人喊。
+ *
+ * 这不是「漏扫了一个文件」，是**清单的边界由命名决定**：改名成 `check_bump_version.mjs`
+ * 就会被管，不改名就永远在治理之外。这里把工具显式列进来，让「有没有自检」「CI 有没有跑」
+ * 这两件事对工具和门用同一套判据。
+ */
+export const TOOL_SELF_TESTS = ['bump_version.mjs'];
+
+/**
+ * 工具自检的覆盖度（纯函数，便于 self-test 注入）。
+ * 判据与门一致：源码里带 `--self-test`、`docs/ci.md` 里提到、`ci.yml` 里真的跑了 `--self-test`。
+ */
+export function inspectToolCoverage({ sources = {}, ciDoc = '', ciYml = '', tools = TOOL_SELF_TESTS } = {}) {
+  const missingSelfTest = [];
+  const missingDoc = [];
+  const missingCiSelfTest = [];
+  for (const tool of tools) {
+    const src = sources[tool] ?? '';
+    // 判据是**参数** `--self-test`，不是字符串 `self-test`。原来查 `'self-test'`（带引号、不带 `--`），
+    // 门因为 `SPEC.flags = ['self-test']` 恰好命中而过关；`bump_version.mjs` 里只有 `'--self-test'`，
+    // 于是被判「没有自检」——同一个判据，靠别处的写法侥幸通过（2026-12-25 实测）。
+    if (!src.includes('--self-test')) missingSelfTest.push(tool);
+    if (!ciDoc.includes(tool)) missingDoc.push(tool);
+    if (!ciYml.includes(`${tool} --self-test`)) missingCiSelfTest.push(tool);
+  }
+  return {
+    count: tools.length,
+    missingSelfTest,
+    missingDoc,
+    missingCiSelfTest,
+    failingSelfTest: null,
+    exitOnlySelfTest: null,
   };
 }
 
@@ -396,6 +458,25 @@ export async function checkReleaseReady({ tag = null, version = null, verifyGate
       `这些门的 --self-test 只交了个退出码、没自证测了什么（无 JSON/schema/ok）：${inv.exitOnlySelfTest.join(', ')}`,
     );
   }
+  // 工具侧同三条判据（清单的门槛是文件名，`bump_version.mjs` 不在 `check_*.mjs` 里）。
+  const tl = inv.tools ?? {};
+  if (tl.missingSelfTest?.length > 0) {
+    problems.push(`这些工具没有 --self-test：${tl.missingSelfTest.join(', ')}`);
+  }
+  if (tl.missingDoc?.length > 0) {
+    problems.push(`这些工具没写进 docs/ci.md 的脚本表：${tl.missingDoc.join(', ')}`);
+  }
+  if (tl.missingCiSelfTest?.length > 0) {
+    problems.push(`这些工具在 .github/workflows/ci.yml 里从不跑 --self-test：${tl.missingCiSelfTest.join(', ')}`);
+  }
+  if (tl.failingSelfTest?.length > 0) {
+    problems.push(`这些工具的 --self-test 真的跑不通（rc≠0）：${tl.failingSelfTest.join(', ')}`);
+  }
+  if (tl.exitOnlySelfTest?.length > 0) {
+    problems.push(
+      `这些工具的 --self-test 只交了个退出码、没自证测了什么（无 JSON/schema/ok）：${tl.exitOnlySelfTest.join(', ')}`,
+    );
+  }
   facts.gates = inv;
 
   if (tag) {
@@ -479,7 +560,38 @@ const SELF_TEST = async () => {
     inv.missingDoc.length === 0 &&
     inv.missingCiSelfTest.length === 0 &&
     inv.failingSelfTest === null &&
-    inv.exitOnlySelfTest === null;
+    inv.exitOnlySelfTest === null &&
+    inv.tools?.count === 1 &&
+    inv.tools.missingSelfTest.length === 0 &&
+    inv.tools.missingDoc.length === 0 &&
+    inv.tools.missingCiSelfTest.length === 0 &&
+    inv.tools.failingSelfTest === null &&
+    inv.tools.exitOnlySelfTest === null;
+  // 工具覆盖度必须能抓「CI 里那行被删了」——这正是不以 `check_` 开头的文件此前无人管的地方。
+  const toolDrop = inspectToolCoverage({
+    sources: { 'bump_version.mjs': "if (args.includes('--self-test')) {}\n" },
+    ciDoc: '| `scripts/bump_version.mjs` | 升版 |',
+    ciYml: 'node scripts/bump_version.mjs 0.1.1\n',
+  });
+  const toolDropCaught = toolDrop.missingCiSelfTest.join(',') === 'bump_version.mjs'
+    && toolDrop.missingSelfTest.length === 0
+    && toolDrop.missingDoc.length === 0;
+  // 反向：三处都写对了不许报。
+  const toolClean = inspectToolCoverage({
+    sources: { 'bump_version.mjs': "if (args.includes('--self-test')) {}\n" },
+    ciDoc: '| `scripts/bump_version.mjs` | 升版 |',
+    ciYml: '          node scripts/bump_version.mjs --self-test\n',
+  });
+  const toolCleanOk = toolClean.missingCiSelfTest.length === 0
+    && toolClean.missingSelfTest.length === 0
+    && toolClean.missingDoc.length === 0;
+  // 源码里没有 --self-test 也必须抓。
+  const toolNoSelfTest = inspectToolCoverage({
+    sources: { 'bump_version.mjs': 'export function f() {}\n' },
+    ciDoc: '`scripts/bump_version.mjs`',
+    ciYml: 'node scripts/bump_version.mjs --self-test\n',
+  });
+  const toolNoSelfTestCaught = toolNoSelfTest.missingSelfTest.join(',') === 'bump_version.mjs';
   // 第五道证据必须真的能抓坏人：注入一个「让 check_scope 自检失败」的执行器，
   // 判据要把它点名；同时自身必须排除（否则 --verify-gates 会递归跑自己）。
   const beaten = await inspectGates({
@@ -517,6 +629,9 @@ const SELF_TEST = async () => {
     dottedTagOk &&
     importableOk &&
     inventoryOk &&
+    toolDropCaught &&
+    toolCleanOk &&
+    toolNoSelfTestCaught &&
     beatOk &&
     selfExcluded &&
     beatMute &&
@@ -537,6 +652,7 @@ const SELF_TEST = async () => {
     inventory: { ...inv, ok: inventoryOk },
     gateSelfTest: { beaten: beaten.failingSelfTest, beatOk, selfExcluded },
     gateProof: { muted: muted.exitOnlySelfTest, beatMute, noFalseAlarm },
+    toolCoverage: { drop: toolDrop.missingCiSelfTest, toolDropCaught, toolCleanOk, toolNoSelfTestCaught },
     argsOk,
     ok,
   };

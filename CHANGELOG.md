@@ -14,6 +14,48 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.259] - 2026-12-25
+
+### 修复 — 清单的边界是文件名：工具自检纳入同一套判据
+
+前六道证据都只扫 `scripts/check_*.mjs`。`scripts/bump_version.mjs` 不以 `check_` 开头，
+于是**它的自检是否被 CI 执行，从来没有门在管**。实测把 `ci.yml` 里那行
+`node scripts/bump_version.mjs --self-test` 整段删掉：
+
+| 事实 | 结果 |
+| --- | --- |
+| `grep -c bump_version .github/workflows/ci.yml` | `0` |
+| `node scripts/check_release_ready.mjs` | `ok:true`、六个 `gates` 字段全空、`problems:[]`、rc=0 |
+
+不是漏扫了一个文件，而是**治理资格由命名决定**：改名成 `check_bump_version.mjs` 就会被管，
+不改名就永远在清单之外。
+
+- `check_release_ready.mjs` 增 `TOOL_SELF_TESTS = ['bump_version.mjs']` 与导出纯函数
+  `inspectToolCoverage({ sources, ciDoc, ciYml, tools })`，对工具用与门**完全相同**的三条静态判据
+  （源码带 `--self-test` / 写进 `docs/ci.md` / `ci.yml` 里真跑），结果放进 `gates.tools`。
+- `--verify-gates` 时工具与门一样真跑一遍 `--self-test`，一样用 `selfProves()` 要求「自报姓名」
+  （无 JSON / `schema` 即进 `gates.tools.exitOnlySelfTest`）。
+- 三条 problem 文案新增：工具的 `missingSelfTest` / `missingDoc` / `missingCiSelfTest` / `failingSelfTest` /
+  `exitOnlySelfTest` 任一非空即退出 1。
+- **顺带修掉一处判据错位**：`missingSelfTest` 原来查字符串 `'self-test'`（带引号、不带 `--`），
+  十一门因为 `SPEC.flags = ['self-test']` 恰好命中而过关，而 `bump_version.mjs` 只写 `'--self-test'`，
+  被判成「没有自检」。改为查参数 `--self-test`，门与工具同一判据。
+- self-test 增三条断言：`toolDropCaught`（CI 里那行被删必须点名）、`toolCleanOk`（三处都写对不许报）、
+  `toolNoSelfTestCaught`（源码没有 `--self-test` 必须点名）。
+- `docs/ci.md` 增「清单的边界是文件名（工具侧同一套判据）」一段，写明 `gates.tools` 的字段与那次实测。
+
+### 证据
+
+- RED（边界）：删掉 `ci.yml` 的 `bump_version.mjs --self-test` 行 → `grep -c` = 0，而
+  `release_ready` `ok:true`、`problems:[]`、rc=0。
+- GREEN（边界）：同一状态下 → `ok:false`、
+  `problems:['这些工具在 .github/workflows/ci.yml 里从不跑 --self-test：bump_version.mjs']`、
+  `gates.tools.missingCiSelfTest:['bump_version.mjs']`、rc=1。
+- GREEN（空转）：让 `bump_version.mjs --self-test` 直接 `process.exit(0)` → `ok:false`、
+  `gates.tools.exitOnlySelfTest:['bump_version.mjs']`、problems 点名「只交了个退出码」、rc=1。
+- `--self-test`：`ok:true`、`inventory.tools` 三项全空、
+  `toolCoverage:{drop:['bump_version.mjs'], toolDropCaught:true, toolCleanOk:true, toolNoSelfTestCaught:true}`。
+
 ## [0.1.258] - 2026-12-25
 
 ### 修复 — 升版工具「搬一半就报成功」：版本引用从两处到四处

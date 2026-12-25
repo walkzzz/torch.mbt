@@ -136,7 +136,7 @@ git tag v0.1.2 && git push origin main --tags
 | 脚本 | 用途 |
 | --- | --- |
 | `scripts/lib/argv.mjs` | 门禁共用命令行解析：未知参数与缺值一律 `argv-error@1` + 退出 1；`--k=v` 与 `--k v` 两种写法都收 |
-| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test` 并核它有没有自证（第五、六道证据）；**未知参数与缺值一律退出 1** |
+| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test` 并核它有没有自证（第五、六道证据），同时对 `TOOL_SELF_TESTS` 里的工具用同一套判据（结果在 `gates.tools`）；**未知参数与缺值一律退出 1** |
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径；`--min` / `--min-lib` 必须是 0..100 的数字，写错（拼错参数名、空格缺值、非数字）一律 `argv-error@1` 退出 1，且 `ok: false` 必配退出码 1 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
 | `scripts/check_convbench.mjs` | 模型包推理基准结构门（`convbench-gate@1`）；位置参数**恰好两个**（wasm、native）。读不到文件不是崩溃而是 `读不到（ENOENT）` 的 problem——**门崩溃不算结论** |
@@ -207,6 +207,20 @@ rc≠0 收进 `gates.failingSelfTest`，rc=0 但拿不出自检 JSON 收进 `gat
 
 全部脚本零依赖（仅 Node 标准库），与参考项目 `image.mbt` 的做法一致：门槛判定逻辑放进版本库、
 可本地复跑、带 `--self-test`，而不是散落在 workflow 的 shell 片段里。
+
+**清单的边界是文件名（工具侧同一套判据）**：上面六道证据只扫 `scripts/check_*.mjs`。
+`scripts/bump_version.mjs` 不以 `check_` 开头，于是**它的自检是否被 CI 执行，没有任何门在管**——
+实测把 `ci.yml` 里那行 `node scripts/bump_version.mjs --self-test` 整段删掉，`grep -c bump_version` 归零，
+而 `release_ready` 仍 `ok:true`、六个 gates 字段全空、rc=0。
+
+所以 `check_release_ready.mjs` 里另有一张工具表 `TOOL_SELF_TESTS`，对工具用**完全相同**的三条静态判据
+（源码带 `--self-test`、写进本文件、`ci.yml` 里真的跑了），结果放进 `gates.tools`：
+`{count, missingSelfTest, missingDoc, missingCiSelfTest, failingSelfTest, exitOnlySelfTest}`。
+`--verify-gates` 时工具也和门一样真跑一遍、一样要求「自报姓名」（无 JSON/schema 即空转）。
+
+顺带修掉一处判据错位：原来查的是字符串 `'self-test'`（带引号、不带 `--`），十一门因为
+`SPEC.flags = ['self-test']` 恰好命中而过关，而 `bump_version.mjs` 里只写 `'--self-test'`，
+被判成「没有自检」。**判据应当查参数 `--self-test`，不是查某个别处的写法恰好包含它。**
 
 ## 6. 首次演练记录
 
