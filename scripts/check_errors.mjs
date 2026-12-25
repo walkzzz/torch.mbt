@@ -15,21 +15,75 @@
 // 抄写工作，而不是让新消息被发现。历史文案不在 diff 里，因此不会被追溯。
 
 import { readFile, access } from 'node:fs/promises';
+import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { parseArgs, rejectArgs } from './lib/argv.mjs';
 
 // 每行形如：| `消息` | 条件 | 处理 | `path/to/file.mbt` |
+//
+// S139：表格单元格里可以出现转义的 `\|`（条件列写 `t < 0 \|\| t > 1`），
+// 按裸 `|` 切会把整行切错——`cells[4]` 变成半个反斜杠，该行被 filter 静默丢掉。
+// 切列前先把 `\|` 换成占位符，切完再还原。
+const PIPE_HOLD = '\u0000';
+export const splitRow = (line) =>
+  line.replace(/\\\|/g, PIPE_HOLD).split('|').map((c) => c.trim().replaceAll(PIPE_HOLD, '|'));
+
+// 实现位置可以有多个（`` `a.mbt`、`b.mbt` ``）：一条判据常常在几个文件里各有一句文案。
+const PATHS = /`([A-Za-z0-9_./-]+\.mbt)`/g;
+
 export const rows = (text) =>
   text
     .split('\n')
     .filter((line) => line.startsWith('| `'))
     .map((line) => {
-      const cells = line.split('|').map((c) => c.trim());
+      const cells = splitRow(line);
       const message = (cells[1].match(/^`(.+)`$/) || [])[1];
-      const path = (cells[4].match(/^`([A-Za-z0-9_./-]+\.mbt)`$/) || [])[1];
-      return { message, path, line };
+      const paths = [...(cells[4] || '').matchAll(PATHS)].map((m) => m[1]);
+      return { message, paths, path: paths[0], line };
     })
-    .filter((r) => r.message && r.path);
+    .filter((r) => r.message && r.paths.length > 0);
+
+/** 表格里长着「`消息`」开头、却解析不出消息或实现位置的行——静默丢弃等于这条不受任何校验。 */
+export const unparsedRows = (text) =>
+  text
+    .split('\n')
+    .filter((line) => line.startsWith('| `'))
+    .filter((line) => {
+      const cells = splitRow(line);
+      const message = (cells[1].match(/^`(.+)`$/) || [])[1];
+      const paths = [...(cells[4] || '').matchAll(PATHS)].map((m) => m[1]);
+      return !(message && paths.length > 0);
+    });
+
+/**
+ * 一行文档对不对（S139）。
+ *
+ * 口径：**首项是消息原文所在文件，必须逐字包含**；其余位置是同一判据的其它实现，
+ * 只要求文件存在——它们的文案本来就常常不同（`plateau min_lr must be in [0, base)` 与
+ * `WarmupCosineLR min_lr must be in [0, base)`），要求逐字相同等于逼人在文档里写省略号，
+ * 而省略号又会被下一个人读成「这里收敛成同一条」。
+ *
+ * `readSource` 不存在时返回 null。返回 `{ ok, problem?, sameJudge }`。
+ */
+export const checkRow = (row, readSource) => {
+  const paths = row.paths && row.paths.length > 0 ? row.paths : [row.path];
+  const missing = paths.filter((p) => readSource(p) === null || readSource(p) === undefined);
+  if (missing.length > 0) {
+    return { ok: false, problem: `实现位置不存在：${missing.join('、')}（消息「${row.message}」）`, sameJudge: [] };
+  }
+  const verbatim = paths.filter((p) => readSource(p).includes(row.message));
+  if (verbatim.length === 0) {
+    return { ok: false, problem: `${paths.join('、')} 里都找不到消息「${row.message}」`, sameJudge: [] };
+  }
+  if (!verbatim.includes(paths[0])) {
+    return {
+      ok: false,
+      problem: `第一条实现位置 ${paths[0]} 里找不到消息「${row.message}」（列表首项是消息原文所在文件，其余位置才是同判据的其它实现）`,
+      sameJudge: [],
+    };
+  }
+  return { ok: true, sameJudge: paths.slice(1).filter((p) => !verbatim.includes(p)) };
+};
 
 // 一条消息在文档里可能只写静态前缀（带插值的部分无法逐字匹配），所以太短的片段
 // 不足以证明「文档记过这件事」，会误放行。
@@ -202,10 +256,71 @@ async function selfTest() {
     argvText = `${e.stdout ?? ''}${e.stderr ?? ''}`;
   }
   const argvOk = argvRc !== 0 && /unknown argument --tgas/.test(argvText);
-  const allOk = ok && argvOk;
+
+  // S139：一张表里三种行形态，旧解析只认最简单的那种。
+  //  1. 条件列里有 `\|\|`（`t < 0 \|\| t > 1`）——按裸 `|` 切列会把整行切错，于是列 4 变成 `\`；
+  //  2. 实现位置写了两个文件（`` `a.mbt`、`b.mbt` ``）——旧正则只认单个路径，整行被 filter 丢掉；
+  //  3. 以上两种合计让 59 行里只有 52 行进了校验，7 行**静默**退出，其中还藏着一处
+  //     `\{N}` 写成大写、一处 `got …` 省掉插值的真错。
+  const escapedRow = '| `bce_loss targets must be in [0, 1], got \\{t}` | `t < 0 \\|\\| t > 1` 或 `NaN` | 处理 | `ops/bce.mbt` |';
+  const multiRow = '| `plateau min_lr must be in [0, base)` | 条件 | 处理 | `optim/plateau.mbt`、`optim/scheduler.mbt` |';
+  const parsedEscaped = rows(escapedRow);
+  const parsedMulti = rows(multiRow);
+  const escapedPipeOk = parsedEscaped.length === 1
+    && parsedEscaped[0].message === 'bce_loss targets must be in [0, 1], got \\{t}'
+    && parsedEscaped[0].paths.length === 1 && parsedEscaped[0].paths[0] === 'ops/bce.mbt';
+  const multiPathOk = parsedMulti.length === 1
+    && parsedMulti[0].paths.length === 2
+    && parsedMulti[0].paths[0] === 'optim/plateau.mbt'
+    && parsedMulti[0].paths[1] === 'optim/scheduler.mbt'
+    && parsedMulti[0].path === 'optim/plateau.mbt';
+  // 首项是「消息原文所在文件」，必须逐字包含；其余位置是同一判据的其它实现，
+  // 文案本来就常常不同（`plateau min_lr …` / `WarmupCosineLR min_lr …`），
+  // 所以只要求文件存在，并作为 sameJudge 报出来而不是判红。
+  const src = { 'a.mbt': 'raise InvalidArgument("alpha plain")', 'b.mbt': 'raise InvalidArgument("beta other")' };
+  const read = (p) => (p in src ? src[p] : null);
+  const rowBoth = { message: 'alpha plain', paths: ['a.mbt', 'b.mbt'] };
+  const rowFirstOnly = { message: 'alpha plain', paths: ['a.mbt'] };
+  const rowSecondMissing = { message: 'alpha plain', paths: ['b.mbt', 'a.mbt'] };
+  const rowNoFile = { message: 'alpha plain', paths: ['a.mbt', 'gone.mbt'] };
+  const rowNowhere = { message: 'gamma gone', paths: ['a.mbt'] };
+  const cBoth = checkRow(rowBoth, read);
+  const cFirst = checkRow(rowFirstOnly, read);
+  const cSecond = checkRow(rowSecondMissing, read);
+  const cNoFile = checkRow(rowNoFile, read);
+  const cNowhere = checkRow(rowNowhere, read);
+  const checkRowOk = cBoth.ok === true && cBoth.sameJudge.length === 1 && cBoth.sameJudge[0] === 'b.mbt'
+    && cFirst.ok === true && cFirst.sameJudge.length === 0
+    && cSecond.ok === false && /b\.mbt/.test(cSecond.problem)
+    && cNoFile.ok === false && /gone\.mbt/.test(cNoFile.problem)
+    && cNowhere.ok === false && /都找不到/.test(cNowhere.problem);
+  // 解析不到的行不许静默消失：表格行数与解析结果之差必须能被点名。
+  const raggedDoc = [
+    '| `ok message here` | 条件 | 处理 | `a.mbt` |',
+    '| `no path message` | 条件 | 处理 | 无 |',
+    '| 普通行 | x | y | z |',
+  ].join('\n');
+  const unparsedOk = unparsedRows(raggedDoc).length === 1
+    && unparsedRows('| `ok message here` | 条件 | 处理 | `a.mbt` |').length === 0;
+
+  const allOk = ok && argvOk && escapedPipeOk && multiPathOk && checkRowOk && unparsedOk;
   console.log(
     JSON.stringify(
-      { schema: 'errors-gate@2', selfTest: true, parsed, messages, mid, midScan, argv: { rc: argvRc }, argvOk, ok: allOk },
+      {
+        schema: 'errors-gate@2',
+        selfTest: true,
+        parsed,
+        messages,
+        mid,
+        midScan,
+        escapedPipeOk,
+        multiPathOk,
+        checkRowOk,
+        unparsedOk,
+        argv: { rc: argvRc },
+        argvOk,
+        ok: allOk,
+      },
       null,
       2,
     ),
@@ -232,14 +347,32 @@ async function main() {
   if (parsed.length < 12) {
     problems.push(`只解析到 ${parsed.length} 条消息，期望至少 12 条`);
   }
-  for (const { message, path } of parsed) {
-    if (!(await exists(path))) {
-      problems.push(`实现位置不存在：${path}（消息「${message}」）`);
-      continue;
+  // S139：丢弃必须可见。表格行数与解析结果对不上时，差的那几行既不进正向校验、
+  // 也不进计数，看起来像「文档里没这条」——而实际上它就在那里，只是写法不认识。
+  const dropped = unparsedRows(doc);
+  if (dropped.length > 0) {
+    problems.push(
+      `${dropped.length} 行没解析出消息与实现位置（表格行必须写成 \`消息\` … \`file.mbt\`）：` +
+        dropped.map((l) => `「${l.slice(0, 48)}…」`).join('、'),
+    );
+  }
+  const sameJudgeNotes = [];
+  const cache = new Map();
+  const readSource = (p) => {
+    if (!cache.has(p)) {
+      try {
+        cache.set(p, existsSync(p) ? readFileSync(p, 'utf8') : null);
+      } catch {
+        cache.set(p, null);
+      }
     }
-    const source = await readFile(path, 'utf8');
-    if (!source.includes(message)) {
-      problems.push(`${path} 里找不到消息「${message}」`);
+    return cache.get(p);
+  };
+  for (const row of parsed) {
+    const verdict = checkRow(row, readSource);
+    if (!verdict.ok) problems.push(verdict.problem);
+    for (const other of verdict.sameJudge) {
+      sameJudgeNotes.push(`${row.message} → ${other}（同判据、不同文案）`);
     }
   }
   if (!readme.includes('docs/errors.md')) problems.push('README 未链接 docs/errors.md');
@@ -288,6 +421,9 @@ async function main() {
       {
         schema: 'errors-gate@2',
         messages: parsed.length,
+        // S139：一行可以点名多个实现位置；不是每条都逐字包含该消息（同判据不同文案），
+        // 这些位置在这里报出来，不阻断。
+        sameJudge: sameJudgeNotes,
         reverse,
         problems,
         ok,

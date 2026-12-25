@@ -9,6 +9,12 @@
 新增一条面向使用者的拒绝时，顺手在上表加一行，CI 才放行。带 `\{...}` 插值的消息按静态
 前缀匹配，前缀短于 12 字符不参与判定。
 
+「实现位置」一列可以写多个文件（用顿号分隔）：**首项是这条消息原文所在的文件，必须在里面
+逐字找到**；其余位置是同一判据的其它实现，它们的文案常常不同（`CosineAnnealingLR min_lr
+must be in [0, base]` 与 `plateau min_lr must be in [0, base)` 是同一个判据），所以只要求
+文件存在，门禁把它们列进 `sameJudge` 而不判红。不同文案不要写成 `got …` 这种省略——
+省略号会让下一个人以为这里收敛成了同一条，而读者是照消息原文搜索的。
+
 消息在错误值里的完整形式是 `InvalidArgument: <消息>` 或 `ShapeMismatch: <消息>`，
 `e.to_str()` 输出带前缀；`catch` 里用 `e.to_str().contains(...)` 做分支时不要带前缀匹配。
 
@@ -55,7 +61,7 @@
 | `StepLR base learning rate must be positive` | `StepLR::new` 的 `base` 为 0、负数或 `NaN`（0.1.233 起拒 `NaN`）。同一句在 `ExponentialLR` / `CosineAnnealingLR` / `LinearWarmup` / `WarmupCosineLR` 里以各自前缀出现，`ReduceLROnPlateau` 的对应句是 `plateau base learning rate must be positive` | 基础学习率必须为正。`NaN` 一旦进来，之后每次调度都把学习率乘成 `NaN`；`NaN <= 0.0` 是假，所以这类判断对它是放行的 | `optim/scheduler.mbt`、`optim/plateau.mbt` |
 | `StepLR gamma must be in (0, 1]` | `StepLR::new` 的 `gamma` 为 0、负数、`> 1` 或 `NaN`（0.1.233 起拒 `NaN`）；`ExponentialLR` 同句 | 取 `(0, 1]`：`gamma = 1` 是「不衰减」，`> 1` 是增长。`NaN` 会让每一步的乘子都是 `NaN` | `optim/scheduler.mbt` |
 | `CosineAnnealingLR min_lr must be in [0, base]` | `CosineAnnealingLR::new` 的 `min_lr` 为负数、`> base` 或 `NaN`（0.1.240 起拒 `NaN`）。同一判据在 `WarmupCosineLR` 与 `ReduceLROnPlateau` 里以 `WarmupCosineLR min_lr must be in [0, base)` / `plateau min_lr must be in [0, base), got …` 出现，三个都是半开或闭区间的**地板** | 地板不是只在训练末尾才用：`CosineAnnealingLR` / `WarmupCosineLR` 每个 epoch 的速率都是 `min_lr + (base - min_lr) * (…)`，一个 `NaN` 地板让 epoch 0 之后的每一步都用 `NaN` 学习率写参数。原判据 `min_lr < 0.0 \|\| min_lr >= base` 对 `NaN` 两侧都为假，所以三处全放行 | `optim/scheduler.mbt`、`optim/plateau.mbt` |
-| `bce_loss targets must be in [0, 1], got …` | `bce_loss` 的 `target` 为负数、`> 1` 或 `NaN`（0.1.241 起拒 `NaN`）。logits 形式以 `bce_with_logits_loss targets must be in [0, 1], got …` 说同一句话，区间同为闭的 `[0, 1]` | 标签不是超参，它来自数据：一个缺失或解析失败的标注在强转成浮点张量后就是 `NaN`。原判据 `t < 0.0 \|\| t > 1.0` 对 `NaN` 两侧都为假，于是整个 batch 的 loss 变成 `NaN`（下一步所有参数都拿到 `NaN` 更新），而梯度数组里只有那一个元素是 `NaN`——从输出看不出问题在标签 | `ops/bce.mbt` |
+| `bce_loss targets must be in [0, 1], got \{t}` | `bce_loss` 的 `target` 为负数、`> 1` 或 `NaN`（0.1.241 起拒 `NaN`）。logits 形式以 `bce_with_logits_loss targets must be in [0, 1], got …` 说同一句话，区间同为闭的 `[0, 1]` | 标签不是超参，它来自数据：一个缺失或解析失败的标注在强转成浮点张量后就是 `NaN`。原判据 `t < 0.0 \|\| t > 1.0` 对 `NaN` 两侧都为假，于是整个 batch 的 loss 变成 `NaN`（下一步所有参数都拿到 `NaN` 更新），而梯度数组里只有那一个元素是 `NaN`——从输出看不出问题在标签 | `ops/bce.mbt` |
 | `plateau factor must be in (0, 1)` | `ReduceLROnPlateau::new` 的 `factor` 为 0、负数、`>= 1` 或 `NaN`（0.1.233 起拒 `NaN`） | 取 `(0, 1)`：每次降档把基准乘上它 | `optim/plateau.mbt` |
 | `lr_scale entries must be positive, got` | `uniform_lr_scale` / `grouped_lr_scale` / `lr_scale_or_ones` 的缩放值为 0、负数或 `NaN`（0.1.233 起拒 `NaN`） | 缩放是乘数：0 让参数冻死、负值反向、`NaN` 一步污染该组全部参数 | `optim/groups.mbt` |
 | `arange step must be positive` | `arange` 的 `step` 为 0、负数或 `NaN`（0.1.233 起拒 `NaN`） | `NaN` 步长曾让 `ceil((end - start) / step)` 得 `NaN`、`NaN.to_int()` 得 0，于是**静默返回空张量**——一个无法与「区间本来就空」区分的结果 | `tensor/create.mbt` |
@@ -66,7 +72,7 @@
 | `graph requires at least one input` | `Graph::new(0)` | 常量图也至少声明一个输入槽 | `ir/graph.mbt` |
 | `is not an integer` | 索引张量里放了 `3.5` 或 `NaN`：`gather` 与 `embedding_gather` 都拒绝（完整文案 `gather index 3.5 is not an integer` / `embedding index NaN is not an integer`） | 索引张量存整数：`Double::to_int` 会把 `3.5` 截成 3、把 `NaN` 变成 0，等于静默读到另一行 | `ops/gather.mbt`、`ops/embed.mbt` |
 | `planning requires at least one backend` | 规划时传入空后端列表 | 至少给 `CpuRefBackend`，否则没有可分配的目标 | `ir/planner.mbt` |
-| `needs \{N} elements, above the` | 形状的元素乘积超出 `Int32`（完整文案 `shape [...] needs N elements, above the 2147483647 limit`）：`zeros([65536, 65536])`、广播出 `[65536, 65536]` 的逐元素运算、声明该形状的图节点 | 张量用 `Int32` 寻址，超过就没有合法下标。缩小某一轴，或把数据切开分批处理；`0` 轴仍然合法（`[65536, 65536, 0]` 是空张量） | `core/shape.mbt`、`ir/graph.mbt` |
+| `needs \{n} elements, above the` | 形状的元素乘积超出 `Int32`（完整文案 `shape [...] needs N elements, above the 2147483647 limit`）：`zeros([65536, 65536])`、广播出 `[65536, 65536]` 的逐元素运算、声明该形状的图节点 | 张量用 `Int32` 寻址，超过就没有合法下标。缩小某一轴，或把数据切开分批处理；`0` 轴仍然合法（`[65536, 65536, 0]` 是空张量） | `core/shape.mbt`、`ir/graph.mbt` |
 | `uniform expects finite bounds, got low=` | `uniform` 的 `low` 或 `high` 是 `NaN` / `±Infinity`（完整文案带两侧取值） | 取有限边界；无穷区间没有可采样的分布。有限性先于大小顺序判定，因为 `NaN` 会让顺序比较两边都假 | `tensor/create.mbt` |
 | `uniform expects low <= high, got low=` | `uniform` 的 `low > high`（完整文案带两侧取值） | 交换两个边界；`low == high` 是合法的单点区间，返回常量 | `tensor/create.mbt` |
 | `cat needs at least one axis` | `cat` 收到 rank-0 输入 | 标量没有可拼接的轴；用 `concat` 或先 `unsqueeze` 补一维 | `tensor/view.mbt` |
