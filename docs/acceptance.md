@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1188/1188 × native / wasm / wasm-gc / js
+moon test --target all            # 1191/1191 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,15 +145,15 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1188/1188 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 6999/8526 = 82.09%；**仅库包 6954/7099 = 97.96%**（`cmd/` 四个可执行程序合计 1427 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 1191/1191 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7156/8695 = 82.30%；**仅库包 7103/7254 = 97.92%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
 
-覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（296 行）、
-`cmd/main`（860 行）、`cmd/memcheck`（93 行）是三个独立可执行程序，CI 用 `moon run` 端到端
+覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（395 行）、
+`cmd/main`（860 行）、`cmd/memcheck`（93 行）、`cmd/convbench`（93 行）是四个独立可执行程序，CI 用 `moon run` 端到端
 跑它们（demo 全量走一遍、native 内存探针），但 `moon run --enable-coverage` **不产出覆盖率
 数据**——实测直接报 `no coverage runtime data; run moon test --enable-coverage first`，
 所以这几百行在测试口径下恒为 0。把它们算进分母，等于用一个「测试不负责的代码」去拉低
-「测试负责的代码」的成绩：剔除后是 6954/7099 = **97.96%**。
+「测试负责的代码」的成绩：剔除后是 7103/7254 = **97.92%**。
 
 因此门槛也分两级：全仓 `--min=60` 防退化（谁删测试都得过这一关），仅库包 `--min-lib=80`
 才是对被测代码的要求。两个数字由同一次 `check_coverage.mjs` 输出，库包口径由全仓总数减去
@@ -2326,14 +2326,31 @@ if !(t >= 0.0 && t <= 1.0)
 ```
 
 RED：`ops/bce_target_nan_sprint92_wbtest.mbt` 2 项——两扇门一次收集到 `["no error", "no error"]`；
-GREEN 后 ops 包 `225/225`、全量 `1188/1188`。第二个测试守着闭区间的端点：`t = 0.0` 与 `t = 1.0` 仍合法，
+GREEN 后 ops 包 `225/225`、全量 `1191/1191`。第二个测试守着闭区间的端点：`t = 0.0` 与 `t = 1.0` 仍合法，
 `p = 0.8` 时给出 `-ln 0.8` / `-ln 0.2` 与梯度 `-1.25`（用 `p = 0.5` 会掩盖两端的区别）。
 
 **为什么它与 `cross_entropy` 不同**：同一目录下的类别下标早在 0.1.228 就拒了 `NaN`——但它不是靠值域判据，
 而是靠前面那句 `raw != raw.floor()`（`NaN != NaN` 为真）。概率标签这两扇门没有这道第二道检查，于是
 「越界式判据放过 `NaN`」这一族在 `ops/loss.mbt` 被挡住了、在 `ops/bce.mbt` 没有。**一道门挡住不代表同族都挡住了。**
 
-## 94. 本期明确不做（不属本切片）
+## 94. 空操作也得真的被调用一次
+
+`GRUCell` 与 `LSTMCell` 没有 dropout、没有 running statistics，所以 `set_training` 只能是空操作。空操作是最容易不写测试的方法，也是最容易悄悄坏掉的一个：每次把模型切到推理态都会调到它，一旦那里 panic 或顺手改了点东西，只会在推理侧暴露。
+
+`nn/recurrent_trait_sprint62_wbtest.mbt`（2 条）：
+
+| 用例 | 断言 |
+|---|---|
+| `GRUCell` | `set_training(false)` 前后同一输入的前向逐位相同；`name()` 为 `GRUCell(in=3, hidden=2)` |
+| `LSTMCell` | 隐藏态与细胞态**两路**在切换前后逐位相同（只验一个输出会漏掉另一半），切回训练态后仍不累积变化；`name()` 为 `LSTMCell(in=2, hidden=3)` |
+
+同一轮把 `nn/init.mbt` 里 `match` 的 `None` 分支写进 `docs/limits.md`：`Init` 只有 uniform / normal / zero 三种取值，那条臂按构造不可达，保留为新增初始化变体时的兜底。
+
+`nn/rnn.mbt`、`nn/lstm.mbt` 随之收口，`nn/` 只剩这一条已登记的结构不可达。
+
+本轮同时把三份文档里**过期的计数**改回实测：README / `docs/ci.md` 还写着测试 `1188/1188`、覆盖率 `6999/8526 = 82.09%`（库包 `6954/7099 = 97.96%`），而 `0.1.282` 的树上实测已是 `1189` 条、`7152/8695 = 82.25%`（库包 `7099/7254 = 97.86%`）；`docs/acceptance.md` 第 7 节的 `cmd/` 行数也从三个程序（`1427` 行）改为四个（含 `cmd/convbench`，合计 `1441` 行）。这类数字只有跑一次覆盖率才知道对错，写下来之后就该由发版门守——本轮先把它们对齐到实测，把「数字与实测一致的核验」留给后续 Sprint。
+
+## 95. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
