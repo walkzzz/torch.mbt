@@ -178,8 +178,22 @@ const medianOf = (maps) => {
   return out;
 };
 
+// 一列数字的中位数。S128 用它算"整机漂移"：所有项一起变慢，中位数就跟着走。
+// 奇数取中间，偶数取中间两个的均值；空数组返回 null（不是 0——0 会被读成"普遍很快"）。
+const medianValue = (values) => {
+  const v = (values ?? []).filter((x) => Number.isFinite(x)).slice().sort((a, b) => a - b);
+  if (v.length === 0) return null;
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 === 1 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+};
+
 // 一项指标在本次 N 份输出里的 max/min。这是这台机器此刻对该项的**重复性**，
 // 也是 PC-3 唯一诚实的判定分辨率：噪声 1.8× 的行上，"1.35× 回归"无法与抖动分开。
+// S128：算「整机漂移」至少要有这么多项。中位数在 2~3 项上没有意义——「1 项慢 50%、
+// 1 项没变」的中位数是 1.25，会被读成「整机慢 25%」，于是把那一项真回归判成不可判定。
+// 现实基线是 62 项，这里兜住的是自检与小基线，不让判据在样本不足时假装知道自己不知道什么。
+const DRIFT_MIN_ITEMS = 8;
+
 const spreadOf = (runs, name) => {
   let lo = Infinity;
   let hi = -Infinity;
@@ -402,26 +416,78 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false,
       `采样数不一致：基线 ${baseline.samples} 份，本次 wasm ${wasmRuns.length} / native ${nativeRuns.length} 份。最小-of-N 的左尾随 N 收缩，两侧必须同 N，否则判定系统性偏红或偏绿`);
   } else {
+    // S128：先量整机漂移，再判单项。
+    //
+    // 原判据用「超过一半的项同时超预算」（over >= ceil(checked*0.5)）区分「整机慢」与
+    // 「单项回归」。这个 0.5 是拍的：62 项里 3 项超预算、其余 59 项都比基线慢 30% 时，
+    // 它报「这 3 个内核回归了」——而事实是整机慢了 30%，那 3 项只是恰好越过了 1.35 线。
+    // 整机慢的信号在**中位数**里：所有项一起变慢，中位数就跟着走；单项回归只抬高少数项。
+    //
+    // 于是判定分两段：中位漂移超过 reference_drift_max_ratio（默认 1.15）时，先把这层
+    // 漂移剥掉，只看「比整机慢得更多」的项——一个都没有就判 notJudged('machine-slow')，
+    // 有就照常判红。**不判绿**：整机慢可能掩盖全线退化，那种情形同样分不出来。
     const regressions = [];
     const widened = [];
-    let checked = 0;
-    let over = 0;
+    const items = [];
+    const missing = [];
     for (const target of ['wasm', 'native']) {
       const runs = target === 'wasm' ? wasmRuns : nativeRuns;
       const current = target === 'wasm' ? wasm.metrics : native.metrics;
       const recorded = baseline.reference[target] ?? {};
       const recordedNoise = recordedNoiseAll[target] ?? {};
       for (const [name, base] of Object.entries(recorded)) {
-        checked += 1;
         const now = current.get(name);
         if (now === undefined) {
-          regressions.push(`${target}/${name} 缺测`);
-          over += 1;
+          missing.push(`${target}/${name} 缺测`);
           continue;
         }
-        const r = now / base;
+        items.push({
+          target,
+          name,
+          r: now / base,
+          noise: Math.max(1, spreadOf(runs, name), recordedNoise[name] ?? 1),
+        });
+      }
+    }
+    let checked = items.length + missing.length;
+    let over = missing.length;
+    const driftCap = baseline.reference_drift_max_ratio ?? 1.15;
+    const drift = medianValue(items.map((i) => i.r));
+    const driftHigh = drift !== null && drift >= driftCap && items.length >= DRIFT_MIN_ITEMS;
+
+    if (driftHigh) {
+      // 剥离整机漂移后仍超预算的项，才是「比同轮其他内核慢得更多」的真回归。
+      const outliers = [];
+      for (const it of items) {
+        const rel = it.r / drift;
+        if (rel <= tolerance) continue;
+        if (it.noise > noiseCap) {
+          outliers.push(
+            `${it.target}/${it.name} ${it.r.toFixed(2)}x 且重复性 ${it.noise.toFixed(2)}x > 上限 ${noiseCap}x（不可判定，先降负载重跑）`,
+          );
+          continue;
+        }
+        outliers.push(
+          `${it.target}/${it.name} ${it.r.toFixed(2)}x（整机漂移 ${drift.toFixed(2)}x 之外另有 ${rel.toFixed(2)}x）`,
+        );
+      }
+      if (missing.length === 0 && outliers.length === 0) {
+        const maxRel = Math.max(...items.map((i) => i.r / drift));
+        add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, true,
+          `不判定：${checked} 项的中位比率 ${drift.toFixed(2)}x ≥ ${driftCap}x，整机比录基线时慢；`
+            + `剥离这层漂移后最大单项 ${maxRel.toFixed(2)}x ≤ ${tolerance}x，没有任何内核单独超过整机。`
+            + `整机慢不是代码回归，但也不能判绿——请在空闲时重跑，或按 docs/perf-commitment.md §4 在上一版 worktree 上 A/B`,
+          'machine-slow').skipped = true;
+      } else {
+        add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false,
+          [`整机中位漂移 ${drift.toFixed(2)}x，剥离后仍有 ${outliers.length + missing.length} 项超常：`,
+            ...outliers, ...missing].join(outliers.length + missing.length > 0 ? '' : ' '));
+        over = outliers.length + missing.length;
+      }
+    } else {
+      for (const it of items) {
+        const { target, name, r, noise } = it;
         if (r <= tolerance) continue;
-        const noise = Math.max(1, spreadOf(runs, name), recordedNoise[name] ?? 1);
         if (noise > noiseCap) {
           regressions.push(
             `${target}/${name} ${r.toFixed(2)}x 超预算，且本项重复性 ${noise.toFixed(2)}x > 补偿上限 ${noiseCap}x（本轮不可判定，先降负载重跑）`,
@@ -440,21 +506,15 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
         }
       }
     }
-    // 只在小样本之外才判"整机"：两项对照里有一项超预算不构成整机降速的证据。
-    const systemic = over > 0 && checked >= 8 && over >= Math.ceil(checked * 0.5);
+    // 「整机降速」的判定已上移成漂移分支：items >= 8 且过半项超预算时，中位漂移必然
+    // >= 1.35 > 上限，走的一定是 notJudged('machine-slow')。这里只处理漂移正常的情形。
     const widenedNote = widened.length === 0
       ? ''
       : `；按实测重复性放宽 ${widened.length} 项（最宽 ${Math.max(...widened.map((w) => w.budget)).toFixed(2)}x）`;
-    if (systemic) {
-      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, false,
-        `整机降速疑似：${over}/${checked} 项同时超预算（真实回归不会同时命中互不相关的内核）→ 本轮不可判定，按 docs/perf-commitment.md §4 在上一版 worktree 上 A/B 后再判：`
-          + regressions.join('; '));
-    } else {
-      add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, regressions.length === 0,
-        regressions.length === 0
-          ? `${checked} 项对照基线（两侧均为最小-of-N，逐项阈值 ≥ 本机实测重复性）${widenedNote}`
-          : regressions.join('; '));
-    }
+    add('PC-3', `回归预算 ≤ ${tolerance}x 基线`, regressions.length === 0,
+      regressions.length === 0
+        ? `${checked} 项对照基线（两侧均为最小-of-N，逐项阈值 ≥ 本机实测重复性）${widenedNote}`
+        : regressions.join('; '));
   }
 
   // PC-4 内存峰值
@@ -479,7 +539,7 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
 
 // 跳过原因的白名单：新增一条跳过分支却不写 reason 时，report 里会出现
 // 'unspecified'，self-test 会把它当缺陷报出来，而不是让它混进 notJudged 了事。
-export const NOT_JUDGED_REASONS = ['host-mismatch', 'ci-profile'];
+export const NOT_JUDGED_REASONS = ['host-mismatch', 'ci-profile', 'machine-slow'];
 
 export function collectNotJudged(checks) {
   return checks
@@ -845,6 +905,7 @@ scaling softmax, 4x elements: ratio=4.00x
   };
   const systemicRun = evaluate({ wasmText: [manyText(2.0), manyText(2.0), manyText(2.0)], nativeText: manyText(2.0), memText: mem, baseline: manyBaseline });
   const systemicNote = systemicRun.checks.find((c) => c.id === 'PC-3')?.detail ?? '';
+  const systemicNowNotJudged = systemicRun.notJudged.some((n) => n.id === 'PC-3' && n.reason === 'machine-slow');
   // S72 比值聚合：比值有下界，取最小值会把噪声单向翻译成"跌破承诺带"。
   // add 的三次比值 2.10/4.10/4.30（承诺带 [2.5, 6.5] 起）：取最小会红，取中位数应绿。
   const withAddRatio = (vals) => vals.map((v) => wasmText.replace('scaling add, 4x elements: ratio=4.10x', `scaling add, 4x elements: ratio=${v.toFixed(2)}x`));
@@ -856,7 +917,7 @@ scaling softmax, 4x elements: ratio=4.00x
   const pass = okRun.ok && !badRun.ok && !slowRun.ok && !memBad.ok && minPass.ok && !allSlow.ok
     && noiseWidened.ok && !noiseStillCaught.ok && !noiseCapHit.ok && recordedRespected.ok
     && ratioMedian.ok && !ratioMedianCaught.ok && !sampleMismatch.ok
-    && systemicNote.includes('整机降速疑似');
+    && systemicNote.includes('整机比录基线时慢') && systemicNowNotJudged;
 
   // S93 判定域：同一份基线、同一份 wasm，只把 native 的 max_pool2d 从 0.10 ms
   // （低于 0.5 ms 分辨率）抬到 0.55 ms，参与项数就从 12 变 13 —— "承诺覆盖哪些项"
@@ -1000,6 +1061,61 @@ scaling softmax, 4x elements: ratio=4.00x
   const onSameHost = evaluate({ wasmText: slowOnAnyHost, nativeText, memText: mem, baseline, host: sameHost });
   const pc3Same = onSameHost.checks.find((c) => c.id === 'PC-3');
   const hostMatchJudged = pc3Same.ok === false && !pc3Same.skipped;
+
+  // S128：整机漂移。原判据靠「超过一半项超预算」认整机慢，这个 0.5 是拍的：
+  // 62 项里 2 项超、其余 59 项都慢 30% 时，它把 2 项判成回归——而它们是跟着整机慢的。
+  // 整机慢写在**中位数**里：所有项一起慢，中位数跟着走；单项回归只抬高少数项。
+  const mkRef = (text, factor) => {
+    const out = {};
+    for (const line of String(text).trim().split('\n')) {
+      const m = /^(.+?): ([\d.]+) ms\/iter$/.exec(line.trim());
+      if (m) out[m[1]] = Number(m[2]) / factor;
+    }
+    return out;
+  };
+  const driftBaseline = {
+    ...baseline,
+    reference: { wasm: mkRef(wasmText, 1.30), native: mkRef(nativeText, 1.30) },
+  };
+  // 整机慢 30%，没有任何一项单独超常 → 不可判定，不判红
+  const driftAll = evaluate({ wasmText, nativeText, memText: mem, baseline: driftBaseline, host: sameHost });
+  const driftPc3 = driftAll.checks.find((c) => c.id === 'PC-3');
+  const driftNotJudged = driftPc3.ok === true && driftPc3.skipped === true
+    && driftAll.notJudged.some((n) => n.id === 'PC-3' && n.reason === 'machine-slow');
+  // 反向：整机慢之外还有一项真 2.60x，不许被漂移一起放过，且要说出它是相对的多少
+  const hotName = 'Linear 32x784 -> 128 (fwd)';
+  const hotNativeText = nativeText.replace(
+    new RegExp(`${hotName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: [\\d.]+`),
+    `${hotName}: ${(driftBaseline.reference.native[hotName] * 2.60).toFixed(3)}`,
+  );
+  const driftOutlier = evaluate({
+    wasmText, nativeText: hotNativeText, memText: mem, baseline: driftBaseline, host: sameHost,
+  });
+  const driftOutlierPc3 = driftOutlier.checks.find((c) => c.id === 'PC-3');
+  const driftOutlierCaught = driftOutlierPc3.ok === false && !driftOutlierPc3.skipped
+    && /之外另有/.test(driftOutlierPc3.detail);
+  // 漂移正常（1.0x）时判定口径不许变：这是「新规则有没有误伤日常」的那一半
+  const driftQuiet = evaluate({
+    wasmText, nativeText,
+    memText: mem,
+    baseline: { ...baseline, reference: { wasm: mkRef(wasmText, 1.0), native: mkRef(nativeText, 1.0) } },
+    host: sameHost,
+  });
+  const driftQuietPc3 = driftQuiet.checks.find((c) => c.id === 'PC-3');
+  const driftQuietOk = driftQuietPc3.ok === true && !driftQuietPc3.skipped;
+  // 少样本：只有 2 项时，其中 1 项慢 1.5x，中位数 1.25 会被误读成「整机慢 25%」——
+  // 项数不足时不许走漂移分支，必须照常判红（用原始 baseline，它只有 matmul 一项）
+  const fewItems = evaluate({
+    wasmText, nativeText, memText: mem,
+    baseline: { ...baseline, reference: { wasm: { 'matmul 128x784 @ 784x128': 8.0 }, native: { 'matmul 128x784 @ 784x128': 4.0 } } },
+    host: sameHost,
+  });
+  const fewPc3 = fewItems.checks.find((c) => c.id === 'PC-3');
+  const driftNeedsSamples = fewPc3.ok === false && !fewPc3.skipped;
+  const medianValueOk = medianValue([3, 1, 2]) === 2
+    && medianValue([1, 2, 3, 4]) === 2.5
+    && medianValue([]) === null
+    && medianValue([1, null, 3]) === 2;
   // 基线没记机器指纹（老基线）：不能凭空认定"不是参考机"，仍判，只是无从比对。
   const onLegacyBaseline = evaluate({
     wasmText: slowOnAnyHost, nativeText, memText: mem,
@@ -1036,7 +1152,8 @@ scaling softmax, 4x elements: ratio=4.00x
     && reasonsDistinguishable && unspecifiedSurfaced && reasonWhitelistHonest
     && notJudgedCarriesDetail
     && recordCpuProbed && recordCoresProbed && blankCpuIgnored && blankCoresIgnored
-    && overrideRespected && noCpuBoundary && cpuBoundaryPassed;
+    && overrideRespected && noCpuBoundary && cpuBoundaryPassed
+    && driftNotJudged && driftOutlierCaught && driftQuietOk && driftNeedsSamples && medianValueOk;
 
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
@@ -1094,7 +1211,14 @@ scaling softmax, 4x elements: ratio=4.00x
     ratioMedianPasses: ratioMedian.ok,
     ratioMedianStillCaught: !ratioMedianCaught.ok,
     sampleMismatchCaught: !sampleMismatch.ok,
-    systemicReported: systemicNote.includes('整机降速疑似'),
+    systemicReported: systemicNote.includes('整机比录基线时慢') && systemicNowNotJudged,
+    // 每条新断言都要能看到落在哪儿，否则 false 时只能靠猜
+    driftNotes: {
+      all: (driftAll.checks.find((c) => c.id === 'PC-3')?.detail ?? '').slice(0, 80),
+      outlier: (driftOutlier.checks.find((c) => c.id === 'PC-3')?.detail ?? '').slice(0, 80),
+      few: (fewItems.checks.find((c) => c.id === 'PC-3')?.detail ?? '').slice(0, 80),
+      systemic: systemicNote.slice(0, 80),
+    },
     domainItems: countOf(domainLow),
     domainStable,
     missingItemCaught: missingCaught,
@@ -1121,6 +1245,11 @@ scaling softmax, 4x elements: ratio=4.00x
     reasonWhitelistHonest,
     notJudgedCarriesDetail,
     hostMatchJudged,
+    driftNotJudged,
+    driftOutlierCaught,
+    driftQuietOk,
+    driftNeedsSamples,
+    medianValueOk,
     hostUnknownJudged,
     coresMismatchCaught,
     recordCpuProbed,
