@@ -1,577 +1,577 @@
 {
-  "at": "2026-12-25T08:45:57Z",
-  "task": "S119",
+  "at": "2026-12-25T08:55:49Z",
+  "task": "torch.mbt",
   "proposals": [
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:blocker] softmax/log_softmax 在零宽维度上整数除零，进程崩溃（0xc0000094）",
       "id": "PROP-001",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:blocker] 广播把 0 与 1 合成 1，空张量被放大成非空后越界，PanicError 整进程崩",
       "id": "PROP-002",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "guard",
       "file": "scripts/doctor.sh",
       "action": "增加禁止跳过加载自检的断言",
       "id": "PROP-003",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] cross_entropy / nll_loss 在空批次上返回 NaN，nll_loss 还不校验 target 长度",
       "id": "PROP-004",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] docs/limits.md 未记录空维归一化、非有限输入归一化、损失空集三种边界",
       "id": "PROP-005",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] layer_norm 在空批次 [0,D] 上崩：逐行减均值是 [N,D]-[N,1] 广播，N=0 命中同一条 0×1 缺陷",
       "id": "PROP-006",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] einsum 用 0 当「标签不存在」哨兵，与「尺寸为 0 的标签」混淆，误报 output label 不在操作数里",
       "id": "PROP-007",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] max_pool2d 用 -1.0e308 当窗口最大值的初值，全 NaN 窗口被夹成 -inf，且 arg 恒指 0 让梯度落到非最大值元素",
       "id": "PROP-008",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] Tensor::max_value/min_value 与 argmax/row_argmax 对 NaN 是顺序相关的：同一个多重集换个顺序得到不同结果",
       "id": "PROP-009",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 把 NaN 判定直接写进池化内层循环会触发 PC-3 性能承诺门：native/max_pool2d 1.45x > 1.35x",
       "id": "PROP-010",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] sqrt 对负输入返回 0：sqrt(-1) = 0、sqrt(-4) = 0，应有 NaN",
       "id": "PROP-011",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] relu(NaN) = 0，与 S62 定下的 NaN 传播口径相反",
       "id": "PROP-012",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] embedding_gather 用 to_int 兜底索引：3.5 读第 3 行、NaN 读第 0 行",
       "id": "PROP-013",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] serialize 写得出、deserialize 读不回：非有限值被当成「不是数字」",
       "id": "PROP-014",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] checksum 对非有限张量被静默重算，等于不校验",
       "id": "PROP-015",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] F16/BF16 的 cast_value 把 ±inf 变成 NaN",
       "id": "PROP-016",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 优化器动量缓冲读端只认 Number，跑飞后的状态无法 resume",
       "id": "PROP-017",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] allclose / Tolerance::allows 对无穷同时反答：相等的判不等，异号的判相等",
       "id": "PROP-018",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 空批次的注意力用 PanicError 结束进程（heads[0] 读空数组）",
       "id": "PROP-019",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] uniform 的非法采样区间用 PanicError 结束进程（low > high / 非有限 / low == high）",
       "id": "PROP-020",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 负轴在图上被解析、在 eager 被拒绝：Transpose(d0=-1) 声明得通、执行抛 InvalidArgument",
       "id": "PROP-021",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] numel 在 Int32 里连乘回绕：形状说四十亿元素、缓冲区为空，且 from_data 的长度校验用同一个回绕值抵消",
       "id": "PROP-022",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 广播结果的元素数从不检查（broadcast_shape 只合并轴不乘），图上声明处也不检查",
       "id": "PROP-023",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] cat 在首块轴 0 为空时把之后所有块偏量算成 0：静默错值，形状正确",
       "id": "PROP-024",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] cat 的 rank-0 输入读越界（PanicError，进程级退出 0xc0000409）",
       "id": "PROP-025",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] cat 不校验 dtype/device，且绕开 tracked_output：静默截断 + 静默断开自动微分",
       "id": "PROP-026",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] Tensor::copy 保留 requires_grad 却不挂闭包：副本是个「声称要梯度的叶子」",
       "id": "PROP-027",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] argmax 用输入的 dtype 存下标：bool 折成 1、f16 超 2048 只能存偶数且会越过上界",
       "id": "PROP-028",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] load_parameters 校验了形状，却把载荷里的 Double 直接写进活参数的 data：f16 参数能装下 f32 才表示得出的值",
       "id": "PROP-029",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 性能门禁的噪声大于预算：固定 5 次迭代取均值 + 比值取最小-of-N + 固定 1.35x，三处让判定不可复现",
       "id": "PROP-030",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 梯度裁剪在它唯一该起作用的地方失灵：inf 梯度被 max_norm/(inf+1e-6)=0 缩放成 NaN，同一张量里有限的元素也被抹成 0，per_param 还记账成 max_norm 谎报已裁",
       "id": "PROP-031",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 四个训练驱动把裁剪算出的范数丢掉（ignore(clip_grad_norm(...))），非有限梯度照样落地；fit 系列更在 History::append 处才死",
       "id": "PROP-032",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] `ZeroGrads` 走的是「清空」而不是「清零」：动量不衰减、weight decay 不生效、Adam 矩冻结而 t 白走一步",
       "id": "PROP-033",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 三个调度器的 min_lr 地板只查越界：NaN 两侧比较皆假，CosineAnnealingLR / WarmupCosineLR / ReduceLROnPlateau 全放行",
       "id": "PROP-034",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 两个 BCE 的 target 门只查越界：NaN 标签被两侧比较同时放过，整个 batch 的 loss 变 NaN 而梯度只坏一项",
       "id": "PROP-035",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] PC-2 的判定域由本次测量自己决定：每次判定都按「本轮 native 中位数 ≥ 0.5 ms」筛参与项，同机复跑贴边项抖动就改参与项数，承诺表写死的项数随之失效",
       "id": "PROP-036",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 判定域搬进基线后，写它的那一步仍在按本次测量重新投票：`--record` 重录即重算 `cross_backend_items`，0.1.242 固化的 15 项一次重录就静默变成 14 项",
       "id": "PROP-037",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 反向错误门只认第一个 `\\{` 之前的静态前缀，短于 12 字符就整条丢弃且不留痕迹：全仓 948 条 raise 消息有 193 条在检查范围外（两成）",
       "id": "PROP-038",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 发布门不认识命令行参数就当没写过：`--tag` 拼错（`--tga`/`--tags`）会让 G4 里唯一核对 tag 与版本的检查整段消失，报告仍是 \"ok\": true",
       "id": "PROP-039",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 其余五个文档门对拼错的参数一句不吭：`--tgas` 喂给 check_errors / check_scope / check_limits / check_formal / check_quickstart 全部 rc=0",
       "id": "PROP-040",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 覆盖率门的三条命令行都被吞掉了：`--minlib=99` / `--min-lib 99` / 多余位置参数一律静默退回默认 80，`--min-lib=abc` 更让 `ok:false` 配上 0 退出码",
       "id": "PROP-041",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] `--record=x` 把「重录基线」静默变成一次「判定并绿」：基线一个字节没变，报告 `ok:true`",
       "id": "PROP-042",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "SKILL.md",
       "action": "在硬规则中固化脚本参数签名与示例",
       "id": "PROP-043",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] `--fix` 拼错让「修」变成「查」，而「查」也返回 `ok:true` 且没有 `fixed` 字段；这个门还是九门里唯一没有 self-test 的",
       "id": "PROP-044",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 不传文件时 bench 门拿上一次的 bench-wasm.txt 判绿：这一次没跑，被读成这一次通过了",
       "id": "PROP-045",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] `--min-metric=20`（少一个 s）与 `--min-metrics 20`（空格）都静默退回 15：门槛降了 5，少 5 条度量也绿",
       "id": "PROP-046",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] `--summary=out/a=b.md` 让表写到了 `out/a`：一个 `=` 把输出换了位置，报告照绿",
       "id": "PROP-047",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] check_convbench 读不到文件时甩 Node 堆栈：门崩溃了，convbench-gate@1 报告一次都没打印",
       "id": "PROP-048",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] `filter(!a.startsWith('--'))` 吞掉一切未知开关（`--tgas` rc=0），`--help` 被误诊为「缺两份输入」；判词形状随参数个数变化",
       "id": "PROP-049",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-2227f76c: 自我迭代的 baseline 自带 3 个 fail：S103 留下的「经验库.md」改动让 ISO-001 恒红，收敛判据退化成「自己对自己」",
       "id": "PROP-050",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 十一道门里只有 check_release_ready 自己抄了一份 argv，且它的错误文本自打自",
       "id": "PROP-051",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] `--tag v0.1.999 --self-test` 把 tag 静默丢掉：rc=0，那个 tag 一个字都没被检查",
       "id": "PROP-052",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 唯一不可 import 的门：顶层 await main() + 函数内 process.exit，import 就等于跑一次发布检查",
       "id": "PROP-053",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 没有任何一道门在检查「门自己还在不在」：新增或漏写一道门，文档会静静地变成假话",
       "id": "PROP-054",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 三道门在 CI 里从不跑 --self-test：readme_sync / coverage / convbench 只判定不自证",
       "id": "PROP-055",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 门清单自证只核了三道证据（磁盘 / argv / 文档），对「CI 里跑没跑」完全无感",
       "id": "PROP-056",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-bf9019bb: LIC-001 要求「zip 内有 LICENSE」，而 SkillHub 打包白名单拒收无扩展名文件——门禁要求的产物被平台判非法",
       "id": "PROP-057",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-5f70c14e: ISO-001 用全量 sha256 判隔离，把并发会话的合法版本递增判成「用例污染本体」，连带 blocking 恒红两轮",
       "id": "PROP-058",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 门禁清单的四道证据全是字符串匹配，一道门自检彻底坏掉时清单照样报全绿",
       "id": "PROP-059",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] release_ready 的第五道证据只看退出码：自检空转成 exit(0) 仍判全绿",
       "id": "PROP-060",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-cd3f2f3f: sync_publish --mode auto 把「版本号相等」当成「内容相同」：本机凭据与回执全空仍报 up-to-date",
       "id": "PROP-061",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 门禁清单只扫 check_*.mjs：bump_version 的自检可从 CI 静默删除，且 missingSelfTest 判据查错字符串",
       "id": "PROP-062",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 门禁清单把自己豁免出 --verify-gates：递归理由不成立，导致检查者本人无人检查",
       "id": "PROP-063",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "[项目:major] 本地镜像门禁是一张更短的清单：quality_gate.ps1 自称 CI 镜像却只跑 6/11 门、从不跑 --verify-gates、全仓零引用",
       "id": "PROP-064",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-47f5ddca: 事后复盘.py 不读 issues.jsonl 的 status 字段：已关闭的历史问题仍被计入「阻断自我迭代」",
       "id": "PROP-065",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-429e5ef2: PC-1 的下界在负载机上假红，两轮各指一项不同的指标",
       "id": "PROP-066",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-3019eaa5: 运行全套测试.py 的通过数不稳定，自我迭代的收敛判据会被它带偏",
       "id": "PROP-067",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-3180fc36: 本轮 RED 顺序退化：先落实现分支再写测试，第一次红是测试自己的前提错，靠反向对照才补出真实证据",
       "id": "PROP-068",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-52fe70d9: Skill 1.4.5 的 scripts/事后复盘.py 不读 status：把 issues.jsonl 全部历史行都算成未关闭，blocking 被历史 blocker 置真",
       "id": "PROP-069",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-5c01b73e: 自我迭代.py 的「记录问题」不查重，且条目 ID 用 abs(hash(summary))（每进程随机化），导致 references/经验库.md 每轮重复追加同样 4–6 行",
       "id": "PROP-070",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-41920480: `事后复盘.py` 归档的上一轮报告（`复盘报告-SXX.md`）落地为 CRLF，与仓库 LF 口径不一致，每次提交后都留一条整文件改写的残留",
       "id": "PROP-071",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "guard",
       "file": "scripts/doctor.sh",
       "action": "增加禁止跳过加载自检的断言",
       "id": "PROP-072",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-9f2b6221: 发布卡点的根因不是缺 key：PATH 上的 `skillhub` 是第三个项目（v1k22/skillhub-registry 0.1.0），只有 info/list/pull/search/show/validate，没有 login/",
       "id": "PROP-073",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "test",
       "file": "scripts/运行全套测试.py",
       "action": "补充用例：退出码契约（成功=0/门禁失败=非0/用法错误=2）",
       "id": "PROP-074",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-8286a5b2: `--auto-bump patch` 在「本地版本 > 远端、但本地号已被并发会话占用」时不升版，直接 same-version-different-content",
       "id": "PROP-075",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "test",
       "file": "scripts/运行全套测试.py",
       "action": "补充用例：退出码契约（成功=0/门禁失败=非0/用法错误=2）",
       "id": "PROP-076",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-47c8ded6: 台账脚本在 Windows 上 write_text 默认按 os.linesep 翻译：关一条问题把整本 issues.jsonl 从 LF 改成 CRLF",
       "id": "PROP-077",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-f3556ed6: check_errors 不接受「族级省略」写法：docs/errors.md 里写 `RMSprop ... must be ...` 会被判「源码里找不到这条消息」",
       "id": "PROP-078",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "references/经验库.md",
       "action": "记录问题 ISS-issuesjsonl-894744f4: 台账把「arange 的 NaN 步长 → 死循环」写成了事实，实测是静默返回空张量：先事实后动作",
       "id": "PROP-079",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "SKILL.md",
       "action": "在硬规则中固化脚本参数签名与示例",
       "id": "PROP-080",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     },
     {
       "kind": "doc",
       "file": "SKILL.md",
       "action": "在硬规则中固化脚本参数签名与示例",
       "id": "PROP-081",
-      "at": "2026-12-25T08:45:57Z"
+      "at": "2026-12-25T08:55:49Z"
     }
   ],
   "skipped": {
-    "project-minor": 86,
+    "project-minor": 87,
     "other": 0
   },
   "applied": [],
