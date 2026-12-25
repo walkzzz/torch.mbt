@@ -1344,16 +1344,51 @@
         "ledger": "5a2abda"
       },
       "notes": "注册表核实 0.1.268（version 与 latest_version 同值）；mode=auto 报 published-pending-review（本机 1.17.0 / 远端 1.13.2）"
+    },
+    {
+      "round": 61,
+      "task_id": "S121",
+      "published": "0.1.269",
+      "scope": "发布门的 vcs.dirty 不区分代码与过程文件：只改 .csiv 台账也被判「工作区不干净」，与 SKILL「发现问题立刻落盘」在每次发布前必然对撞，逼出两次台账提交；moon publish 的包里根本没有 .csiv/",
+      "closed": [
+        "RED：给 .csiv/issues.jsonl 追加一行后 --tag 判红，problems 就是「工作区有未提交改动（ M .csiv/issues.jsonl）」，rr_rc=1",
+        "历史复现：S117 首次撞上，S120 亦须先做纯台账提交 5a2abda 才转绿——每轮固定两次台账提交",
+        "更坏的副作用：为了让门变绿而提交，下一次真把代码与台账混在一次提交里，门也看不出来（只数行数，不看文件）",
+        "修法一：新增 PROCESS_PREFIXES=['.csiv/']、porcelainPath、splitProcessDirty，把 porcelain 行分成 code 与 process",
+        "修法二：inspectVcs 接受 dirtyProcess，只对 dirty 报问题；readVcs 的 dirty 只剩代码部分",
+        "修法三：报告新增 vcsProcessOnly——只脏台账时放行但必须看得见，不把 .csiv 的改动藏进一个绿里",
+        "GREEN：源码 commit fb8d006 之后台账仍脏，--tag v0.1.269 --version 0.1.269 直接 ok=true、problems=[]、vcsProcessOnly=true（修复前此步必红）",
+        "反证：代码脏 + 台账脏仍 ok=false，problems 只点名 scripts/check_release_ready.mjs，不含 .csiv",
+        "自检新增 6 条断言全 true：processOnlyOk / bothCaught / splitCorrect / splitPath / wiredProcessOnlyReleased / wiredProcessNoSlip",
+        "docs/ci.md 的 vcs 判据写明「工作区干净只针对要发的东西」，.csiv 记在 vcs.dirtyProcess"
+      ],
+      "gates": {
+        "bump": "0.1.269（moon.mod / torch.mbt VERSION / pkg.generated.mbti 三处同步）",
+        "self_test": "十三门 --self-test 全 rc=0",
+        "moon_fmt": "rc=0",
+        "moon_check": "--target all --deny-warn rc=0",
+        "readme_sync": "--fix rc=0",
+        "full_test": "四目标 × debug+release 各 1189/1189 全绿",
+        "coverage": "Total 7152/8595 = 83.21%，lib 7099/7247 = 97.96%，rc=0",
+        "perf": "gate_rc=0；PC-1 add 4.17/3.99x、matmul 7.26/7.96x、softmax 5.55/4.24x；PC-2 清单 15 判 14，最差 randn 1.89x；PC-3 62 项；PC-4 13.93 MiB；PC-5 31+31",
+        "release_ready": "--tag v0.1.269 --verify-gates ok=true、problems=[]、gates.count 13、selfChecked=true、vcsProcessOnly=true（台账未提交）",
+        "local_mirror": "ok=true，gates {disk:13, mirror:9, skipped:4}"
+      },
+      "commits": {
+        "source": "fb8d006",
+        "tag": "v0.1.269"
+      },
+      "notes": "注册表核实 0.1.269（version 与 latest_version 同值）；技能侧 sync_publish 报 same-version-different-content（本地 1.18.0 与远端回执 1.18.0 指纹不符，另一条线占用），按纪律不重发，doctor PASS"
     }
   ],
   "retrospective": {
     "status": "done",
-    "task_id": "S120",
+    "task_id": "S121",
     "counts": {
       "blocker": 0,
       "major": 0,
       "minor": 22,
-      "nit": 9
+      "nit": 8
     }
   },
   "dispositions": {
@@ -1417,5 +1452,5 @@
     "coverage": "round25: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round26: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round27: 82.24%，库 7091/7246 = 97.86%，check_coverage rc=0; round28: 82.24%，库 7093/7248 = 97.86%，check_coverage rc=0; round29: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0; round30: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0（与上一轮同值：只改了两行判据，没有增删可执行行）; round36: 470 uncovered line(s) in 58 file(s)（moon clean 后单目标 wasm --enable-coverage；上一轮 504/60 是未 clean 的口径，两者不可比）",
     "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31; round21: ci 每批 rc=0；reference 首批即 62 项全绿（0 项需放宽），与上一轮 A/B 判环境漂移一致；PC-1 add 4.28/4.13、matmul 7.29/7.79、softmax 4.16/4.04；PC-2 最差 randn 2.60×；PC-4 13.86 MiB（图构建 8.31 MiB）；PC-5 31+31; round22: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.68/4.23、matmul 7.07/7.46、softmax 4.46/4.37；PC-2 最差 randn 2.85×；PC-4 13.32 MiB（图构建 8.19 MiB）；PC-5 31+31; round23: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 3.83/4.10、matmul 8.39/7.35、softmax 4.43/4.04；PC-2 最差 randn 2.80×；PC-4 13.8 MiB（图构建 8.25 MiB）；PC-5 31+31; round24: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.21/4.27、matmul 7.45/7.68、softmax 4.30/4.02；PC-2 最差 randn 2.61×（14 项参与）；PC-4 13.4 MiB（图构建 8.26 MiB）；PC-5 31+31; round25: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.38/4.09、matmul 7.33/7.71、softmax 4.79/4.28；PC-2 最差 randn 1.85×（14 项参与）；PC-4 13.77 MiB（图构建 8.22 MiB）；PC-5 31+31; round26: PC-1 add 4.1/3.9、matmul 6.94/8.14、softmax 4.74/4.1；PC-2 15 项最差 `Linear 32x784 -> 128 (fwd)` 1.91×；PC-3 首批 62 项全绿；PC-4 13.78 MiB（图构建 8.23 MiB）；PC-5 31+31; round27: PC-1 add 5.18/4.41、matmul 6.61/7.36、softmax 4.81/4.04；PC-2 15 项最差 conv2d 2.09×；PC-3 第二批 62 项全绿；PC-4 13.38 MiB（图构建 8.25 MiB）；PC-5 31+31; round28: PC-1 add 4.41/4.18、matmul 7.23/7.74、softmax 4.99/4.3；PC-2 14 项最差 randn 1.94×；PC-3 第二批 62 项全绿；PC-4 13.39 MiB（图构建 8.25 MiB）；PC-5 31+31; round29: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽，本机负载 30%–42%）；PC-1 add 4.25/4.32、matmul 7.28/7.68、softmax 5.63/3.99；PC-2 14 项最差 randn 1.88×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round30: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽；先测到负载 70%–100%、等到 20%–32% 才开跑）；PC-1 add 4.36/4.19、matmul 7.71/7.86、softmax 4.22/4.04；PC-2 15 项参与、最差 randn 1.96×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round36: PC-1 add 4.17/3.99、matmul 7.26/7.96、softmax 5.55/4.24；PC-2 清单 15 项、判定 14 项、最差 randn 1.89×、16 项未入清单；PC-3 62 项全绿（本机指纹与基线一致）；PC-4 13.93 MiB；PC-5 31+31；gate_rc=0 ok=true profile=reference"
   },
-  "window_note": "S120 / round 60 / 0.1.268"
+  "window_note": "S121 / round 61 / 0.1.269"
 }
