@@ -2,7 +2,7 @@
   "task_id": "torch-nonfinite-roundtrip",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (G0-G5 通过；0.1.260 已发布；清单含自身检查，11 门 + bump_version 全部自证)",
+  "state": "RELEASE (G0-G5 通过；0.1.261 已发布；十二道门含本地镜像一致性，清单自身也被检查)",
   "rounds": [
     {
       "round": 1,
@@ -1050,6 +1050,39 @@
         "技能侧 sync_publish 本轮 already-published-pending-review（local 1.8.0 / remote 1.6.0）、content_matches_receipt:true、doctor:pass",
         "scripts/quality_gate.ps1 与 scripts/sync_s61.ps1 不在任何清单里，尚未定性"
       ]
+    },
+    {
+      "round": 53,
+      "task_id": "S113",
+      "published": "0.1.261",
+      "scope": "本地镜像门禁是一张更短的清单：quality_gate.ps1 自称 CI 镜像却只跑 6/11 门、从不跑 --verify-gates、全仓零引用；新增第十二道门 check_local_mirror.mjs 守它",
+      "closed": [
+        "RED：check_local_mirror 跑真实仓库 → missing 5 项（bench/convbench/local_mirror/perf_commit/readme_sync）、skipTableMissing、hasVerifyGates:false、documented:false、rc=1",
+        "起点事实：磁盘 11 道 check_*.mjs，镜像 $gate 循环只 6 道；grep -rn quality_gate 全仓（除 .ps1 自身）= 0 处",
+        "GREEN：新增 check_local_mirror.mjs 五条判据（R1 门集合相等 / R2 $skip 必带理由 / R3 必跑 --verify-gates / R4 阈值与 CI 同值 / R5 docs 必提）",
+        "GREEN：quality_gate.ps1 门 6→8、加 --verify-gates、三条 $skip 带理由并逐条打印；release_ready 长度断言 >=11 改 >=12（故意写死）",
+        "五变异全抓红（漏门 / $skip 少一行 / 阈值放水 / 去自检 / 去 verify），还原回绿",
+        "第一版三处自纠：foreach 循环清单认不出、自检次数判据假红、模块缺 isMain 守卫"
+      ],
+      "gates": {
+        "bump": "rc=0，changed 四处 / unmoved []",
+        "fmt_check_info": "rc=0 / rc=0 / rc=0",
+        "twelve_self_test": "12/12 rc=0，每门自报 schema（新门 local-mirror-selftest@1）",
+        "full_matrix": "1189/1189 x 四目标 x debug+release（8 次全绿）",
+        "coverage": "82.25%（7152/8695），库包 97.86%，--min-lib=97 rc=0",
+        "perf": "gate_rc=0、ok=true，PC-1..PC-5 全绿",
+        "release_ready": "--version 0.1.261 --verify-gates：ok:true、count:12、selfChecked:true、九项全空、rc=0",
+        "publish": "rc=0，注册表 0.1.261"
+      },
+      "commits": {
+        "source": "106529c",
+        "tag": "v0.1.261"
+      },
+      "notes": [
+        "quality_gate.ps1 工作区 CRLF（索引 LF + core.autocrlf=true），Python 文本变异时替换串不能带换行",
+        "技能侧 sync_publish 本轮 already-published-pending-review（local 1.9.0 / remote 1.8.0）、content_matches_receipt:true、doctor:pass",
+        "记录问题.py 本轮输出多了 found_at 字段（并发会话改过），不影响关闭流程"
+      ]
     }
   ],
   "retrospective": {
@@ -1123,5 +1156,5 @@
     "coverage": "round25: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round26: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round27: 82.24%，库 7091/7246 = 97.86%，check_coverage rc=0; round28: 82.24%，库 7093/7248 = 97.86%，check_coverage rc=0; round29: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0; round30: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0（与上一轮同值：只改了两行判据，没有增删可执行行）; round36: 470 uncovered line(s) in 58 file(s)（moon clean 后单目标 wasm --enable-coverage；上一轮 504/60 是未 clean 的口径，两者不可比）",
     "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31; round21: ci 每批 rc=0；reference 首批即 62 项全绿（0 项需放宽），与上一轮 A/B 判环境漂移一致；PC-1 add 4.28/4.13、matmul 7.29/7.79、softmax 4.16/4.04；PC-2 最差 randn 2.60×；PC-4 13.86 MiB（图构建 8.31 MiB）；PC-5 31+31; round22: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.68/4.23、matmul 7.07/7.46、softmax 4.46/4.37；PC-2 最差 randn 2.85×；PC-4 13.32 MiB（图构建 8.19 MiB）；PC-5 31+31; round23: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 3.83/4.10、matmul 8.39/7.35、softmax 4.43/4.04；PC-2 最差 randn 2.80×；PC-4 13.8 MiB（图构建 8.25 MiB）；PC-5 31+31; round24: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.21/4.27、matmul 7.45/7.68、softmax 4.30/4.02；PC-2 最差 randn 2.61×（14 项参与）；PC-4 13.4 MiB（图构建 8.26 MiB）；PC-5 31+31; round25: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.38/4.09、matmul 7.33/7.71、softmax 4.79/4.28；PC-2 最差 randn 1.85×（14 项参与）；PC-4 13.77 MiB（图构建 8.22 MiB）；PC-5 31+31; round26: PC-1 add 4.1/3.9、matmul 6.94/8.14、softmax 4.74/4.1；PC-2 15 项最差 `Linear 32x784 -> 128 (fwd)` 1.91×；PC-3 首批 62 项全绿；PC-4 13.78 MiB（图构建 8.23 MiB）；PC-5 31+31; round27: PC-1 add 5.18/4.41、matmul 6.61/7.36、softmax 4.81/4.04；PC-2 15 项最差 conv2d 2.09×；PC-3 第二批 62 项全绿；PC-4 13.38 MiB（图构建 8.25 MiB）；PC-5 31+31; round28: PC-1 add 4.41/4.18、matmul 7.23/7.74、softmax 4.99/4.3；PC-2 14 项最差 randn 1.94×；PC-3 第二批 62 项全绿；PC-4 13.39 MiB（图构建 8.25 MiB）；PC-5 31+31; round29: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽，本机负载 30%–42%）；PC-1 add 4.25/4.32、matmul 7.28/7.68、softmax 5.63/3.99；PC-2 14 项最差 randn 1.88×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round30: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽；先测到负载 70%–100%、等到 20%–32% 才开跑）；PC-1 add 4.36/4.19、matmul 7.71/7.86、softmax 4.22/4.04；PC-2 15 项参与、最差 randn 1.96×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round36: PC-1 add 4.17/3.99、matmul 7.26/7.96、softmax 5.55/4.24；PC-2 清单 15 项、判定 14 项、最差 randn 1.89×、16 项未入清单；PC-3 62 项全绿（本机指纹与基线一致）；PC-4 13.93 MiB；PC-5 31+31；gate_rc=0 ok=true profile=reference"
   },
-  "window_note": "S112 / round 52 / 0.1.260"
+  "window_note": "S113 / round 53 / 0.1.261"
 }
