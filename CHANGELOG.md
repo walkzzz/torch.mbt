@@ -14,6 +14,50 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.267] - 2026-12-25
+
+### 修复 — `--record` 不看你站在哪一档
+
+性能承诺门有两档：`--profile=reference`（在参考机上比绝对耗时）与 `--profile=ci`
+（**不与参考机基线比绝对值**，PC-3 直接 skip）。可 `--record` 分支从不看 profile：
+
+```
+$ node scripts/check_perf_commit.mjs --record --profile=ci \
+    --wasm=bench-wasm.txt,w2.txt,w3.txt \
+    --native=bench-native.txt,n2.txt,n3.txt \
+    --mem=memcheck.txt --baseline=/tmp/ci_base.json
+record_ci_rc=0
+stderr: 基线清单首次固化 14 项：…
+
+产物：schema perf-baseline@1、env.cpu 'unknown'、samples 3、items 14
+```
+
+参考机基线是 `cpu '12th Gen Intel(R) Core(TM) i5-12600KF'`、`samples 5`、`items 15`。
+
+**一份语义上「不该比绝对值」的测量，被原样写成了「要跟谁比」的那把尺子。**
+配合 `> docs/perf-baseline.json` 重定向，整条命令合法、rc=0、零警告。
+
+后果链尤其阴：`env.cpu` 默认落成 `'unknown'` → `describeHostMismatch` 比不出来返回 null
+→ PC-3 在参考机上**不再 skip，而是照判**（`hostUnknownJudged` 就是这条用例）——
+拿 CI runner 的绝对耗时去比参考机的绝对耗时。判据一个字都没改，尺子被换了。
+
+### 修法
+
+`--record` 与 `--profile=ci` 同时出现 → 退出 2、`error: record-not-in-ci`，理由写进 stderr。
+检查放在读任何文件之前，因此在 CI 的 quality 作业里也能验证。
+
+自检新增探针 `recordInCi`（子进程跑 `--record --profile=ci`，必须 rc=2 且带
+`record-not-in-ci`），输出新增 `recordInCiRejected`。
+
+### 证据
+
+| 方向 | 结果 |
+| --- | --- |
+| 修复前 | `--record --profile=ci` rc=**0**，产出 `env.cpu 'unknown'`、`items 14` 的基线 |
+| 修复后 | 同一命令 rc=**2**，stderr 点名「一份不该比绝对值的测量，会被写成要跟谁比的那把尺子」 |
+| 不假红 | `--record`（reference 档）rc=0、`samples 3`、`items 15`（沿用旧清单）；`--profile=ci` 判定 rc=0 |
+| 自检 | `perf-commit-selftest@1` 全 true，`recordInCiRejected:true`、`argv.recordInCi:2` |
+
 ## [0.1.266] - 2026-12-25
 
 ### 修复 — 证据不是空的，不等于证据是证据

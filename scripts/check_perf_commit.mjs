@@ -525,6 +525,27 @@ async function main(opt_) {
   const baselinePath = opt('baseline') ?? DEFAULT_BASELINE;
   const minSamples = opt_.minSamples;
 
+  // `--record` 必须站在「要跟谁比」的那一档上（0.1.267）。
+  //
+  // `--profile=ci` 的语义是「不与参考机基线比绝对值」（PC-3 直接 skip），可 `--record`
+  // 分支从不看 profile：在这档上录基线，产出的是一份自相矛盾的产物——**一份语义上
+  // 不该比绝对值的测量，被写成了「要跟谁比」的那把尺子**。实测 rc=0、无任何警告：
+  //
+  //   --record --profile=ci ... → schema perf-baseline@1、env.cpu='unknown'、samples 3
+  //
+  // 且 `env.cpu` 默认落成 `'unknown'`，`describeHostMismatch` 比不出来就返回 null，
+  // 于是 PC-3 在参考机上**不再 skip，而是照判**（`hostUnknownJudged`：未知主机也判）——
+  // 拿 CI runner 的绝对耗时去比参考机的绝对耗时。判据一个字都没改，尺子被换了。
+  if (opt_.record && profile === 'ci') {
+    console.error(
+      'perf gate 失败：--record 不能在 ci 档跑。ci 档的语义是「不与参考机基线比绝对值」（PC-3 直接 skip），用它录出来的基线自相矛盾——一份不该比绝对值的测量，会被写成「要跟谁比」的那把尺子',
+    );
+    console.log(
+      JSON.stringify({ schema: 'perf-commit@1', ok: false, error: 'record-not-in-ci' }, null, 2),
+    );
+    process.exit(2);
+  }
+
   const wasm = await readList(opt('wasm'));
   const native = await readList(opt('native'));
   const mem = await readList(opt('mem'));
@@ -860,11 +881,15 @@ scaling softmax, 4x elements: ratio=4.00x
     const recordWithValue = cli(['--record=x', '--self-test']);
     const badSamples = cli(['--min-samples=abc', '--self-test']);
     const badEnum = cli(['--items=aut', '--self-test']);
+    // `--record` 与 `--profile=ci` 同时出现必须早退（不读任何文件），否则 ci 档的
+    // 测量会被写成 reference 判据。这条探针不需要产物，因此能在 quality 作业里跑。
+    const recordInCi = cli(['--record', '--profile=ci']);
     argvStatus = {
       unknown: unknown.status,
       recordWithValue: recordWithValue.status,
       badSamples: badSamples.status,
       badEnum: badEnum.status,
+      recordInCi: recordInCi.status,
     };
     argvOk =
       unknown.status !== 0 &&
@@ -874,7 +899,9 @@ scaling softmax, 4x elements: ratio=4.00x
       badSamples.status !== 0 &&
       /min-samples/.test(text2(badSamples)) &&
       badEnum.status !== 0 &&
-      /--items 只接受 auto/.test(text2(badEnum));
+      /--items 只接受 auto/.test(text2(badEnum)) &&
+      recordInCi.status === 2 &&
+      /record-not-in-ci/.test(text2(recordInCi));
   }
 
   const allOk = passAll && argvOk;
@@ -911,6 +938,7 @@ scaling softmax, 4x elements: ratio=4.00x
     hostMatchJudged,
     hostUnknownJudged,
     coresMismatchCaught,
+    recordInCiRejected: argvStatus.recordInCi === 2,
     argv: argvStatus,
     argvOk,
     ok: allOk,
