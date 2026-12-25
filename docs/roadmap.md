@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.283
+版本：0.1.284
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -461,11 +461,18 @@ Phase 5 收口（0.1.198）：全仓 6735/8300 = 81.14%，仅库包 6690/6918 = 
 - 退出：`nn/rnn.mbt`、`nn/lstm.mbt` 全部收口，`nn/` 只剩 `init.mbt` 一条已登记的结构不可达；库包覆盖率 97.86% → 97.92%，全仓 82.25% → 82.30%，测试 1189 → 1191，`docs/limits.md` 证据 98 → 99 条。
 - 附带：README / `docs/ci.md` / `docs/acceptance.md` 里写着的 `1188`、`6999/8526`、`6954/7099` 已过期（实测 1189、`7152/8695`、`7099/7254`），本轮一并改回实测，并把 `cmd/` 的口径补上第四个可执行程序 `cmd/convbench`。
 
-### S63 训练驱动的边角（计划）
+### S63 训练驱动的边角（0.1.284，已完成）
 
-- 交付：拟新增测试覆盖 `train/batching.mbt`（`batches_per_epoch` 的负 `n` 拒绝）、`train/metrics.mbt`（`whole_class` 的 Int32 上限拒绝）、`train/sweep_accum.mbt`（验证驱动的 `fit_validated_accum` 分支）、`train/best_weights.mbt`（`same_dims` 的长度不等分支）。
-- 判据：这四处都是「调用方给了不常见的参数」那一侧——负数样本数、超界的类别标签、带验证集与早停的累积训练、形状不同的快照——出错时应当是点名拒绝，而不是静默返回 0 或越界读。
-- 退出：四个文件余行收口，或登记 `docs/limits.md`。
+- 交付：`train/edge_sprint63_wbtest.mbt`（4 条）——`batches_per_epoch(n=-1)` 的拒绝与「计数 = `epoch_batches` 实际批数」的逐一比对；`accuracy` 在转换前拒掉超出 `Int32` 的整数标签（`3e9` 与 `2147483648` 被拒、`2147483647` 仍匹配）；`sweep_rate_accum` 不传 `seed` 的分支两次调用逐字段相同且交回锚点（参数差 `0.0`）；`BestWeights::restore` 拒掉「同元素数、不同秩」的 `[2, 2]` → `[4]` 写入。
+- 判据：四处都是「调用方给了不常见的参数」那一侧——负数样本数、超界的类别标签、没给种子的扫参、秩不同的快照——出错时应当点名拒绝，而不是静默返回 0 或越界读；无种子的扫参则要证明它仍然可重放。
+- 缺口：写测试时发现 `DType` 没有 `F64`，默认的 `F32` 连 `Int32` 上限本身都会舍入成 `2^31`，所以边界用例的标签张量必须用 `I64` 构造（已写进测试注释）。
+- 退出：`train/batching.mbt`、`train/metrics.mbt`、`train/sweep_accum.mbt`、`train/best_weights.mbt` 四个文件全部收口；库包覆盖率 97.92% → 97.97%，全仓 82.30% → 82.35%，测试 1191 → 1195。
+
+### S64 累积路径上的非有限梯度（计划）
+
+- 交付：拟新增测试覆盖 `train/accum.mbt` 的 `on_nonfinite` 三种策略（`Step` / `SkipBatch` / `ZeroGrads`）与 `AccumEpochReport::skipped()`：用能产生 `NaN` 梯度的输入或学习率，逐策略断言 `skipped()`、`batches()`、参数是否被写坏。
+- 判据：`train_epoch` 侧的非有限处理已有测试，累积路径（`fit_accum` / `fit_validated_accum`）是同一策略的第二份实现——一份挡住不代表同族都挡住。
+- 退出：`train/accum.mbt` 的 `235–241`、`104` 收口，空批 `188` 若按构造不可达则登记 `docs/limits.md`。
 
 ## 风险与不做的事
 

@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.284] - 2026-12-25
+
+### 新增
+
+- **`train/edge_sprint63_wbtest.mbt`：训练驱动的四处边角（S63）**。
+  - `batches_per_epoch(n=-1)` 报 `InvalidArgument: batches_per_epoch: n must be non-negative`；
+    零行仍是零个批次（`drop_last` 两种取值都比）；并对 `n = 0/1/2/3/5/9` 逐一律验
+    「`batches_per_epoch` 给出的数 = `epoch_batches` 实际返回的批数」。
+  - `accuracy` 对积分为整数但超过 `Int32` 的标签（`3e9`）在转换前拒绝，报
+    `IndexOutOfBounds: accuracy target class … is above the Int32 range`；
+    `Int32` 上限 `2147483647` 仍正常匹配，`2147483648` 被拒。标签张量要用 `I64`
+    构造——`DType` 没有 `F64`，默认的 `F32` 连 `Int32` 上限本身都会舍入成 `2^31`。
+  - `sweep_rate_accum` **不传 `seed`** 的分支：两次调用给出逐字段相同的表（批序回落到
+    默认种子），且每次结束都把锚点参数原样交回（参数差 `0.0`）。
+  - `BestWeights::restore` 对「同元素数、不同秩」的参数（`[2, 2]` 快照写入 `[4]`）
+    拒绝，报 `InvalidArgument: best snapshot tensor 0 is [2, 2] but the parameter is [4]`，
+    且拒绝发生在写回之前（`[4]` 仍全为 0）。
+
+### 变更
+
+- 覆盖率：`train/batching.mbt`、`train/metrics.mbt`、`train/sweep_accum.mbt`、
+  `train/best_weights.mbt` 四个文件全部收口。全仓 `7156/8695 = 82.30%` →
+  **`7160/8695 = 82.35%`**，仅库包 `7103/7254 = 97.92%` → **`7107/7254 = 97.97%`**，
+  测试 `1191` → **`1195`**（四个目标全绿）。
+
 ## [0.1.283] - 2026-12-25
 
 ### 新增

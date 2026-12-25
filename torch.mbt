@@ -11,7 +11,7 @@
 /// - `walkzzz/torch/optim`: `SGD`, `Adam`, `AdamW`, gradient clipping
 /// - `walkzzz/torch/ir`: vendor-neutral graph IR, `Backend` trait, planner
 /// - `walkzzz/torch/examples`: end-to-end demos
-pub const VERSION : String = "0.1.283"
+pub const VERSION : String = "0.1.284"
 
 ///|
 pub fn version() -> String {

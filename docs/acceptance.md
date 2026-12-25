@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1191/1191 × native / wasm / wasm-gc / js
+moon test --target all            # 1195/1195 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,8 +145,8 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1191/1191 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7156/8695 = 82.30%；**仅库包 7103/7254 = 97.92%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 1195/1195 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7160/8695 = 82.35%；**仅库包 7107/7254 = 97.97%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（395 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）、`cmd/convbench`（93 行）是四个独立可执行程序，CI 用 `moon run` 端到端
@@ -2350,7 +2350,25 @@ GREEN 后 ops 包 `225/225`、全量 `1191/1191`。第二个测试守着闭区�
 
 本轮同时把三份文档里**过期的计数**改回实测：README / `docs/ci.md` 还写着测试 `1188/1188`、覆盖率 `6999/8526 = 82.09%`（库包 `6954/7099 = 97.96%`），而 `0.1.282` 的树上实测已是 `1189` 条、`7152/8695 = 82.25%`（库包 `7099/7254 = 97.86%`）；`docs/acceptance.md` 第 7 节的 `cmd/` 行数也从三个程序（`1427` 行）改为四个（含 `cmd/convbench`，合计 `1441` 行）。这类数字只有跑一次覆盖率才知道对错，写下来之后就该由发版门守——本轮先把它们对齐到实测，把「数字与实测一致的核验」留给后续 Sprint。
 
-## 95. 本期明确不做（不属本切片）
+## 95. 训练驱动的四处边角都要点名拒绝
+
+`train/` 里四面守卫都只在「调用方给了不常见的参数」时才走到，一次正常的训练循环从不经过它们——所以它们最容易写着写着就变成静默返回 0 或越界读。`train/edge_sprint63_wbtest.mbt`（4 条）把它们逐一走一遍：
+
+| 用例 | 断言 |
+|---|---|
+| `batches_per_epoch` | `n=-1` 报 `InvalidArgument: batches_per_epoch: n must be non-negative`；`n=0` 零个批次（`drop_last` 两种取值）；对 `n = 0/1/2/3/5/9`，它给出的数逐一律等于 `epoch_batches` 实际返回的批数 |
+| `accuracy` 的类别标签 | 积分为整数但超过 `Int32` 的标签（`3e9` 与 `2147483648`）在转换前拒掉，报 `IndexOutOfBounds: accuracy target class … is above the Int32 range`；上限 `2147483647` 仍正常匹配 |
+| `sweep_rate_accum` 无种子 | 不传 `seed` 的分支两次调用给出逐字段相同的试验表（批序回落到默认种子），且每次结束都把锚点参数原样交回（参数差 `0.0`） |
+| `BestWeights::restore` 秩不同 | 同元素数、不同秩的 `[2, 2]` 快照写入 `[4]` 参数报 `InvalidArgument: best snapshot tensor 0 is [2, 2] but the parameter is [4]`，拒绝发生在写回之前（目标仍全为 0） |
+
+两条附带发现：
+
+- `DType` 没有 `F64`，而 `Tensor::from_data` 的默认 dtype 是 `F32`——`F32` 连 `Int32` 上限 `2147483647` 本身都会舍入成 `2147483648`，于是边界用例的标签张量必须用 `I64` 构造，否则「上限仍匹配」那半句根本测不出来。
+- `same_dims` 的长度分支与元素分支是两回事：`snapshot_shape_sprint78_wbtest.mbt` 覆盖的是 `[2, 3]` 对 `[3, 2]`（元素循环），`[2, 2]` 对 `[4]` 走的是长度分支。
+
+`train/batching.mbt`、`train/metrics.mbt`、`train/sweep_accum.mbt`、`train/best_weights.mbt` 随之全部收口：测试 `1191` → `1195`，全仓 `7156/8695 = 82.30%` → `7160/8695 = 82.35%`，仅库包 `7103/7254 = 97.92%` → `7107/7254 = 97.97%`。
+
+## 96. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
