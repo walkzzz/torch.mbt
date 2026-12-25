@@ -14,6 +14,49 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.269] - 2026-12-25
+
+### 修复 — 「工作区干净」管到了不该管的文件
+
+SKILL 的硬规则要求：每发现一个问题，立刻向 `.csiv/issues.jsonl` 追加一行，禁止只在对话里说。
+发布门的要求是：`--tag` 时工作区必须干净。两条都对，**但它们每次发布前必然对撞**：
+
+```
+$ git status --porcelain -uno
+ M .csiv/issues.jsonl
+
+$ node scripts/check_release_ready.mjs --tag v0.1.268 --version 0.1.268
+rr_rc=1
+problems: 工作区有未提交改动（ M .csiv/issues.jsonl）：moon publish 发的是磁盘上的代码，tag 指的是 commit，两者不是同一份
+```
+
+于是每轮固定两步：先提一次台账让门变绿 → 发布 → RETRO 再提第二次。S117 首次撞上，S120 同样命中
+（源码 `e559b18` 之后必须先做 `5a2abda` 这次纯台账提交，`--tag` 才转绿）。
+
+问题在口径：`inspectVcs` 只看 `dirty.length > 0`，不区分「要发的代码改了」与「过程台账写了」。
+`moon publish` 的包只含 `moon.mod` / `*.mbt` / `*.mbti` 等源码，`.csiv/` 一份都没有。
+
+更坏的是它反过来改写工作流：**为了让门变绿而提交**。而下一次真有人把代码改动和台账混在一次提交里，
+这道门也看不出来——它只数行数，不看是什么文件。
+
+### 修法
+
+| 改动 | 说明 |
+| --- | --- |
+| 新增 `PROCESS_PREFIXES = ['.csiv/']` + `splitProcessDirty` | 把 porcelain 行分成 `code`（要发的）与 `process`（过程台账） |
+| `porcelainPath` | 改名行取箭头右边、去引号、统一斜杠 |
+| `inspectVcs` 接受 `dirtyProcess` | 只对 `dirty` 报问题；`readVcs` 的 `dirty` 只剩代码部分 |
+| 报告新增 `vcsProcessOnly` | 只脏台账时为 true——**放行但必须看得见**，不把 `.csiv` 的改动藏进一个「绿」里 |
+
+### 证据
+
+| 场景 | 结果 |
+| --- | --- |
+| 只脏 `.csiv/issues.jsonl`（修复前） | `rr_rc=1`，红项就是它 |
+| 只脏 `.csiv/issues.jsonl`（修复后） | 通过，`vcsProcessOnly=true`，`vcs.dirtyProcess` 带出该行 |
+| 代码脏 + 台账脏 | 仍 `ok=false`，problems 只点名代码，不点名 `.csiv` |
+| `--self-test` | 新增 `processOnlyOk` / `bothCaught` / `splitCorrect` / `splitPath` / `wiredProcessOnlyReleased` / `wiredProcessNoSlip` 六条全 true |
+
 ## [0.1.268] - 2026-12-25
 
 ### 修复 — 机器名就在手边，代码写的是 `?? 'unknown'`

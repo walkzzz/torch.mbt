@@ -152,7 +152,7 @@ git tag v0.1.2 && git push origin main --tags
 | 脚本 | 用途 |
 | --- | --- |
 | `scripts/lib/argv.mjs` | 门禁共用命令行解析：未知参数与缺值一律 `argv-error@1` + 退出 1；`--k=v` 与 `--k v` 两种写法都收 |
-| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致**并且核代码**（工作区必须干净、tag 必须指在 HEAD 的历史上，见 `vcs` 字段）、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test` 并核它有没有自证（第五、六道证据，**含清单自身**，结果见 `gates.selfChecked`），同时对 `TOOL_SELF_TESTS` 里的工具用同一套判据（结果在 `gates.tools`）；`CSIV_GATE_CHILD=1` 下跳过自身会记进 `selfSkippedRecursion` 并判红；**未知参数与缺值一律退出 1** |
+| `scripts/check_release_ready.mjs` | 发布元数据 + 仓库卫生；`--tag` 校验 tag 与版本一致**并且核代码**（工作区必须干净、tag 必须指在 HEAD 的历史上，见 `vcs` 字段；**工作区干净只针对要发的东西**——`.csiv/` 过程台账单独记在 `vcs.dirtyProcess`，不参与 `ok`，只脏台账时 `vcsProcessOnly=true`，因为 `moon publish` 的包里没有 `.csiv/`，而 SKILL 要求发现问题立刻落盘）、`--version` 校验版本、`--self-test` 自检解析器与命令行契约、`--verify-gates` 逐门真跑一次 `--self-test` 并核它有没有自证（第五、六道证据，**含清单自身**，结果见 `gates.selfChecked`），同时对 `TOOL_SELF_TESTS` 里的工具用同一套判据（结果在 `gates.tools`）；`CSIV_GATE_CHILD=1` 下跳过自身会记进 `selfSkippedRecursion` 并判红；**未知参数与缺值一律退出 1** |
 | `scripts/check_coverage.mjs` | 覆盖率门槛，解析 `Total: covered/total`，同时给「全仓」与「仅库包」两个口径；`--min` / `--min-lib` 必须是 0..100 的数字，写错（拼错参数名、空格缺值、非数字）一律 `argv-error@1` 退出 1，且 `ok: false` 必配退出码 1 |
 | `scripts/check_bench.mjs` | 基准结构门，容忍 wasm stdout 合并行；`--summary` 输出 markdown 表 |
 | `scripts/check_convbench.mjs` | 模型包推理基准结构门（`convbench-gate@1`）；位置参数**恰好两个**（wasm、native）。读不到文件不是崩溃而是 `读不到（ENOENT）` 的 problem——**门崩溃不算结论** |

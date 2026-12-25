@@ -168,8 +168,39 @@ async function checkTag(tag) {
  *
  * `dirty` 只看**已跟踪**文件（`git status --porcelain -uno`）：未跟踪的构建产物
  * （`bench-*.txt`、`pcfull.json`）按 `.gitignore` 本就该被忽略，不该让它们替发布门做决定。
+ *
+ * 0.1.269：`dirty` 再分一层「是不是要发的东西」。`.csiv/` 是过程台账（问题清单、状态、
+ * 处置与复盘），`moon publish` 的包里一份都没有——它脏不脏，与「要发的是不是磁盘上这份代码」
+ * 无关。而 SKILL 要求「发现问题立刻落盘」，所以它**每次发布前必然脏**：不分开，就只能靠
+ * 「先提一次台账让门变绿」，让门的要求反过来改写工作流。
+ * 分出来不等于不记录：`facts.vcs.dirtyProcess` 照样带出来，只是不参与 `ok`。
  */
-export function inspectVcs({ dirty = [], tagExists = true, tagIsAncestor = true } = {}) {
+export const PROCESS_PREFIXES = ['.csiv/'];
+
+/** porcelain 行 → 路径。改名行取箭头右边，引号包裹的路径去引号。 */
+export const porcelainPath = (line) => {
+  const raw = String(line ?? '').slice(3).trim();
+  const tail = raw.includes(' -> ') ? raw.split(' -> ').pop() : raw;
+  return tail.replace(/^"|"$/g, '').replace(/\\/g, '/');
+};
+
+/** 把 porcelain 行分成 `code`（要发的东西）与 `process`（过程台账）。 */
+export const splitProcessDirty = (lines = [], prefixes = PROCESS_PREFIXES) => {
+  const code = [];
+  const process = [];
+  for (const line of lines) {
+    const p = porcelainPath(line);
+    (prefixes.some((pre) => p.startsWith(pre)) ? process : code).push(line);
+  }
+  return { code, process };
+};
+
+export function inspectVcs({
+  dirty = [],
+  dirtyProcess = [],
+  tagExists = true,
+  tagIsAncestor = true,
+} = {}) {
   const problems = [];
   if (dirty.length > 0) {
     const head = dirty.slice(0, 5).join(', ');
@@ -190,12 +221,15 @@ export function inspectVcs({ dirty = [], tagExists = true, tagIsAncestor = true 
 export const readVcs = (tag) => {
   const run = (args) => spawnSync('git', args, { encoding: 'utf8' });
   const st = run(['status', '--porcelain', '-uno']);
-  const dirty = st.status === 0 ? st.stdout.split(/\r?\n/).filter((l) => l.trim() !== '') : [];
+  const all = st.status === 0 ? st.stdout.split(/\r?\n/).filter((l) => l.trim() !== '') : [];
+  const { code, process } = splitProcessDirty(all);
+  const dirty = code;
+  const dirtyProcess = process;
   const ref = `refs/tags/${tag}`;
   const rev = run(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
   const tagExists = rev.status === 0 && rev.stdout.trim() !== '';
   const anc = tagExists ? run(['merge-base', '--is-ancestor', ref, 'HEAD']) : { status: 1 };
-  return { dirty, tagExists, tagIsAncestor: tagExists && anc.status === 0 };
+  return { dirty, dirtyProcess, tagExists, tagIsAncestor: tagExists && anc.status === 0 };
 };
 
 
@@ -568,6 +602,8 @@ export async function checkReleaseReady({
     // S115：核完字符串，还要核代码——工作区干净吗、tag 指着当前历史吗。
     const vcsFacts = vcs ?? readVcs(tag);
     facts.vcs = vcsFacts;
+    // 过程台账脏不参与 ok，但必须看得见——否则「绿」就等于把 .csiv 的改动藏起来了。
+    facts.vcsProcessOnly = (vcsFacts.dirty ?? []).length === 0 && (vcsFacts.dirtyProcess ?? []).length > 0;
     problems.push(...inspectVcs(vcsFacts));
   }
   // 没传 `--tag` 时把「tag 这一步没做」写进报告，而不是留一个 `tag: null` 让人猜。
@@ -725,6 +761,31 @@ const SELF_TEST = async () => {
   const vcsDirtyCaught = vcsDirty.length === 1 && /工作区有未提交改动/.test(vcsDirty[0]);
   const vcsNoTagCaught = vcsNoTag.length === 1 && /tag 在本地不存在/.test(vcsNoTag[0]);
   const vcsOtherCaught = vcsOther.length === 1 && /不在 HEAD 的历史上/.test(vcsOther[0]);
+  // S121：过程台账脏不等于「要发的东西」脏。三个方向都要钉住：
+  //   只脏 .csiv → 不许报；代码脏 + 过程脏 → 必须报（且只报代码那份）；分类本身不许糊。
+  const vcsProcessOnly = inspectVcs({ dirtyProcess: [' M .csiv/issues.jsonl'], tagExists: true, tagIsAncestor: true });
+  const vcsProcessOnlyOk = vcsProcessOnly.length === 0;
+  const vcsBoth = inspectVcs({
+    dirty: [' M scripts/check_release_ready.mjs'],
+    dirtyProcess: [' M .csiv/state.json'],
+    tagExists: true,
+    tagIsAncestor: true,
+  });
+  const vcsBothCaught =
+    vcsBoth.length === 1 && /工作区有未提交改动/.test(vcsBoth[0]) && !vcsBoth[0].includes('.csiv');
+  const splitLines = [
+    ' M .csiv/issues.jsonl',
+    ' M docs/ci.md',
+    ' M .csiv/处置.md',
+    'R  old.mbt -> .csiv/复盘报告-S120.md',
+    ' M scripts/check_perf_commit.mjs',
+  ];
+  const split = splitProcessDirty(splitLines);
+  const splitCorrect =
+    split.process.length === 3
+    && split.code.length === 2
+    && split.code.join('|') === ' M docs/ci.md| M scripts/check_perf_commit.mjs';
+  const splitPath = porcelainPath('R  old.mbt -> .csiv/x.md') === '.csiv/x.md';
   // 接线层：注入脏工作区走一遍完整判定，必须 ok:false 且点名工作区。
   // 干净时只断言「不报这三类」，不要求整体 ok——否则仓库里任何一处别的红都会冒充这条断言失败。
   const liveTag = `v${parseMoonMod(await read('moon.mod')).version}`;
@@ -737,6 +798,24 @@ const SELF_TEST = async () => {
     vcs: { dirty: [], tagExists: true, tagIsAncestor: true },
   });
   const VCS_RX = /工作区有未提交改动|tag 在本地不存在|不在 HEAD 的历史上/;
+  // 接线层第二向：只脏 .csiv 时必须放行，且必须把这件事写进报告（vcsProcessOnly）。
+  const wiredProcess = await checkReleaseReady({
+    tag: liveTag,
+    vcs: { dirty: [], dirtyProcess: [' M .csiv/issues.jsonl'], tagExists: true, tagIsAncestor: true },
+  });
+  const wiredProcessOnlyReleased =
+    wiredProcess.problems.every((p) => !VCS_RX.test(p))
+    && wiredProcess.vcsProcessOnly === true
+    && wiredProcess.vcs.dirtyProcess.length === 1;
+  const wiredProcessCounted = await checkReleaseReady({
+    tag: liveTag,
+    vcs: { dirty: [' M docs/ci.md'], dirtyProcess: [' M .csiv/issues.jsonl'], tagExists: true, tagIsAncestor: true },
+  });
+  // 代码脏仍然red：过程豁免不能捎带放过代码。
+  const wiredProcessNoSlip =
+    wiredProcessCounted.ok === false
+    && wiredProcessCounted.vcsProcessOnly === false
+    && wiredProcessCounted.problems.some((p) => VCS_RX.test(p));
   const wiredDirtyCaught =
     wiredDirty.ok === false && wiredDirty.problems.some((p) => VCS_RX.test(p)) && wiredDirty.vcs.dirty.length === 1;
   const wiredCleanQuiet = wiredClean.problems.every((p) => !VCS_RX.test(p));
@@ -767,7 +846,13 @@ const SELF_TEST = async () => {
     vcsNoTagCaught &&
     vcsOtherCaught &&
     wiredDirtyCaught &&
-    wiredCleanQuiet;
+    wiredCleanQuiet &&
+    vcsProcessOnlyOk &&
+    vcsBothCaught &&
+    splitCorrect &&
+    splitPath &&
+    wiredProcessOnlyReleased &&
+    wiredProcessNoSlip;
   return {
     schema: 'release-ready-selftest@2',
     good,
@@ -792,6 +877,12 @@ const SELF_TEST = async () => {
       otherCommitCaught: vcsOtherCaught,
       wiredDirtyCaught,
       wiredCleanQuiet,
+      processOnlyOk: vcsProcessOnlyOk,
+      bothCaught: vcsBothCaught,
+      splitCorrect,
+      splitPath,
+      wiredProcessOnlyReleased,
+      wiredProcessNoSlip,
     },
     argsOk,
     ok,
