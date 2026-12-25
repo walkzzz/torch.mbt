@@ -64,6 +64,9 @@ jobs:
         run: |
           node scripts/check_release_ready.mjs --self-test
           node scripts/check_release_ready.mjs
+          # 第五道证据：前四道（磁盘 / argv / 文档 / CI）全是字符串匹配，一道门自检
+          # 彻底坏掉时它们照样全空。这一条真的逐门跑一次 `--self-test`，rc≠0 即红。
+          node scripts/check_release_ready.mjs --verify-gates
 
       # GitHub 不把 `README.mbt.md` 当仓库 README（`GET /repos/.../readme` 返回 404），
       # 根目录的 `README.md` 是它的逐字镜像；这条挡住两者漂移。

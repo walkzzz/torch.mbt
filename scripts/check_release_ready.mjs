@@ -138,7 +138,11 @@ async function walk(dir, acc = [], ignored = new Set()) {
  *   3. `--self-test` 的判断写在 `parseArgs` 之前，于是 `--tag v0.1.999 --self-test`
  *      会走自检分支，**那个 tag 一个字都没被检查过**，rc=0。
  */
-export const SPEC = { flags: ['self-test'], values: ['tag', 'version'], positional: 0 };
+export const SPEC = {
+  flags: ['self-test', 'verify-gates'],
+  values: ['tag', 'version'],
+  positional: 0,
+};
 
 async function checkTag(tag) {
   const mod = parseMoonMod(await read('moon.mod'));
@@ -155,7 +159,7 @@ async function checkTag(tag) {
  * 写进了 `docs/ci.md`、**并且在 `ci.yml` 里真的跑了 `--self-test`**。
  * 最后一条是 S106 补的：前三条都过、CI 里却从不跑自检的门，等于没人验证过它「输入坏掉时会不会红」。
  */
-export async function inspectGates() {
+export async function inspectGates({ runSelfTests = false, runner = null } = {}) {
   const gates = (await readdir(path.join(ROOT, 'scripts')))
     .filter((f) => /^check_.*\.mjs$/.test(f))
     .sort();
@@ -172,7 +176,26 @@ export async function inspectGates() {
     if (!ciDoc.includes(gate)) missingDoc.push(gate);
     if (!ciYml.includes(`${gate} --self-test`)) missingCiSelfTest.push(gate);
   }
-  return { count: gates.length, missingArgv, missingSelfTest, missingDoc, missingCiSelfTest };
+  // 第五道证据：**真的跑一次**。前四道（磁盘 / argv / 文档 / CI）全是字符串匹配，
+  // 一道门自检彻底坏掉时它们照样全空——2026-12-25 实测：把 `check_scope.mjs` 的
+  // `--self-test` 改成 `process.exit(1)`，`release_ready` 仍 `ok:true`、四项全空。
+  // 「写了自检」和「自检是绿的」是两件事，前者靠 grep，后者只能靠执行。
+  // 自身排除在外（跑自己就是递归）；默认不跑，`--verify-gates` 才开。
+  let failingSelfTest = null;
+  if (runSelfTests) {
+    const exec = runner ?? ((file) => {
+      const r = spawnSync(process.execPath, [`scripts/${file}`, '--self-test'], {
+        cwd: ROOT, encoding: 'utf8', timeout: 180000,
+      });
+      return r.status;
+    });
+    failingSelfTest = [];
+    for (const gate of gates) {
+      if (gate === 'check_release_ready.mjs') continue;
+      if (exec(gate) !== 0) failingSelfTest.push(gate);
+    }
+  }
+  return { count: gates.length, missingArgv, missingSelfTest, missingDoc, missingCiSelfTest, failingSelfTest };
 }
 
 /**
@@ -182,7 +205,7 @@ export async function inspectGates() {
  * 于是 `import('./check_release_ready.mjs')` 会**跑一次完整检查并可能把导入方杀死**。
  * 想单测 `parseArgs` 只能起子进程，想复用 `parseMoonMod` 就得连带跑一遍发布检查。
  */
-export async function checkReleaseReady({ tag = null, version = null } = {}) {
+export async function checkReleaseReady({ tag = null, version = null, verifyGates = false } = {}) {
   const problems = [];
   const facts = {};
 
@@ -304,8 +327,8 @@ export async function checkReleaseReady({ tag = null, version = null } = {}) {
   facts.strayMedia = stray.length;
   facts.ignoredDirs = ignored.size;
 
-  // 门禁清单自证（四道证据见 `inspectGates`）。
-  const inv = await inspectGates();
+  // 门禁清单自证（五道证据见 `inspectGates`；第五道要 `--verify-gates` 才做）。
+  const inv = await inspectGates({ runSelfTests: verifyGates });
   if (inv.missingArgv.length > 0) {
     problems.push(`这些门没接 scripts/lib/argv.mjs：${inv.missingArgv.join(', ')}`);
   }
@@ -317,6 +340,9 @@ export async function checkReleaseReady({ tag = null, version = null } = {}) {
   }
   if (inv.missingCiSelfTest.length > 0) {
     problems.push(`这些门在 .github/workflows/ci.yml 里从不跑 --self-test：${inv.missingCiSelfTest.join(', ')}`);
+  }
+  if (inv.failingSelfTest && inv.failingSelfTest.length > 0) {
+    problems.push(`这些门的 --self-test 真的跑不通（rc≠0）：${inv.failingSelfTest.join(', ')}`);
   }
   facts.gates = inv;
 
@@ -392,14 +418,24 @@ const SELF_TEST = async () => {
   const dottedTagOk = dottedTag.status !== 0 && /!=/.test(dottedText) && !/unknown argument/.test(dottedText);
   // 导入本模块不应该跑一次发布检查（改前顶层有 `await main()`）。
   const importableOk = !/release-ready@1/.test(importText);
-  // 门禁清单自证的四项：本仓此刻应当是全绿的；只要有一项不空，说明有门漏接了某处。
+  // 门禁清单自证：四道静态证据（磁盘 / argv / 文档 / CI）+ 一道行为证据。
   const inv = await inspectGates();
   const inventoryOk =
     inv.count >= 11 &&
     inv.missingArgv.length === 0 &&
     inv.missingSelfTest.length === 0 &&
     inv.missingDoc.length === 0 &&
-    inv.missingCiSelfTest.length === 0;
+    inv.missingCiSelfTest.length === 0 &&
+    inv.failingSelfTest === null;
+  // 第五道证据必须真的能抓坏人：注入一个「让 check_scope 自检失败」的执行器，
+  // 判据要把它点名；同时自身必须排除（否则 --verify-gates 会递归跑自己）。
+  const beaten = await inspectGates({
+    runSelfTests: true,
+    runner: (g) => (g === 'check_scope.mjs' ? 1 : 0),
+  });
+  const beatOk = Array.isArray(beaten.failingSelfTest)
+    && beaten.failingSelfTest.join(',') === 'check_scope.mjs';
+  const selfExcluded = !(beaten.failingSelfTest ?? []).includes('check_release_ready.mjs');
   const ok =
     good.version === '0.1.1' &&
     good.license === 'Apache-2.0' &&
@@ -412,7 +448,9 @@ const SELF_TEST = async () => {
     tagWithSelfTestOk &&
     dottedTagOk &&
     importableOk &&
-    inventoryOk;
+    inventoryOk &&
+    beatOk &&
+    selfExcluded;
   return {
     schema: 'release-ready-selftest@1',
     good,
@@ -427,6 +465,7 @@ const SELF_TEST = async () => {
     dottedTag: { rc: dottedTag.status, ok: dottedTagOk },
     importable: { rc: importOnly.status, ok: importableOk },
     inventory: { ...inv, ok: inventoryOk },
+    gateSelfTest: { beaten: beaten.failingSelfTest, beatOk, selfExcluded },
     argsOk,
     ok,
   };
@@ -446,8 +485,8 @@ const main = async () => {
 
   if (args.flags.has('self-test')) {
     // 混用两种语义没有意义：要么自检，要么检查工作区。静默丢掉 tag 才是真问题。
-    if (args.values.tag || args.values.version) {
-      rejectArgs('check_release_ready', '--self-test 不接受 --tag / --version（请分两次运行）');
+    if (args.values.tag || args.values.version || args.flags.has('verify-gates')) {
+      rejectArgs('check_release_ready', '--self-test 不接受 --tag / --version / --verify-gates（请分两次运行）');
     }
     const r = await SELF_TEST();
     console.log(JSON.stringify(r, null, 2));
@@ -458,6 +497,7 @@ const main = async () => {
   const result = await checkReleaseReady({
     tag: args.values.tag ?? null,
     version: args.values.version ?? null,
+    verifyGates: args.flags.has('verify-gates'),
   });
   console.log(JSON.stringify(result, null, 2));
   if (!result.ok) {

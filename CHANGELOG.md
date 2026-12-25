@@ -14,6 +14,33 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.256] - 2026-12-25
+
+### 修复 — 门禁清单的第五道证据：从「写了自检」到「自检是绿的」
+
+`check_release_ready.mjs` 的清单自证此前核四道证据（磁盘文件 / 接 argv / 写进 `docs/ci.md` /
+`ci.yml` 里跑了 `--self-test`），四道全是**字符串匹配**。把 `check_scope.mjs` 的 `--self-test`
+改成 `process.exit(1)` 实测：`release_ready` 仍 `ok: true`、`gates` 四项全空、`problems: []`——
+一道门自检彻底坏掉，清单照样宣布全绿。
+
+- `inspectGates({ runSelfTests, runner })`：新增第五项 `failingSelfTest`，`--verify-gates` 时逐门
+  `spawnSync(node scripts/<门> --self-test)`（自身除外；否则递归），rc≠0 点名并退出 1；
+  不开开关时该字段为 `null`，表示「没跑」而非「跑了没问题」。
+- `checkReleaseReady({ tag, version, verifyGates })` 透传；`SPEC.flags` 增 `verify-gates`；
+  `--self-test` 与 `--verify-gates` 混用明确拒绝。
+- self-test 增两道断言：注入 runner 让 `check_scope` 返回 1 时判据必须点名它（`beatOk`），
+  且 `check_release_ready.mjs` 自身必须被排除（`selfExcluded`）。
+- `ci.yml` 的 Release metadata 步骤加一行 `--verify-gates`；`docs/ci.md` 改为「五道证据」并写明
+  `null` 与「全空」的区别。
+
+### 证据
+
+- 变异：坏掉 `check_scope.mjs --self-test` → `ok:false`、`failingSelfTest: ['check_scope.mjs']`、
+  `problems: ['这些门的 --self-test 真的跑不通（rc≠0）：check_scope.mjs']`、rc=1；还原 → `[]`、rc=0。
+- `--self-test`：`ok:true`、`inventory.ok:true`、`failingSelfTest:null`、
+  `gateSelfTest:{beaten:['check_scope.mjs'], beatOk:true, selfExcluded:true}`。
+- `--verify-gates`：11 门真跑，`failingSelfTest:[]`、`ok:true`、rc=0。
+
 ## [0.1.255] - 2026-12-25
 
 ### 修复
