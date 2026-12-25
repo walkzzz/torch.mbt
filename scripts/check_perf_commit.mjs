@@ -398,14 +398,20 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
   // 不足"把判定面积悄悄缩掉。
   const lowResCap = 3;
   const tooManyLowRes = lowRes.length > lowResCap;
+  // S132：「不判违约」不等于「不必说清是谁」。missing 与 over 都逐项报名字，
+  // 只有 lowRes 一直只报个数——读者因此无从判断掉出判定域的那一项值不值得管。
+  // 注释里写着「逐项列出」，这里把它兑现，截断口径与 missing 一致。
+  const lowResNote = lowRes.length === 0
+    ? ''
+    : `，${lowRes.length} 项分辨率不足（${lowRes.slice(0, 3).join('; ')}${lowRes.length > 3 ? ' 等' : ''}）`;
   add('PC-2', `跨后端 wasm/native ≤ ${cap}x（${domainNote}）`,
     over.length === 0 && missing.length === 0 && !tooManyLowRes,
     missing.length > 0
       ? `清单内 ${missing.length} 项本轮没测到：${missing.slice(0, 3).join('; ')}${missing.length > 3 ? ' 等' : ''}`
       : tooManyLowRes
-        ? `清单 ${listed.length} 项里 ${lowRes.length} 项分辨率不足（上限 ${lowResCap}），这份基线不适用本机，请 --record 重建`
+        ? `清单 ${listed.length} 项里 ${lowRes.length} 项分辨率不足（上限 ${lowResCap}）：${lowRes.slice(0, 3).join('; ')}${lowRes.length > 3 ? ' 等' : ''}——这份基线不适用本机，请 --record 重建`
         : over.length === 0
-          ? `清单 ${listed ? listed.length : worst.length} 项，判定 ${worst.length} 项${lowRes.length > 0 ? `，${lowRes.length} 项分辨率不足` : ''}；最差 ${worstSorted[0]?.name ?? '-'} ${worstSorted[0]?.ratio.toFixed(2) ?? '-'}x${unlistedNote}`
+          ? `清单 ${listed ? listed.length : worst.length} 项，判定 ${worst.length} 项${lowResNote}；最差 ${worstSorted[0]?.name ?? '-'} ${worstSorted[0]?.ratio.toFixed(2) ?? '-'}x${unlistedNote}`
           : over.map((x) => `${x.name} ${x.ratio.toFixed(2)}x`).join('; '));
 
   // PC-3 回归预算。只在 reference 档生效：CI 跑在公共 runner 上，换机后
@@ -1035,6 +1041,17 @@ scaling softmax, 4x elements: ratio=4.00x
     .replace('exp [256, 1024]: 5.20 ms/iter', 'exp [256, 1024]: 0.10 ms/iter');
   const domainLowRes = evaluate({ wasmText, nativeText: fourFast, memText: mem, baseline });
   const lowResCaught = !domainLowRes.ok;
+  // S132：掉出判定域的那一项必须有名有姓。注释写「逐项列出」，实现一直只给个数——
+  // 一个不判违约却也不说清是谁的盲区，读者没法判断它值不值得管。
+  const oneSlow = nativeText.replace('conv2d 3x32x32 -> 8x32x32 k3: 1.10 ms/iter', 'conv2d 3x32x32 -> 8x32x32 k3: 0.40 ms/iter');
+  const oneLowRes = evaluate({ wasmText, nativeText: oneSlow, memText: mem, baseline });
+  const oneLowResPc2 = oneLowRes.checks.find((c) => c.id === 'PC-2');
+  const lowResNamed = oneLowRes.ok === true
+    && /1 项分辨率不足（conv2d 3x32x32 -> 8x32x32 k3）/.test(oneLowResPc2.detail);
+  // 超过上限时那句判红说明也要报名字，截断口径与 missing 一致（3 项 + 等）。
+  const lowResNamedAtCap = domainLowRes.checks.find((c) => c.id === 'PC-2');
+  const lowResCapNamed = !domainLowRes.ok
+    && /上限 3）：elementwise add \[256, 1024\]; matmul 128x784/.test(lowResNamedAtCap.detail);
   // S94 写入侧：判定域被固定进基线后，产生它的那一步仍可静默改写它。重录时贴边项
   // （native 记录值贴着 0.5 ms）在 +0.05 / −0.05 之间进出，判定域就换了一批项，
   // 而 stdout 只有一份新基线——没有一行字说"域变了"。同一形状的第二个问题：
@@ -1313,7 +1330,8 @@ scaling softmax, 4x elements: ratio=4.00x
     && overrideRespected && noCpuBoundary && cpuBoundaryPassed
     && driftNotJudged && driftOutlierCaught && driftQuietOk && driftNeedsSamples && medianValueOk
     && driftNoiseRelaxed && driftNoiseStillCaught && backendSplitReported && backendBothHigh
-    && driftCapPerBackend && driftCapUnreadable && driftCapOfOk;
+    && driftCapPerBackend && driftCapUnreadable && driftCapOfOk
+    && lowResNamed && lowResCapNamed;
 
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
@@ -1383,6 +1401,8 @@ scaling softmax, 4x elements: ratio=4.00x
       both: (bothPc3.detail ?? '').slice(0, 80),
       cap: (perBackendPc3.detail ?? '').slice(0, 80),
       capBad: (unreadablePc3.detail ?? '').slice(0, 120),
+      lowRes: (oneLowResPc2.detail ?? '').slice(0, 80),
+      lowResCap: (lowResNamedAtCap.detail ?? '').slice(0, 140),
     },
     domainItems: countOf(domainLow),
     domainStable,
@@ -1421,6 +1441,8 @@ scaling softmax, 4x elements: ratio=4.00x
     driftCapPerBackend,
     driftCapUnreadable,
     driftCapOfOk,
+    lowResNamed,
+    lowResCapNamed,
     medianValueOk,
     hostUnknownJudged,
     coresMismatchCaught,
