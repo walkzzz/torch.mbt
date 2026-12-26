@@ -2574,6 +2574,46 @@
         "total": 228,
         "blocking": false
       }
+    },
+    {
+      "round": 97,
+      "task_id": "S157",
+      "scope": "concat 拼接轴改 Int64 求和：2^31 曾被报成「负维度」，诊断把排查带偏（0.1.313）",
+      "closed": [
+        "concat 的 out_shape[d] = a.shape[d] + b.shape[d] 是 Int32 加法：两块各 2^30 行的空张量（numel 为 0，不占内存）拼起来是 2^31，回绕成 -2^31",
+        "下游 @core.numel 看到负数，报 InvalidArgument: negative dimension in shape——报错没错，诊断错了：用户会去检查自己传的形状数组里哪一维写了负数，而那个负数不是他写的，是加法在外面溢出来的",
+        "这是 cat（0.1.311）的同族漏点：cat 落在 tensor/view.mbt，concat 落在 ops/index.mbt，同一个「拼接轴求和」写了两遍，只修了一处",
+        "修复：grown 用 Int64 求和，超 numel_cap 抛 concat result needs {N} elements on axis {d}, above the {cap} limit",
+        "ops/concat_broadcast_limit_sprint157_wbtest.mbt 三条：concat 越限（含 2147483648、不再出现 negative dimension）、广播把两个空张量声明成 [65536,65536]（乘积 2^32，拒绝来自广播层的 needs 4294967296 elements）、合法拼接（含 0 行块、按列拼）与常规广播不变；四目标 1238/1238",
+        "顺带核过三处无缺陷：narrow（length <= dim_size）、stack（首轴是输入个数，乘积由 tracked_output 的 @core.numel 拒）、gather（out_shape 就是 indices.shape，索引张量合法则 numel 不越限）",
+        "0.1.313 发布：claim 0.1.313（remoteChecked:true）→ bump → ready rc=0 / check_release_tags newest=0.1.313 problems=[] → release 0.1.313 0.1.314 → tag v0.1.313 → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "docs/release-tags.md 仍只有一个 claimed 槽：两条线同时占号靠 claim_version 远端校验与 push 冲突兜住",
+        "「拼接轴求和」已在 vendor 的两份实现里各修一次（cat / concat）：这类「同一算术写两遍」的地方还没有统一的判据入口",
+        "ops/util.mbt 的 numel_of 仍是未校验 Int32 累乘（pub，被 elementwise/gather/index/select/reduce/pad 使用）",
+        "core/shape.mbt 的 contiguous_strides 用 Int32 累乘（形状须已过 numel 校验）",
+        "conv2d 的 padding 为负数时语义未定义；pool 的 stride 为 0 / 负数的行为未逐条核",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.313（claim_version claim 0.1.313；发布 6e31d0c；tag v0.1.313；release 行 next 0.1.314）",
+        "release_tags": "正式 used=27 / newest=0.1.313 / problems=[]",
+        "release_ready": "15 门 / rc=0",
+        "tests": "moon test --target all 1238/1238（wasm / wasm-gc / js / native）",
+        "errors_gate": "check_errors --since=HEAD rc=0（concat result needs 已登记）",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 208,
+        "total": 229,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
