@@ -3197,6 +3197,60 @@
         "total": 243,
         "blocking": false
       }
+    },
+    {
+      "round": 111,
+      "task_id": "S171",
+      "scope": "判据归责回到调用者：TransformerBlock 补 embed_dim / heads，BatchNorm1d 补自己的 num_features（0.1.327）",
+      "closed": [
+        "选题：S170 修完 BatchNorm2d 之后，我自己写的测试里就露着一句 BatchNorm1d::new(0) -> 'BatchNorm2d needs a positive num_features'——层名与调用者不符，是 S170 引入的新消息里的第一处",
+        "顺带扫「包着别的层的层」：TransformerBlock 内含 LayerNorm / MultiheadAttention / Linear，构造函数不判 embed_dim、不判 heads",
+        "探针七组：embed_dim=0 heads=2 -> 'needs a positive ffn width'；embed_dim=-4 -> 同；heads=0 -> 'MultiheadAttention needs at least one head'；6/4 -> 'embed_dim 6 must be divisible by heads 4'；ffn_dim=-3 -> 'needs a positive ffn width'；legal accepted",
+        "错参数：ffn_dim 默认 0 而 0 的意思是 4 x embed_dim，embed_dim=0 让派生宽度也 0，ffn 判据先命中——ffn_dim 是调用者留在默认值上的参数。与 0.1.325 的 accum（bs=0 报成 'micro_batch 8 exceeds batch_size 0'）完全同形",
+        "错层名：委托该转的是算术，不是归责。写了 TransformerBlock 的人被送到 MultiheadAttention，写了 BatchNorm1d 的人被送到 BatchNorm2d",
+        "修复：nn/transformer.mbt 加 embed_dim<1 与 heads<1 两条，都排在 ffn 宽度判据之前（顺序承载信息）；nn/batchnorm1d.mbt 加自己的 num_features<1，在委托之前",
+        "明确不动的一条：embed_dim 6 must be divisible by heads 4——整除是两个参数之间的关系，这句话同时点名了两个参数，方向本来是对的",
+        "回归：nn/ctor_blame_sprint171_wbtest.mbt 四条，其中两条是反向断言（ffn_dim=-3 仍报 ffn 宽度、6/4 的整除消息保持原样），证明新判据是排到前面而不是盖住旧判据",
+        "同时对 S170 的测试做了一处修正：layer_ctor_guards_sprint170_wbtest.mbt 里 BatchNorm1d 那条断言原本钉住的正是缺陷本身（断言 'BatchNorm2d needs ...'），改成 'BatchNorm1d needs ...' 并写明为什么",
+        "moon test --target native 1267/1267；.mbti diff 为空",
+        "docs/errors.md 第一版只登记了 BatchNorm1d 一条，TransformerBlock 两条漏了——quality_gate 的 check_errors 步在第 28/29 把它拎出来（problems 里逐条点名消息与源文件名），补齐后 29/29。这是该门第 N 次在无人干预下抓到「新消息未登记」",
+        "0.1.327 发布：gate 29/29（bump 之前，按 S170 新立的位置纪律）→ claim 0.1.327 → bump（unmoved:[]）→ release 0.1.327 0.1.328 → check_release_tags ok:true（used=41）→ tag → push --atomic → moon publish Server status: 200 OK"
+      ],
+      "deferred": [
+        "「包的层替被包的层报错」这个形状现在靠人扫：nn 里还有 Sequential / ModuleList 接受空列表、Sequential 里各层 apply 的 rank 判据是否点名了外层，未系统化",
+        "同一个形状已在三处出现（accum 的 batch_size、TransformerBlock 的 ffn width、BatchNorm1d 的层名），仍无一条可执行的检查规则——是否值得写成「构造器消息里出现的类型名必须是调用者能看到的类型」的 lint，未评估",
+        "LayerNorm / MultiheadAttention 各自的 eps 与 heads 判据已正确，但 TransformerBlock 不做 embed_dim % heads 的自己的版本（有意交给 MHA）——若将来 MHA 改名，这条消息会失去上下文",
+        "Math 类层的构造判据仍未统一到 helper（Conv2d 五条、Linear 两条、BatchNorm2d/1d 各一条、MHA 两条、TransformerBlock 三条）",
+        "int_attr_value 与 ir/serialize.mbt::ints_of 是两份整数属性判据",
+        "accum 一族参数判据散落三处无共用入口",
+        "add_node 不校验 attrs 语义",
+        "cmd/ 250 行未覆盖；bench/convbench 手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖",
+        "「拼接轴求和」在 cat / concat 各修一次，无统一入口",
+        "numel_of 薄封装的热路径未基准对比",
+        "reference_drift_max_ratio 1.15 未被真实整机漂移触发",
+        "check_release_tags 的 RT-5 与 mbti drift 在 bump 之后必红（设计如此），是否加 --allow-pending-release 属取舍，未动"
+      ],
+      "gates": {
+        "bump": "0.1.327（claim 后 bump；tag v0.1.327；next 0.1.328）",
+        "release_tags": "used=41 / newest=0.1.327 / problems=[]",
+        "release_ready": "16 门 rc=0",
+        "quality_gate": "29/29 ALL GATES PASSED（bump 之前；第一次跑到 28/29，红在 check_errors 漏登记）",
+        "tests": "moon test --target native 1267/1267（新增 4 条）",
+        "errors_gate": "首次红（TransformerBlock 两条未登记），登记后 rc=0",
+        "mbti": "diff 为空",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 223,
+        "total": 244,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
