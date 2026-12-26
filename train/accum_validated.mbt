@@ -43,6 +43,12 @@ pub fn fit_validated_accum(
       "fit_validated_accum epochs must be non-negative, got \{epochs}",
     )
   }
+  // `batch_size` first, on its own: see the long note in `train/accum.mbt`.
+  if batch_size <= 0 {
+    raise @core.InvalidArgument(
+      "batch_size must be positive, got \{batch_size}",
+    )
+  }
   if micro_batch <= 0 {
     raise @core.InvalidArgument(
       "micro_batch must be positive, got \{micro_batch}",

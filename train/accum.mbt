@@ -153,6 +153,18 @@ pub fn train_epoch_accum(
       "train_epoch_accum expects [samples, ...] inputs",
     )
   }
+  // `batch_size` is judged before `micro_batch`, and on its own. The other order
+  // reads correctly for every legal pair but points the wrong way at the illegal
+  // ones: `batch_size = 0` used to be reported as
+  // "micro_batch 8 exceeds batch_size 0", blaming the default `micro_batch`
+  // when the offending argument is the batch size. `batching.mbt` and
+  // `evaluate.mbt` have carried their own `batch_size` guard all along; the
+  // `accum` family reached `epoch_batches` and let it speak for them.
+  if batch_size <= 0 {
+    raise @core.InvalidArgument(
+      "batch_size must be positive, got \{batch_size}",
+    )
+  }
   if micro_batch <= 0 {
     raise @core.InvalidArgument(
       "micro_batch must be positive, got \{micro_batch}",
@@ -429,6 +441,13 @@ pub fn train_epoch_mse_accum(
   if inputs.rank() < 2 {
     raise @core.InvalidArgument(
       "train_epoch_mse_accum expects [samples, ...] inputs",
+    )
+  }
+  // Same ordering rule as `train_epoch_accum`: the batch size answers for itself
+  // before `micro_batch` is compared against it.
+  if batch_size <= 0 {
+    raise @core.InvalidArgument(
+      "batch_size must be positive, got \{batch_size}",
     )
   }
   if micro_batch <= 0 {
