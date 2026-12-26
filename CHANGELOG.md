@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.341] - 2026-12-26
+
+0.1.338 删掉三处死守卫时，只看了 `ops/`。这一版补上**没去找的那一半**：同样的守卫在
+`ir/shape_infer.mbt` 里也有一份，而且是三份里的两份。
+
+**一、抄算术时把守卫一起抄了。**
+
+`shape_infer.mbt` 的 `MaxPool2d` 分支里，`if k > x[2] || k > x[3]` 之后紧跟
+`if oh < 1 || ow < 1`，报同一句 `max_pool2d window larger than input`；`AvgPool2d` 同构。
+两处都恒假（`k <= x[2]`、`stride >= 1` ⇒ 商非负 ⇒ `oh >= 1`）。
+
+线索在源码里：`MaxPool2d` 那段带着一句注释「Checked before the division, as
+`ops.max_pool2d` and `avg_pool2d` do」——说明它是从 `ops/` 抄过来的，连**已经被删掉的
+第二道守卫**一起抄了。`AvgPool2d` 那段连注释都没抄全，只剩守卫。
+
+删掉两处，各留一段注明算术理由与它是 S182 删除的第三份拷贝。
+
+**二、同一族的第三类：不可达但该保留。**
+
+`infer_shapes` 里还有 `node \{n.id} reads value \{idx} before it is defined`，同样是零覆盖。
+但它**不该删**：`values[idx]` 需要索引安全，删掉之后越界会变成 panic 而不是一条消息。
+
+而它确实不可达——`Graph::add_node` 在追加节点时就拒了同样的引用，`Graph` 也只能经
+`add_node` 构造（`graph_from_json` 也走它）。所以这是 S182 分类里「走不到但该存在」那一类，
+处置是**写清为什么**，不是删也不是补测试。可达的是 `add_node` 那句
+（`node input 9 is not yet defined`），由测试钉住。
+
+**三、`ops/conv_refusals_sprint181_wbtest.mbt` 的文件头改了。**
+
+S181 在那里写过「`avg_pool2d` 的 `out_h <= 0` 走不到，所以不必测」。S182 删了它，S185 又发现
+同一份拷贝在 `ir/` 侧。文件头现在写的是这句话被证明错了两次，而不是继续把它当规则。
+
+1317/1317（+3 条测试）。覆盖率清单上 `ir/shape_infer.mbt` 由 3 行降到 1 行（剩的就是上面
+那条索引安全边界）。
+
 ## [0.1.340] - 2026-12-26
 
 上一版末尾说的那句「不可达的 `raise` 是线索，不是结论」，这一版就被自己的代码验了一次：

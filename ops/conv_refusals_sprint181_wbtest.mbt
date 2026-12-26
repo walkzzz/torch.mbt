@@ -5,11 +5,14 @@
 /// later edit that flips a comparison would keep every test green.
 ///
 /// Each case below was measured against the current code before being written
-/// down, so this file pins behaviour rather than proposing it. The two that are
-/// *not* here are dead on purpose: `avg_pool2d`'s `out_h <= 0` cannot be reached
-/// (`kernel > h` already refuses first), and `broadcast_index_map`'s
-/// `out_strides[od] == 0` arm cannot be reached because a zero axis makes the
-/// loop count zero.
+/// down, so this file pins behaviour rather than proposing it. One is *not* here
+/// and it is dead on purpose: `broadcast_index_map`'s `out_strides[od] == 0` arm
+/// cannot be reached because a zero axis makes the loop count zero.
+///
+/// (`avg_pool2d`'s `out_h <= 0` used to be listed here too, as an unreachable arm.
+/// S182 deleted it — it was a second copy of the same sentence — and S185 found the
+/// same copy in `ir/shape_infer.mbt` for max and average pooling. "Unreachable, so
+/// warn the next reader" turned out to be the wrong treatment twice.)
 fn s181_err(f : () -> Unit raise @core.TorchError) -> String {
   try {
     f()

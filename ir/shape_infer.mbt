@@ -254,11 +254,11 @@ pub fn OpKind::infer_shape(
       if k > x[2] || k > x[3] {
         raise @core.ShapeMismatch("max_pool2d window larger than input")
       }
+      // S185: 下面原来还有第二道 `oh < 1 || ow < 1`，报同一句话。它恒假——上一句已保证
+      // `k <= x[2]` 且 `k <= x[3]`，`stride >= 1`（247 行判过），整除商非负 ⇒ `oh >= 1`。
+      // 这是 S182 在 `ops/` 侧删过的同一处守卫的第三份拷贝：抄注释时把守卫也抄来了。
       let oh = (x[2] - k) / stride + 1
       let ow = (x[3] - k) / stride + 1
-      if oh < 1 || ow < 1 {
-        raise @core.ShapeMismatch("max_pool2d window larger than input")
-      }
       [x[0], x[1], oh, ow]
     }
     LayerNorm | BatchNorm => inputs[0]
@@ -436,11 +436,10 @@ pub fn OpKind::infer_shape(
       if k > x[2] || k > x[3] {
         raise @core.ShapeMismatch("avg_pool2d window larger than input")
       }
+      // S185: 第二道 `oh < 1 || ow < 1` 已删，理由与 `MaxPool2d` 那段相同（`k <= x[2]`、
+      // `stride >= 1` ⇒ 商非负 ⇒ `oh >= 1`）。两处是同一份抄来的守卫。
       let oh = (x[2] - k) / stride + 1
       let ow = (x[3] - k) / stride + 1
-      if oh < 1 || ow < 1 {
-        raise @core.ShapeMismatch("avg_pool2d window larger than input")
-      }
       [x[0], x[1], oh, ow]
     }
     TopK | TopKIndex => {
@@ -480,6 +479,10 @@ pub fn Graph::infer_shapes(
     let args : Array[Array[Int32]] = []
     for idx in n.inputs {
       if idx < 0 || idx >= values.length() {
+        // S185: 结构上不可达——`Graph::add_node` 在追加节点时就拒了同样的引用
+        // （`node input \{idx} is not yet defined`），而 `Graph` 只能经 `add_node`
+        // 构造（`graph_from_json` 也走它）。保留它不是第二道判据，而是 `values[idx]`
+        // 的索引安全边界：删掉它，越界会变成 panic 而不是一条消息。
         raise @core.IndexOutOfBounds(
           "node \{n.id} reads value \{idx} before it is defined",
         )
