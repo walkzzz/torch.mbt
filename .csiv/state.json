@@ -3882,6 +3882,17 @@
       "tests": 1362,
       "gates": 37,
       "note": "Pad 分支抬到 Int64 并复制执行侧的 cap 文案；三例断言两条路同一句话 + 合法对照。多轴乘积越限仍只在执行侧（构造那种图要真实分配 2^31 元素），边界写进 delta 与 roadmap。"
+    },
+    {
+      "round": 149,
+      "task_id": "S209",
+      "version": "0.1.364",
+      "title": "narrow 的上界在 Int32 里回绕：两侧抄同一句错，一起放行，越界读 panic",
+      "found": 1,
+      "closed": 1,
+      "tests": 1365,
+      "gates": 37,
+      "note": "两侧都改 Int64，消息里的 {end} 是真值；ir 用例断言两侧同一句 + 合法对照，ops 用例直接打窄口。另记 check_errors 反向核对该轮 checked=0（消息改动但 raise 行未动），下一轮单独修那道门。"
     }
   ],
   "retrospective": {
