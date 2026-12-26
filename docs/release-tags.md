@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.343 |
-| line | perf/gate |
-| at | 2026-12-26T11:58:53Z |
-| next | 0.1.343 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.344 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.343 | src | Module trait opened to other packages; confusion_matrix refuses a class count that changes between batches |
 | 0.1.342 | src | einsum's six refusals pinned; the diagonal branch and label_in's hit arm reached by one spec |
 | 0.1.341 | src | 删 ir/shape_infer 两处死 pool 守卫（S182 只修了 ops 侧）；infer_shapes 索引边界写明为何保留 |
 | 0.1.340 | src | fingerprint 字段存在但非数字时改为拒绝（原为静默跳过，一行字符串即可关掉重排检测）；删字段的边界写入 errors.md |
