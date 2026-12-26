@@ -30,11 +30,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
   分出来，而不是让 NaN 在局部数组里过一趟。**没有改逻辑**——改逻辑在当前行为下不可观测，
   改了就只是把无可测差异的代码写进历史。
 
+- **`ops/empty_norm_wbtest.mbt` 增 1 条：空维 `log_softmax` 的反向。** `log_softmax` 的零宽维度早退分支与
+  `softmax` 是同一份守卫，但此前只有前向（形状 / numel）与 `softmax` 的反向被测过，早退里那段
+  `tracked_output` 的梯度闭包（`ops/activation.mbt:203`）从未执行。新用例对 `[3, 0]` 张量做
+  `sum(log_softmax(t)).backward()`：损失为 0，梯度缓冲长度为 0，与 `softmax` 的既有断言对称。
+- **`train/evaluate_guards_sprint69_wbtest.mbt` 增 2 条：`evaluate` 的零批拒绝。** `evaluate` 收尾用
+  `total_loss / visited`、`correct / visited` 做平均，`visited == 0` 的守卫（`train/evaluate.mbt:91`）此前
+  没有任何测试走到。两条路径都会到那里而不触发更早的入参校验：空数据集（一个批也没有）与
+  `drop_last=true` 且批大于数据集（唯一的批被丢掉）。两条分别断言
+  `InvalidArgument: evaluate visited no samples`，并对比同一批数据在 `drop_last=false` 下 `samples()=4`、
+  `batches()=1`——证明拒绝来自被丢掉的批，而不是数据本身。
+
 ### 台账
 
 - 处置 7 条存量 open（均为「已修未关」或「已确认行为正确」）：`docs/errors.md` 混合换行、
   `.csiv` 文本 LF 化后 diff 全翻转、复盘报告 CRLF、`tags.py` 锚点硬编码、`load_table` 只比形状、
   同形状写入点绕过 `cast_value`、`batch_norm` 空批 NaN。未关的仍按 minor / nit 记在台账里。
+
+### 变更
+
+- **覆盖率口径重算（含 S68q 的三条）**：测试 `1216` → **`1222`**；全仓 `7190/8698 = 82.66%` → **`7194/8698 = 82.71%`**，
+  仅库包 `7137/7257 = 98.35%` → **`7141/7257 = 98.40%`**（`cmd/` 四个可执行程序不参与）。S68q 的三条是行为回归
+  测试，不改变覆盖行数；覆盖增量全部来自 `log_softmax` 空维反向闭包与 `evaluate` 的 `visited == 0` 守卫。
+- **`ops/` 与 `train/` 的未覆盖行只剩已登记行与非 native 配置行**：`ops/` 剩 `conv.mbt:29/39/205`、`pool.mbt:33`、
+  `util.mbt:29`、`einsum.mbt:55`、`elementwise.mbt:218` 与三条 `#cfg(not(target="native"))`；`train/` 剩
+  `accum.mbt:188/465`、`epoch_run.mbt:124`、`regress.mbt:274`、`confusion.mbt:195` 五条已登记行。
 
 ## [0.1.305] - 2026-12-26
 

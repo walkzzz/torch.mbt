@@ -53,6 +53,23 @@ test "backward through an empty softmax accumulates an empty gradient" {
 }
 
 ///|
+/// The zero-width branch of `log_softmax` is the same early return as
+/// `softmax`, but its backward closure had never been executed: the forward
+/// tests stopped at shape/numel and the backward test above only covered
+/// `softmax`. Running `backward` through the empty `log_softmax` pins the
+/// zero-gradient contract for the second normalisation too.
+test "backward through an empty log_softmax accumulates an empty gradient" {
+  let t : @tensor.Tensor = @tensor.zeros([3, 0], requires_grad=true)
+  let loss = sum(log_softmax(t))
+  assert_eq(loss.data[0], 0.0)
+  loss.backward()
+  match t.grad {
+    Some(g) => assert_eq(g.length(), 0)
+    None => fail("log_softmax left no gradient buffer at all")
+  }
+}
+
+///|
 /// `log` floors at `-1e30` instead of returning `-inf`, a deliberate departure
 /// from PyTorch that the public surface had never been pinned on: a `-inf` from
 /// a dead class turns the very next subtraction into `NaN` and takes the whole

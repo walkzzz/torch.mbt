@@ -539,6 +539,31 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S69 零批评测与空维 `log_softmax` 反向（0.1.306，已完成）
+
+原计划的 S69 要去覆盖 `ops/conv.mbt:39`、`ops/conv.mbt:205`、`ops/pool.mbt:33` 三条窗口拒绝；开工前先对
+`docs/limits.md` 查重，三条都已按保留守卫在册（`conv2d` 与两个池化的输出尺寸下界），原计划作废。重新按
+「src 线写域里未登记、且不是 `#cfg(not(target="native"))` 的未覆盖行」筛，只剩两条：
+
+- `ops/activation.mbt:203`：`log_softmax` 零宽维度早退分支里 `tracked_output` 的梯度闭包。前向早退有形状 /
+  numel 断言，空维 `softmax` 也有反向用例，但 `log_softmax` 的反向从没跑过。
+- `train/evaluate.mbt:91`：`visited == 0` 的 `InvalidArgument("evaluate visited no samples")`。入参校验拦的是
+  rank、目标数、非正 `batch_size`；空数据集与 `drop_last=true` 且批大于数据集都过得了前三关，最终落到这条守卫上。
+
+交付（3 条新增测试，不改库代码）：
+
+| 文件 | 用例 | 断言 |
+|---|---|---|
+| `ops/empty_norm_wbtest.mbt` | 空维 `log_softmax` 反向 | `sum(log_softmax(zeros([3,0], requires_grad=true)))` 损失 `0.0`；`backward()` 后梯度缓冲长度 0（`None` 则 `fail`） |
+| `train/evaluate_guards_sprint69_wbtest.mbt` | 空数据集 | `evaluate(m, zeros([0,2]), zeros([0], I32))` 报 `InvalidArgument: evaluate visited no samples` |
+| 同上 | `drop_last` 丢光 | 4 行、`batch_size=8`、`drop_last=true` 报同一文案；同数据 `drop_last=false` 得 `samples()=4`、`batches()=1` |
+
+- 退出：测试 `1216` → `1222`（含同一版本里 S68q 的 3 条）；全仓 `7190/8698 = 82.66%` → `7194/8698 = 82.71%`；
+  仅库包 `7137/7257 = 98.35%` → `7141/7257 = 98.40%`。`ops/` 与 `train/` 剩余未覆盖行全部是 `docs/limits.md`
+  已登记行或非 native 的 `#cfg` 内核。
+- 备注：本轮按 `docs/release-tags.md` 占号流程，先提交占号（只改该表）再跑门禁；占号 `0.1.306`（src 线）。
+  同一版本号下 S68q 的三条回归测试也进了 0.1.306，计数按合并后的全量重算。
+
 ### S68q 「靠缓冲为空兜住」不是空批语义（0.1.306，已完成）
 
 `batch_norm` 的 `per_channel = N*H*W` 为 0 时，`sum / per_channel` 是 `0/0`，`mean_v` / `var_v`
@@ -726,12 +751,6 @@ perf/gate 线自查清单里的 open nit「`check_errors` 不接受族级省略�
 - 立刻抓出的两条真错（已改）：`needs \{N} elements` 的 N 在源码是小写 `\{n}`；`bce_loss … got …` 应为 `got \{t}`。
 - 退出：`check_errors --self-test` 全绿（新增 `escapedPipeOk` / `multiPathOk` / `checkRowOk` / `unparsedOk`）；`check_errors` 正式跑 `messages: 59`、`problems: []`、`sameJudge` 3 条；`quality_gate -QualityOnly` 23/23。
 - 备注：`docs/errors.md` 是混合换行（59 CRLF + 21 LF → 65 + 21），两次改动都按字节替换以保住既有换行，`git diff` 干净到行。
-
-### S69 三个窗口拒绝（计划）
-
-- 交付：拟新增测试覆盖 `ops/conv.mbt:39`（`conv2d` 的 kernel 大于填充后输入）、`ops/conv.mbt:205`（`max_pool2d` 的 kernel 大于输入）、`ops/pool.mbt:33`（`avg_pool2d` 同上）三条 `InvalidArgument` 拒绝，并核 `ops/conv.mbt:29`（`inconsistent input shape`）与 `ops/util.mbt:29`（`out_strides[od] == 0` 的零步长分支）是否可达。
-- 判据：三条拒绝写在整数除法之前（否则 `out_h` 会被截成 1 而越界读），此前只有正向窗口被测试过；核大于输入的配置正是会触发它们的场景。
-- 退出：`ops/` 相关行收口，或登记 `docs/limits.md`。
 
 ## 风险与不做的事
 

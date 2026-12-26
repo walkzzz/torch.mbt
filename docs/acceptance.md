@@ -26,7 +26,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1216/1216 × native / wasm / wasm-gc / js
+moon test --target all            # 1222/1222 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,8 +145,8 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1216/1216 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7190/8698 = 82.66%；**仅库包 7137/7257 = 98.35%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 1222/1222 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7194/8698 = 82.71%；**仅库包 7141/7257 = 98.40%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（395 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）、`cmd/convbench`（93 行）是四个独立可执行程序，CI 用 `moon run` 端到端
@@ -2446,7 +2446,28 @@ GREEN 后 ops 包 `225/225`、全量 `1191/1191`。第二个测试守着闭区�
 
 测试 `1210` → `1216`（含 0.1.289 的 3 条），全仓 `7180/8695 = 82.58%` → `7190/8698 = 82.66%`，仅库包 `7127/7254 = 98.25%` → `7137/7257 = 98.35%`。
 
-## 101. 本期明确不做（不属本切片）
+## 101. 零批评测与空维 `log_softmax` 反向
+
+`ops/` 与 `train/` 各自只剩最后一条「未登记、native 可执行」的未覆盖行，本轮两条一起收口（3 条测试，不改库代码）。
+
+`ops/empty_norm_wbtest.mbt`（1 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 空维 `log_softmax` 反向 | `sum(log_softmax(zeros([3, 0], requires_grad=true)))` 损失 `0.0`；`backward()` 后梯度缓冲长度 0（`None` 则 `fail`） |
+
+`train/evaluate_guards_sprint69_wbtest.mbt`（2 条）：
+
+| 用例 | 断言 |
+|---|---|
+| 空数据集 | `evaluate(m, zeros([0, 2]), zeros([0], I32))` 报 `InvalidArgument: evaluate visited no samples` |
+| `drop_last` 丢光 | 4 行、`batch_size=8`、`drop_last=true` 报同一文案；同数据 `drop_last=false` 得 `samples()=4`、`batches()=1` |
+
+原计划的 S69（`ops/conv.mbt:39`、`ops/conv.mbt:205`、`ops/pool.mbt:33`）在 `docs/limits.md` 已登记为保留守卫，未再重复。
+同一版本（0.1.306）里还有 S68q 的三条 `batch_norm` 空批回归测试。合并后测试 `1216` → `1222`，全仓
+`7190/8698 = 82.66%` → `7194/8698 = 82.71%`，仅库包 `7137/7257 = 98.35%` → `7141/7257 = 98.40%`。
+
+## 102. 本期明确不做（不属本切片）
 
 ONNX 导入导出、CUDA / HCCL、真实 WASM kernel codegen、strided view 物理布局（当前 `strides` 为声明
 元数据 + 视图物化）、MobileNet / Transformer 基准。这些在 `MTorch需求规格说明书.md` 的后续阶段中跟踪。
