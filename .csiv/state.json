@@ -2906,6 +2906,47 @@
         "total": 236,
         "blocking": false
       }
+    },
+    {
+      "round": 105,
+      "task_id": "S165",
+      "scope": "两份手写 numel_of 委托 core.numel，补上负轴判据；三份判据归一成一处（0.1.321）",
+      "closed": [
+        "选题方法先修正：原计划探 nn/，moon coverage analyze 显示 nn/ 零未覆盖行（50 个文件里 30+ 是 wbtest）——「nn 没进过闭环」是凭印象的判断，被覆盖率数据当场否掉",
+        "改从「三份 numel 归一」入手，探针发现真正的差异：numel_of([-1, 4]) 返回 no error（实际 -4），而 @core.numel([-1, 4]) 报 negative dimension in shape",
+        "这是第四格判据。前两轮（0.1.316 / 0.1.320）只对齐了上限、0 轴、文案——把三份实现当成「同一算法的三个副本」，恰好漏掉负轴这一格",
+        "危害：返回 -4 → 调用方 Array::make(-4) → PanicError 打死进程，调用方的 try 救不了（PanicError 不是 TorchError）",
+        "修复：ops/util.mbt 与 tensor/view.mbt 的 numel_of 都改成 @core.numel(shape) 的入口，判据只剩 core/shape.mbt 一处；将来改上限口径只改一处",
+        "认知修正：三份手写实现不是「冗余」，是「分叉」——它们的差异本身就是缺陷来源",
+        "回归用例 ops/numel_negative_axis_sprint165_wbtest.mbt 两条：负轴拒（首位 / 末位 / 与 core 逐字相同）、上限与 0 轴与常规与空形状行为不变",
+        "0.1.321 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ release 0.1.321 0.1.322 → quality_gate 29/29 → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "core/shape.mbt::contiguous_strides 用 Int32 累乘（形状合法时 strides 输出正确，acc 的 wrap 不影响结果）",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "numel_of 现在是薄封装，多一层调用；热路径每 op 一次，未做基准对比",
+        "negative dimension in shape 这条消息由 core 报出，但 ops 侧多个入口会先撞上——文档里该消息的实现位置需核是否要补",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.321（claim 后 bump；tag v0.1.321；next 0.1.322）",
+        "release_tags": "used=35 / newest=0.1.321 / problems=[]",
+        "release_ready": "16 门 rc=0",
+        "quality_gate": "29/29 ALL GATES PASSED",
+        "tests": "moon test --target all 1249/1249（新增 2 条）",
+        "errors_gate": "check_errors --since=HEAD rc=0",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 216,
+        "total": 237,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
