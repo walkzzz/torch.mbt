@@ -14,6 +14,13 @@ pub fn conv2d(
   if stride <= 0 {
     raise @core.InvalidArgument("conv2d stride must be positive")
   }
+  // 负 padding 是「裁掉边缘」而不是 pad。这里不支持，而且此前它也不是被这条拒的：
+  // `padding = -10` 让 `padded_h` 变成负数，撞上的是下游那句 `kernel larger than padded input`——
+  // 用户读到的意思是他 kernel 写大了，真正的错在 padding 的符号上。
+  // 与 `stride must be positive` 同理：参数自己越界，就在参数这一行报。
+  if padding < 0 {
+    raise @core.InvalidArgument("conv2d padding must not be negative")
+  }
   let n = input.shape[0]
   let c = input.shape[1]
   let h = input.shape[2]
