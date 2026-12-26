@@ -185,6 +185,15 @@ pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
   let shape : Array[Int32] = []
   for v in shape_json {
     if v is Number(n, ..) {
+      // A shape entry has to be a count, and `to_int` truncates: `[2.5]` would
+      // arrive as `[2]` and then match a two-element `data` exactly, so the
+      // document would load as a tensor whose shape is not the one it states —
+      // and `checksum` is taken over `data` alone, so it cannot catch this.
+      // Only integrality is judged here; the sign and the product stay with
+      // `numel`, which reports them with the sentences they already have.
+      if n != n.floor() {
+        raise @core.IoError("shape entries must be integers, got \{n}")
+      }
       shape.push(n.to_int())
     } else {
       raise @core.IoError("shape entries must be numbers")

@@ -14,6 +14,48 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.334] - 2026-12-26
+
+上一版（`0.1.333`）修的是「计数器」里的截断。这一版沿着同一个 `to_int()` 往下
+走一层，问：**还有谁在从文档读一个必须是整数的东西，却没问它是不是整数？**
+
+答案是张量文档的 `shape`——而且是所有文档的底。模型权重、checkpoint、优化器
+状态、续训状态，每一个拆到底都是张量文档。
+
+实测（修复前）：
+
+```
+{"dtype":"f32","device":"cpu","shape":[2.5],"data":[1,2],"checksum":3}
+  -> 装载成功，shape [2]，data 2 个
+```
+
+两条防线都看不见它：
+
+- 截断后的 `[2]` 与 `data.length()` **正好吻合**，长度校验因此通过
+- `checksum` 是对 `data` 求的和，与 `shape` 无关，所以「文档被改过」这件事它测不到
+
+于是文档装载成一个形状与它自己所述不同的张量；下次保存时 `2.5` 已抹成 `2`，
+原本写的是什么再也查不到。`-0.5` 与 `0.5` 同理（截断成 `0`，只是恰好会撞上长度
+校验才没走漏）。
+
+`ir/model.mbt` 的权重槽号（0.1.245）与 `ir/serialize.mbt::ints_of` 早就用
+`n != n.floor()` 判过这一关，`nn/embed.mbt`、`nn/gather.mbt`、`nn/loss.mbt`
+判索引时也是同一句。张量文档这次补上：
+
+```moonbit
+if n != n.floor() {
+  raise @core.IoError("shape entries must be integers, got \{n}")
+}
+```
+
+只判整数性。符号与乘积仍交给 `@core.numel`，`negative dimension in shape` 与
+「above the limit」两句原封不动——负维度（文档被改过）和装不下（形状太大）是
+两件不同的事，并进一句话就把这个区分丢了。
+
+回归 `tensor/shape_integer_sprint178_wbtest.mbt` 3 条：小数被拒且同一文档的
+整数版本仍能加载；多轴形状里任一维小数也拒；整数负维度仍报
+`negative dimension in shape`（钉住新判据没有越界）。1288/1288。
+
 ## [0.1.333] - 2026-12-26
 
 上一版刚把三个计数器读取点的范围判据抽成 `core.count_fits_int32`，第四版问题就
