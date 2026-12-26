@@ -2412,6 +2412,45 @@
         "total": 221,
         "blocking": false
       }
+    },
+    {
+      "round": 93,
+      "task_id": "S153",
+      "scope": "arange 拒非有限 start/end/step（此前静默返回空张量）；load_table 那条确认行为正确（0.1.309）",
+      "closed": [
+        "arange 的 step 早被要求为正（!(step > 0.0) 顺带拦 NaN），但 start/end 从未被要求有限，且 +inf 的 step 能过正数判据（inf > 0 为真）：三者任取非有限值时 (end-start)/step 得 NaN 或 0，ceil(...).to_int() 得 0，arange 成功返回长度 0 的张量",
+        "空张量是最难查的失败：空区间是合法答案（arange(0,0) 就是 [0]），调用方拿到 [0] 无法区分「范围本来就空」与「参数不是数」",
+        "修复：arange start/end/step 三条有限性判据，用 is_nan/is_inf（与同文件 uniform 一致；is_finite 接受 Float），文案分别 arange start|end|step must be finite",
+        "tensor/arange_nonfinite_sprint153_wbtest.mbt 四条用例：非有限 start（NaN / -inf）、非有限 end（NaN / +inf）、无穷 step、有限边界行为不变（正常区间 / 空区间 / 负起点 / end < start）；旧实现在前三组全部返回空张量（catch 到空串），修复后 tensor 包 99/99、四目标 1226/1226",
+        "docs/errors.md 登记三条新消息；首次把三条挤在一行，check_errors 反向判据当场红（整串当成一条去源码里找），拆成三行转绿",
+        "Embedding::load_table 绕过 cast_value 确认为「行为正确」而非未修：weight.dtype 只可能是 F32（Embedding::new 走 uniform 默认 dtype，sprint88 用例断言 dtype == F32），能进浮点检查的表只有 F32/F16/BF16，后两者是 F32 子集，F32.cast_value 恒等——构造不出可观测差异；已在 nn/embedding.mbt 就地写明前提与「若加低精度权重必须改 cast_value」",
+        "0.1.309 发布：claim_version claim 0.1.309（remoteChecked:true）-> 测试 1226/1226 -> 门禁 27/27（release 后一次因 moon fmt --check 红，moon fmt 后转绿）-> tag v0.1.309 -> push -> moon publish 200 OK"
+      ],
+      "deferred": [
+        "docs/release-tags.md 仍只有一个 claimed 槽：两条线同时占号靠 claim_version 远端校验与 push 冲突兜住",
+        "arange 的 count 仍用 ceil(...).to_int() 直接取整：极大区间（如 1e18 元素）会 to_int 溢出，未加长度上限",
+        "check_scope --online / check_formal --build 仍只有混用拒绝，没有「真跑一次」的判据",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发",
+        "「越界才报错」的写法在 optim 之外还有六处（dropout / 调度器 / plateau / groups / create.*），未逐条核"
+      ],
+      "gates": {
+        "bump": "0.1.309（claim_version claim 0.1.309；发布 9733cff；tag v0.1.309；release 行 next 0.1.310）",
+        "release_tags": "正式 used=23 / newest=0.1.309 / next=0.1.310 / problems=[]",
+        "quality_gate": "27/27 ALL GATES PASSED（PS 5.1 -QualityOnly；moon fmt 后）",
+        "tests": "moon test --target all 1226/1226（wasm / wasm-gc / js / native）；tensor 包 99/99",
+        "errors_gate": "check_errors rc=0（三条新消息已登记且反向判据能查到源码）",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 202,
+        "total": 223,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
@@ -2420,8 +2459,8 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 17,
-      "nit": 5
+      "minor": 15,
+      "nit": 6
     }
   },
   "dispositions": {
@@ -2485,5 +2524,5 @@
     "coverage": "round25: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round26: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round27: 82.24%，库 7091/7246 = 97.86%，check_coverage rc=0; round28: 82.24%，库 7093/7248 = 97.86%，check_coverage rc=0; round29: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0; round30: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0（与上一轮同值：只改了两行判据，没有增删可执行行）; round36: 470 uncovered line(s) in 58 file(s)（moon clean 后单目标 wasm --enable-coverage；上一轮 504/60 是未 clean 的口径，两者不可比）",
     "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31; round21: ci 每批 rc=0；reference 首批即 62 项全绿（0 项需放宽），与上一轮 A/B 判环境漂移一致；PC-1 add 4.28/4.13、matmul 7.29/7.79、softmax 4.16/4.04；PC-2 最差 randn 2.60×；PC-4 13.86 MiB（图构建 8.31 MiB）；PC-5 31+31; round22: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.68/4.23、matmul 7.07/7.46、softmax 4.46/4.37；PC-2 最差 randn 2.85×；PC-4 13.32 MiB（图构建 8.19 MiB）；PC-5 31+31; round23: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 3.83/4.10、matmul 8.39/7.35、softmax 4.43/4.04；PC-2 最差 randn 2.80×；PC-4 13.8 MiB（图构建 8.25 MiB）；PC-5 31+31; round24: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.21/4.27、matmul 7.45/7.68、softmax 4.30/4.02；PC-2 最差 randn 2.61×（14 项参与）；PC-4 13.4 MiB（图构建 8.26 MiB）；PC-5 31+31; round25: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.38/4.09、matmul 7.33/7.71、softmax 4.79/4.28；PC-2 最差 randn 1.85×（14 项参与）；PC-4 13.77 MiB（图构建 8.22 MiB）；PC-5 31+31; round26: PC-1 add 4.1/3.9、matmul 6.94/8.14、softmax 4.74/4.1；PC-2 15 项最差 `Linear 32x784 -> 128 (fwd)` 1.91×；PC-3 首批 62 项全绿；PC-4 13.78 MiB（图构建 8.23 MiB）；PC-5 31+31; round27: PC-1 add 5.18/4.41、matmul 6.61/7.36、softmax 4.81/4.04；PC-2 15 项最差 conv2d 2.09×；PC-3 第二批 62 项全绿；PC-4 13.38 MiB（图构建 8.25 MiB）；PC-5 31+31; round28: PC-1 add 4.41/4.18、matmul 7.23/7.74、softmax 4.99/4.3；PC-2 14 项最差 randn 1.94×；PC-3 第二批 62 项全绿；PC-4 13.39 MiB（图构建 8.25 MiB）；PC-5 31+31; round29: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽，本机负载 30%–42%）；PC-1 add 4.25/4.32、matmul 7.28/7.68、softmax 5.63/3.99；PC-2 14 项最差 randn 1.88×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round30: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽；先测到负载 70%–100%、等到 20%–32% 才开跑）；PC-1 add 4.36/4.19、matmul 7.71/7.86、softmax 4.22/4.04；PC-2 15 项参与、最差 randn 1.96×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round36: PC-1 add 4.17/3.99、matmul 7.26/7.96、softmax 5.55/4.24；PC-2 清单 15 项、判定 14 项、最差 randn 1.89×、16 项未入清单；PC-3 62 项全绿（本机指纹与基线一致）；PC-4 13.93 MiB；PC-5 31+31；gate_rc=0 ok=true profile=reference"
   },
-  "window_note": "S152 / round 92 / published（0.1.308；占号工具入库，撞号防护不再只在 %TEMP% 里）"
+  "window_note": "S153 / round 93 / published（0.1.309；arange 拒非有限，空张量不再是失败的伪装）"
 }

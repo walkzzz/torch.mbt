@@ -63,6 +63,15 @@ pub fn Embedding::load_table(
   // they were vectors.  Low-precision floats stay legal -- `f16` / `bf16` values
   // are exact in the `f32` weight, the same direction the checkpoint loader
   // documents.
+  //
+  // 这里不做 `dtype.cast_value`，因为它在这一行是恒等：`weight.dtype` 只可能是
+  // `F32`（`Embedding::new` 走 `uniform` 的默认 dtype，S88 的用例断言了
+  // `emb.table().dtype == @core.F32`），而通过上面那道检查的浮点表只有
+  // `F32` / `F16` / `BF16`，后两者是 `F32` 的子集，`F32.cast_value` 对它们的值
+  // 是恒等映射。**若将来给 `Embedding` 加低精度权重**（`new(dtype = F16)`），
+  // 这行必须改成 `self.weight.dtype.cast_value(table.data[i])`：那时表的 `f32`
+  // 值装不进 `f16` 权重，直接搬 Double 会留下「dtype 说 f16、data 是 f32 精度」
+  // 的张量，序列化再读回就变值。
   if !table.dtype.is_float() {
     raise @core.InvalidArgument(
       "Embedding table must hold floating-point values, got \{table.dtype.to_str()}",
