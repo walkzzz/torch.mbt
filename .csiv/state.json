@@ -2737,6 +2737,48 @@
         "total": 232,
         "blocking": false
       }
+    },
+    {
+      "round": 101,
+      "task_id": "S161",
+      "scope": "conv2d 负 padding 在参数行拒，诊断不再指向 kernel（0.1.317）",
+      "closed": [
+        "探针三连：conv2d(stride=0) 已有判据（stride must be positive）✓；conv2d(padding=-3) 与 padding=-10 都报 kernel larger than padded input",
+        "判读：不 panic，但诊断指错方向。padding=-10 让 padded_h = 4-20 = -16，kernel(2) > -16 触发「kernel 过大」，而 kernel 那一行是对的——真正的错在 padding 的符号",
+        "同族对照：stride <= 0 早在参数行报，padding 缺这一句。判据的价值不只在「挡住了」，还在指对了地方",
+        "顺带核 avg_pool2d 一族：kernel <= 0 有判据、stride == 0 按 kernel 兜底、stride < 0 有判据——三处齐备，无漏点",
+        "修复：conv.mbt 在 stride 判据后加 padding < 0 → conv2d padding must not be negative",
+        "docs/errors.md 新增该消息一行（锚点 padding must not be negative + ops/conv.mbt）；first 次跑 check_errors --since=HEAD 报 ok:false 并点名，正是门在工作；登记后 rc=0",
+        "回归用例 ops/conv_padding_sign_sprint161_wbtest.mbt 两条：负 padding 三种写法（-1 / -10 / 带 bias）同句；合法路径不变（padding=0/1 正常出水、stride=0 仍报 stride、kernel 真过大仍报 kernel larger）",
+        "0.1.317 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ ready rc=0 → release 0.1.317 0.1.318 → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "负 padding 的「裁剪」语义仍未支持（现在明确拒绝；若要支持需定义 out 尺寸与坐标映射）",
+        "conv2d 的 dilation / groups 参数不存在，属未覆盖功能而非缺陷",
+        "tensor/view.mbt::numel_of 仍是未校验 Int32 累乘（三处调用入参已合法）",
+        "core/shape.mbt::contiguous_strides 用 Int32 累乘",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发",
+        "numel_of 的 O(rank) 双扫描未做基准对比"
+      ],
+      "gates": {
+        "bump": "0.1.317（claim 后 bump；tag v0.1.317；next 0.1.318）",
+        "release_tags": "used=31 / newest=0.1.317 / problems=[]",
+        "release_ready": "16 门 / rc=0",
+        "tests": "moon test --target all 1244/1244（新增 2 条）",
+        "errors_gate": "check_errors --since=HEAD rc=0（首次 ok:false 点名新消息，登记后转绿）",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 212,
+        "total": 233,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
