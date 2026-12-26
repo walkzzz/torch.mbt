@@ -39,6 +39,12 @@ const REQUIRED = ['matmul', 'MLP 784-128-10 train step', 'conv2d', 'softmax', 'I
 // S134：关键指标必须按「精确名」认，不能按子串。子串匹配下 `log_softmax [256, 1024] dim=1`
 // 会让 `softmax` 判为「有」——两个不同内核互相冒充，而这条正是 PC-1 的缩放带和 PC-3 的
 // 62 项里都单独承诺过的。锚在行首 + 空格，`log_` 前缀自然落选。
+// S142：本门能判的后端，只有这里列出的这些。基线是提交进 git 的 JSON，手改、合并冲突、
+// 或将来 `--record` 扩成三后端，都可能让 `reference` / `noise` /
+// `reference_drift_max_ratio` 里多出一个键——而下面每一处判定都按这份名单循环。
+// 名单外的键不会被任何一条判据读到，报告却照样 `ok: true`：读者会以为「三个后端都核过」，
+// 实际只核了两个。所以名单必须有名字（不是散在四处字面量里），并且由 PC-0 守住。
+const KNOWN_TARGETS = ['wasm', 'native'];
 const REQUIRED_EXACT = [
   { key: 'matmul', re: /^matmul \d/ },
   { key: 'MLP 784-128-10 train step', re: /^MLP 784-128-10 train step/ },
@@ -351,6 +357,34 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
   const ratioNative = medianOf(nativeTexts.map(parseRatios));
   const samples = `${wasmTexts.length}/${nativeTexts.length}`;
 
+  // PC-0 基线后端键审计（S142）。
+  //
+  // 下面每一条判据都按 `KNOWN_TARGETS` 循环：PC-1 绑的是两份已解析的 ratio，PC-3 逐项
+  // 对照 `reference[target]`，漂移按后端分别量。名单之外的键因此**一个数都不会被判**，
+  // 而 `ok` 是 `checks.every(...)`——没人读到的键不会让任何一条 check 变红。
+  //
+  // 这条只管「多」，不管「少」：缺键是另一回事（PC-2 的 missing 点名「清单内哪一项没测到」，
+  // PC-3 的 missing 点名「哪一项本轮没有数据」）。多出来的键最坏的情形是**基线其实录了第三个
+  // 后端**，于是那个后端的回归被整体静默——所以它是红，不是提示。
+  const backendKeys = (obj) =>
+    obj && typeof obj === 'object' && !Array.isArray(obj) ? Object.keys(obj) : [];
+  const unknownBackends = [];
+  for (const where of ['reference', 'noise', 'reference_drift_max_ratio']) {
+    for (const k of backendKeys(baseline[where])) {
+      // `default` 是门槛对象里的兜底档，不是后端名（S138 的三档：键在值对用它、
+      // 键在值错判红、键不在才退 default）。
+      if (KNOWN_TARGETS.includes(k) || k === 'default') continue;
+      unknownBackends.push(`${where}.${k}`);
+    }
+  }
+  add('PC-0', `基线后端键只含本门能判的（${KNOWN_TARGETS.join(' / ')}）`,
+    unknownBackends.length === 0,
+    unknownBackends.length === 0
+      ? `基线里出现的后端键都在 ${KNOWN_TARGETS.join(' / ')} 之内`
+      : `基线里有本门不判的后端键：${unknownBackends.join('、')}。本门只判 `
+        + `${KNOWN_TARGETS.join(' / ')}，这些键里的数一条判据都读不到——`
+        + '要么删掉它们，要么先让本门支持该后端再重新录制（否则那个后端的回归会被静默放过）');
+
   // PC-5 结构完备
   const structural = [];
   for (const [label, parsed] of [['wasm', wasm], ['native', native]]) {
@@ -381,6 +415,8 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
   const band = baseline.scaling ?? {};
   for (const [key, label] of Object.entries(SCALING_NAMES)) {
     const [lo, hi] = band[key] ?? [0, Infinity];
+    // 这两项不是后端名单，而是「本次已解析出的两份 ratio 各自叫什么」——ratioWasm /
+    // ratioNative 在解析时就固定了，这里绑的是变量。名单本身见 KNOWN_TARGETS。
     for (const [target, ratios] of [['wasm', ratioWasm], ['native', ratioNative]]) {
       const got = ratios.get(label);
       if (got === undefined) {
@@ -526,7 +562,7 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     const widened = [];
     const items = [];
     const missing = [];
-    for (const target of ['wasm', 'native']) {
+    for (const target of KNOWN_TARGETS) {
       const runs = target === 'wasm' ? wasmRuns : nativeRuns;
       const current = target === 'wasm' ? wasm.metrics : native.metrics;
       const recorded = baseline.reference[target] ?? {};
@@ -556,7 +592,7 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     // `??` 只挡 null/undefined，挡不住类型不对——所以这里把「没给」与「给错」分开。
     const capProblems = [];
     const capByTarget = {};
-    for (const target of ['wasm', 'native']) {
+    for (const target of KNOWN_TARGETS) {
       const r = driftCapOf(baseline.reference_drift_max_ratio, target);
       if (r.problem) capProblems.push(`${target}: ${r.problem}`);
       capByTarget[target] = r.cap;
@@ -569,7 +605,7 @@ export function evaluate({ wasmText, nativeText, memText, baseline, profile = 'r
     // 于是报告写「整机慢 20%」——这个数**不存在于任何一个后端**，而真相是「wasm 后端
     // 整体退化 40%、native 没动」。它把处置方向也指反了：整机慢该去降负载重跑，后端慢
     // 该去查那个后端。一个后端不该用另一个后端的正常当自己的挡箭牌。
-    const groups = ['wasm', 'native'].map((target) => {
+    const groups = KNOWN_TARGETS.map((target) => {
       const own = items.filter((i) => i.target === target);
       const d = medianValue(own.map((i) => i.r));
       const cap = capByTarget[target];
@@ -1491,6 +1527,34 @@ scaling softmax, 4x elements: ratio=4.00x
     && requiredExactNotSubstring && pc5Symmetry && pc5CleanOk
     && pc3MissingNotOver && pc3OverWording && pc3NoEcho && pc3BothSplit;
 
+  // S142：基线里多出一个本门不判的后端键时，没有任何一条判据会读到它，`ok` 自然也不会红——
+  // 报告读起来像「三个后端都核过了」，实际只核了两个。三处存放后端键的位置各测一次，
+  // 另测 `default` 不被误判成后端（它是门槛对象的兜底档，S138）。
+  const pc0Of = (run) => run.checks.find((c) => c.id === 'PC-0');
+  const pc0CleanOk = pc0Of(okRun)?.ok === true
+    && /wasm \/ native/.test(pc0Of(okRun)?.detail ?? '');
+  const refUnknown = evaluate({
+    wasmText, nativeText, memText: mem,
+    baseline: { ...baseline, reference: { ...baseline.reference, cuda: { 'matmul 128x784 @ 784x128': 0.9 } } },
+  });
+  const noiseUnknown = evaluate({
+    wasmText, nativeText, memText: mem,
+    baseline: { ...baseline, noise: { ...(baseline.noise ?? {}), cuda: {} } },
+  });
+  const capUnknown = evaluate({
+    wasmText, nativeText, memText: mem,
+    baseline: { ...baseline, reference_drift_max_ratio: { wasm: 1.15, native: 1.15, cuda: 1.9 } },
+  });
+  const capDefaultOk = evaluate({
+    wasmText, nativeText, memText: mem,
+    baseline: { ...baseline, reference_drift_max_ratio: { wasm: 1.15, native: 1.15, default: 1.2 } },
+  });
+  const backendKeysAudited = pc0CleanOk
+    && !refUnknown.ok && (pc0Of(refUnknown)?.detail ?? '').includes('reference.cuda')
+    && !noiseUnknown.ok && (pc0Of(noiseUnknown)?.detail ?? '').includes('noise.cuda')
+    && !capUnknown.ok && (pc0Of(capUnknown)?.detail ?? '').includes('reference_drift_max_ratio.cuda')
+    && capDefaultOk.ok && pc0Of(capDefaultOk)?.ok === true;
+
   // S101：命令行是调用方与门禁之间的契约。三条探针都不读任何文件，因此可以在
   // CI 的 quality 作业里跑——那时 bench 输出与基线一份都还没生成。
   //
@@ -1531,7 +1595,7 @@ scaling softmax, 4x elements: ratio=4.00x
       /record-not-in-ci/.test(text2(recordInCi));
   }
 
-  const allOk = passAll && argvOk;
+  const allOk = passAll && backendKeysAudited && argvOk;
   console.log(JSON.stringify({
     schema: 'perf-commit-selftest@1',
     cleanPass: okRun.ok,
@@ -1548,6 +1612,12 @@ scaling softmax, 4x elements: ratio=4.00x
     ratioMedianStillCaught: !ratioMedianCaught.ok,
     sampleMismatchCaught: !sampleMismatch.ok,
     systemicReported: systemicNote.includes('整机比录基线时慢') && systemicNowNotJudged,
+    backendKeysAudited,
+    backendKeys: {
+      clean: (pc0Of(okRun)?.detail ?? '').slice(0, 80),
+      reference: (pc0Of(refUnknown)?.detail ?? '').slice(0, 100),
+      capDefault: (pc0Of(capDefaultOk)?.detail ?? '').slice(0, 80),
+    },
     // 每条新断言都要能看到落在哪儿，否则 false 时只能靠猜
     driftNotes: {
       all: (driftAll.checks.find((c) => c.id === 'PC-3')?.detail ?? '').slice(0, 80),

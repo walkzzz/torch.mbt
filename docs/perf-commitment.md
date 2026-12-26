@@ -220,6 +220,23 @@
    值（`wasm 的值 字符串 "1.20" 不是有限数字…`），**不退回 default**；键不在 → 才退到
    `default`，`default` 也写错时单独说 default。断言 `driftCapShapesOk` 钉住四种形态
    （键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）。
+   4.11 **基线里多出来的后端键，本门一条都读不到（0.1.296）。** 门禁能判的后端写在
+   一处名单里（`KNOWN_TARGETS = ['wasm', 'native']`），PC-1 绑的两份 ratio、PC-3 的逐项
+   对照、漂移的按后端分组全按它循环。名单之外的键因此**不会进任何一条判据**，而
+   `ok` 是「所有 check 都过」——没人读到的键不会让任何一条变红。
+
+   基线是提交进 git 的 JSON：手改、合并冲突、或将来 `--record` 扩成三后端，都会让
+   `reference` / `noise` / `reference_drift_max_ratio` 里多出一个键。这时报告照样
+   `ok: true`，读的人会以为「三个后端都核过了」，实际只核了两个，第三个后端的回归被
+   整体静默。**多出来的键最坏情形不是脏数据，是少判了一整个后端。**
+
+   现在 PC-0 在其余判据之前审计这三处的键：名单内与 `default`（门槛对象的兜底档，
+   见 4.10）之外一律判红并点名（`reference.cuda`、`noise.cuda`、
+   `reference_drift_max_ratio.cuda`），文案写明「要么删掉它们，要么先让本门支持该后端
+   再重新录制」。这条只判「多」不判「少」：缺键由 PC-2 的 `missing` 与 PC-3 的逐项
+   缺口各自点名。断言 `backendKeysAudited` 钉住四组（干净基线绿 / 三处各加一个键红 /
+   `default` 不误判）。
+
 5. **PC-3 只在参考机上判。** 门禁跑 `--profile=reference` 时会先拿本机指纹
    （`os.cpus()[0].model` 的型号包含匹配 + 逻辑核数相等）与基线 `env` 比对；不符时
    PC-3 标 `skipped` 并进报告顶层的 `notJudged`（`[{id, reason: 'host-mismatch', detail}]`），
