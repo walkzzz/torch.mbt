@@ -3761,6 +3761,17 @@
       "tests": 1340,
       "gates": "29/29",
       "note": "新判据可失败：删掉版本号后 rc=1 并指出具体行；10 条已消除全部带版本，零迁移成本"
+    },
+    {
+      "round": 138,
+      "task_id": "S198",
+      "version": "0.1.354",
+      "title": "bias 种子派生在 seed=Int32::max 回绕成哨兵：Linear/Conv2d 的 bias 与未播种流逐位相同而 weight 跟着种子",
+      "found": 1,
+      "closed": 1,
+      "tests": 1342,
+      "gates": "29/29",
+      "note": "S192/S193 同族第三变体；新增 bias_seed_of 在 Int64 派生，用例先验能失败（两条都红）"
     }
   ],
   "retrospective": {
