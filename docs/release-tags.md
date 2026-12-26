@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.358 |
-| line | perf/gate |
-| at | 2026-12-26T15:13:52Z |
-| next | 0.1.358 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.359 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.358 | src | `topk` 与 `row_topk` 对 NaN 的判定不一致且都不可用（插入排序把 NaN 推到中间；`row_topk` 只在第 0 列让 NaN 赢）。统一为「NaN 是最大值」，与 `max`/`argmax` 同口径；`docs/limits.md` 那行「按索引顺序退化」按实测重写 |
 | 0.1.357 | src | 删掉 `train/probe_s188_control_wbtest.mbt`（只 println、零断言，躺了十三个版本，把测试总数抬高 1）；新增 probe-tests-gate@1 判「打印了且无断言」，刻意放过 check_grad/fail(/构造不 raise 三类正当写法（实测 14 处）；接入 CI 与本地镜像 |
 | 0.1.356 | src | LSTMCell/GRUCell 的默认种子也是常数（401/407，S199 那族漏掉的两处）；新增 seed-defaults-gate@1 扫「if seed < 0 { 整数 }」并接入 CI（首接被三条元门禁拦下后补齐登记） |
 | 0.1.355 | src | 复合层用固定常数当默认种子（MHA 211 / TransformerBlock 307）：两个默认注意力逐位相同、seed=211 是隐藏别名、base+2/4/6 在顶端回绕让三个子层同流；改为 fresh_id 锚点 + Int64 取模派生，三条用例先验能失败 |
