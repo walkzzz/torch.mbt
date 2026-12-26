@@ -539,6 +539,43 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S68r 只在某个人的 `%TEMP%` 里存在的保护（0.1.308，已完成）
+
+上一轮（S151）撞号那次，救命的是一份临时脚本：`%TEMP%\tags.py` 在 `claim` 之前 `git fetch` 读了
+`origin/main` 那份表，当场拒掉 0.1.306。可它**不在仓库里**——换台机器、换个人、清一次临时目录，
+这四道校验就没了，撞号又只能靠 push 冲突暴露。
+
+判据的形状：**一个保护只要不随仓库走，它保护的就是「这台机器的这个临时目录」，不是这个项目。**
+同样的道理也适用于文档（写进 `AGENTS.md` 的嘱咐）——嘱咐靠人记得执行，代码靠被调用执行。
+
+交付：`scripts/claim_version.mjs`（`claim` / `release` 两个子命令）
+
+| 判据 | 拦什么 |
+|---|---|
+| 远端 `claimed` 非空且不是本次版本 | 远端还有号没 release，先把那一轮收掉 |
+| 远端 `claimed` 等于本次版本、线名不是本线 | 撞号（本轮真撞过的那一种） |
+| 远端 `next` 不是本次版本 | 号过期：远端已推进到更新的号 |
+| 本次版本不高于远端已用表最大版本 | 号已经发过 |
+| 本地 `claimed` 非空且不是本次版本 | 一条线同时只占一个号 |
+| 本地 `next` 不是本次版本 | 没读 next 就占号 |
+| `--offline` 未给且拿不到远端 | 不许把「没核」当「核过了」 |
+
+- `release` 按版本号降序插入。旧临时脚本拿 `| 0.1.298 |` 当锚点，新版本总落在表中间，
+  RT-1 每轮都要人再跑一把脚本重排，**工具自己该做的事不该交给下一道门去发现**。
+- 自检 15 条纯函数断言：七种 claim 判据（含 `noop` 幂等）、三种插入位置、重复登记拒、四键写入；
+  `mixingProbes: [['claim','0.1.999']]`。
+- `import` 安全：`isMain` 守卫。台账里那条 major（「唯一不可 import 的门：顶层 await main()」）
+  就是因为忘了这一点——谁想复用它的判据函数，就得顺带跑一次发布检查。
+- 接线：进 `TOOL_SELF_TESTS`（`check_release_ready` 核它「有没有自检 / 文档写没写 / CI 跑没跑」）、
+  `docs/ci.md` 表格行、`ci.yml` 的 `Release metadata` 步骤、`docs/release-tags.md` 的操作四步。
+
+接线时撞出的第二个缺陷：`check_release_ready` 的自检把 `inv.tools?.count === 1` **写死**，
+加第二个工具立刻 `inventoryOk=false`、整门 rc=1——**清单的长度被写死在自检里**，
+于是「加一个工具」这件正常的事必须先改自检才不会误报。改成对 `TOOL_SELF_TESTS.length` 取长度。
+
+本轮第一次用新工具走完整条发版链：`claim 0.1.308`（`remoteChecked: true`）→ 门禁 → bump →
+`release 0.1.308 0.1.309 --row`。**工具的第一次真实使用，就是它自己的验收。**
+
 ### S69 零批评测与空维 `log_softmax` 反向（0.1.306，已完成）
 
 原计划的 S69 要去覆盖 `ops/conv.mbt:39`、`ops/conv.mbt:205`、`ops/pool.mbt:33` 三条窗口拒绝；开工前先对
