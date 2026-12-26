@@ -30,8 +30,7 @@ test "arange refuses a non-finite start instead of returning an empty range" {
     )
   }
   assert_eq(got, [
-    "InvalidArgument: arange start must be finite",
-    "InvalidArgument: arange start must be finite",
+    "InvalidArgument: arange start must be finite", "InvalidArgument: arange start must be finite",
   ])
 }
 
@@ -49,8 +48,7 @@ test "arange refuses a non-finite end instead of returning an empty range" {
     )
   }
   assert_eq(got, [
-    "InvalidArgument: arange end must be finite",
-    "InvalidArgument: arange end must be finite",
+    "InvalidArgument: arange end must be finite", "InvalidArgument: arange end must be finite",
   ])
 }
 
