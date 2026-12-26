@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.327] - 2026-12-26
+
+判据拒得对，名词说错对象——本轮两处，都在「包着别的层的层」里。
+
+**错参数。** `TransformerBlock` 的 `ffn_dim` 默认 0，而 0 的意思是「4 × embed_dim」。
+`embed_dim = 0` 时派生的宽度也是 0，于是 ffn 那条判据先命中：
+
+```
+TransformerBlock::new(0, 2)  ->  needs a positive ffn width
+```
+
+`ffn_dim` 是调用者**留在默认值**的那个参数，越界的是 `embed_dim`。与 0.1.325 的
+`accum`（`batch_size = 0` 被报成「micro_batch 8 exceeds batch_size 0」）同一个形状。
+
+**错层名。** `head` 越界时消息从 `MultiheadAttention` 出来，`num_features` 越界时
+从 `BatchNorm2d` 出来：
+
+```
+TransformerBlock::new(8, 0)   ->  MultiheadAttention needs at least one head
+BatchNorm1d::new(0)           ->  BatchNorm2d needs a positive num_features, got 0
+```
+
+读者写的是外层那个层，代码里根本没有内层那个名字。委托该转的是算术，不是归责。
+
+- `nn/transformer.mbt::TransformerBlock::new` 加 `embed_dim < 1` 与 `heads < 1`，
+  都排在 `ffn_width` 判据之前——顺序承载信息：被点名的应该是真正出错的那个
+- `nn/batchnorm1d.mbt::BatchNorm1d::new` 补自己的 `num_features < 1`
+- 整除关系（`embed_dim 6 must be divisible by heads 4`）不动：它同时点名两个参数，
+  方向本来是对的
+- `moon test --target native` 1267/1267（新增 4 条）
+- `.mbti` 无变化
+- `docs/errors.md` +1 行（`BatchNorm1d needs a positive num_features, got`），
+  `check_errors --since=HEAD` rc=0
+- `quality_gate -QualityOnly` 29/29
+
 ## [0.1.326] - 2026-12-26
 
 `nn` 里有两种层：不占权重的层（`MaxPool2d` / `AvgPool2d` / `Embedding` /

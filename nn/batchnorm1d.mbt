@@ -18,6 +18,16 @@ pub fn BatchNorm1d::new(
   eps~ : Double = 1.0e-5,
   momentum~ : Double = 0.1,
 ) -> BatchNorm1d raise @core.TorchError {
+  // Judged here as well as in `BatchNorm2d`, because the delegate's message names
+  // the delegate: a caller who wrote `BatchNorm1d::new(0)` and never mentioned a
+  // `BatchNorm2d` was told "BatchNorm2d needs a positive num_features". The
+  // judgement is one line of duplication; the alternative is a message that sends
+  // the reader looking for a layer that is not in their code.
+  if num_features < 1 {
+    raise @core.InvalidArgument(
+      "BatchNorm1d needs a positive num_features, got \{num_features}",
+    )
+  }
   { inner: BatchNorm2d::new(num_features, eps~, momentum~), num_features, }
 }
 

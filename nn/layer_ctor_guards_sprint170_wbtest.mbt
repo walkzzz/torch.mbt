@@ -78,10 +78,10 @@ test "Linear refuses empty feature counts" {
 test "BatchNorm refuses zero features, both ranks" {
   let two_d = ctor_message(fn() raise { ignore(BatchNorm2d::new(0)) })
   assert_true(two_d == "BatchNorm2d needs a positive num_features, got 0")
-  // BatchNorm1d delegates, so the message comes from the layer that owns the
-  // buffers rather than from the wrapper — one judgement, one spelling.
+  // BatchNorm1d delegates the arithmetic, but not the blame: its own message
+  // names its own type, or the reader goes looking for a layer they never wrote.
   let one_d = ctor_message(fn() raise { ignore(BatchNorm1d::new(0)) })
-  assert_true(one_d == "BatchNorm2d needs a positive num_features, got 0")
+  assert_true(one_d == "BatchNorm1d needs a positive num_features, got 0")
   let legal = BatchNorm1d::new(3)
   assert_true(legal.affine()[0].shape == [3])
 }

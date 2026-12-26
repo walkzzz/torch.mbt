@@ -22,6 +22,26 @@ pub fn TransformerBlock::new(
   ffn_dim~ : Int32 = 0,
   seed~ : Int32 = -1,
 ) -> TransformerBlock raise @core.TorchError {
+  // `embed_dim` and `heads` are judged first, and by this layer, for two
+  // separate reasons.
+  //
+  // Order: `ffn_dim` defaults to 0, which *means* "4 x embed_dim". With
+  // `embed_dim = 0` the derived width is also 0, so the ffn judgement fired
+  // first and reported "needs a positive ffn width" — about a parameter the
+  // caller left at its default. Same shape as the `accum` family in 0.1.325:
+  // the judgement is right, the sentence names the wrong argument.
+  //
+  // Blame: a bad `heads` reached `MultiheadAttention` and was reported under
+  // that name. The reader wrote a `TransformerBlock`; sending them to a layer
+  // they did not construct is what 0.1.327 fixed for `BatchNorm1d`.
+  if embed_dim < 1 {
+    raise @core.InvalidArgument(
+      "TransformerBlock needs a positive embed_dim, got \{embed_dim}",
+    )
+  }
+  if heads < 1 {
+    raise @core.InvalidArgument("TransformerBlock needs at least one head")
+  }
   let inner = if ffn_dim == 0 { 4 * embed_dim } else { ffn_dim }
   if inner < 1 {
     raise @core.InvalidArgument("TransformerBlock needs a positive ffn width")
