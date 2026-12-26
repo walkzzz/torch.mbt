@@ -3717,6 +3717,17 @@
       "tests": "1338/1338",
       "gates": "29/29",
       "note": "S192 修 seed_bytes 时顺手看 new_rand，发现 seed < 0 走 chacha8() 无种子分支；顺着这条线查「谁会拿无种子流当随机源」，落到 nn/Dropout：它把流存成字段（注释还解释了为什么不能每次前向新建），但 new 用的是无种子的 chacha8()，而 chacha8() 让每个实例从同一出发点开始。于是 per-forward 独立做到了、per-layer 独立没做——同一模型两个 Dropout(0.5) 遮罩逐位相同，64 个单元丢同一批 32 个。这是 dropout 这个正则化器唯一的功能（独立噪声）被静默移除，且不报错、不改 loss 数量级。文档 usage.md 当时写「每层持有一个随机流」，写的是意图，代码没做到。修法与 Linear::new 统一：new(p, seed~=-1)，seed>=0 复现、默认用 -1 - fresh_id() 在负半轴派生（显式正 seed 撞不上）；tensor.seed_bytes 提升 pub 让 nn 能造同形 32 字节键。先证后修：临时用例跑出 failed 才动源码，最后改成正式文件五条十一组。顺带踩坑：claim_version release --row 里的反引号被 PowerShell 当转义，表格行断成两行、check_release_tags 报 RT-2/RT-5 红，用 python 修回——凡带反引号的参数一律走 python 写文件，不进 PowerShell 双引号。"
+    },
+    {
+      "round": 134,
+      "task_id": "S194",
+      "version": "0.1.350",
+      "title": "fit(seed=) 只决定批序：可复现性不是 S193 弄坏的，是一直没有过",
+      "found": 1,
+      "closed": 1,
+      "tests": "1340/1340",
+      "gates": "29/29",
+      "note": "S193 收尾时问了一句「有状态随机源清零了吗」，答案是没有别的，但紧接着的问题更值钱：拆了 Dropout 的流之后，fit(seed=) 还复现吗？实测两次 seed=42 的权重分叉。这不是 S193 引入的回归——S193 之前所有 Dropout 共享同一条固定流，两次运行一致，但一致的原因是「层与层也一致」这个缺陷本身。撞一次两次都一样的只有 bug，seed 从未进过模型：fit 的 seed 只用 seed+row 打乱批序。处置选了契约化而不是改行为：不在 pub(open) Module trait 上加 reseed（重置随机流不是模型属性，且会给所有外部 impl 增加语义可疑的方法），而是把边界写进三处文档（fit docstring、usage 训练段、limits 训练语义表），并用两条用例把两半钉住——无种子 assert_false 分叉（边界本身成用例，哪天变好会红）、带种子 assert_true 逐位重放（承诺可达）。方法论：一次修复可能让别处的「碰巧正确」失效，那不是回归，是边界现形；修完一个缺陷要问「它此前掩盖了什么」。"
     }
   ],
   "retrospective": {
