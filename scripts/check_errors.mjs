@@ -145,11 +145,17 @@ const dedupeByKey = (items, key) => {
 
 export function scanAddedLines(diff) {
   const anchors = [];
+  const anchorsDetail = [];
   const joint = [];
   const hidden = [];
   const lines = diff.split('\n');
+  let file = null;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (line.startsWith('+++ b/') || line.startsWith('+++ "b/')) {
+      file = line.replace(/^\+\+\+ "?b\//, '').replace(/"$/, '').trim();
+      continue;
+    }
     if (!line.startsWith('+') || line.startsWith('+++')) continue;
     if (!RAISE.test(line.slice(1))) continue;
     // `raise` 常常换行写消息，所以把紧随其后的新增行也算进这条语句。
@@ -163,8 +169,13 @@ export function scanAddedLines(diff) {
       const frags = anchorsOf(m[1]);
       const usable = frags.filter((p) => p.length >= MIN_PREFIX);
       if (usable.length > 0) {
+        // 取最长片段（S97）：首段常常只是分类词（`einsum label`、`StepLR base`），
+        // 12 个字符也够、但满仓库都能撞上；最长片段才是这条消息自己的指纹。
         usable.sort((a, b) => b.length - a.length);
-        anchors.push(usable[0]);
+        const anchor = usable[0];
+        anchors.push(anchor);
+        // 带上源文件：同款文案的另一条来自别的文件，靠它把两者分开（见 `anchorVerdict`）。
+        anchorsDetail.push({ text: anchor, also: usable[1] ?? null, file });
         continue;
       }
       const pair = frags
@@ -181,10 +192,34 @@ export function scanAddedLines(diff) {
   }
   return {
     anchors: [...new Set(anchors)],
+    anchorsDetail: dedupeByKey(anchorsDetail, (a) => a.text),
     joint: dedupeByKey(joint, (j) => j.message),
     hidden: dedupeByKey(hidden, (h) => h.message),
   };
 }
+
+/**
+ * 一条消息算不算「登记过」：锚点必须和**这条消息所在的源文件**出现在同一行。
+ *
+ * 原来这里是 `doc.includes(anchor)`——整篇文档任意位置的一次子串命中就算登记过。
+ * 2026-12-26（S154）实测：新加的 `arange range needs \{n} elements, above the \{cap} limit`
+ * 与已有的 `ir/graph.mbt` 的 `needs \{n} elements, above the \{limit} limit` 共用最长片段
+ * `elements, above the`，于是**把新消息的登记行整行删掉，门照样 rc=0**：同款文案的另一条
+ * 替它答了到。判据的对象是「这段文字在文档里出现过」，而要求是「这条消息登记过」——
+ * 两者在文案共享片段时不是一回事。
+ *
+ * 分开两者的最小信息是「哪一条 raise」：文档每行本来就带实现位置列，同款文案来自不同文件。
+ * 所以要求同一行既含锚点、又含源文件。正向判据（`checkRow`）不受影响——它照旧要求首列
+ * 逐字出现在 `paths[0]` 里，那是另一个方向的事。
+ */
+export const anchorVerdict = (doc, item) => {
+  const text = item.text.trim();
+  const file = item.file ? item.file.trim() : null;
+  const hit = doc
+    .split('\n')
+    .some((l) => l.includes(text) && (file === null || l.includes(file)));
+  return hit ? { ok: true } : { ok: false, text, file };
+};
 
 /** 短消息的联合判定：最长两段静态文字必须同时出现在文档里。 */
 export const jointVerdict = (docText, item) => {
@@ -283,7 +318,27 @@ async function selfTest() {
     messages.includes('bmm needs at least one batch entry') &&
     !messages.includes('this one was removed') &&
     !messages.includes('not an error message at all, just a local string');
-  const ok = rowsOk && reverseOk && midOk && midJointOk;
+  // S154：两条消息共用静态片段时，「同款文案的另一条登记过」不能替这条答到。
+  // 旧判据是 `doc.includes(anchor)`——整篇任意一处命中就算登记过，于是把新消息的登记行
+  // 整行删掉，门照样 rc=0（实测：`arange range needs … elements, above the …` 与
+  // `ir/graph.mbt` 的 `needs … elements, above the …` 共用最长片段）。
+  const sharedScan = scanAddedLines(
+    [
+      '+++ b/tensor/create.mbt',
+      '+      raise @core.InvalidArgument("arange range needs \\{n} elements, above the \\{cap} limit")',
+    ].join('\n'),
+  );
+  const sharedItem = sharedScan.anchorsDetail[0] ?? { text: '', file: null };
+  const otherRow = '| `needs \\{n} elements, above the` | x | y | z | `ir/graph.mbt` |\n';
+  const ownRow = '| `arange range needs` | `elements, above the` | `tensor/create.mbt` |\n';
+  const fileOnlyRow = '| `something else entirely` | x | y | z | `tensor/create.mbt` |\n';
+  const sharedMissCaught = sharedScan.anchorsDetail.length === 1
+    && sharedItem.file === 'tensor/create.mbt'
+    && anchorVerdict(otherRow, sharedItem).ok === false
+    && anchorVerdict(fileOnlyRow, sharedItem).ok === false;
+  const ownRowAccepted = anchorVerdict(ownRow, sharedItem).ok === true;
+  const sharedOk = sharedMissCaught && ownRowAccepted;
+  const ok = rowsOk && reverseOk && midOk && midJointOk && sharedOk;
   // S99：命令行也是门禁的一部分。旧实现用 `argv.includes('--since=')` 之类的写法取自己认识的键，
   // `--tgas`、`--no-revers` 这类拼错会被静默忽略——门禁少判一项，退出码仍是 0。
   const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
@@ -479,12 +534,16 @@ async function main() {
       const diff = git(['diff', '--unified=0', base, '--', '*.mbt']);
       const scan = scanAddedLines(diff);
       const messages = scan.anchors;
-      for (const message of messages) {
-        if (!doc.includes(message)) {
-          problems.push(
-            `新增的错误消息没有写进 docs/errors.md：「${message}」（基线 ${base}）`,
-          );
-        }
+      // 逐条按「同一行登记」判（`anchorVerdict`）：整篇子串命中会把同款文案的另一条当成替身。
+      const anchorMisses = scan.anchorsDetail
+        .map((it) => anchorVerdict(doc, it))
+        .filter((v) => !v.ok);
+      for (const v of anchorMisses) {
+        problems.push(
+          `新增的错误消息没有写进 docs/errors.md：「${v.text}」` +
+            (v.file ? `（登记行要同时含锚点和源文件「${v.file}」）` : '') +
+            `（基线 ${base}）`,
+        );
       }
       // S140：三类各走一条路，没有第四类。单锚点（≥12）逐条判；短消息按「最长两段」
       // 联合判；剩下的报出来并说清差几个字符。以前无插值的短消息两条路都不进——彻底不可见。
@@ -500,7 +559,7 @@ async function main() {
         // 无法自动核对的消息：报出来，但不阻断（它们常常只是错误值里的标签，不是文案）。
         hidden: scan.hidden.length,
         hiddenItems: scan.hidden,
-        ok: messages.every((m) => doc.includes(m)) && jointProblems.length === 0,
+        ok: anchorMisses.length === 0 && jointProblems.length === 0,
       };
       if (scan.hidden.length > 0) {
         console.error(

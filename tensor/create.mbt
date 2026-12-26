@@ -78,7 +78,22 @@ pub fn arange(
   if step.is_inf() {
     raise @core.InvalidArgument("arange step must be finite")
   }
-  let n = @math.ceil((end - start) / step).to_int()
+  // 长度必须**在这里**判上限，不能指望 `Tensor::from_owned` 的 `numel`。
+  // `4.0e9` 的 `to_int()` 回绕成负数（`4e9 - 2^32`），`if n < 0 { 0 }` 再把它吞成 0，
+  // 于是 `numel([0])` 看到的是一个完全合法的空形状——上限判据拿到了回绕后的结果，
+  // 永远不会有话说。若回绕成正数（`1.0e10` → `1410065408`），`numel` 会认为形状合法
+  // 并真的去分配十几 GB：一个写在参数里的量词错误被读成一次合法的大分配。
+  // `(end - start)` 自己也可能溢出成 `+inf`，那时 `ceil(inf)` 没有有限答案。
+  let span = (end - start) / step
+  let count_d = @math.ceil(span)
+  if count_d.is_nan() ||
+    count_d.is_inf() ||
+    count_d > @core.numel_cap().to_double() {
+    raise @core.InvalidArgument(
+      "arange range needs \{count_d} elements, above the \{@core.numel_cap()} limit",
+    )
+  }
+  let n = count_d.to_int()
   let count = if n < 0 { 0 } else { n }
   let data = Array::make(count, 0.0)
   for i in 0..<count {

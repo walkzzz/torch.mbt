@@ -16,6 +16,8 @@ pub fn[T, E : Error] no_grad(() -> T raise E) -> T raise E
 
 pub fn numel(Array[Int32]) -> Int32 raise TorchError
 
+pub fn numel_cap() -> Int64
+
 pub fn reduce_grad_to_shape(Array[Double], Array[Int32], Array[Int32]) -> Array[Double]
 
 pub fn set_grad_enabled(Bool) -> Unit

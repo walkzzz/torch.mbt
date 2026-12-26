@@ -3,6 +3,18 @@
 let numel_limit : Int64 = 2147483647L
 
 ///|
+/// The limit above as a public query, for the creation helpers that compute a
+/// length **before** building a shape.
+///
+/// `arange` is the reason this exists：它把长度算成一个 `Double`，再 `to_int()`
+/// 塞进 `[count]`。`4.0e9` 回绕成负数后被 `if n < 0 { 0 }` 吞成 0，`numel([0])`
+/// 完全合法——**`numel` 那道上限判据永远看不到这个数**，因为它拿到的是回绕后的
+/// 形状。上限必须在长度还是 `Double` 的时候判一次。
+pub fn numel_cap() -> Int64 {
+  numel_limit
+}
+
+///|
 /// Product of all dimensions. Raises on negative dimensions, and on a product
 /// that does not fit in `Int32`.
 ///

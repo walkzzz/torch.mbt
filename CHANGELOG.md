@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.310] - 2026-12-26
+
+### 修复
+
+- **`arange` 的长度从来没被上界检查，量词写错会被读成「空张量」或「十几 GB 的大分配」。**
+  0.1.309 拦住了非有限的 `start` / `end` / `step`，但一条有限参数、只是**量级离谱**的区间仍能通过：
+  长度由 `ceil((end - start) / step).to_int()` 得到，`to_int()` 在 `Int32` 上回绕。
+
+  `arange(0.0, 4.0e9)` 的 `4e9` 回绕成负数，被 `if n < 0 { 0 }` 那个「空区间」分支吞成 0，
+  `numel([0])` 完全合法——**上限判据拿到的是回绕之后的形状，它永远不会有话说**。反方向的回绕更糟：
+  `1.0e10` 回绕成 `1410065408`，`numel` 认为形状合法，于是真的去分配十几 GB。
+
+  现在先按 `Float` 算长度、在转 `Int32` **之前**判上限：`count_d.is_nan() || count_d.is_inf() ||
+  count_d > @core.numel_cap().to_double()` → `arange range needs {N} elements, above the {cap} limit`。
+  `core/shape.mbt` 新增 `pub fn numel_cap() -> Int64`，作为「形状各维乘积的上限」的单一出处。
+
+  两条特征测试（`tensor/arange_length_sprint154_wbtest.mbt`）：`4e9` 与 `1.0e10` 都必须抛，
+  且文案里带得出来那个（`Float` 表示的）长度；`Int32` 上限内的区间行为一个字都没变。
+
+- **`check_errors` 的反向判据会被「同款文案的另一条」顶替：把新消息的登记行整行删掉，门照样 rc=0。**
+  判据原来是 `doc.includes(anchor)`——锚点（最长静态片段 ≥12 字符）在**整篇文档任意位置**出现过，
+  就算这条消息登记过。而要求是「**这条**消息登记过」，两者在文案共享片段时不是一回事。
+
+  实测：新加的 `arange range needs … elements, above the … limit` 与 `ir/graph.mbt` 的
+  `needs … elements, above the … limit` 共用最长片段 `elements, above the`，
+  于是删掉 `arange` 那条的登记行，`ir/graph.mbt` 那张旧表格替它答了到。
+
+  现在锚点必须和**这条消息所在的源文件**出现在同一行（`anchorVerdict`；`scanAddedLines` 从
+  `+++ b/<path>` 取文件）。正向判据（`checkRow`）不受影响——它照旧要求首列逐字出现在 `paths[0]` 里。
+  自检新增三条断言：只登记同款另一条 → 拒；只写文件不写锚点 → 拒；两段齐全 → 过。
+
+  负向验证：删掉 `arange` 的登记行后 `node scripts/check_errors.mjs --since=HEAD` 从 `rc=0` 变成
+  `rc=1`，且点名 `「elements, above the」（登记行要同时含锚点和源文件「tensor/create.mbt」）`。
+
 ## [0.1.309] - 2026-12-26
 
 ### 修复
