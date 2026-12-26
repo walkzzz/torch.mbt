@@ -14,6 +14,45 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.361] - 2026-12-26
+
+**上一版修好了那一处，这一版回答「凭什么知道那是唯一的一处」。**
+
+0.1.360 把整数属性的判据移进 `ir/attr.mbt`，执行与形状推断共用一份。但这件事当时的证据全在
+**那一处**：测试绿、CHANGELOG 写了、门禁跑了。没有任何一条能回答「`ir/` 下还有没有第十处
+裸 `to_int()`」——而上一版之所以存在，正是因为 0.1.324 修完之后没有人问过这句话。
+
+判据的单一出处不能被上一次修复「声明」，只能被一次扫描确认。
+
+### 第十六道门：`check_attr_int_reads.mjs`（`attr-int-reads-gate@1`）
+
+| 判据 | 内容 |
+|---|---|
+| R1 裸转换 | `ir/` 的生产代码里出现 `attr(...).to_int()` 或 `attrs[...].to_int()` → 红，逐处点名行号与原文 |
+| R2 共享家 | `ir/attr.mbt` 里 `attr` / `int_attr_value` / `attr_int` 少一个 → 红（搬走就等于判据又分成两份） |
+
+**刻意不判「所有 `to_int()`」**：`keepdim`（`attr(...) != 0.0`）与 `topk` 的 `largest`
+（`attr(...) > 0.5`）读的是布尔语义，不走整数判据。判宽了会逼人为了过门去改语义，
+而门禁一旦要求「改事实才过」，下一轮就会被绕过（定律 4 的老形态）。
+
+自检喂 7 条样本：三个裸读形态（`attr(...)`、`attrs[...]`、`n.attrs[...]`）、合法的 `attr_int`、
+`keepdim`、doc 注释里复述旧写法、`largest`——要求**恰好抓 3 条**，且共享家缺函数也报得出。
+注释要被剥掉再判，否则上一版刚写的「旧写法 `attr(...).to_int()` 已废弃」会把自己判红。
+
+负向验证按实测记录：把 `ir/shape_infer.mbt:254` 的 `attr_int(attrs, 0, 2.0, "max_pool2d kernel")`
+改回 `attr(attrs, 0, 2.0).to_int()` → 门禁红并点名 `ir/shape_infer.mbt:254` 与那段原文；
+`git checkout` 还原 → 立刻转绿（`bareCasts: 0`）。
+
+### 接入
+
+三处登记一次齐（S200 那张清单的第四次复用）：`docs/ci.md` 脚本表新增一行、
+`.github/workflows/ci.yml` 在 `Roadmap versions` 之后显式跑 `--self-test` + 正式、
+`scripts/quality_gate.ps1` 的 gate 数组插在 `check_roadmap_versions` 之后。
+`check_release_ready.mjs --verify-gates` 首跑即 `ok:true`，`check_local_mirror.mjs` 的 R1
+（镜像清单 ∪ `$skip` == 磁盘门）也一次过。
+
+门禁 35 → **37 步**；测试数不变 **1356**；`moon check --deny-warn` 四目标全绿；`.mbti` 无变化。
+
 ## [0.1.360] - 2026-12-26
 
 **同一张手搭的图，`infer_shapes` 与 `execute` 对同一个非整数属性给出两个结论。**
