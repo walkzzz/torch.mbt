@@ -51,6 +51,7 @@ pub fn Tensor::to_json(self : Tensor) -> @json.Json {
   }
   obj.set("data", @json.Json::array(data_arr))
   obj.set("checksum", @json.Json::number(self.sum_all()))
+  obj.set("fingerprint", @json.Json::number(fingerprint_of(self.data)))
   @json.Json::object(obj)
 }
 
@@ -131,6 +132,27 @@ pub fn json_double(value : @json.Json) -> Double? {
     String("-Infinity") => Some(negative_infinity())
     _ => None
   }
+}
+
+///|
+/// A position-weighted sum of the data, written next to the plain `checksum`.
+///
+/// The `checksum` is a sum, so it is blind to anything that keeps the total:
+/// reordering `[1, 2]` into `[2, 1]` leaves it at `3`, and so does replacing the
+/// pair with `[0, 3]`. Both loaded, and both produced a tensor the document does
+/// not describe — measured 2026-12-26 alongside the `shape` (0.1.334) and `dtype`
+/// (0.1.335) holes, which the same sum was equally blind to.
+///
+/// Weighing each value by its position separates the two: `[1, 2]` gives `5`,
+/// `[2, 1]` gives `4`, `[0, 3]` gives `6`. It is written as an extra field rather
+/// than replacing `checksum`, so a document from an earlier release still loads
+/// (the field is checked only when it is there).
+fn fingerprint_of(data : Array[Double]) -> Double {
+  let mut acc = 0.0
+  for i, v in data {
+    acc = acc + v * (i + 1).to_double()
+  }
+  acc
 }
 
 ///|
@@ -247,6 +269,22 @@ pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
   }
   if !checksum_matches(checksum, computed) {
     raise @core.IoError("checksum mismatch on load: tensor is corrupted")
+  }
+  // The fingerprint is optional so that documents written before it existed keep
+  // loading; when it is present it must match, which is what makes a reordering
+  // visible — the `checksum` above cannot see one.
+  match obj.get("fingerprint") {
+    Some(stored) =>
+      match json_double(stored) {
+        Some(f) =>
+          if !checksum_matches(f, fingerprint_of(tensor.data)) {
+            raise @core.IoError(
+              "fingerprint mismatch on load: data is reordered or corrupted",
+            )
+          }
+        None => ()
+      }
+    None => ()
   }
   tensor
 }
