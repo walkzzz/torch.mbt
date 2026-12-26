@@ -3860,6 +3860,17 @@
       "tests": 1356,
       "gates": 37,
       "note": "R1 禁 ir/ 裸 attr(...).to_int()/attrs[...].to_int()，R2 判共享家三函数齐备；自检 7 样本恰好抓 3 条，负向验证改真文件即红；接入三处一次齐"
+    },
+    {
+      "round": 147,
+      "task_id": "S207",
+      "version": "0.1.362",
+      "title": "conv2d 的两条路两套判据：装载校验放行负 padding、huge padding 原因被掉包",
+      "found": 1,
+      "closed": 1,
+      "tests": 1359,
+      "gates": 37,
+      "note": "补齐推断侧 padding<0、输出尺寸 Int64 逐步乘越限即停、四句文案与错误类型对齐执行侧；新用例只断言两侧同一句话。未加门：这族需要一个跑编译代码的跨路比对检查器，先修后锁。"
     }
   ],
   "retrospective": {
