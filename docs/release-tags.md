@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.310 |
-| line | perf/gate |
-| at | 2026-12-26T06:27:28Z |
-| next | 0.1.310 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.311 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.310 | perf/gate | arange 长度上限在 Int32 回绕之前判（4e9→空张量、1e10→十几 GB 分配），core 新增 numel_cap()；check_errors 反向判据改「锚点与源文件同行」，同款文案不再顶替 |
 | 0.1.309 | perf/gate | arange 拒非有限 start/end/step（此前静默返回空张量）；errors.md 登记三条新消息 |
 | 0.1.308 | perf/gate | 占号工具 claim_version.mjs 入库（claim 核远端四道 + release 按版本排序）；check_release_ready 自检硬编码工具数 1 |
 | 0.1.307 | perf/gate | 空批语义钉成回归（batch_norm 三形状 + 梯度）；台账处置 7 条存量；tags.py claim 核远端 |
