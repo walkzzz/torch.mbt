@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.356] - 2026-12-26
+
+**S199 修了两个常数，还有两个在等着。**
+
+同一行写法在四个地方各写了一遍：
+
+```moonbit
+let base = if seed < 0 { 211 } else { seed }   // MultiheadAttention
+let base = if seed < 0 { 307 } else { seed }   // TransformerBlock
+let base = if seed < 0 { 401 } else { seed }   // GRUCell
+let base = if seed < 0 { 407 } else { seed }   // LSTMCell
+```
+
+S199 修了前两个，本轮把后两个也换掉：`LSTMCell` 与 `GRUCell` 的两个子层（`x_proj` / `h_proj`）
+现在由 `sub_layer_anchor` + `sub_layer_seed` 派生。修前实测：两个默认 `LSTMCell::new(2, 3)`
+的 `x_proj.weight` 逐位相同；`seed = 407` 与不传 seed 得到同一个单元。
+
+**这一轮真正的产出是把「扫一族」变成门禁。** 同一个错误在四个文件里出现四次，靠人记住
+「还有别的地方」是不成立的——S199 的复盘里已经写了这一族，下一轮还是靠 grep 才找到剩下两个。
+所以新增 `scripts/check_seed_defaults.mjs`（`seed-defaults-gate@1`）：
+
+- 扫 9 个源码目录的 395 个 `.mbt`，抓 `if seed < 0 { <整数字面量> }`，单行与跨行两种形态都认，
+  注释行不算。
+- 自检喂四条样本（单行 `211`、跨行 `401`、一条注释掉的 `307`、一条反向的 `seed >= 0`），
+  要求**恰好**抓到两条。
+- 接入 `quality_gate.ps1` 与 CI。第一次接入时被仓库自己的三条元门禁拦下——新门必须登记进
+  `docs/ci.md` 的脚本表、必须在 `ci.yml` 里显式跑 `--self-test`、`--self-test` 的 JSON 必须声明
+  `mixingProbes`。**这三条拦得好**：它们正是「新门有没有长在体系里」的检查，只是以前没有新门，
+  所以从没触发过。
+
+`nn/seed_recurrent_sprint200_wbtest.mbt`（2 条 / 14 组断言）：两个默认循环单元不同、`seed = 401`
+/ `407` 不再等于默认、`x_proj` 与 `h_proj` 互不相同、显式种子复现、顶端 `seed = Int32::max`
+仍两两不同。先验过能失败：`LSTMCell` 换回 407，第一条红（`true is not false`）。
+
+1345 → 1347，门禁 29 → 31 步。
+
 ## [0.1.355] - 2026-12-26
 
 **两个默认的注意力层，是同一个层复制两遍。**

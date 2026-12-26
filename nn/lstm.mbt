@@ -31,12 +31,23 @@ pub fn LSTMCell::new(
   if input_size < 1 || hidden_size < 1 {
     raise @core.InvalidArgument("LSTMCell sizes must be positive")
   }
-  let base = if seed < 0 { 407 } else { seed }
+  // S200: 原来是 `if seed < 0 { 407 } else { seed }` —— 与 S199 修的
+  // `MultiheadAttention`(211) / `TransformerBlock`(307) 是同一个错误：
+  // 固定常数把「默认不复现」改成了「默认固定」，且 `seed = 407` 成了隐藏别名。
+  let anchor = sub_layer_anchor(seed)
   {
     input_size,
     hidden_size,
-    x_proj: Linear::new(input_size, 4 * hidden_size, seed=base),
-    h_proj: Linear::new(hidden_size, 4 * hidden_size, seed=base + 2),
+    x_proj: Linear::new(
+      input_size,
+      4 * hidden_size,
+      seed=sub_layer_seed(anchor, 0L),
+    ),
+    h_proj: Linear::new(
+      hidden_size,
+      4 * hidden_size,
+      seed=sub_layer_seed(anchor, 2L),
+    ),
   }
 }
 

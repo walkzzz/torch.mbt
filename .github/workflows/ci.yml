@@ -76,6 +76,14 @@ jobs:
           # 清单自己也在这张表里：原先为了防递归把自己摘出去，于是唯一没人检查的是检查者本人。
           node scripts/check_release_ready.mjs --verify-gates
 
+      # 默认种子不许写成一个常数（S199/S200 在四个复合层里抓到同一个写法：
+      # 211 / 307 / 401 / 407）。门本身只抓「花括号里只有一个整数字面量」这一形态，
+      # 因为四次里四次都是这么写的。
+      - name: Seed defaults
+        run: |
+          node scripts/check_seed_defaults.mjs --self-test
+          node scripts/check_seed_defaults.mjs
+
       # GitHub 不把 `README.mbt.md` 当仓库 README（`GET /repos/.../readme` 返回 404），
       # 根目录的 `README.md` 是它的逐字镜像；这条挡住两者漂移。
       - name: README mirror

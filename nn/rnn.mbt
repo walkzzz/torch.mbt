@@ -31,12 +31,21 @@ pub fn GRUCell::new(
   if input_size < 1 || hidden_size < 1 {
     raise @core.InvalidArgument("GRUCell sizes must be positive")
   }
-  let base = if seed < 0 { 401 } else { seed }
+  // S200: 同 `LSTMCell` —— 固定常数 401 是 S199 那族（211/307）漏掉的第三、第四处。
+  let anchor = sub_layer_anchor(seed)
   {
     input_size,
     hidden_size,
-    x_proj: Linear::new(input_size, 3 * hidden_size, seed=base),
-    h_proj: Linear::new(hidden_size, 3 * hidden_size, seed=base + 2),
+    x_proj: Linear::new(
+      input_size,
+      3 * hidden_size,
+      seed=sub_layer_seed(anchor, 0L),
+    ),
+    h_proj: Linear::new(
+      hidden_size,
+      3 * hidden_size,
+      seed=sub_layer_seed(anchor, 2L),
+    ),
   }
 }
 
