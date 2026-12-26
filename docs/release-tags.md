@@ -19,15 +19,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.299 |
-| line | perf/gate |
-| at | 2026-12-26 |
-| next | 0.1.299 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.300 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.299 | perf/gate | 三门能力旗标与 `--self-test` 互斥：`--build` / `--online` / `--record`（S144） |
 | 0.1.298 | perf/gate | `bump_version` 未知参数与 `--self-test` 混用：`--dryrun` 曾是真写盘（S143） |
 | 0.1.297 | perf/gate | 基线里多出来的后端键本门读不到：PC-0 审计 `reference`/`noise`/门槛对象（S142） |
 | 0.1.296 | perf/gate | `--self-test` 与其它参数互斥，十三门全部接入（S141） |
