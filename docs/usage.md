@@ -317,6 +317,12 @@ let early = @train.fit_early(model, opt, inputs, labels, epochs=100, patience=3)
 let val = @train.fit_validated(model, opt, inputs, labels, epochs=100, every=4)
 ```
 
+`seed` 只决定**批序**（第 `i` 个 epoch 用 `seed + i` 打乱），不进模型：模型里的随机层各自持有
+自己的流。所以「`fit(seed=…)` 两次跑出同一组权重」只在**模型内所有随机层也带了种子**时成立
+——`Dropout::new(p)` 每次实例化派生一条新流，两次运行会分叉；要重放就写
+`Dropout::new(p, seed=…)`（与 `Linear::new` 同约定）。两半都有用例
+（`train/dropout_repro_sprint194_wbtest.mbt`）：不带种子必分叉，带种子逐位重放。
+
 分类的判据是「对了几成」，十类问题里这个数会把错得离谱与错得接近记成一样；三件补充：
 
 ```

@@ -11,6 +11,14 @@
 /// `resume_run`); the epochs appended continue its numbering rather than
 /// restarting at zero.
 ///
+/// `seed` decides the **data order** only (each epoch shuffles with
+/// `base + row`). It does not reach into the model: a stochastic layer owns its
+/// own stream, so a `Dropout` built with `Dropout::new(p)` draws a fresh one per
+/// instance and two runs of the same seeded fit will diverge. To replay a model,
+/// seed the layers too -- `Dropout::new(p, seed=…)` uses the same convention as
+/// `Linear::new`. `train/dropout_repro_sprint194_wbtest.mbt` pins both halves:
+/// unseeded diverges, seeded replays to the bit.
+///
 /// Passing `schedule` advances a learning-rate schedule in lockstep with those row
 /// numbers: before epoch `i` the optimizer's rate is set to `schedule.rate_at(i)`.
 /// The schedule is a pure function of the step, so a fit that continues at row 12
