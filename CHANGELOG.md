@@ -14,6 +14,53 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.362] - 2026-12-26
+
+**`conv2d` 的同一个参数，装载校验与执行两条路给出两个结论——其中一个是「接受」。**
+
+上一版把判据收成一份之后，同一族的下一处露出来的方式更直接：0.1.317（S161）把负 padding 的
+判据挪到参数那一行、0.1.312（S156）把输出尺寸算术抬到 `Int64` 并加 `numel_cap` 上限，
+**两处都只改了执行侧** `ops/conv.mbt`。形状推断那边还是老写法：
+
+```
+conv2d padding = -1（4x4 输入、1x1 kernel）
+  infer_shapes -> 接受（oh = 4 - 2 - 1 + 1 = 2），图装载成功
+  execute      -> 拒：conv2d padding must not be negative
+```
+
+`padding = 2^30` 更坏一层：推断侧的 `x[2] + 2 * padding` 在 `Int32` 里回绕成负数，
+于是报 `conv2d window larger than padded input` —— **真实原因是输出元素数装不下**，
+用户会去改 kernel，而 kernel 是对的。
+
+### 修复
+
+`ir/shape_infer.mbt` 的 `Conv2d` 分支改成与 `ops/conv.mbt` 逐字同义的一段：
+
+- 补上 `padding < 0` 判据，消息取执行侧原句 `conv2d padding must not be negative`。
+- 输出尺寸算术抬到 `Int64`，并复制执行侧那段「逐步乘、越限即停」的写法（`out_h` 单独可达
+  `2^33`，直接连乘会在 `Int64` 里回绕成负数，而回绕后的 `> cap` 是假）。
+- 四句文案统一到执行侧：`conv2d stride must be positive`（原 `must be at least 1`）、
+  `conv2d kernel larger than padded input`（原 `ShapeMismatch: conv2d window larger than padded input`，
+  类型一并从 `ShapeMismatch` 改为 `InvalidArgument`）、`conv2d channel mismatch: {a} vs {b}`
+  （原 `...: input {a}, weight {b}`）、`conv2d output needs {N} elements, above the {cap} limit`。
+
+三条既有用例按新文案更新（`ir/shape_reject_sprint17_wbtest.mbt`、
+`ir/shape_refusals_sprint185_wbtest.mbt`、`ir/shape_wbtest.mbt`）；最后一条原本只捕
+`ShapeMismatch`，现在两种类型都捕——它要证的是「被报出来而不是被回绕」，不是某个类型。
+
+### 证据
+
+新用例 `ir/conv2d_infer_parity_sprint207_wbtest.mbt` 走的是上一版那条手法：先取执行侧那句话，
+再要求推断侧**说出同一句**；另有一条整数对照（合法 `conv2d` 两侧都通过、形状 `[1, 2, 4, 4]`）。
+
+- 修前实测（RED，三条失败）：`Total tests: 200, passed: 197, failed: 3` ——
+  `stride must be at least 1 != ... positive`、`ShapeMismatch window larger != InvalidArgument conv2d
+  output needs 2147483652 elements`、以及对照用例里我把输出形状索引写错（`[0]` 是输入而非节点输出）。
+- 修后：`ir` 包 200/200，全仓 **1359/1359**（较上版 +3），
+  `moon check --deny-warn` 四目标全绿，`.mbti` 无变化。
+- `docs/errors.md` 四行同步（新增 `conv2d channel mismatch:` 与 `conv2d kernel larger than padded input`
+  两行，`padding` 与 `output needs` 两行补上实现位置与「推断侧晚修一版时的表现」）。
+
 ## [0.1.361] - 2026-12-26
 
 **上一版修好了那一处，这一版回答「凭什么知道那是唯一的一处」。**
