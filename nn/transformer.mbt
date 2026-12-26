@@ -46,15 +46,21 @@ pub fn TransformerBlock::new(
   if inner < 1 {
     raise @core.InvalidArgument("TransformerBlock needs a positive ffn width")
   }
-  let base = if seed < 0 { 307 } else { seed }
+  // S199: 同 `MultiheadAttention` —— 原来是 `if seed < 0 { 307 } else { seed }`，
+  // 默认构造永远同一初始化，且 `seed = 307` 是隐藏别名。
+  let anchor = sub_layer_anchor(seed)
   {
     embed_dim,
     ffn_dim: inner,
     norm1: LayerNorm::new(embed_dim),
-    attn: MultiheadAttention::new(embed_dim, heads, seed=base),
+    attn: MultiheadAttention::new(
+      embed_dim,
+      heads,
+      seed=sub_layer_seed(anchor, 0L),
+    ),
     norm2: LayerNorm::new(embed_dim),
-    fc1: Linear::new(embed_dim, inner, seed=base + 8),
-    fc2: Linear::new(inner, embed_dim, seed=base + 10),
+    fc1: Linear::new(embed_dim, inner, seed=sub_layer_seed(anchor, 8L)),
+    fc2: Linear::new(inner, embed_dim, seed=sub_layer_seed(anchor, 10L)),
   }
 }
 

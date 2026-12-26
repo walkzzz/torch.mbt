@@ -28,3 +28,35 @@ fn bias_seed_of(seed : Int32) -> Int32 {
     next.to_int()
   }
 }
+
+///|
+/// 复合层（`MultiheadAttention`、`TransformerBlock`）派生各子层种子的起点。
+///
+/// 显式 seed 直接用它；默认（`seed < 0`）取一条**每个实例都不同**的正起点。
+///
+/// 为什么默认不能把 `-1` 一路往下传：`@random.Rand::chacha8()` 对**任何**负 seed
+/// 都是同一条固定流，于是四个子层、两层 MHA 会逐位相同。S199 实测：
+/// 两个默认的 `MultiheadAttention::new(4, 2)` 的 `q_proj.weight` **完全相同**
+/// （`q_default_same = true`）。
+///
+/// 旧代码用一个固定常数绕开这件事（MHA 是 `211`、`TransformerBlock` 是 `307`），
+/// 代价是「默认不复现」被悄悄改成了「默认固定」——而且 `seed = 211` 与不传 seed
+/// 得到同一个模型，这是一个没人知道的别名。
+fn sub_layer_anchor(seed : Int32) -> Int64 {
+  if seed < 0 {
+    1L + @core.fresh_id().to_int64() * 13L
+  } else {
+    seed.to_int64()
+  }
+}
+
+///|
+/// 子层种子 = `anchor + offset` 折回 `Int32` 的非负半轴。
+///
+/// 在 `Int64` 里加，是为了 `seed = Int32::max` 时不再回绕成负数（S198 的同一教训）；
+/// 取模落在 `[0, 2147483646]`，所以结果永远非负，也永远不会落进「不复现」哨兵。
+/// 代价：`seed = 0` 与 `seed = 2147483647` 的子层会撞（差正好 `2^31 - 1`）。
+/// 可以接受——显式种子本来就没有「全局唯一」的承诺，而默认路径由 `fresh_id()` 保证不同。
+fn sub_layer_seed(anchor : Int64, offset : Int64) -> Int32 {
+  ((anchor + offset) % 2147483647L).to_int()
+}

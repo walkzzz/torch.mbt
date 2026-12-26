@@ -37,14 +37,17 @@ pub fn MultiheadAttention::new(
       "embed_dim \{embed_dim} must be divisible by heads \{heads}",
     )
   }
-  let base = if seed < 0 { 211 } else { seed }
+  // S199: 这里原来是 `if seed < 0 { 211 } else { seed }` —— 一个固定常数。
+  // 它让默认构造的 `MultiheadAttention` 永远同一初始化（两层堆叠会逐位相同），
+  // 也让 `seed = 211` 成了默认值的隐藏别名。派生的规则收进 `nn/seed.mbt`。
+  let anchor = sub_layer_anchor(seed)
   {
     heads,
     head_dim: embed_dim / heads,
-    q_proj: Linear::new(embed_dim, embed_dim, seed=base),
-    k_proj: Linear::new(embed_dim, embed_dim, seed=base + 2),
-    v_proj: Linear::new(embed_dim, embed_dim, seed=base + 4),
-    out_proj: Linear::new(embed_dim, embed_dim, seed=base + 6),
+    q_proj: Linear::new(embed_dim, embed_dim, seed=sub_layer_seed(anchor, 0L)),
+    k_proj: Linear::new(embed_dim, embed_dim, seed=sub_layer_seed(anchor, 2L)),
+    v_proj: Linear::new(embed_dim, embed_dim, seed=sub_layer_seed(anchor, 4L)),
+    out_proj: Linear::new(embed_dim, embed_dim, seed=sub_layer_seed(anchor, 6L)),
   }
 }
 
