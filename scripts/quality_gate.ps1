@@ -1,4 +1,4 @@
-# quality_gate.ps1 -- local Windows mirror of the CI quality gates.
+﻿# quality_gate.ps1 -- local Windows mirror of the CI quality gates.
 #
 # Usage (from the repository root or anywhere):
 #   powershell -ExecutionPolicy Bypass -File .\scripts\quality_gate.ps1

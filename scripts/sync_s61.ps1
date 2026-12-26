@@ -1,4 +1,4 @@
-# sync_s61.ps1 — 在本地 torch.mbt 仓库根目录运行
+﻿# sync_s61.ps1 — 在本地 torch.mbt 仓库根目录运行
 $ErrorActionPreference = "Stop"
 
 function Run-Git {

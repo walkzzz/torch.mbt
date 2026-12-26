@@ -171,6 +171,27 @@ export function listing(root = process.cwd()) {
   return { rows: parseEolListing(out), total };
 }
 
+/**
+ * EC-6：`.ps1` 必须带 UTF-8 BOM。
+ *
+ * Windows PowerShell 5.1 对**无 BOM** 的文件按本地代码页（简体中文机器上是 GBK）解码。
+ * 中文注释是 3 字节的 UTF-8 序列，GBK 会把尾字节和紧随其后的 `"` 拼成一个双字节汉字，
+ * 于是引号消失、脚本直接 parse error。S148 实测：`quality_gate.ps1` 在 PS 5.1 下报
+ * `Unexpected token '}'` / `The assignment expression is not valid`，在 pwsh 7 下正常——
+ * 差别只在解释器默认编码。BOM 让两个解释器都按 UTF-8 读。
+ */
+export function verdictOfBom({ path, buf }) {
+  if (!/\.ps1$/i.test(path)) return null;
+  const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf ?? '');
+  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return null;
+  return {
+    code: 'EC-6',
+    message:
+      `${path}: .ps1 缺 UTF-8 BOM——Windows PowerShell 5.1 会按本地代码页解码，` +
+      '中文注释里的字节会把后面的引号吃掉，脚本直接 parse error（pwsh 7 下却正常）',
+  };
+}
+
 async function scan(root = process.cwd(), rows = null, attrsText = undefined, declaredTotal = null) {
   let list = rows;
   let total = declaredTotal;
@@ -218,6 +239,21 @@ async function scan(root = process.cwd(), rows = null, attrsText = undefined, de
       problems.push(v.message);
       offenders.push({ path: row.path, code: v.code, i: row.i, w: row.w });
     }
+    if (/\.ps1$/i.test(row.path)) {
+      let buf = null;
+      try {
+        buf = await readFile(join(root, row.path));
+      } catch {
+        buf = null;
+      }
+      if (buf !== null) {
+        const bv = verdictOfBom({ path: row.path, buf });
+        if (bv) {
+          problems.push(bv.message);
+          offenders.push({ path: row.path, code: bv.code, message: bv.message });
+        }
+      }
+    }
   }
   return { ok: problems.length === 0, problems, checked: list.length, offenders };
 }
@@ -231,8 +267,22 @@ async function fixAll(root = process.cwd(), rows = null, attrsText = undefined) 
   // EC-4 / EC-5 都不是改写能解决的事（得人写规则 / 修解析器），单独报，不混进 fixed/remaining
   const attrProblem = offenders.find((o) => o.code === 'EC-4') ?? null;
   const parseDrop = offenders.some((o) => o.code === 'EC-5');
-  const fileOffenders = offenders.filter((o) => o.code !== 'EC-4' && o.code !== 'EC-5');
+  const bomOffenders = offenders.filter((o) => o.code === 'EC-6');
+  const fileOffenders = offenders.filter((o) => !['EC-4', 'EC-5', 'EC-6'].includes(o.code));
   const fixed = [];
+  // EC-6 修法是补一个 BOM（纯前缀，不动正文）
+  for (const { path: rel } of bomOffenders) {
+    const abs = join(root, rel);
+    let buf;
+    try {
+      buf = await readFile(abs);
+    } catch {
+      continue;
+    }
+    if (verdictOfBom({ path: rel, buf }) === null) continue;
+    await writeFile(abs, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), buf]));
+    fixed.push(rel);
+  }
   for (const { path: rel } of fileOffenders) {
     const abs = join(root, rel);
     let buf;
@@ -257,6 +307,16 @@ async function fixAll(root = process.cwd(), rows = null, attrsText = undefined) 
       continue;
     }
     if (verdictOf({ path: rel, buf })) stillBad.push(rel);
+  }
+  // BOM 也复查一遍：补 BOM 与改换行是两个独立动作，谁没生效都要报
+  for (const { path: rel } of bomOffenders) {
+    let buf;
+    try {
+      buf = await readFile(join(root, rel));
+    } catch {
+      continue;
+    }
+    if (verdictOfBom({ path: rel, buf }) && !stillBad.includes(rel)) stillBad.push(rel);
   }
   return {
     ok: stillBad.length === 0 && attrProblem === null && !parseDrop,
@@ -319,6 +379,11 @@ export async function selfTest() {
     // `eol=crlf` 不能冒充 LF
     cases.attrCrlfNotOk = verdictOfAttributes('* text=auto eol=crlf\n')?.code === 'EC-4';
 
+    // EC-6：`.ps1` 的 BOM（PS 5.1 按本地代码页解码，没 BOM 就 parse error）
+    cases.bomOk = verdictOfBom({ path: 'scripts/a.ps1', buf: Buffer.from([0xef, 0xbb, 0xbf, 0x23]) }) === null;
+    cases.bomMissingCaught = verdictOfBom({ path: 'scripts/a.ps1', buf: Buffer.from('# 中文\n') })?.code === 'EC-6';
+    cases.bomNotPs1Ok = verdictOfBom({ path: 'README.md', buf: Buffer.from('# 中文\n') }) === null;
+
     // `git ls-files --eol -z` 的解析（字段顺序、tab、路径里的空格）
     const parsed = parseEolListing('i/lf w/crlf attr/ \tdocs/a b.md\0i/mixed w/mixed attr/  \tx.json\0');
     cases.parseOk =
@@ -364,11 +429,13 @@ export async function selfTest() {
       { i: 'crlf', path: '.csiv/hist.md' },
       { i: 'crlf', path: 'docs/crlf.md' },
       { i: 'lf', w: 'mixed', path: 'docs/late.md' },
+      { i: 'lf', path: 'scripts/x.ps1' },
     ];
     await put('docs/mixed.md', 'a\r\nb\nc\r\n');
     await put('.csiv/hist.md', 'x\r\ny\r\n');
     await put('docs/crlf.md', 'p\r\nq\r\n');
     await put('docs/late.md', 'm\r\nn\n');
+    await put('scripts/x.ps1', '# 中文注释\nWrite-Host ok\n');
     const fixOut = await fixAll(dir, tree, ATTRS);
     cases.fixTouchedOk = fixOut.fixed.includes('docs/mixed.md') && fixOut.fixed.includes('docs/crlf.md');
     cases.fixCsivTooOk = fixOut.fixed.includes('.csiv/hist.md');
@@ -379,6 +446,12 @@ export async function selfTest() {
     cases.fixLateWorkOk =
       fixOut.fixed.includes('docs/late.md') && countEol(await readFile(join(dir, 'docs/late.md'))).crlf === 0;
     cases.fixNoAttrProblemOk = fixOut.attrProblem === null && fixOut.ok === true;
+    // EC-6 也由 --fix 处理：补 BOM，正文与换行不动
+    cases.fixBomOk =
+      fixOut.fixed.includes('scripts/x.ps1') &&
+      verdictOfBom({ path: 'scripts/x.ps1', buf: await readFile(join(dir, 'scripts/x.ps1')) }) === null;
+    cases.fixBomKeptBodyOk =
+      (await readFile(join(dir, 'scripts/x.ps1'))).toString('utf8').endsWith('# 中文注释\nWrite-Host ok\n');
     // 缺 .gitattributes 时 --fix 不改文件、只报 EC-4（这不是改写能解决的）
     const noAttr = await fixAll(dir, tree, null);
     cases.fixReportsAttrOk = noAttr.attrProblem !== null;
