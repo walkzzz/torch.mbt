@@ -2823,6 +2823,48 @@
         "total": 234,
         "blocking": false
       }
+    },
+    {
+      "round": 103,
+      "task_id": "S163",
+      "scope": "补查 0.1.314 的红因（--deny-warn）并让「未检查」不再与「干净」同形（0.1.319）",
+      "closed": [
+        "承诺过的补查：gh api 拉 0.1.314 的 job 日志，红因是 `Failed with 0 warnings, 13 errors`——不是 mixingProbes（那时门还不存在），而是 ci.yml 第 52 行 `moon check --deny-warn --target $target` 把那 13 条 deprecated_syntax 升成了错误",
+        "本地一直跑 `moon check --target native`（不带 --deny-warn），rc=0。这是第二处「本地比 CI 松」，与 mixing 的 null 同源：判据不同，结论不可互替",
+        "时间线与两个红因划定：06:55 claim 0.1.313 起 ～ 06:58 是 13 errors（--deny-warn）；07:01 claim 0.1.315 起是 mixingProbes 缺声明；07:15 fix(gate) 后全绿。共 18 次",
+        "纠正上一轮表述：S162 台账写「six consecutive CI runs」，实际 18 次、红因两条。已在 CHANGELOG 0.1.319 写明",
+        "修复 1：check_release_ready.mjs 增加 mixingChecked（布尔）与 mixingHint（一句话说明 null 表示未检查），字段名保持原样以免破坏 docs/ci.md 与既有断言",
+        "修复 2：AGENTS.md 把两条差异并列写清（mixing 三字段为 null 要看 mixingChecked；moon check 要带 --deny-warn 且四目标），并记下量词 18 次",
+        "踩坑：bump 之后立刻跑 quality_gate 会先红在「CHANGELOG.md 未记录当前版本」——changelog 必须写在跑门禁之前，不是之后",
+        "验证：quality_gate.ps1 -QualityOnly 29/29；moon test --target all 1244/1244；0.1.319 publish 200 OK"
+      ],
+      "deferred": [
+        "「本地比 CI 松」现在两处都靠纪律条款约束（AGENTS.md），没有代码强制：mixingChecked 只是让差异可见，不是让它变红",
+        "要硬化可让 check_release_ready 在 mixing 未检查时判红——但那会让每次不带 --verify-gates 的运行都红，与「快速自查」的用法冲突",
+        "quality_gate.ps1 只有 Windows 版（PowerShell）",
+        "tensor/view.mbt::numel_of 仍是未校验 Int32 累乘",
+        "core/shape.mbt::contiguous_strides 用 Int32 累乘",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.319（claim 后 bump；tag v0.1.319；next 0.1.320）",
+        "release_tags": "used=33 / newest=0.1.319 / problems=[]",
+        "release_ready": "16 门 rc=0；mixingChecked false 如实出现",
+        "quality_gate": "29/29 ALL GATES PASSED",
+        "tests": "moon test --target all 1244/1244",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 214,
+        "total": 235,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
