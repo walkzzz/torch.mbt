@@ -161,6 +161,23 @@ test "narrow rejects windows outside the dimension" {
 }
 
 ///|
+/// S209：上界 `start + length` 曾在 `Int32` 里回绕。`start = 2^31 - 1`、`length = 1` 时
+/// 上界是 `2^31`，回绕成 `-2^31`，判据通过，接着 `xdata[start * dim_stride]` 是越界读——
+/// `PanicError` 而不是 `TorchError`，调用方的 `try` 救不了。参数里写个大数就能让进程退出。
+test "narrow rejects a window whose end overflows Int32" {
+  let t = @tensor.arange(0.0, 12.0).reshape([3, 4])
+  let overflowed = try {
+    ignore(narrow(t, 0, 2147483647, 1))
+    "<accepted>"
+  } catch {
+    e => e.to_str()
+  }
+  assert_eq(
+    overflowed, "InvalidArgument: narrow [2147483647, 2147483648) out of range for size 3",
+  )
+}
+
+///|
 test "stack joins tensors along a new leading axis" {
   let a = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0], [2, 2])
   let b = @tensor.Tensor::from_data([5.0, 6.0, 7.0, 8.0], [2, 2])

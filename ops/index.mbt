@@ -95,9 +95,14 @@ pub fn narrow(
   if length < 0 {
     raise @core.InvalidArgument("narrow length must be non-negative")
   }
-  if start < 0 || start + length > dim_size {
+  // S209: 上界原本是 `start + length` 的 `Int32` 加法。`start = 2^31 - 1`、`length = 1`
+  // 时它是 `2^31`，回绕成 `-2^31`，`> dim_size` 为假，判据通过；随后 `xdata[src + start * dim_stride]`
+  // 是越界读，`PanicError` 打死进程——调用方的 `try` 救不了，因为那不是 `TorchError`。
+  // 形状推断那侧抄的是同一句，两边一起放行，所以这里修完必须同步 `ir/shape_infer.mbt`。
+  let end = start.to_int64() + length.to_int64()
+  if start < 0 || end > dim_size.to_int64() {
     raise @core.InvalidArgument(
-      "narrow [\{start}, \{start + length}) out of range for size \{dim_size}",
+      "narrow [\{start}, \{end}) out of range for size \{dim_size}",
     )
   }
   let rank = t.rank()

@@ -365,9 +365,14 @@ pub fn OpKind::infer_shape(
       let d = dim_of(attrs, 0, 0, shape.length(), "narrow dim")
       let start = attr_int(attrs, 1, 0.0, "narrow start")
       let length = attr_int(attrs, 2, 1.0, "narrow length")
-      if start < 0 || length < 0 || start + length > shape[d] {
+      // S209: 上界原本是 `start + length` 的 `Int32` 加法。`start = 2^31 - 1`、`length = 1`
+      // 时它是 `2^31`，回绕成 `-2^31`，判据通过——两侧（这里与 `ops/index.mbt`）抄的是同一句，
+      // 于是**一起**放行，执行侧接着拿 `start` 去索引，越界读是 panic 而不是 `TorchError`。
+      // 加法抬到 `Int64`，消息里的上界随之也是真值（`2147483648`，不是负数）。
+      let end = start.to_int64() + length.to_int64()
+      if start < 0 || length < 0 || end > shape[d].to_int64() {
         raise @core.InvalidArgument(
-          "narrow [\{start}, \{start + length}) out of range for size \{shape[d]}",
+          "narrow [\{start}, \{end}) out of range for size \{shape[d]}",
         )
       }
       let out : Array[Int32] = []
