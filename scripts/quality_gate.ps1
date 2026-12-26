@@ -92,6 +92,7 @@ try {
     "check_limits",
     "check_errors",
     "check_seed_defaults",
+    "check_probe_tests",
     "check_deprecated_syntax",
     "check_readme_sync",
     "check_eol",

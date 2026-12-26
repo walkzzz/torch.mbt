@@ -84,6 +84,15 @@ jobs:
           node scripts/check_seed_defaults.mjs --self-test
           node scripts/check_seed_defaults.mjs
 
+      # 探针留在仓库里：`train/probe_s188_control_wbtest.mbt` 只 `println`、零断言，
+      # 躺了十三个版本，永远绿，只把测试总数抬高 1。只判「没有断言」会误伤 14 处
+      # 正当写法（断言藏在 `check_grad` / `fail(` / 构造不 raise），所以判据是
+      # 「打印了、且一个断言都没有」。
+      - name: Probe tests
+        run: |
+          node scripts/check_probe_tests.mjs --self-test
+          node scripts/check_probe_tests.mjs
+
       # GitHub 不把 `README.mbt.md` 当仓库 README（`GET /repos/.../readme` 返回 404），
       # 根目录的 `README.md` 是它的逐字镜像；这条挡住两者漂移。
       - name: README mirror
