@@ -290,7 +290,7 @@ pub impl Module for TransformerBlock
 // Type aliases
 
 // Traits
-pub trait Module {
+pub(open) trait Module {
   fn forward(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
   fn parameters(Self) -> Array[@tensor.Tensor]
   fn set_training(Self, Bool) -> Unit

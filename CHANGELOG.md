@@ -14,6 +14,56 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.343] - 2026-12-26
+
+**`nn.Module` 是 `pub` 而不是 `pub(open)`，所以「自带模块」这条路一直是关着的。**
+
+写一个测试替身来验证别的东西时撞上：
+
+```
+Cannot implement trait '@walkzzz/torch/nn.Module' because it is readonly.
+```
+
+`fit`、`evaluate`、`confusion_matrix`、`count_parameters` 全都收 `&Module`，而这个 trait
+在包外无法实现——用户想写残差块、自定义 head、带状态的层，只能退回 `Sequential` 拼现有层。
+这不是「缺一个便利方法」，是**扩展点被声明成了封闭的**。改为 `pub(open)`。
+
+**二、门一开，`confusion_matrix` 就露了一个静默错位。**
+
+有了能改宽度的模块，测「批次间类别数变化」：
+
+```moonbit
+// forward 第一次返回 [2, 2]，第二次返回 [2, 3]
+confusion_matrix(model, inputs, targets, batch_size=2)  // 4 个样本
+```
+
+修复前：返回 `classes=3, total=4, cell00=4` —— **3×3 矩阵，4 个样本，无报错**。
+原因是 `classes = logits.shape[1]` 每批无条件覆盖，矩阵按最后一批的宽度分配，而 `pairs`
+里存着前批的 `predicted`。前批的预测被放到一张它不存在时还不存在的网格上。
+
+修复：首批定宽，后续批次不一致即拒——
+
+```
+confusion_matrix class count changed between batches: 2 then 3
+```
+
+**三、顺手删掉一道因为上面的错误才存在的守卫。**
+
+`confusion_matrix` 里原有 `predicted < 0 || predicted >= classes`（`:194`）。它是覆盖率
+清单上长期零覆盖的那一行，原因现在清楚了：`predicted` 来自 `row_argmax(logits)`，
+而 `classes` 也来自同一份 `logits`，两者同源，**这道检查在自己的前提下恒假**。它唯一
+可能成立的时候，正是上面那个 `classes` 被后批覆盖的 bug。修了 bug，它就变成了 S182 意
+义上的「第二道判据」，删掉，原处留注写明算术。
+
+**四、这一版的教训。**
+
+前三轮（S182–S185）都是「同一件事做了两遍」。这一轮是它的反面：**一件事只做了一遍，
+但那一遍在错误的位置**——判据之所以能偶尔成立，恰恰因为上游有一个 bug 在给它制造条件。
+所以「零覆盖的守卫」有两种健康解释：它多余（S182），或者它依赖的那个错误还没被修。第二种
+情况下，修上游会让下游那道自己消失，**不要先去补它的测试**——那会把 bug 的产物当成规格钉住。
+
+`1322/1322`（+2 条测试，4 组断言）。`docs/errors.md` 新增一条。
+
 ## [0.1.342] - 2026-12-26
 
 这一版没有改实现。它补的是 S182–S185 那串「同一件事写了两遍」之外的另一类欠账：

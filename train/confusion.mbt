@@ -173,7 +173,20 @@ pub fn confusion_matrix(
           "confusion_matrix needs [N, classes] logits, got rank \{logits.rank()}",
         )
       }
-      classes = logits.shape[1]
+      // `classes` doubles as "have we seen a batch yet" (0 = no). The first batch
+      // fixes the width for the whole table; a later batch that disagrees would
+      // otherwise reinterpret every pair already collected against a cell grid that
+      // did not exist when they were made. Measured before this check existed
+      // (S187): a forward returning [2, 2] then [2, 3] produced a 3-class table for
+      // four samples where the first two only ever had two logits — `classes()` said
+      // 3 and nothing raised.
+      let width = logits.shape[1]
+      if classes != 0 && width != classes {
+        raise @core.ShapeMismatch(
+          "confusion_matrix class count changed between batches: \{classes} then \{width}",
+        )
+      }
+      classes = width
       let predicted = row_argmax(logits)
       for i, index in predicted {
         pairs.push((whole_class(ys.data[i], "confusion_matrix"), index))
@@ -191,11 +204,10 @@ pub fn confusion_matrix(
           "target class \{truth} outside [0, \{classes})",
         )
       }
-      if predicted < 0 || predicted >= classes {
-        raise @core.IndexOutOfBounds(
-          "predicted class \{predicted} outside [0, \{classes})",
-        )
-      }
+      // No bounds check on `predicted`: `row_argmax` returns an index into
+      // `logits.shape[1]`, and the batch-consistency check above makes that equal to
+      // `classes`. A check here would be a second guard on one quantity, which is
+      // exactly what S182–S185 spent four releases removing.
       let at = truth * classes + predicted
       cells[at] = cells[at] + 1
     }
