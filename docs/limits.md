@@ -108,8 +108,8 @@
 | 模型包推理 | 重载后的权重不带梯度历史，`execute` 不建 tape；本机 `bundle/eager` 为 `0.54x`（native）/ `0.80x`（wasm） | `cmd/convbench` |
 | WASM 算子子集 | `WasmBackend` 声明 33 个算子；`Conv2d` / `MaxPool2d` / `AvgPool2d` / `BatchNorm` / `CrossEntropy` / `Einsum` / `ArgMax` **不在** WASM 声明内，走 CPU reference | `ir/wasm_subset_wbtest.mbt` |
 | 内存峰值 | `cmd/memcheck` 读 OS 工作集，仅在 native 目标有意义 | `cmd/memcheck` |
-| 图节点越界守卫 | `Graph::infer_shapes` 里「读到尚未定义的值」的检查是第二道防线：`Graph::add_node` 先以 `IndexOutOfBounds: node input N is not yet defined` 拒绝，故该分支不可达 | `ir/shape_refusal_sprint30_wbtest.mbt` |
-| 池化窗口 | `max_pool2d` 与 `avg_pool2d` 均在除法前比较窗口与输入（整数除法向零截断，否则越界窗口会推成 `out=1`）；`oh<1` 后的守卫因此不可达 | `ir/shape_infer.mbt` |
+| 图节点越界守卫（已消除） | 0.1.345（S185）已删掉 `Graph::infer_shapes` 里「读到尚未定义的值」那一道：`Graph::add_node` 在追加节点时就以 `IndexOutOfBounds: node input \{idx} is not yet defined` 拒绝了同一个引用，而 `Graph` 只能经 `add_node` 长出来。原文写「该分支不可达」，读起来像分支还在，实际只剩一段注释 | `ir/shape_refusal_sprint30_wbtest.mbt`、`ir/shape_infer.mbt` |
+| 池化窗口（已消除） | 0.1.345（S185）已删掉 `avg_pool2d` 在 `ir/shape_infer.mbt` 里的第二道 `oh < 1 || ow < 1`，理由与 `MaxPool2d` 那段相同（`k <= x[2]`、`k <= x[3]` 已在除法前拦截）。注意这与 `ops` 包里的两道是**不同位置的同一条算术**：ops 侧在 0.1.335（S182）删，形状推断侧在 0.1.345（S185）删。原文只说了「因此不可达」，没说守卫已经不在了 | `ir/shape_infer.mbt` |
 | 训练文档的嵌入与重包装（已消除） | 同一件事的第二处登记。0.1.288 起 `save` 不再把曲线与调度器序列化成字符串再解析回来，两条 `catch` 连同它们要防的往返一起删掉了；`_checkpoint_of` 改为接收已取到的 tensor 列表，缺列表只剩 `document_tensors` 一个拒绝点，由 `peek` 的既有用例走到 | `train/training_state_sections_sprint67_wbtest.mbt` |
 | 空批次守卫 | `train_epoch` / `train_epoch_accum` / `train_epoch_mse_accum` 里「批次为空则跳过」的分支不可达：批次由 `epoch_batches` 产出，只在 `start < stop` 时压入，空批次不会出现；守卫留给未来的批次来源 | `train/accum_epoch_run_sprint54_wbtest.mbt` |
 | einsum 零维分解 | `einsum_decompose` 里「某一维为 0 时坐标取 0」的分支不可达：任一无量纲为 0 都会让收缩或输出的连乘结果为 0，调用前的循环不进入 | `ops/einsum_norm_guard_sprint53_wbtest.mbt` |
