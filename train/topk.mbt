@@ -19,6 +19,12 @@
 /// `k` larger than the number of classes is refused rather than clamped: a caller
 /// asking for top-32 of 10 classes has confused two datasets, and silently
 /// answering "all of them" hides the mistake behind a perfect score.
+///
+/// `NaN` counts as the highest score, the same verdict `ops.topk` and `max` give
+/// (see `docs/limits.md`): a row whose first class is NaN used to win the row by
+/// being *unbeatable* rather than by being highest — `v > NaN` is false, so once
+/// NaN got picked nothing could replace it — while a NaN anywhere else was
+/// skipped entirely. Two spellings of the same broken score, decided by position.
 pub fn row_topk(
   t : @tensor.Tensor,
   k~ : Int32,
@@ -48,8 +54,21 @@ pub fn row_topk(
         }
         let v = t.data[r * cols + c]
         // Strictly greater keeps the earliest class on a tie, which is what makes
-        // the ranking stable across builds.
-        if best < 0 || v > best_v {
+        // the ranking stable across builds. `NaN` has to be spelled out: it is
+        // not greater than anything, so a bare `>` both skips it and refuses to
+        // replace it once it has been picked.
+        let better = if best < 0 {
+          true
+        } else if v != v {
+          // A NaN beats a finite score, but not another NaN (that tie keeps the
+          // earlier index).
+          best_v == best_v
+        } else if best_v != best_v {
+          false
+        } else {
+          v > best_v
+        }
+        if better {
           best = c
           best_v = v
         }

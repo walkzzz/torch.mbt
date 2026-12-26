@@ -14,6 +14,17 @@ pub struct TopKResult {
 /// the order is deterministic. Only the last axis is supported for now, which
 /// is what decoding and beam-search style callers need.
 ///
+/// `NaN` counts as the **largest** value: it comes first when `largest` is true
+/// and last when it is false, and several `NaN`s keep their index order among
+/// themselves. That is the same verdict `max` / `argmax` give (both of which
+/// propagate it), and it is why a comparison alone is not enough: `NaN > v` and
+/// `NaN < v` are both false and `NaN == v` is false too, so a sort written with
+/// bare comparisons pushes it into the middle and keeps shifting it as later
+/// values pass by. Measured 2026-12-26 on the previous version: `[1, NaN, 2]`
+/// and `[NaN, 1, 2]` both came back as indices `[2, 1, 0]` — values
+/// `[2, NaN, 1]`, which is neither sorted nor index order, while
+/// `docs/limits.md` said "按索引顺序退化".
+///
 /// The returned values keep the autograd history: their gradient flows back to
 /// exactly the selected input positions (a position picked twice accumulates
 /// twice). The indices are plain integers and are not differentiable.
@@ -59,16 +70,39 @@ pub fn topk(
       order[j] = j
     }
     // Insertion sort: stable, and the line is short in every realistic call.
+    // `NaN` is spelled out at every comparison because it answers "false" to
+    // all of them: without these three branches it is neither greater nor
+    // equal, so it drifts left past every finite value and then gets pushed
+    // back right by the next one — a position nobody can predict or use.
     for i in 1..<last {
       let v = line[i]
       let idx = order[i]
       let mut p = i
       while p > 0 {
-        let keep = if largest { line[p - 1] > v } else { line[p - 1] < v }
-        if keep || line[p - 1] == v {
+        let prev = line[p - 1]
+        let both_nan = v != v && prev != prev
+        let keep = if both_nan {
+          // Equal in the only sense that matters here: keep the lower index.
+          true
+        } else if largest {
+          if v != v {
+            false
+          } else if prev != prev {
+            true
+          } else {
+            prev > v
+          }
+        } else if v != v {
+          true
+        } else if prev != prev {
+          false
+        } else {
+          prev < v
+        }
+        if keep || prev == v {
           break
         }
-        line[p] = line[p - 1]
+        line[p] = prev
         order[p] = order[p - 1]
         p = p - 1
       }
