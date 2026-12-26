@@ -3662,6 +3662,17 @@
       "tests": "1325/1325",
       "gates": "29/29",
       "note": "S187 把规则说成句子之后，本轮变成机械核对：扫 optim/nn/train 的 pub trait，剩下三个全站在 &Trait 位置。核对方法是「在另一个包里写一行 impl，看是否报 4145」——读声明不如写这一行可靠。三个改 pub(open)。更重要的是走通而不只是打开：用例在 train 包里定义 S188Opt/S188Plan 交给 fit 跑两 epoch，四条断言各挡一种假通过。踩到的坑写进复盘与 docs/limits.md：第一版 fixture 用 Linear(2,1)+全 0 目标，steps==2、seen==4 都对但参数分毫未变，SGD 对照组同样不动（grad0==0）——C==1 时 softmax 恒 1、cross_entropy 恒 0，属数学边界不加判据；教训是验证 step 被调用必须断言参数值变化，步数与梯度计数在零梯度下都能成立。"
+    },
+    {
+      "round": 129,
+      "task_id": "S189",
+      "version": "0.1.345",
+      "title": "S185 的规矩执行了但搜法错了：coord 死分支的第三份拷贝因标识符改名而漏搜",
+      "found": 1,
+      "closed": 1,
+      "tests": "1325/1325",
+      "gates": "29/29",
+      "note": "S181 在 ops/util.mbt 发现 broadcast_index_map 的 out_strides==0 分支走不到，处置是留注释；S185 立了「删一处后全仓搜」的规矩也执行了，但搜的是 S181 写下的标识符 od，而 core/shape.mbt 的同一份拷贝把循环变量改名为 out_dim——同算术、同结构、同注释口吻。本轮覆盖率取证找到第二份，两处一并删除并留算术注（contiguous_strides 的 stride==0 ⇒ 某后继维为 0 ⇒ numel==0 ⇒ 循环不进入）。结论改写为：删守卫之后要搜的是算术不是行文，线索形状是 contiguous_strides(...) 喂给一个 ==0 判断。同类核过四项（einsum dim==0 除零护栏、sgd None 模式安全、nn/init 枚举穷尽、planner last<0 索引安全）并写明保留理由。行为零变化。"
     }
   ],
   "retrospective": {
