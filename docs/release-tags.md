@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.322 |
-| line | perf/gate |
-| at | 2026-12-26T07:59:29Z |
-| next | 0.1.322 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.323 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.322 | src | 体检轮：固定种子扫描 55 个 ops 入口 × 60 组讨厌形状 + 轴越界矩阵，零 panic；补齐 OpKind 四张分类表的契约与 model 拒绝面 |
 | 0.1.321 | src | 两份手写 numel_of 委托 core.numel，补上负轴判据（曾返回 -4 导致 Array::make panic）；三份判据归一 |
 | 0.1.320 | src | tensor/view.mbt 的 numel_of 收敛同一判据（reshape 自己拒越限）；permute_data 改用 data.length 不重算 |
 | 0.1.319 | gate | release-ready 显式输出 mixingChecked/hint；AGENTS.md 记下 deny-warn 与 mixing 两处本地/CI 判据差异（18 次红） |

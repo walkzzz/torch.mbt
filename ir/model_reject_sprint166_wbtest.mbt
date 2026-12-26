@@ -18,7 +18,7 @@ test "s166 model loader rejects every malformed document shape" {
       @core.ShapeMismatch(m) => "<ShapeMismatch>" + m
       _ => "<other>"
     }
-    if not(msg.contains(expect)) {
+    if !msg.contains(expect) {
       fail("expected an error containing \{expect}, got \{msg}")
     }
   }
@@ -43,7 +43,7 @@ test "s166 model loader rejects every malformed document shape" {
     // graph 是空对象，能在这一步通过说明格式判定确实认了这个标签。
     true
   } catch {
-    @core.IoError(m) => not(m.contains("is not") || m.contains("no graph"))
+    @core.IoError(m) => !(m.contains("is not") || m.contains("no graph"))
     _ => false
   }
   assert_true(accepted_tag_ok)

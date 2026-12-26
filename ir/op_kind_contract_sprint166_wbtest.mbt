@@ -105,7 +105,7 @@ test "s166 op kind tables agree with each other" {
     let arity = op.arity()
     if arity > 0 {
       let short : Array[Array[Int32]] = []
-      for i in 0..<(arity - 1) {
+      for _ in 0..<(arity - 1) {
         short.push(a)
       }
       let rejected_short = try {

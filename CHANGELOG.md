@@ -14,6 +14,50 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.322] - 2026-12-26
+
+体检轮，没有新缺陷。前八轮修的每个 blocker 都长得一样：某个入口把用户给的输入当成
+约定（负轴、负 padding、超上限、除零），算出一个看起来合法的数，然后在 `Array::make`
+或下标处炸成 `PanicError`——不可捕获，调用方的 `try` 救不了。逐个入口手写探针是 O(n)
+的，漏一个就重演一次。
+
+改成扫描：
+
+- `ops/shape_sweep_sprint166_wbtest.mbt`：固定种子 LCG 生成 60 组形状（rank 0–4、
+  含 0 轴与长度 1），把 55 个 ops 入口全喂一遍，判据只有「正常返回」或「`TorchError`」。
+  另一台扫描器对 rank 0–4 × dim −7..7 × `Int32` 极值打带轴入口。**文件跑完本身就是结论**：
+  一次 panic 就会让进程退出。
+- `ir/op_kind_contract_sprint166_wbtest.mbt`：`OpKind` 的四个分类函数是同一张表的四个投影，
+  却各写各的 `match`。`moon coverage analyze` 显示 `is_elementwise` 两行**从没被执行过**——
+  `pub`、零调用、零测试。钉四条定义级判据：`parse ∘ to_str` 恒等（41 个 op）、
+  elementwise 的输出形状 = 广播后的输入形状、与 `is_compute_heavy` 互斥、`arity` 与
+  `infer_shape` 的入参检查一致。
+- `ir/model_reject_sprint166_wbtest.mbt`：`model_from_json_string` 的拒绝面同样未覆盖。
+  未被执行的判据等于没有判据，所以把七类坏文档各喂一遍，要求抛 `IoError` 且消息点明原因。
+
+两台扫描器零命中：0.1.315 起的那批修复在「讨厌输入」下没有残留的 panic 面。
+这轮的产出是判据，不是修复：以后新增一个 op，把它加进扫描表就自动被覆盖。
+
+体检轮本来可以到此为止。收尾时 `quality_gate` 红了——`moon check --deny-warn` 四个
+目标全红，25/29。红因是我这轮新写的测试里两条 `deprecated`（`not(expr)` 应写 `!expr`）
+和一条 `unused_value`（循环变量没用）。
+
+真正的问题不是那两行测试，是**第 16 道门为什么全绿**。`check_deprecated_syntax.mjs`
+数的是 `deprecated_syntax` 这一个类别名；`deprecated` 不叫这个名字，`unused_value`
+也不叫。门名承诺的是「警告」，实现兑现的是「一类警告的名字」——判据小于承诺，就等于
+没有判据。这与 0.1.318 那次 `mixingChecked: null` 被读成「没问题」是同一个错法：
+**判据的覆盖面没人量过。**
+
+现在门改成与 CI 同一把尺：跑 `moon check --deny-warn`，数全部 `Warning (<kind>)`，
+零警告且退出码 0 才算过；schema 升 `no-compile-warnings-gate@2`，self-test 用三类
+警告的样例输出钉住计数与类别集合。
+
+- `moon test --target all` 1253/1253（新增 3 条）
+- `moon coverage analyze`：`ir/op.mbt` 未覆盖行归零
+- `quality_gate -QualityOnly` 29/29
+- 事实纠正：`nn/` 覆盖率确为 100%，但**全库仍有 474 未覆盖行 / 43 文件**，大头是 `cmd/`
+  与 `examples/` 的可执行入口；库包内只剩十余行
+
 ## [0.1.321] - 2026-12-26
 
 收敛时才发现三份 `numel` 是三份**不同的规矩**，不是同一个算法的三个写法。
