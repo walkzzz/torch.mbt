@@ -14,6 +14,47 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.347] - 2026-12-26
+
+**校验器的失败路径从来没有被产生过一次。**
+
+`gradcheck/ops_check.mbt` 的 `assert_ops_check()` 唯一职责是"跑一遍检查，哪一行不过就报出
+是哪一行、差多少"。覆盖率清单显示它报错的那两条分支都是零覆盖：
+
+```moonbit
+let detail = if row.note() == "" {
+  "max_abs=\{…}, max_rel=\{…}"   // <-- UNCOVERED
+} else {
+  row.note()                      // <-- UNCOVERED
+}
+```
+
+不是没测试——是**结构上不可达**：`assert_ops_check()` 只能配合 `ops_check()` 使用，而
+`ops_check()` 现在全过。于是「失败时说什么」这段代码从未执行过，而它恰恰是这东西存在的
+理由：检查全过的时候，断言器是一句 `ok` 就够的。
+
+**二、入口被拆开，失败路径才可测。**
+
+新增 `pub fn assert_op_checks(rows : Array[OpCheck]) -> Int32`，`assert_ops_check()` 变成
+`assert_op_checks(ops_check())`。两件事同时解决：
+
+- 失败行可以注入，两条 `detail` 分支各有用例；
+- 调用方可以断言表的一个子集（`rows.filter(...)`），不必等到全部 op 齐备。
+
+**三、这一版钉住的四件事。**
+
+| 断言 | 证明什么 |
+| --- | --- |
+| 无数值的坏行 → `max_abs=0.25, max_rel=0.125` | 分支一真的被走到，且两个数按 report 取值 |
+| 带 note 的坏行 → note 原样 | 分支二优先于 `max_abs`，因为 note 意味着该 op 直接 raise，report 里是占位 0 |
+| 好行在前、坏行在后 → 仍报坏行 | 循环不早退 |
+| 空表 → 通过且返回 0 | 没检查不等于通过，但也不该报错 |
+
+`docs/errors.md` 补登 `gradcheck failed for \{name}: \{detail}` —— 这条消息此前从未被登记，
+因为它此前从未被产生。
+
+`1328 → 1332`（+4 条测试，8 组断言）。
+
 ## [0.1.346] - 2026-12-26
 
 **同一族判据的第三份，又是最后一份。**

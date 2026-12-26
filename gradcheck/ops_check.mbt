@@ -475,8 +475,15 @@ pub fn ops_check() -> Array[OpCheck] raise @core.TorchError {
 ///
 /// Callers that want the per-op detail should use `ops_check`; this exists for
 /// the common case of "make my build fail if a derivative is wrong".
-pub fn assert_ops_check() -> Int32 raise @core.TorchError {
-  let rows = ops_check()
+
+///|
+/// Turn a table of checks into a pass/fail, naming the first row that failed.
+///
+/// Takes the table rather than calling `ops_check()` itself so the failure path can
+/// be tested — S191 found both arms of the `detail` branch uncovered, which meant
+/// the code that explains a failure had never once run. It also lets a caller
+/// assert a subset (`rows.filter(...)`) without waiting for every op in the table.
+pub fn assert_op_checks(rows : Array[OpCheck]) -> Int32 raise @core.TorchError {
   for row in rows {
     if !row.ok() {
       let detail = if row.note() == "" {
@@ -490,4 +497,9 @@ pub fn assert_ops_check() -> Int32 raise @core.TorchError {
     }
   }
   rows.length()
+}
+
+///|
+pub fn assert_ops_check() -> Int32 raise @core.TorchError {
+  assert_op_checks(ops_check())
 }
