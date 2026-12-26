@@ -539,6 +539,28 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S68q 「靠缓冲为空兜住」不是空批语义（0.1.306，已完成）
+
+`batch_norm` 的 `per_channel = N*H*W` 为 0 时，`sum / per_channel` 是 `0/0`，`mean_v` / `var_v`
+都成了 NaN。它当时看起来没问题，**只因为输出缓冲本身是空的**：第二个循环 `while ni < n` 一次都不执行，
+没有任何元素被写成 NaN。
+
+- 这一轮先按「修缺陷」动手：在 `per_channel == 0` 处提前返回空张量。写三条测试后才发现——
+  **三条测试在旧代码上全部通过**。输出形状对、`gamma`/`beta` 梯度为 0、`input` 梯度为空，
+  修复前后行为没有一处可观测差异。
+- 于是撤回代码改动，只留一段注释把依赖写明，并用三条测试把当前的**正确行为**钉成回归
+  （`N=0` / `H=0` / `W=0` 三形状 + 空批梯度 + 非空批不受影响）。这是特征测试，不是缺陷修复。
+- 记这条的理由：**「改了就只是把无可测差异的代码写进历史」**。SKILL 第 125 条要求红灯先行；
+  做不到红灯，说明这条 issue 描述的是设计可读性，不是错误结果——处置方式应该是
+  「确认行为正确 + 钉回归 + 就地注释」，而不是造一个改完也不可测的分支。
+- 同时处置 7 条存量 open（全部有取证）：`docs/errors.md` 混合换行（实测 crlf=0 / lf=92）、
+  `.csiv` LF 化（`.gitattributes` + EC-4）、复盘报告 CRLF（`事后复盘.py` 4 处 `newline="\n"`）、
+  `tags.py` 锚点（RT-1 兜住）、`load_table` 只比形状（S88 dtype 守卫 + 用例）、
+  同形状写入点绕过 `cast_value`（dtype 守卫已排除非浮点，f16/bf16 在 f32 精确）、
+  空批 NaN（本节）。
+- 退出：`moon test --target all` **1219/1219**（wasm / wasm-gc / js / native 四目标实测，
+  原 1216 + 3 条新测试）。
+
 ### S68p 「CI 里跑」这句话，没人核（0.1.305，已完成）
 
 `quality_gate.ps1` 的 `$skip` 表豁免四道门，每道都写着「CI 里跑」。这四个字是**承诺**，而 0.1.304 之前

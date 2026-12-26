@@ -64,6 +64,13 @@ pub fn batch_norm(
     )
   }
   let per_channel = n * h * w
+  // 空批（`N = 0`，或 `H*W = 0`）：`sum / per_channel` 在这里是 `0/0`，`mean_v` /
+  // `var_v` 会变成 NaN。这个 NaN 不会外泄——输出缓冲本身为空，下面第二个循环里
+  // `while ni < n` 一次都不执行，`data` 里没有任何元素被写成 NaN。行为是对的
+  // （输出空、`gamma`/`beta` 梯度为 0、`input` 梯度为空），但它是**靠缓冲为空兜住的**，
+  // 不是显式的空批语义。`ops/batch_norm_empty_batch_sprint151_wbtest.mbt` 把这三件事
+  // 钉成回归：谁要在这里接 running stats，必须先把 `per_channel == 0` 分出来，
+  // 而不是继续让 NaN 在局部数组里过一趟。
   let mean_v = Array::make(c, 0.0)
   let var_v = Array::make(c, 0.0)
   let mut ci = 0

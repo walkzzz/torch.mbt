@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.306] - 2026-12-26
+
+### 新增
+
+- **`ops/batch_norm_empty_batch_sprint151_wbtest.mbt`：空批的语义被钉成回归。** `batch_norm` 的
+  `per_channel = N*H*W` 为 0 时 `sum / per_channel` 是 `0/0`，`mean_v` / `var_v` 都变成 NaN。
+  这个 NaN **不会外泄**——输出缓冲本身为空，第二个循环 `while ni < n` 一次都不执行。
+  行为是对的，但它是靠「缓冲为空」兜住的，不是显式的空批语义。
+
+  三条测试：`N = 0` / `H = 0` / `W = 0` 三种退化形状都返回同形状空张量；空批 backward 后
+  `gamma` / `beta` 梯度为 0、`input` 梯度为空；非空批完全不受影响（单样本单像素输出全 0）。
+
+- **`ops/norm.mbt` 就地注明这条依赖**：谁要在这里接 running stats，必须先把 `per_channel == 0`
+  分出来，而不是让 NaN 在局部数组里过一趟。**没有改逻辑**——改逻辑在当前行为下不可观测，
+  改了就只是把无可测差异的代码写进历史。
+
+### 台账
+
+- 处置 7 条存量 open（均为「已修未关」或「已确认行为正确」）：`docs/errors.md` 混合换行、
+  `.csiv` 文本 LF 化后 diff 全翻转、复盘报告 CRLF、`tags.py` 锚点硬编码、`load_table` 只比形状、
+  同形状写入点绕过 `cast_value`、`batch_norm` 空批 NaN。未关的仍按 minor / nit 记在台账里。
+
 ## [0.1.305] - 2026-12-26
 
 ### 新增
