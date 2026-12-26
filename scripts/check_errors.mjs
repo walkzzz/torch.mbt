@@ -10,9 +10,14 @@
 //   2. 反向（源码 → 文档）：新增一条错误消息、没人把它写进速查，读者搜不到——同样
 //      不会有任何测试失败。
 //
-// 反向只校验**本次改动新增**的消息，不是全量覆盖：`docs/errors.md` 是「最常见文案」
+// 反向只校验**本次改动涉及的**消息，不是全量覆盖：`docs/errors.md` 是「最常见文案」
 // 的精选表，162 条消息里只收 20 条是有意的取舍。拿它当全量清单要求，会把速查变成
 // 抄写工作，而不是让新消息被发现。历史文案不在 diff 里，因此不会被追溯。
+//
+// S210：判据的对象是「一条 `raise` 语句携带的消息」，不是「以 raise 开头的新增行」。
+// 消息字面量改了、而 `raise` 行没动（改的是下一行）时，旧实现整段不看——2026-12-26 实测
+// `reverse.checked = 0`，门是绿的但它没看这条消息。现在按语句收集（上下文行也算语句的一部分），
+// 只要语句里有新增行就核对；`docs/errors.md` 里那行 `narrow [` 就是那次手工补上的。
 
 import { readFile, access } from 'node:fs/promises';
 import { readFileSync, existsSync } from 'node:fs';
@@ -143,27 +148,74 @@ const dedupeByKey = (items, key) => {
   });
 };
 
+/**
+ * 括号平衡，先把字符串字面量剥掉再数。
+ *
+ * 剥字符串是必需的：消息里本来就常常带括号——`narrow [{start}, {end}) out of range …`
+ * 的 `)` 会让「这条语句还开没开」判错，于是多行 raise 被提前截断，后半句的静态文字
+ * 整段丢失（S210 实测：改动被截成一行，锚点 `out of range for size` 落空）。
+ */
+const stripStrings = (s) => s.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+
+const parenBalance = (text) => {
+  let b = 0;
+  for (const ch of stripStrings(text)) {
+    if (ch === '(') b++;
+    else if (ch === ')') b--;
+  }
+  return b;
+};
+
+/**
+ * 扫描 diff 的 `raise` **语句**（不只是一行）。
+ *
+ * S210：旧实现只看「以 `raise` 开头的**新增行**」。消息字面量改了、而承载它的 `raise`
+ * 行没动（改的是下一行）时，这条消息**彻底不被检查**——2026-12-26 实测 `reverse.checked = 0`，
+ * 门是绿的，但它没看这条消息。判据的对象是「一条语句携带的消息」，不是「一行开始于 raise」。
+ *
+ * 现在的口径：
+ * - 语句从任意**上下文行或新增行**里的 `raise` 开始，按括号平衡（剥掉字符串后）收集到闭合；
+ * - 只要语句里有**任何一行是新增行**，这条语句携带的消息就进入核对（内容相同的改写也算）；
+ * - 删除行（`-`）既不开语句、也不参与平衡：它已经不在了，让它影响判定等于让幽灵决定现状。
+ */
 export function scanAddedLines(diff) {
   const anchors = [];
   const anchorsDetail = [];
   const joint = [];
   const hidden = [];
+  const statements = [];
   const lines = diff.split('\n');
   let file = null;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+  let stmt = null;
+  const flush = () => {
+    if (!stmt) return;
+    if (stmt.changed) statements.push(stmt);
+    stmt = null;
+  };
+  for (const line of lines) {
     if (line.startsWith('+++ b/') || line.startsWith('+++ "b/')) {
+      flush();
       file = line.replace(/^\+\+\+ "?b\//, '').replace(/"$/, '').trim();
       continue;
     }
-    if (!line.startsWith('+') || line.startsWith('+++')) continue;
-    if (!RAISE.test(line.slice(1))) continue;
-    // `raise` 常常换行写消息，所以把紧随其后的新增行也算进这条语句。
-    let text = line.slice(1);
-    for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
-      if (!lines[j].startsWith('+')) break;
-      text += `\n${lines[j].slice(1)}`;
+    if (line.startsWith('--- ')) continue;
+    const kind = line[0];
+    // `-` 行跳过：已删除的代码不该决定「现在开了没开」。
+    if (kind !== ' ' && kind !== '+') continue;
+    const body = line.slice(1);
+    if (stmt) {
+      if (kind === '+') stmt.changed = true;
+      stmt.text.push(body);
+      if (parenBalance(stmt.text.join('\n')) <= 0) flush();
+      continue;
     }
+    if (!RAISE.test(body)) continue;
+    stmt = { changed: kind === '+', text: [body], file };
+    if (parenBalance(body) <= 0) flush();
+  }
+  flush();
+  for (const s of statements) {
+    const text = s.text.join('\n');
     for (const m of text.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
       const message = m[1].replace(/\\"/g, '"').trim();
       const frags = anchorsOf(m[1]);
@@ -175,7 +227,7 @@ export function scanAddedLines(diff) {
         const anchor = usable[0];
         anchors.push(anchor);
         // 带上源文件：同款文案的另一条来自别的文件，靠它把两者分开（见 `anchorVerdict`）。
-        anchorsDetail.push({ text: anchor, also: usable[1] ?? null, file });
+        anchorsDetail.push({ text: anchor, also: usable[1] ?? null, file: s.file });
         continue;
       }
       const pair = frags
@@ -338,7 +390,40 @@ async function selfTest() {
     && anchorVerdict(fileOnlyRow, sharedItem).ok === false;
   const ownRowAccepted = anchorVerdict(ownRow, sharedItem).ok === true;
   const sharedOk = sharedMissCaught && ownRowAccepted;
-  const ok = rowsOk && reverseOk && midOk && midJointOk && sharedOk;
+  // S210：消息字面量改了、承载它的 `raise` 行没动。旧实现只认「以 raise 开头的新增行」，
+  // 这条语句整体不进扫描——2026-12-26 实测 `reverse.checked = 0`，门是绿的但它没看。
+  const ctxHead = [
+    '+++ b/ir/shape_infer.mbt',
+    '       raise @core.InvalidArgument(',
+    '+        "some freshly worded message here",',
+    '       )',
+  ].join('\n');
+  const ctxScan = scanAddedLines(ctxHead);
+  const ctxOk = ctxScan.anchors.includes('some freshly worded message here')
+    && ctxScan.anchorsDetail.length === 1
+    && ctxScan.anchorsDetail[0].file === 'ir/shape_infer.mbt';
+  // 反向对照：语句头是上下文、消息行被删掉（没有新增行）→ 不是本次改动，不该进核对。
+  const delOnly = [
+    '+++ b/ir/shape_infer.mbt',
+    '       raise @core.InvalidArgument(',
+    '-        "this wording was removed entirely",',
+    '       )',
+  ].join('\n');
+  const delOnlyOk = scanAddedLines(delOnly).anchors.length === 0;
+  // 消息里带 `)` 不能把多行语句提前截断：`narrow [{start}, {end}) out of range for size {dim}`
+  // 的 `)` 若参与括号计数，后半句整段丢失，锚点 `out of range for size` 就落空。
+  const parenScan = scanAddedLines(
+    [
+      '+++ b/ir/shape_infer.mbt',
+      '         raise @core.InvalidArgument(',
+      '+        "narrow [\\{start}, \\{end}) out of range for size \\{shape[d]}"',
+      '+        + " second half of the same statement",',
+      '         )',
+    ].join('\n'),
+  );
+  const parenOk = parenScan.anchors.includes(') out of range for size')
+    && parenScan.anchors.includes('second half of the same statement');
+  const ok = rowsOk && reverseOk && midOk && midJointOk && sharedOk && ctxOk && delOnlyOk && parenOk;
   // S99：命令行也是门禁的一部分。旧实现用 `argv.includes('--since=')` 之类的写法取自己认识的键，
   // `--tgas`、`--no-revers` 这类拼错会被静默忽略——门禁少判一项，退出码仍是 0。
   const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
@@ -440,7 +525,7 @@ async function selfTest() {
   const hiddenCoversOk = hiddenBare && hiddenDetailOk;
 
   const allOk = ok && argvOk && argvMixOk && escapedPipeOk && multiPathOk && checkRowOk && unparsedOk
-    && jointOk && jointVerdictOk && hiddenCoversOk;
+    && jointOk && jointVerdictOk && hiddenCoversOk && ctxOk && delOnlyOk && parenOk;
   console.log(
     JSON.stringify(
       {
@@ -458,6 +543,9 @@ async function selfTest() {
         jointOk,
         jointVerdictOk,
         hiddenCoversOk,
+        ctxOk,
+        delOnlyOk,
+        parenOk,
         argv: { rc: argvProbe.rc },
         argvOk,
         argvMixOk,
@@ -531,7 +619,10 @@ async function main() {
       );
       reverse = { base: null, checked: 0, ok: false };
     } else {
-      const diff = git(['diff', '--unified=0', base, '--', '*.mbt']);
+      // S210：`--unified=0` 没有上下文行，而「跨行 raise」的语句头通常就是上下文行——
+      // 于是消息改动整段不可见（实测 `checked = 0`）。语句是判据的对象，就必须让语句完整出现，
+      // 上下文由 git 给（3 行足够覆盖 `raise (` + 消息 + `)` 的常见形态）。
+      const diff = git(['diff', '--unified=3', base, '--', '*.mbt']);
       const scan = scanAddedLines(diff);
       const messages = scan.anchors;
       // 逐条按「同一行登记」判（`anchorVerdict`）：整篇子串命中会把同款文案的另一条当成替身。
