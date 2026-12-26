@@ -138,19 +138,27 @@ export function toLf(buf) {
   return Buffer.from(s, 'latin1');
 }
 
-/** 解析 `git ls-files --eol -z`。记录间以 `\0` 分隔，字段间是空格、路径前是 tab。 */
+/**
+ * 解析 `git ls-files --eol -z`。记录间以 `\0` 分隔，字段间是空格、路径前是 tab。
+ *
+ * `attr/` 字段可达 tab 为止，**里面可以带空格**：一旦仓库有了 `.gitattributes`，
+ * 这里变成 `attr/text eol=lf` 这类多值。S148 第一版正则写的是 `attr\/(\S*)`
+ * 再接 `[ ]*\t`，只认空属性或无空格属性，于是所有受属性管辖的文件整行匹配失败、
+ * 被 `filter(Boolean)` 静默丢掉——`checked` 从 555 掉到 0，而门照样报绿。
+ */
 export function parseEolListing(out) {
   return out
     .split('\0')
     .filter((s) => s !== '')
     .map((rec) => {
-      const m = rec.match(/^i\/(\S+)\s+w\/(\S+)\s+attr\/(\S*)[ ]*\t([\s\S]*)$/);
+      const m = rec.match(/^i\/(\S+)\s+w\/(\S+)\s+attr\/([^\t]*)\t([\s\S]*)$/);
       if (!m) return null;
-      return { i: m[1], w: m[2], path: m[4] };
+      return { i: m[1], w: m[2], attr: m[3].trim(), path: m[4] };
     })
     .filter(Boolean);
 }
 
+/** 返回 `{ rows, total }`：`total` 是 git 输出里非空记录数，用来发现解析丢行。 */
 export function listing(root = process.cwd()) {
   const r = spawnSync('git', ['ls-files', '--eol', '-z'], {
     cwd: root,
@@ -158,16 +166,36 @@ export function listing(root = process.cwd()) {
     maxBuffer: 64 * 1024 * 1024,
   });
   if (r.status !== 0) return null;
-  return parseEolListing(r.stdout.toString('utf8'));
+  const out = r.stdout.toString('utf8');
+  const total = out.split('\0').filter((s) => s !== '').length;
+  return { rows: parseEolListing(out), total };
 }
 
-async function scan(root = process.cwd(), rows = null, attrsText = undefined) {
-  const list = rows ?? listing(root);
+async function scan(root = process.cwd(), rows = null, attrsText = undefined, declaredTotal = null) {
+  let list = rows;
+  let total = declaredTotal;
   if (list === null) {
-    return { ok: false, problems: ['git ls-files --eol 失败：本门必须在 git 仓库里跑'], checked: 0, offenders: [] };
+    const l = listing(root);
+    if (l === null) {
+      return { ok: false, problems: ['git ls-files --eol 失败：本门必须在 git 仓库里跑'], checked: 0, offenders: [] };
+    }
+    list = l.rows;
+    total = l.total;
   }
   const problems = [];
   const offenders = [];
+
+  // EC-5：判据自己的输入被截断时，「0 问题」不代表干净。
+  // 这条不是为了抓某个坏文件，而是为了抓「门读不到东西还报绿」这一类——
+  // S148 实测过：解析器对着带属性的记录全部匹配失败，我看到的输出是
+  // `checked: 0, problems: [], ok: true`，一整个仓库被当成没有文件。
+  if (total !== null && list.length !== total) {
+    problems.push(
+      `解析丢了 ${total - list.length}/${total} 条 git ls-files 记录——记录形状变了、判据没跟上；` +
+        '此时的「0 问题」只是没看见，不是干净',
+    );
+    offenders.push({ path: '(git ls-files 解析)', code: 'EC-5' });
+  }
 
   // EC-4 先判：口径没钉死时，后面三条的绿只是这台机器上的巧合。
   let attrs = attrsText;
@@ -200,9 +228,10 @@ async function scan(root = process.cwd(), rows = null, attrsText = undefined) {
  */
 async function fixAll(root = process.cwd(), rows = null, attrsText = undefined) {
   const { offenders, checked } = await scan(root, rows, attrsText);
-  // EC-4 不是改写能解决的事（得人往 .gitattributes 里写规则），单独报，不混进 fixed/remaining
+  // EC-4 / EC-5 都不是改写能解决的事（得人写规则 / 修解析器），单独报，不混进 fixed/remaining
   const attrProblem = offenders.find((o) => o.code === 'EC-4') ?? null;
-  const fileOffenders = offenders.filter((o) => o.code !== 'EC-4');
+  const parseDrop = offenders.some((o) => o.code === 'EC-5');
+  const fileOffenders = offenders.filter((o) => o.code !== 'EC-4' && o.code !== 'EC-5');
   const fixed = [];
   for (const { path: rel } of fileOffenders) {
     const abs = join(root, rel);
@@ -230,11 +259,12 @@ async function fixAll(root = process.cwd(), rows = null, attrsText = undefined) 
     if (verdictOf({ path: rel, buf })) stillBad.push(rel);
   }
   return {
-    ok: stillBad.length === 0 && attrProblem === null,
+    ok: stillBad.length === 0 && attrProblem === null && !parseDrop,
     checked,
     fixed,
     remaining: stillBad,
     attrProblem: attrProblem?.message ?? null,
+    parseDrop,
   };
 }
 
@@ -249,6 +279,7 @@ export async function selfTest() {
     return abs;
   };
   const cases = {};
+  const ATTRS = '* text=auto eol=lf\n';
   try {
     // 字节判据（`--fix` 与本地样本用）
     cases.lfOnlyOk = verdictOf({ path: 'docs/a.md', buf: 'a\nb\nc\n' }) === null;
@@ -292,6 +323,22 @@ export async function selfTest() {
     const parsed = parseEolListing('i/lf w/crlf attr/ \tdocs/a b.md\0i/mixed w/mixed attr/  \tx.json\0');
     cases.parseOk =
       parsed.length === 2 && parsed[0].i === 'lf' && parsed[0].path === 'docs/a b.md' && parsed[1].i === 'mixed';
+    // 仓库有 `.gitattributes` 后，attr 字段是 `text eol=lf`（含空格）。S148 第一版正则在这里
+    // 整行匹配失败、被 filter 丢掉，`checked` 从 555 掉到 0 而门报绿——所以它是判据的一部分
+    const withAttr = parseEolListing('i/lf w/lf attr/text eol=lf\tdocs/x.md\0');
+    cases.parseAttrOk =
+      withAttr.length === 1 && withAttr[0].path === 'docs/x.md' && withAttr[0].attr === 'text eol=lf';
+    cases.parseAttrMixedOk = parseEolListing('i/mixed w/mixed attr/text\ty.md\0')[0]?.i === 'mixed';
+    // 解析器不许静默丢行
+    const many = Array.from({ length: 5 }, (_, k) => `i/lf w/lf attr/text eol=lf\td${k}.md`).join('\0') + '\0';
+    cases.parseNoDropOk = parseEolListing(many).length === 5;
+
+    // EC-5：git 说有 N 条记录，解析只认出 N-1 条时必须报，而不是把「没看见」当「干净」
+    const dropScan = await scan(dir, [{ i: 'lf', path: 'docs/a.md' }], ATTRS, 2);
+    cases.parseDropCaught = dropScan.ok === false && dropScan.problems.some((p) => /解析丢了 1\/2/.test(p));
+    // 条数一致时不报
+    const fullScan = await scan(dir, [{ i: 'lf', path: 'docs/a.md' }], ATTRS, 1);
+    cases.parseDropQuietOk = fullScan.problems.every((p) => !/解析丢了/.test(p));
 
     // `rejectSelfTestMixing` 的前置判断（S147）：不带 `--self-test` 时能力参数不该被拒。
     // 它是 `process.exit(1)` 的写法，进程内 try/catch 拦不住，只能用子进程问它。
@@ -322,7 +369,6 @@ export async function selfTest() {
     await put('.csiv/hist.md', 'x\r\ny\r\n');
     await put('docs/crlf.md', 'p\r\nq\r\n');
     await put('docs/late.md', 'm\r\nn\n');
-    const ATTRS = '* text=auto eol=lf\n';
     const fixOut = await fixAll(dir, tree, ATTRS);
     cases.fixTouchedOk = fixOut.fixed.includes('docs/mixed.md') && fixOut.fixed.includes('docs/crlf.md');
     cases.fixCsivTooOk = fixOut.fixed.includes('.csiv/hist.md');
