@@ -3706,6 +3706,17 @@
       "tests": "1333/1333",
       "gates": "29/29",
       "note": "S191 后复查覆盖率尾巴时撞上 tensor/create.mbt 的 seed_bytes：它先 seed % 100000000 再写 32 字节 ChaCha8 密钥，因此 seed=1 与 seed=100000001 共享同一流。关键是它并非无人知晓——tensor/seed_alias_wbtest.mbt 早把折叠写成「固定宽度种子字符串的有意取舍」并断言两者相同。于是本轮的判据不是「找不到测试」，而是「测试在保护 bug」：核对折叠到底换来什么，答案是零——定长来自补点（前缀 12 + 十进制数字 + 补到 32），与折叠无关，折叠唯一的可观察后果是丢掉高位。修法：写整个 Int32（十进制单射，最宽 -2147483648 为 11 字符，12+11=23<=32），pad 因此从 mut 变 let，docs/limits.md 登记为「长度上限变化时的自证」的 if pad<0 随之删除（for 0..<pad 对负上界本来就迭代零次，夹取从未改变任何结果）。先证缺陷再修：临时用例断言 1/100000001 不同，跑出 failed 2 条才动源码；修完后因与本文件重复而删掉该临时文件，性质全部并入 seed_alias（从钉住碰撞反转为钉住分离，另加 Int32 上界复现）。顺带把 limits.md 两条已被后续版本消除的登记改为「已消除」（assert_ops_check 行失败分支、混淆矩阵预测类守卫）——同一族要一次清零，而不是等下次撞见。兼容性代价写明：非负 seed 的随机流整体改变，仓内无 golden 依赖具体数值。"
+    },
+    {
+      "round": 133,
+      "task_id": "S193",
+      "version": "0.1.349",
+      "title": "两层 dropout 丢同一批位置：实例内保存流只解决了 per-call，没解决 per-instance",
+      "found": 1,
+      "closed": 1,
+      "tests": "1338/1338",
+      "gates": "29/29",
+      "note": "S192 修 seed_bytes 时顺手看 new_rand，发现 seed < 0 走 chacha8() 无种子分支；顺着这条线查「谁会拿无种子流当随机源」，落到 nn/Dropout：它把流存成字段（注释还解释了为什么不能每次前向新建），但 new 用的是无种子的 chacha8()，而 chacha8() 让每个实例从同一出发点开始。于是 per-forward 独立做到了、per-layer 独立没做——同一模型两个 Dropout(0.5) 遮罩逐位相同，64 个单元丢同一批 32 个。这是 dropout 这个正则化器唯一的功能（独立噪声）被静默移除，且不报错、不改 loss 数量级。文档 usage.md 当时写「每层持有一个随机流」，写的是意图，代码没做到。修法与 Linear::new 统一：new(p, seed~=-1)，seed>=0 复现、默认用 -1 - fresh_id() 在负半轴派生（显式正 seed 撞不上）；tensor.seed_bytes 提升 pub 让 nn 能造同形 32 字节键。先证后修：临时用例跑出 failed 才动源码，最后改成正式文件五条十一组。顺带踩坑：claim_version release --row 里的反引号被 PowerShell 当转义，表格行断成两行、check_release_tags 报 RT-2/RT-5 红，用 python 修回——凡带反引号的参数一律走 python 写文件，不进 PowerShell 双引号。"
     }
   ],
   "retrospective": {
