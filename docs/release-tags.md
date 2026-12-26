@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.316 |
-| line | perf/gate |
-| at | 2026-12-26T07:08:06Z |
-| next | 0.1.316 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.317 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.316 | src | ops/util.mbt 的 numel_of 改 Int64 累乘并判 numel_cap（0 轴先短路），与 core.numel 同一判据 |
 | 0.1.315 | src/gate | 清 13 条 deprecated_syntax（匿名 fn 补 raise）；新增 check_deprecated_syntax 门（第 16 道） |
 | 0.1.314 | src | 契约轮：越限形状八个 ops 入口全部 TorchError、无 PanicError，固化为回归矩阵 |
 | 0.1.313 | perf/gate | concat 拼接轴改 Int64 求和（曾把 2^31 报成「负维度」）；广播乘积 2^32 边界钉住；errors.md 登记 concat result needs |
