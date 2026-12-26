@@ -22,6 +22,8 @@ pub fn graph_from_json(@json.Json) -> Graph raise @core.TorchError
 
 pub fn graph_from_json_string(String) -> Graph raise @core.TorchError
 
+pub fn input_shapes_of(@json.Json) -> Array[Array[Int32]] raise @core.TorchError
+
 pub fn model_from_json_string(String) -> Model raise @core.TorchError
 
 pub fn plan(Graph, Array[&Backend]) -> ExecPlan raise @core.TorchError

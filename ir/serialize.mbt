@@ -206,8 +206,18 @@ fn doubles_of(
 }
 
 ///|
-/// Rebuilds a graph from its document and verifies it before returning.
-pub fn graph_from_json(value : @json.Json) -> Graph raise @core.TorchError {
+/// The graph document's `inputs` array, read as shapes.
+///
+/// S183: this used to exist twice. `graph_from_json` read it to size the graph, and
+/// `model_from_json_string` read it again to check weights against the slots they
+/// claim — with its own four `raise` sentences (`model graph input shape is not
+/// numeric` and friends). Those four could never fire: the model reader calls
+/// `graph_from_json` first (model.mbt:170), so a bad `inputs` array is rejected by
+/// *this* copy, under these sentences, before the model copy runs. Two readers, two
+/// vocabularies, one of them unreachable — so there is now one reader.
+pub fn input_shapes_of(
+  value : @json.Json,
+) -> Array[Array[Int32]] raise @core.TorchError {
   let obj = tagged_object(value)
   let input_shapes : Array[Array[Int32]] = []
   for row in doc_array(obj, "inputs") {
@@ -220,6 +230,14 @@ pub fn graph_from_json(value : @json.Json) -> Graph raise @core.TorchError {
   if input_shapes.length() == 0 {
     raise @core.IoError("graph document has no inputs")
   }
+  input_shapes
+}
+
+///|
+/// Rebuilds a graph from its document and verifies it before returning.
+pub fn graph_from_json(value : @json.Json) -> Graph raise @core.TorchError {
+  let obj = tagged_object(value)
+  let input_shapes = input_shapes_of(value)
   let graph = Graph::new(input_shapes.length().to_int())
   for raw in doc_array(obj, "nodes") {
     let fields = if raw is Object(entries) {

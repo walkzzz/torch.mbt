@@ -202,35 +202,13 @@ pub fn model_from_json_string(text : String) -> Model raise @core.TorchError {
   }
   // The graph document carries the input shapes, so the constructor can check
   // every weight against the slot it claims.
-  let shapes = match graph_json {
-    Object(g) =>
-      match g.get("inputs") {
-        Some(@json.Json::Array(rows)) => {
-          let out : Array[Array[Int32]] = []
-          for row in rows {
-            match row {
-              Array(cells) => {
-                let dims : Array[Int32] = []
-                for cell in cells {
-                  match cell {
-                    Number(n, ..) => dims.push(n.to_int())
-                    _ =>
-                      raise @core.IoError(
-                        "model graph input shape is not numeric",
-                      )
-                  }
-                }
-                out.push(dims)
-              }
-              _ =>
-                raise @core.IoError("model graph input shape is not an array")
-            }
-          }
-          out
-        }
-        _ => raise @core.IoError("model graph has no inputs")
-      }
-    _ => raise @core.IoError("model graph must be a json object")
-  }
+  //
+  // S183: 这里原来是第二份 `graph.inputs` 解析器，自带四条 raise——`model graph input
+  // shape is not numeric`、`model graph input shape is not an array`、`model graph has
+  // no inputs`、`model graph must be a json object`。一条都到不了：`graph_from_json`
+  // 在上面第 170 行先把同样的坏文档拒掉了，用的是 `graph input shape holds a
+  // non-number` 这一套消息。两份解析、两套词汇，用户只会见到前一套，另一套只出现在
+  // 文档与覆盖率清单里。现在共用 `input_shapes_of`，消息只剩一套。
+  let shapes = input_shapes_of(graph_json)
   Model::new(graph, input_shapes=shapes, weight_slots=slots, weights~)
 }

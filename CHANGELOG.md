@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.339] - 2026-12-26
+
+这一版删掉了一条**并行的第二套文档解析器**：模型文档里那份 `graph.inputs`。
+
+**一、四条消息从来没有出现在任何人屏幕上。**
+
+`model_from_json_string` 自己解析一遍 `graph.inputs`，自带四句：
+
+| 那四句（`model.mbt`） | 实际用户看到的（`serialize.mbt`） |
+|---|---|
+| `model graph input shape is not numeric` | `graph input shape holds a non-number` |
+| `model graph input shape is not an array` | `graph inputs must be an array of shapes` |
+| `model graph has no inputs` | `graph document has no array field inputs` |
+| `model graph must be a json object` | `graph document must be a json object` |
+
+原因是顺序：`model_from_json_string` 在 `model.mbt:170` 先调 `graph_from_json`，坏文档在那里
+就被拒了，用的是右列那套词。左列四句只出现在源码、`docs/errors.md` 的缺席处与覆盖率清单里。
+
+**二、这一次不是「删死代码」，是把两份读同一字段的解析器并成一份。**
+
+`input_shapes_of(value)` 从 `graph_from_json` 里抽出来，`graph_from_json` 与
+`model_from_json_string` 共用。结果：
+
+- 模型文档对 `inputs` 的错误词汇与图文档**完全一致**（用户只需学一套）
+- `ir/model.mbt` 少 30 行，四条不可达 `raise` 消失
+- 少一处「两份解析会漂移」的可能——之前任何一边改口径，另一边不会跟着变
+
+**三、行为差别（用户可见的只有一句）。**
+
+非法 `inputs` 的模型文档，报错从 `model graph input shape is not numeric`（从来不会出现）
+变成 `graph input shape holds a non-number`。合法文档的装载结果一字未变。
+
+覆盖率 463 行 / 40 文件（上一版 467 / 41）；`ir/model.mbt` 从清单上消失。1312/1312
+（+4 条测试）。`docs/errors.md` 无需改动——那四句从未登记，因为它们从未作为真实失败面存在。
+
 ## [0.1.338] - 2026-12-26
 
 上一版把三处走不到的分支标成「故意不可达」，写在测试文件头上警告后来人别去补。
