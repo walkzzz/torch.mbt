@@ -7,11 +7,14 @@
 门禁在这段窗口里照常绿。
 
 ```text
-1. git pull --rebase，读下面 next
-2. 把 claimed / line / at 写进来，单独提交并 push（不 bump）
-3. 跑门禁 → bump_version.mjs <claimed> → 把本号移进「已用」表、写新的 next
+1. node scripts/claim_version.mjs claim <next>     # 自动 git fetch 并核 origin/main 那份，撞号当场拒
+2. 单独提交本文件并 push（不 bump）
+3. 跑门禁 → bump_version.mjs <claimed> → node scripts/claim_version.mjs release <claimed> <新 next> --row "| … |"
 4. git push --atomic origin main refs/tags/v<claimed>
 ```
+
+`claim` 拿不到远端时必须显式加 `--offline`，输出里会写「本次未核远端」——本地这份表只有一个
+`claimed` 槽，两条线各自看到的都是 `—`，结构上核不出撞号，能核的只有 `origin/main` 那份。
 
 规则三条：不许降到没占的号；一条线同时只占一个号；占了一天没用掉的号，在下一次发布里清回 `—`。
 

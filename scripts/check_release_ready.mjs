@@ -520,7 +520,7 @@ export function judgeMixingProbe({ status, output } = {}) {
  * 就会被管，不改名就永远在治理之外。这里把工具显式列进来，让「有没有自检」「CI 有没有跑」
  * 这两件事对工具和门用同一套判据。
  */
-export const TOOL_SELF_TESTS = ['bump_version.mjs'];
+export const TOOL_SELF_TESTS = ['bump_version.mjs', 'claim_version.mjs'];
 
 /**
  * 工具自检的覆盖度（纯函数，便于 self-test 注入）。
@@ -876,7 +876,10 @@ const SELF_TEST = async () => {
     inv.missingCiSelfTest.length === 0 &&
     inv.failingSelfTest === null &&
     inv.exitOnlySelfTest === null &&
-    inv.tools?.count === 1 &&
+    // 原来是硬编码 `=== 1`：加第二个带自检的工具，自检立刻变红——**清单的长度被写死在
+    // 自检里**，于是「加一个工具」这件正常的事必须先改自检才不会误报。改成对表本身取长度，
+    // 少一个工具仍由下面的 `toolDropCaught` / `toolNoSelfTestCaught` 钉住。
+    inv.tools?.count === TOOL_SELF_TESTS.length &&
     inv.tools.missingSelfTest.length === 0 &&
     inv.tools.missingDoc.length === 0 &&
     inv.tools.missingCiSelfTest.length === 0 &&
@@ -887,6 +890,7 @@ const SELF_TEST = async () => {
     sources: { 'bump_version.mjs': "if (args.includes('--self-test')) {}\n" },
     ciDoc: '| `scripts/bump_version.mjs` | 升版 |',
     ciYml: 'node scripts/bump_version.mjs 0.1.1\n',
+    tools: ['bump_version.mjs'],
   });
   const toolDropCaught = toolDrop.missingCiSelfTest.join(',') === 'bump_version.mjs'
     && toolDrop.missingSelfTest.length === 0
@@ -896,6 +900,7 @@ const SELF_TEST = async () => {
     sources: { 'bump_version.mjs': "if (args.includes('--self-test')) {}\n" },
     ciDoc: '| `scripts/bump_version.mjs` | 升版 |',
     ciYml: '          node scripts/bump_version.mjs --self-test\n',
+    tools: ['bump_version.mjs'],
   });
   const toolCleanOk = toolClean.missingCiSelfTest.length === 0
     && toolClean.missingSelfTest.length === 0
@@ -905,6 +910,7 @@ const SELF_TEST = async () => {
     sources: { 'bump_version.mjs': 'export function f() {}\n' },
     ciDoc: '`scripts/bump_version.mjs`',
     ciYml: 'node scripts/bump_version.mjs --self-test\n',
+    tools: ['bump_version.mjs'],
   });
   const toolNoSelfTestCaught = toolNoSelfTest.missingSelfTest.join(',') === 'bump_version.mjs';
   // 第五道证据必须真的能抓坏人：注入一个「让 check_scope 自检失败」的执行器，
