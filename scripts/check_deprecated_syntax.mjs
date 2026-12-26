@@ -67,7 +67,21 @@ async function main() {
       sites[0].line === 29 &&
       sites[1].line === 41;
     console.log(
-      JSON.stringify({ schema: 'deprecated-syntax-gate@1', selfTest: true, count: countDeprecated(sample), sites, ok }, null, 2),
+      JSON.stringify(
+        {
+          schema: 'deprecated-syntax-gate@1',
+          selfTest: true,
+          // 这道门只认 `--self-test` 一项，没有第二组能力参数，也就没有混用面。
+          // 空数组是**明确声明**「我没有混用面」；字段缺失会被 `check_release_ready`
+          // 判成 `mixingUndeclared`——0.1.315–0.1.317 连续三轮 CI 就红在这一处。
+          mixingProbes: [],
+          count: countDeprecated(sample),
+          sites,
+          ok,
+        },
+        null,
+        2,
+      ),
     );
     if (!ok) process.exit(1);
     return;
