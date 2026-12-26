@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.321 |
-| line | perf/gate |
-| at | 2026-12-26T07:52:34Z |
-| next | 0.1.321 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.322 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.321 | src | 两份手写 numel_of 委托 core.numel，补上负轴判据（曾返回 -4 导致 Array::make panic）；三份判据归一 |
 | 0.1.320 | src | tensor/view.mbt 的 numel_of 收敛同一判据（reshape 自己拒越限）；permute_data 改用 data.length 不重算 |
 | 0.1.319 | gate | release-ready 显式输出 mixingChecked/hint；AGENTS.md 记下 deny-warn 与 mixing 两处本地/CI 判据差异（18 次红） |
 | 0.1.318 | gate | check_deprecated_syntax 自检补 mixingProbes；AGENTS.md 写明发版前跑 quality_gate.ps1（CI 曾连续红 6 次而本地全绿） |
