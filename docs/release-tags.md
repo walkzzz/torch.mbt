@@ -19,15 +19,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.302 |
-| line | perf/gate |
-| at | 2026-12-26 |
-| next | 0.1.302 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.303 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.302 | perf/gate | 换行口径门 check_eol；修 rejectSelfTestMixing 前置判断与 errors.md 混合换行（S147） |
 | 0.1.301 | perf/gate | 第七道覆盖工具侧：声明了却没人执行等价于没声明（S146） |
 | 0.1.300 | perf/gate | 第七道证据：门自报混用面、清单照它真跑一次（S145） |
 | 0.1.299 | perf/gate | 三门能力旗标与 `--self-test` 互斥：`--build` / `--online` / `--record`（S144） |
