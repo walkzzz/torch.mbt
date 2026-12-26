@@ -129,6 +129,9 @@ pub fn scalar(
 ///|
 /// Deterministic 32-byte seed derived from an integer.
 ///
+/// Public because the key width is a property of `@random.Rand::chacha8`, not of
+/// this package: `nn` builds a stream for a stateful layer (`Dropout`) and must
+/// produce a key of the same shape (S193).
 /// S192: the digits are the *whole* `Int32`. An earlier version folded the seed
 /// through `seed % 100000000` first, so `seed=1` and `seed=100000001` produced the
 /// same ChaCha8 key and the same stream -- a seed that silently ignores its upper
@@ -137,7 +140,7 @@ pub fn scalar(
 /// the `pad < 0` clamp this function used to carry was both unreachable and
 /// unnecessary (and `for 0..<pad` iterates zero times for a negative bound
 /// anyway, so the clamp never changed an outcome even if it had been reached).
-fn seed_bytes(seed : Int32) -> Bytes {
+pub fn seed_bytes(seed : Int32) -> Bytes {
   let prefix = "mtorch-seed-"
   let digits = seed.to_string()
   let used = prefix.length() + digits.length()

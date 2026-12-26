@@ -85,7 +85,7 @@ pub struct Dropout {
   rng : @random.Rand
 }
 pub fn Dropout::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
-pub fn Dropout::new(Double) -> Self raise @core.TorchError
+pub fn Dropout::new(Double, seed? : Int32) -> Self raise @core.TorchError
 pub fn Dropout::train(Self, Bool) -> Unit
 pub impl Module for Dropout
 

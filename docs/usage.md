@@ -133,8 +133,11 @@ one SGD step: loss 0.24483291804790497 -> 0.22196342051029205
 - 训练/推理切换：`set_training(false)`，影响 `Dropout` 与 `BatchNorm2d` 的统计更新。`BatchNorm1d` 是同一状态的另一个入口（`train(false)` / `is_training()`），接受 `[N, C]` 与 `[N, C, L]`，内部按 `[N, C, 1, L]` 走同一套 2-D 核，因此统计量与 `BatchNorm2d` 逐位一致。
 - `Dropout`：`p` 取 `[0, 1)`，`p=1` 被拒绝而不是让 `1/(1-p)` 除出无穷；训练模式把
   存活单元乘以 `1/(1-p)`，推理模式与 `p=0` 都**原样返回同一个张量**（不复制、不消耗随机
-  数）。每层持有一个随机流并在每次前向推进，所以连续两次前向的 mask 不同；随机流不写进
-  检查点，续训时该层从自己的固定起点重新抽取。
+  数）。每层持有**自己的**随机流并在每次前向推进，所以连续两次前向的 mask 不同，同一模型里
+  两个 `Dropout` 层也互不相同（0.1.349 之前两者都从 `chacha8()` 的固定起点出发，遮罩逐位
+  相同，等于把两层 dropout 退化成一层的两倍）。`Dropout::new(p, seed=…)` 与 `Linear::new`
+  同约定：`seed >= 0` 复现同一串 mask，默认 `-1` 每实例派生一条新流；随机流不写进检查点，
+  续训时该层从自己的起点重新抽取。
 - 参数保存：`save_parameters` / `load_parameters`（`mtorch-checkpoint/1`）；
   优化器状态 `state_json` / `load_state_json`（`mtorch-optimizer/1`），用于断点续训。
 

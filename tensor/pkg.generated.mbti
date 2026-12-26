@@ -31,6 +31,8 @@ pub fn randn(Array[Int32], dtype? : @core.DType, device? : @core.Device, require
 
 pub fn scalar(Double, dtype? : @core.DType, requires_grad? : Bool) -> Tensor raise @core.TorchError
 
+pub fn seed_bytes(Int32) -> Bytes
+
 pub fn tracked_output(Array[Double], Array[Int32], @core.DType, @core.Device, Array[Tensor], (Array[Double]) -> Unit) -> Tensor raise @core.TorchError
 
 pub fn uniform(Array[Int32], Double, Double, dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool, seed? : Int32) -> Tensor raise @core.TorchError
