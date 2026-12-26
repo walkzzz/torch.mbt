@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.320 |
-| line | perf/gate |
-| at | 2026-12-26T07:43:45Z |
-| next | 0.1.320 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.321 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.320 | src | tensor/view.mbt 的 numel_of 收敛同一判据（reshape 自己拒越限）；permute_data 改用 data.length 不重算 |
 | 0.1.319 | gate | release-ready 显式输出 mixingChecked/hint；AGENTS.md 记下 deny-warn 与 mixing 两处本地/CI 判据差异（18 次红） |
 | 0.1.318 | gate | check_deprecated_syntax 自检补 mixingProbes；AGENTS.md 写明发版前跑 quality_gate.ps1（CI 曾连续红 6 次而本地全绿） |
 | 0.1.317 | src | conv2d 负 padding 在参数行拒（此前被误诊成 kernel 过大）；核过 avg_pool2d 的 kernel/stride 判据齐备 |
