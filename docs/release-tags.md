@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.352 |
-| line | perf/gate |
-| at | 2026-12-26T13:54:39Z |
-| next | 0.1.352 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.353 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.352 | src | equal_mask 的防御 catch 从 "unreachable" 换成带元素数与内层原因的文案并登记进错误表；limits.md 三条腐化校正：pool 与 conv 的输出下界在 S182 已删（仍写「保留为自证」）、初始化器 None 分支的不可达理由误写成「Init 只有三种取值」（实际 7 个变体） |
 | 0.1.351 | perf/gate | 修正已知边界登记表两处腐化：broadcast_index_map 的零 stride 分支在 0.1.345 已删但账本仍写「保留为除零防护」，clip_grad_norm_per_param 的同一处 None 分支被两个 sprint 各记一次（已合并） |
 | 0.1.350 | src | 说清 fit(seed) 的管辖范围（批序，不进模型）：含无种子 Dropout 的模型两次运行权重分叉，带种子则逐位重放；fit 文档、usage、limits 同步，两半都有用例钉住 |
 | 0.1.349 | src | Dropout 每实例派生独立随机流（new(p, seed) 与 Linear::new 同约定）：修掉两层 dropout 遮罩逐位相同、正则化退化成一层跑两遍；@tensor.seed_bytes 提升为 pub |
