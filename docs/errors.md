@@ -30,6 +30,8 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `linear expects [..., in] and [in, out]` | `Linear` 权重不是 2 秩或末维不匹配 | 权重形状写 `[in, out]`；模块内部会转置 | `ir/shape_infer.mbt` |
 | `conv2d expects NCHW input and OIHW weight` | 卷积输入或核布局不是 NCHW / OIHW | 输入 `[N,C,H,W]`，核 `[O,I,kH,kW]` | `ir/shape_infer.mbt` |
 | `max_pool2d kernel and stride must be >= 1` | 池化窗口或步长为 0 / 负数 | 窗口与步长都取正整数；要「不缩小」时用窗口 1 | `ir/shape_infer.mbt` |
+| `pad result needs` | 单轴 padding 把该轴撑过 `numel_limit`（`2^31 - 1`，0.1.312 起拒）。消息形如 `pad result needs {N} elements on axis {k}, above the {cap} limit` | 单轴和曾是 `Int32` 加法：`pad(zeros([1,1,1]), [2147483647, 0])` 得 `2^31`，回绕成 `-2^31`，`numel_of` 跟着负，`Array::make` 的负长度以 `PanicError` 打死进程——调用方的 `try` 救不了，因为那不是 `TorchError` | `ops/pad.mbt` |
+| `conv2d output needs` | 输出元素数超过 `numel_limit`（0.1.312 起拒）。消息形如 `conv2d output needs {N} elements, above the {cap} limit` | 输出尺寸原在 `Int32` 里算：`padding=1073741823` 让 `out_h` 成 `2^31-1`，`n*o*out_h*out_w` 回绕成 1，`Array::make` 拿到「合法」小长度而坐标按四十亿个位置算，越界写同样 `PanicError`。判据自己也必须防溢出：`out_h` 单独可达 `2^33`，连乘会在 `Int64` 里回绕成负数使 `> cap` 为假，所以逐步乘、越限即停 | `ops/conv.mbt` |
 | `permute dims must be unique` | 置换参数里有重复维度 | 写成一个排列，例如 `[1, 0, 2]` | `ir/shape_infer.mbt` |
 | `cross_entropy expects [N, C] logits` | 交叉熵收到非 2 秩 logits | 先 `reshape([N, C])`，不要传 `[N, C, 1]` | `ops/loss.mbt` |
 | `cross_entropy needs at least one sample` | 空批次（`N = 0`）上没有可平均的损失 | 空验证集不要算损失；要占位就返回 0 并跳过 `backward` | `ops/loss.mbt` |

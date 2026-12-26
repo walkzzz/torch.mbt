@@ -30,14 +30,39 @@ pub fn conv2d(
   }
   // Checked before the division so a kernel that overhangs by less than `stride`
   // cannot truncate to `out = 1` and read past the padded input.
-  if kh > h + 2 * padding || kw > w + 2 * padding {
+  //
+  // S156: 这段算术原来全在 `Int32` 里。`conv2d(zeros([1,1,1,1]), zeros([1,1,1,1]),
+  // padding=1073741823)` 的 `h + 2 * padding` 是 `2^31 - 1`，`out_h` 也是它，
+  // `n * o * out_h * out_w` 回绕成 1 —— `Array::make` 拿到一个「合法」的小长度，
+  // 后面的坐标计算却按四十亿个位置算，越界写直接 `PanicError` 打死进程。
+  // `padding` 是调用方随手填的数，不该有这种权力；先在 `Int64` 里算、判一次上限。
+  let padded_h = h.to_int64() + 2L * padding.to_int64()
+  let padded_w = w.to_int64() + 2L * padding.to_int64()
+  if kh.to_int64() > padded_h || kw.to_int64() > padded_w {
     raise @core.InvalidArgument("conv2d kernel larger than padded input")
   }
-  let out_h = (h + 2 * padding - kh) / stride + 1
-  let out_w = (w + 2 * padding - kw) / stride + 1
-  if out_h <= 0 || out_w <= 0 {
+  let out_h64 = (padded_h - kh.to_int64()) / stride.to_int64() + 1L
+  let out_w64 = (padded_w - kw.to_int64()) / stride.to_int64() + 1L
+  if out_h64 <= 0L || out_w64 <= 0L {
     raise @core.InvalidArgument("conv2d kernel larger than padded input")
   }
+  // 逐步乘、越限即停：`out_h64` 自己可以到 `2^33`（`padding` 是 `Int32`），
+  // 直接连乘会溢出 `Int64`，而溢出成负数之后 `> cap` 是假 —— 判据会漏。
+  let mut total : Int64 = 1
+  for d in [n.to_int64(), o.to_int64(), out_h64, out_w64] {
+    if d > @core.numel_cap() || total > @core.numel_cap() {
+      total = if d > total { d } else { total }
+      break
+    }
+    total = total * d
+  }
+  if total > @core.numel_cap() {
+    raise @core.InvalidArgument(
+      "conv2d output needs \{total} elements, above the \{@core.numel_cap()} limit",
+    )
+  }
+  let out_h = out_h64.to_int()
+  let out_w = out_w64.to_int()
   let data = Array::make(n * o * out_h * out_w, 0.0)
   let idata = input.data
   let wdata = weight.data

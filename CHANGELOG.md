@@ -14,6 +14,39 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.312] - 2026-12-26
+
+### 修复
+
+- **`pad` / `conv2d` 的尺寸算术在 `Int32` 里溢出，参数写个大数就能让宿主进程退出。**
+  这两个入口都能用「合法输入 + 离谱参数」把输出形状放大，而放大后的宽度、缓冲长度全在
+  `Int32` 里算，算完直接进 `Array::make`。
+
+  - `pad(zeros([1,1,1]), [2147483647, 0])`：单轴和是 `2^31`，回绕成 `-2^31`，
+    `numel_of` 跟着得负数，`Array::make` 的负长度立刻 `PanicError`。
+  - `conv2d(zeros([1,1,1,1]), zeros([1,1,1,1]), padding=1073741823)`：`out_h` 是
+    `2^31 - 1`，`n * o * out_h * out_w` 回绕成 `1`——`Array::make` 拿到一个**合法的小长度**，
+    后面的坐标计算却按四十亿个位置走，越界写同样 `PanicError`。
+
+  `PanicError` 不是 `TorchError`：调用方写了 `try` 也接不住，库把宿主的进程带走了。
+  形状参数是调用方随手填的数，不该有这种权力。
+
+  两处都把算术抬到 `Int64`，在分配之前判 `numel_cap`：
+  `pad result needs {N} elements on axis {k}, above the {cap} limit` /
+  `conv2d output needs {N} elements, above the {cap} limit`。
+
+  `conv2d` 还要防**判据自己**溢出：`out_h` 单独就能到 `2^33`（`padding` 是 `Int32`），
+  四个因子连乘会溢出 `Int64` 回绕成负数，`> cap` 于是为假、判据漏掉。改成逐步乘、
+  越限即停。
+
+  四条特征测试（`ops/size_overflow_sprint156_wbtest.mbt`）：`pad` 单轴回绕、`conv2d` 输出
+  回绕成小缓冲、`conv2d` 判据在 `padding = 2^31 - 1` 时不漏（带出 `4294967295`）、
+  以及合法 `pad` / 卷积 / 非 1 stride 的结果不变。全测 1235/1235。
+
+### 文档
+
+- `docs/errors.md` 登记 `pad result needs` 与 `conv2d output needs`。
+
 ## [0.1.311] - 2026-12-26
 
 ### 修复

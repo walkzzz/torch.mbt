@@ -32,7 +32,22 @@ pub fn pad(
   let mut axis = rank - 1
   let mut i = 0
   while i < pads.length() {
-    out_shape[axis] = out_shape[axis] + pads[i] + pads[i + 1]
+    // S156: 这一行原来是 `out_shape[axis] + pads[i] + pads[i + 1]`，全在 `Int32` 里。
+    // `pad(zeros([1]), [2147483647, 0])` 的和是 `2^31`，回绕成 `-2^31`，`numel_of` 跟着
+    // 得负数，`Array::make` 的负长度把整个进程打死（`PanicError`，不是 `TorchError`）：
+    // 参数里写了个大数就能让宿主进程退出，这条路径比「结果错」更糟。
+    //
+    // 加法先抬到 `Int64`，逐轴判一次上限。多轴乘积越限仍由 `tracked_output` 那道
+    // `@core.numel` 拒绝——这里只需要挡住「单个轴自己就装不下」。
+    let grown = out_shape[axis].to_int64() +
+      pads[i].to_int64() +
+      pads[i + 1].to_int64()
+    if grown > @core.numel_cap() {
+      raise @core.InvalidArgument(
+        "pad result needs \{grown} elements on axis \{axis}, above the \{@core.numel_cap()} limit",
+      )
+    }
+    out_shape[axis] = grown.to_int()
     axis = axis - 1
     i = i + 2
   }
