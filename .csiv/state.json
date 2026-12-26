@@ -2947,6 +2947,58 @@
         "total": 237,
         "blocking": false
       }
+    },
+    {
+      "round": 106,
+      "task_id": "S166",
+      "scope": "体检轮：两台「讨厌输入」扫描器 + OpKind 四张分类表契约 + model 拒绝面；收尾挖出第 16 道门判据小于承诺（0.1.322）",
+      "closed": [
+        "选题方式换了：前八轮的 blocker 全是同一形态（入口把用户输入当约定，算出看着合法的数，在 Array::make 或下标处炸成不可捕获的 PanicError）。逐个入口手写探针是 O(n) 的，改成扫描",
+        "扫描器 A：固定种子 LCG 生成 60 组形状（rank 0–4，掺入 0 空轴与 1 广播），55 个 ops 入口全喂一遍；判据只有「正常返回」或「TorchError」；文件跑完本身就是结论（一次 panic 就退出进程）",
+        "扫描器 B：rank 0–4 × dim −7..7 × Int32 极值（−2147483648 / 2147483647），打 concat/stack/sum_dim/mean_dim/narrow/gather/permute 的带轴入口",
+        "加 assert_true(executed > 20)：防止「没 panic」其实是「没执行」",
+        "两台扫描器零命中——0.1.315 起那批修复在讨厌输入下没有残留的 panic 面；产出是判据不是修复",
+        "moon coverage analyze 显示 ir/op.mbt::is_elementwise 两行从没被执行：pub 函数、零调用、零测试",
+        "ir/op_kind_contract_sprint166_wbtest.mbt 钉四条定义级判据：parse∘to_str 恒等（41 个 op，含 Sum=>reduce_sum 这类不对齐词形的别名）、is_elementwise 的输出形状 = 广播后的输入形状、与 is_compute_heavy 互斥、arity 与 infer_shape 的入参检查一致",
+        "ir/model_reject_sprint166_wbtest.mbt：model_from_json_string 七类坏文档（非 JSON / 顶层非对象 / 无 format / 标签非字符串 / 版本不匹配 / 无 graph）各喂一遍，要求抛 IoError 且消息点明原因",
+        "真缺陷：收尾时 quality_gate 红在 25/29，moon check --deny-warn 四目标全红；红因是本轮新测试的 2 条 deprecated（not(expr) 应写 !expr）与 1 条 unused_value",
+        "真正的问题不是那两行测试，是第 16 道门为什么全绿——check_deprecated_syntax 只数 deprecated_syntax 一个类别名，deprecated 与 unused_value 从门外走。门名承诺「警告」，实现兑现「一类警告的名字」：判据小于承诺就等于没有判据",
+        "这与 0.1.318 的 mixingChecked: null 被读成「没问题」是同一个错法：判据的覆盖面没人量过",
+        "修复：门改跑 moon check --deny-warn --target native，countWarnings 数全部 Warning (<kind>)，零警告且退出码 0 才 ok；schema 升 no-compile-warnings-gate@2；self-test 用含三类警告的样例钉住计数 3、类别集合与定位；docs/ci.md 同步改写",
+        "踩坑：String.match 带 g 标志返回全部完整匹配、不含捕获组，match(/Warning \\(([a-z_]+)\\)/g)[1] 是 undefined——self-test 当场红在 kinds: [null]；取捕获组要用不带 g 的正则",
+        "事实纠正：summary 写「库包只剩零星几行」，实际全库 474 未覆盖行 / 43 文件，大头是 cmd/（main 250、bench 82、memcheck 28、convbench 18）与 examples/ 的可执行入口；库包内确实只剩十余行。「nn 零未覆盖」是对的",
+        "0.1.322 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ release 0.1.322 0.1.323 → quality_gate 29/29 → check_release_tags ok:true → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "cmd/ 的 250 行未覆盖（CLI 入口）没有冒烟测试；bench/convbench 的参数解析是手写的，未验证过坏参数",
+        "check_deprecated_syntax 现在只跑 native 一个目标，CI 跑四目标；wasm/js 特有的警告仍可能在 CI 才现",
+        "core/shape.mbt::contiguous_strides 用 Int32 累乘（形状合法时结果正确，属理论风险）",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "numel_of 是薄封装，多一层调用，热路径未做基准对比",
+        "sysinfo/sysinfo.mbt 6 行未覆盖（平台探测分支）",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.322（claim 后 bump；tag v0.1.322；next 0.1.323）",
+        "release_tags": "used=36 / newest=0.1.322 / problems=[]",
+        "release_ready": "16 门 rc=0",
+        "quality_gate": "29/29 ALL GATES PASSED（第一次 25/29，红在四个目标的 --deny-warn）",
+        "tests": "moon test --target all 1253/1253（新增 3 条）",
+        "coverage": "ir/op.mbt 未覆盖行归零；全库 474 行 / 43 文件（大头 cmd/ 与 examples/）",
+        "errors_gate": "check_errors --since=HEAD rc=0",
+        "publish": "Server status: 200 OK",
+        "warning_gate": "no-compile-warnings-gate@2：count=0 kinds=[] ok=true"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 217,
+        "total": 238,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
