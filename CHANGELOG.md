@@ -14,6 +14,45 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.364] - 2026-12-26
+
+**这一次不是「两条路两个结论」，是两条路抄了同一句错：`narrow` 的上界在 `Int32` 里回绕后，两边一起放行。**
+
+```
+narrow(zeros([3]), dim=0, start = 2^31 - 1, length = 1)
+  start + length = 2^31 -> 回绕成 -2^31
+  -2^31 > 3 为假        -> 判据通过
+  out_shape[0] = 1      -> n = 1 -> 读 xdata[0 + (2^31 - 1) * 1]
+  越界读是 panic，不是 TorchError：调用方的 try 救不了
+```
+
+`ops/index.mbt` 与 `ir/shape_infer.mbt` 写的是同一句 `start + length > dim_size`，
+所以 S207 / S208 那种「两侧说法不同」的检测手法在这里无用——**两侧说法一致，且一致地错**。
+判据本身错了，跨路比对就只能确认错误被复现，不能发现错误。
+
+### 修复
+
+两侧都把上界算在 `Int64` 里：`end = start.to_int64() + length.to_int64()`，越界即拒。
+消息的形态不变（`narrow [{start}, {end}) out of range for size {dim}`），
+但 `{end}` 现在是真值：`2147483648` 而不是回绕出的负数——**报错里能直接看出「你给了一个装不进 Int32 的窗口」**。
+
+### 证据
+
+- 新用例 `ir/narrow_range_overflow_sprint209_wbtest.mbt`：溢出例断言推断侧的具体文案，再断言执行侧
+  说出同一句；另一条合法对照（`[3]` 上取 `[1, 2)` → 形状 `[2]`，两条路都通过）。
+- 新用例 `ops/ops_index_wbtest.mbt` 的 `narrow rejects a window whose end overflows Int32`：
+  直接调 `narrow`（不经 IR），证明执行侧不再靠 panic 兜底。
+- 修前（RED）：`Total tests: 205, passed: 204, failed: 1` —— 推断侧 `<accepted>`。
+- 修后：`ir` 205/205、`ops` 258/258，全仓 **1365/1365**（较上版 +3），
+  `moon check --deny-warn` 四目标全绿，`.mbti` 无变化。
+- `docs/errors.md` 新增 `narrow [` 行（含「两侧一起放行」这句，以及上界为何要在 `Int64` 里算）。
+
+### 记一笔：这一轮的反向核对是「空过」的
+
+`check_errors.mjs` 报告 `reverse.checked = 0`：消息字面量改了，但承载它的 `raise` 行没动
+（改的是下一行的字符串），而反向核对只扫**新增的 `raise` 行**。所以这条消息的改动没有被要求登记，
+`docs/errors.md` 的 `narrow [` 行是本轮手工补的。**这不是文档问题，是那道门有一个洞**——下一轮处理。
+
 ## [0.1.363] - 2026-12-26
 
 **`pad` 的同一道上限，只有执行侧在判——推断侧不只是放过，它算出了一个负数轴长。**
@@ -51,8 +90,6 @@ pad([1, 1, 1], 最后一轴 pad [2^31 - 1, 0])
   另一条是我自己把「两个 pad 对」当成了超秩（秩 3 上两对是合法的，改成四对才是超秩）。
 - 修后：`ir` 203/203，全仓 **1362/1362**（较上版 +3），`moon check --deny-warn` 四目标全绿，`.mbti` 无变化。
 - `docs/errors.md` 的 `pad result needs` 行补上 `ir/shape_infer.mbt` 与「推断侧晚修一版时的表现」。
-
-
 
 ## [0.1.362] - 2026-12-26
 
