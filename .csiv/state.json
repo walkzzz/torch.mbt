@@ -3092,6 +3092,53 @@
         "total": 240,
         "blocking": false
       }
+    },
+    {
+      "round": 109,
+      "task_id": "S169",
+      "scope": "accum 一族补 batch_size 判据，并排在 micro_batch 之前（0.1.325）",
+      "closed": [
+        "选题：train/accum.mbt 的第 2 行未覆盖让我去看 train_epoch_accum 的校验块，发现只判 micro_batch、没有 batch_size",
+        "探针四组：(bs=0,mb=8) / (bs=-5,mb=8) 都报 micro_batch 8 exceeds batch_size 0——mb 是默认值完全合法，越界的是 bs；(bs=0,mb=0) 报 micro_batch must be positive；(bs=4,mb=2) 正常",
+        "判据拒得对、方向指错：与 0.1.317 的「conv2d 负 padding 报 kernel larger than padded input」同一个形状",
+        "grep 全库 batch_size 判据：batching.mbt:70 / batching.mbt:97 / confusion.mbt:158 / evaluate.mbt:65 / regress.mbt:166 都有；accum.mbt:150 / accum.mbt:428 / accum_validated.mbt:30 三处都没有",
+        "根因：三处 accum 入口直接把义务交给下游 epoch_batches，那里有判据但消息是 'epoch_batches: batch_size must be positive'，既不是调用者的名字，又来得太晚（micro_batch > batch_size 先命中）",
+        "修复：三处都补 batch_size <= 0 判据，且放在 micro_batch 判据之前——顺序本身承载信息：两个参数同时非法时先被点名的应该是真正出错的那个",
+        "回归：train/accum_batch_size_sprint169_wbtest.mbt 两条。(0,8)/(-5,8) 报 batch_size；(0,0)/(-1,-2) 两个都越界时先报 batch_size；(4,0)/(4,8) 仍是原来的 micro_batch 两条消息（顺序改动没打乱既有判据）；(4,2) 正常跑完且 batches > 0；fit_validated_accum 的 (0)/(-3) 同一条消息",
+        "docs/errors.md 登记 batch_size must be positive, got；check_errors --since=HEAD 首次红在『新增消息未登记』，登记后 rc=0——第三次在无人干预下抓到新消息",
+        "踩坑一：wbtest 里直接 model.parameters() 报 'Sequential has no method parameters'（accum_wbtest.mbt 能编是因为包内有 extend），要写 @nn.Module::parameters(model)",
+        "踩坑二：let msg = fn(...) -> String { ... } 里调 raise 函数撞 4122，lambda 要写 -> String raise",
+        "0.1.325 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ release 0.1.325 0.1.326 → quality_gate 29/29 → check_release_tags ok:true → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "accum 一族的参数判据散落在三个函数体里（batch_size / micro_batch / epochs / every 各写一遍），没有共用校验入口",
+        "int_attr_value 与 ints_of 是两份「整数属性」判据（文档边界 / 执行边界），义务相同、实现不同",
+        "add_node 本身不校验 attrs 语义（各 op 不同），判据留在 eval 处",
+        "cmd/ 的 250 行未覆盖（CLI demo 入口）；bench/convbench 的手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖（平台探测分支）",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "numel_of 是薄封装，多一层调用，热路径未做基准对比",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.325（claim 后 bump；tag v0.1.325；next 0.1.326）",
+        "release_tags": "used=39 / newest=0.1.325 / problems=[]",
+        "release_ready": "16 门 rc=0",
+        "quality_gate": "29/29 ALL GATES PASSED",
+        "tests": "moon test --target all 1258/1258（新增 2 条）",
+        "errors_gate": "check_errors --since=HEAD 首次红（新增消息未登记），登记后 rc=0",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 220,
+        "total": 241,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
