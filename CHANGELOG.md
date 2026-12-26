@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.296] - 2026-12-26
+
+### 修复
+
+- **`--self-test` 与其它参数混用时，参数一个都不生效，退出码却是 0。** 自检跑的是合成样本：
+  不读输入、不写文件、不比基线。于是带着输入参数一起跑 `--self-test`，等于「要求被吃掉、
+  自检替它通过了」：
+  - `check_readme_sync --fix --self-test` → 使用者以为「已修」，磁盘上一个字节没动；
+  - `check_convbench a.txt b.txt --self-test` → 以为两份都核过，一份都没读；
+  - `check_coverage --self-test summary.txt` → 报的是默认门槛，那份 summary 没被读；
+  - `check_errors --no-reverse --self-test` → 「关掉反向」被自检吃掉；
+  - `check_bench <file> --self-test` / `check_release_evidence a.txt --self-test` 同样 rc=0。
+- 新增 `lib/argv.mjs` 的 `rejectSelfTestMixing(tool, args, extra)`：把旗标、取值、位置参数
+  一并查，命中即按参数错误退出，文案写明「自检只跑合成样本，不读输入也不写文件，这些参数
+  一个都不会生效；请分两次运行」。`check_release_ready` 早在 S105 就按这条口径拒绝
+  `--tag v0.1.999 --self-test`，本轮把同一口径铺到其余各门。
+- 十三个门逐门接上并各带一条子进程断言（原先四个门静默接受混用、两门在扫全门时发现漏网）：
+  `check_convbench`、`check_readme_sync`、`check_coverage`、`check_errors`、`check_bench`、
+  `check_release_evidence` 新增探针，`check_release_ready` 沿用。
+- 探针一律带递归护栏环境变量（`*_SELFTEST_CHILD`）：混用若没被拒，子进程会进同一个
+  self-test 块再 spawn 一次。
+
 ## [0.1.295] - 2026-12-26
 
 ### 修复

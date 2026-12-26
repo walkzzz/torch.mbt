@@ -84,3 +84,36 @@ export function rejectArgs(tool, detail) {
   );
   process.exit(1);
 }
+
+/**
+ * `--self-test` 与其它参数是互斥的两种模式（S141）。
+ *
+ * 自检跑的是合成样本：它不读输入、不写文件、也不比基线。于是与它一起给的参数**一个都不会
+ * 生效**，而退出码是 0：
+ *
+ * - `check_readme_sync --fix --self-test` → 使用者以为「已修」，磁盘上一个字节都没动；
+ * - `check_convbench a.txt b.txt --self-test` → 使用者以为「这两份核过了」，一份都没读；
+ * - `check_coverage --self-test summary.txt` → 报出来的门槛是默认值，那份 summary 没被读；
+ * - `check_errors --no-reverse --self-test` → 「关掉反向」被自检吃掉。
+ *
+ * `check_release_ready` 早先就按这条口径拒绝了 `--tag v0.1.999 --self-test`（S105）。
+ * 那句「请分两次运行」不是客套：混着跑的错误在输出里看不出来，只能靠退出码拦。
+ *
+ * @param {string} tool 门禁名，进错误文本
+ * @param {{flags: Set<string>, values: object, positional: string[]}} args parseArgs 的产物
+ * @param {string[]} extra 与自检互斥的参数名（不带 `--`），旗标与取值都查
+ */
+export function rejectSelfTestMixing(tool, args, extra = []) {
+  const mixed = [
+    ...extra
+      .filter((k) => args.flags?.has(k) || args.values?.[k] !== undefined)
+      .map((k) => `--${k}`),
+    ...(args.positional ?? []),
+  ];
+  if (mixed.length === 0) return;
+  rejectArgs(
+    tool,
+    `--self-test 不接受 ${mixed.join('、')}（自检只跑合成样本，不读输入也不写文件，` +
+      '这些参数一个都不会生效；请分两次运行）',
+  );
+}

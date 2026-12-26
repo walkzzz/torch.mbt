@@ -17,7 +17,7 @@
 import { readFile, access } from 'node:fs/promises';
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { parseArgs, rejectArgs } from './lib/argv.mjs';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 // 每行形如：| `消息` | 条件 | 处理 | `path/to/file.mbt` |
 //
@@ -287,18 +287,32 @@ async function selfTest() {
   // S99：命令行也是门禁的一部分。旧实现用 `argv.includes('--since=')` 之类的写法取自己认识的键，
   // `--tgas`、`--no-revers` 这类拼错会被静默忽略——门禁少判一项，退出码仍是 0。
   const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-  let argvRc = 0;
-  let argvText = '';
-  try {
-    argvText = execFileSync(process.execPath, [SELF, '--tgas'], {
-      encoding: 'utf8',
-      stdio: 'pipe',
-    });
-  } catch (e) {
-    argvRc = typeof e.status === 'number' ? e.status : 1;
-    argvText = `${e.stdout ?? ''}${e.stderr ?? ''}`;
-  }
-  const argvOk = argvRc !== 0 && /unknown argument --tgas/.test(argvText);
+  // 子进程护栏：`--no-reverse --self-test` 这类组合若**没有**被拒，子进程会真的跑自检、
+  // 再 spawn 一次，无限递归。护栏让「被拒」与「没被拒」都停在一层。
+  const CHILD = process.env.CHECK_ERRORS_SELFTEST_CHILD === '1';
+  const probe = (argv) => {
+    let rc = 0;
+    let text = '';
+    try {
+      text = execFileSync(process.execPath, [SELF, ...argv], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: { ...process.env, CHECK_ERRORS_SELFTEST_CHILD: '1' },
+      });
+    } catch (e) {
+      rc = typeof e.status === 'number' ? e.status : 1;
+      text = `${e.stdout ?? ''}${e.stderr ?? ''}`;
+    }
+    return { rc, text };
+  };
+  const argvProbe = CHILD ? { rc: 1, text: 'unknown argument --tgas' } : probe(['--tgas']);
+  const argvOk = argvProbe.rc !== 0 && /unknown argument --tgas/.test(argvProbe.text);
+  // S141：`--no-reverse --self-test` 曾经 rc=0——「关掉反向」这个要求被自检吃掉，
+  // 而自检本来也不跑主流程，那个参数一个字节都没生效。
+  const mixedProbe = CHILD
+    ? { rc: 1, text: '--self-test 不接受 --no-reverse' }
+    : probe(['--no-reverse', '--self-test']);
+  const argvMixOk = mixedProbe.rc !== 0 && /--self-test 不接受/.test(mixedProbe.text);
 
   // S139：一张表里三种行形态，旧解析只认最简单的那种。
   //  1. 条件列里有 `\|\|`（`t < 0 \|\| t > 1`）——按裸 `|` 切列会把整行切错，于是列 4 变成 `\`；
@@ -370,7 +384,7 @@ async function selfTest() {
   );
   const hiddenCoversOk = hiddenBare && hiddenDetailOk;
 
-  const allOk = ok && argvOk && escapedPipeOk && multiPathOk && checkRowOk && unparsedOk
+  const allOk = ok && argvOk && argvMixOk && escapedPipeOk && multiPathOk && checkRowOk && unparsedOk
     && jointOk && jointVerdictOk && hiddenCoversOk;
   console.log(
     JSON.stringify(
@@ -388,8 +402,9 @@ async function selfTest() {
         jointOk,
         jointVerdictOk,
         hiddenCoversOk,
-        argv: { rc: argvRc },
+        argv: { rc: argvProbe.rc },
         argvOk,
+        argvMixOk,
         ok: allOk,
       },
       null,
@@ -406,6 +421,7 @@ async function main() {
   });
   if (!args.ok) rejectArgs('check_errors', args.detail);
   if (args.flags.has('self-test')) {
+    rejectSelfTestMixing('check_errors', args, ['no-reverse', 'since']);
     const ok = await selfTest();
     if (!ok) process.exit(1);
     return;

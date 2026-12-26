@@ -17,7 +17,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, rejectArgs } from './lib/argv.mjs';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 const TOOL = 'check_convbench';
 
@@ -173,6 +173,7 @@ const main = async () => {
   }
 
   if (args.flags.has('self-test')) {
+    rejectSelfTestMixing(TOOL, args);
     const base = await SELF_TEST();
     const argv = {};
     if (!CHILD) {
@@ -182,15 +183,18 @@ const main = async () => {
       argv.oneFile = (await probeChild(['a.txt'])).rc;
       argv.threeFiles = (await probeChild(['a.txt', 'b.txt', 'c.txt'])).rc;
       argv.help = (await probeChild(['--help'])).rc;
+      // S141：`a.txt b.txt --self-test` 曾经 rc=0——两份输入一个都没被读，退出码却说通过。
+      argv.mixedWithSelfTest = (await probeChild(['a.txt', 'b.txt', '--self-test'])).rc;
     }
-    // 四条子进程断言：rc 必须是 1，且 --tgas 那条还得说对是哪个参数错了。
+    // 五条子进程断言：rc 必须是 1，且 --tgas 那条还得说对是哪个参数错了。
     const argvOk = CHILD
       ? true
       : argv.unknown === 1 &&
         argv.unknownMsg === true &&
         argv.oneFile === 1 &&
         argv.threeFiles === 1 &&
-        argv.help === 1;
+        argv.help === 1 &&
+        argv.mixedWithSelfTest === 1;
     const ok =
       Object.entries(base)
         .filter(([k]) => k !== 'schema' && k !== 'absentOkField')

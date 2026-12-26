@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.295
+版本：0.1.296
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -538,6 +538,17 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 判据（为什么这不是措辞问题）：`{"wasm": "1.20", "default": 1.10}` 在旧实现下静默退到 1.10，wasm 门槛被改掉而报告一字不提；1.10 与 1.20 之间正是「整机漂移该不该剥离」的边界，判定结果被一个不可见的回退改掉了。而 `{"wasm": "1.20"}` 报「既没有 wasm」会把人引向加键，真问题（那对引号）永远找不到。
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
+
+### S68g `--self-test` 与其它参数是两种模式，不能混（0.1.296，已完成）
+
+自检是「用合成样本验证门自己」，跑起来不读输入、不写文件、不比基线。于是它和任何输入参数
+一起出现时，那些参数**一个都不会生效**，而退出码仍是 0。
+
+- 事实（`--self-test` + 一个位置参数、逐门实测）：十三门里有六门曾 rc=0——`check_convbench`（两份输入一份没读）、`check_readme_sync`（`--fix` 被吃掉、磁盘没动）、`check_coverage`（报默认门槛）、`check_errors`（`--no-reverse` 被吃掉）、`check_bench`、`check_release_evidence`。`check_release_ready` 早在 S105 就以同一口径拒绝混用，是有现成模板的。
+- 交付：`lib/argv.mjs` 导出 `rejectSelfTestMixing(tool, args, extra=[])`，把 `args.flags` / `args.values` / `args.positional` 一并查，命中即 `rejectArgs`，文案写清「请分两次运行」。六门各在 self-test 分支首行调用，并各加一条子进程断言（`*_SELFTEST_CHILD` 护栏，防自检递归）。
+- 判据：混用必须 rc=1 且文案含 `--self-test 不接受`；纯 `--self-test` 必须仍 rc=0、`ok:true`。两组都逐门跑过。
+- 退出：十三门 `--self-test a` 全部 rc=1；六门 `--self-test` 全绿；`quality_gate -QualityOnly` 通过。
+- 备注：为什么不能靠输出日志区分——自检的输出长得和正常跑一模一样，混用的痕迹只存在于「本该被读的文件没被读」，那在日志里没有位置。只能靠退出码拦。
 
 ### S68f 反向门的中间一档：有两段、但都不够长（0.1.295，已完成）
 

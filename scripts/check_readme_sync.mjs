@@ -20,7 +20,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseArgs, rejectArgs } from './lib/argv.mjs';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 const ROOT = path.resolve(
   path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')),
@@ -112,12 +112,16 @@ const SELF_TEST = async () => {
     const text = (x) => `${x.stdout ?? ''}${x.stderr ?? ''}`;
     const typoFix = cli(['--fixx']);
     const unknown = cli(['--tgas']);
-    argvStatus = { typoFix: typoFix.status, unknown: unknown.status };
+    // S141：`--fix --self-test` 曾经 rc=0——「修」被自检吃掉，用户以为已经写过盘。
+    const mixedFix = cli(['--fix', '--self-test']);
+    argvStatus = { typoFix: typoFix.status, unknown: unknown.status, mixedFix: mixedFix.status };
     argvOk =
       typoFix.status !== 0 &&
       /unknown argument --fixx/.test(text(typoFix)) &&
       unknown.status !== 0 &&
-      /unknown argument --tgas/.test(text(unknown));
+      /unknown argument --tgas/.test(text(unknown)) &&
+      mixedFix.status !== 0 &&
+      /--self-test 不接受/.test(text(mixedFix));
   }
 
   const alreadySameQuiet = alreadySame.ok === true && alreadySame.fixed === false;
@@ -162,6 +166,7 @@ const args = parseArgs(process.argv.slice(2), SPEC);
 if (!args.ok) rejectArgs('check_readme_sync', args.detail);
 
 if (args.flags.has('self-test')) {
+  rejectSelfTestMixing('check_readme_sync', args, ['fix']);
   process.exit((await SELF_TEST()) ? 0 : 1);
 }
 

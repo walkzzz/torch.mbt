@@ -217,6 +217,19 @@ git tag v0.1.2 && git push origin main --tags
 至此八道文档门全部接入 `scripts/lib/argv.mjs`，且每道门都能用 `--self-test` 在临时目录里
 自证「输入坏掉时我会红」。
 
+**`--self-test` 与其它参数互斥**（S141）。自检跑的是合成样本：不读输入、不写文件、不比基线。
+于是它和输入参数一起出现时，那些参数**一个都不会生效**，而退出码仍是 0——
+`check_readme_sync --fix --self-test` 让人以为「已修」，磁盘上一个字节没动；
+`check_convbench a.txt b.txt --self-test` 让人以为两份都核过，一份都没读；
+`check_coverage --self-test summary.txt` 报的是默认门槛，那份 summary 没被读；
+`check_errors --no-reverse --self-test` 把「关掉反向」吃掉。`check_bench` 与
+`check_release_evidence` 同样如此（扫全门时才发现）。唯一能被靠住的判据是退出码：混用的痕迹
+只存在于「本该被读的文件没被读」，而那句话在日志里没有位置。`scripts/lib/argv.mjs` 因此导出
+`rejectSelfTestMixing(tool, args, extra)`，把旗标、取值、位置参数一并查，命中即
+`argv-error@1` 退出 1，文案写明「请分两次运行」；`check_release_ready` 早在 S105 就按这条口径
+拒绝 `--tag v0.1.999 --self-test`。十三门现已全部接入，每门各带一条子进程断言，探针一律带
+`*_SELFTEST_CHILD` 护栏——混用若没被拒，子进程会进同一个 self-test 块再 spawn 一次。
+
 **门禁清单自证（六道证据）**：`check_release_ready.mjs` 会扫描 `scripts/check_*.mjs`，逐个校验
 ① 接了 `scripts/lib/argv.mjs`；② 自己带 `--self-test`；③ 写进了本文件的脚本表；
 ④ **在本工作流里真的跑了 `--self-test`**；⑤ **那个 `--self-test` 此刻真的返回 0**；

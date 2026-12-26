@@ -36,7 +36,7 @@
 import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { parseArgs, rejectArgs } from './lib/argv.mjs';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 const ROOT = path.resolve(
   path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')),
@@ -170,15 +170,23 @@ const SELF_TEST = async () => {
 
   // 子进程探针：未知参数必须让流水线停下。带护栏，否则 --self-test 会递归。
   let argvOk = true;
-  let argvStatus = { unknown: null };
+  let argvStatus = { unknown: null, mixed: null };
   if (!process.env.RELEASE_EVIDENCE_SELFTEST_CHILD) {
     const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-    const r = spawnSync(process.execPath, [SELF, '--kind=bench'], {
-      encoding: 'utf8',
-      env: { ...process.env, RELEASE_EVIDENCE_SELFTEST_CHILD: '1' },
-    });
-    argvStatus = { unknown: r.status };
-    argvOk = r.status !== 0 && /unknown argument --kind/.test(`${r.stdout}${r.stderr}`);
+    const cli = (args) =>
+      spawnSync(process.execPath, [SELF, ...args], {
+        encoding: 'utf8',
+        env: { ...process.env, RELEASE_EVIDENCE_SELFTEST_CHILD: '1' },
+      });
+    const r = cli(['--kind=bench']);
+    // S141：`--self-test a` 曾经 rc=0——那个证据文件一个字节都没读。
+    const mixed = cli(['a.txt', '--self-test']);
+    argvStatus = { unknown: r.status, mixed: mixed.status };
+    argvOk =
+      r.status !== 0 &&
+      /unknown argument --kind/.test(`${r.stdout}${r.stderr}`) &&
+      mixed.status !== 0 &&
+      /--self-test 不接受/.test(`${mixed.stdout}${mixed.stderr}`);
   }
 
   const pass =
@@ -227,6 +235,8 @@ const main = async () => {
   if (!args.ok) rejectArgs('check_release_evidence', args.detail);
 
   if (args.flags.has('self-test')) {
+    // S141：`--self-test a` 曾经 rc=0，那个证据文件一个字节都没读。
+    rejectSelfTestMixing('check_release_evidence', args);
     process.exit((await SELF_TEST()) ? 0 : 1);
   }
 

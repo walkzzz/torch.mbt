@@ -23,7 +23,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseArgs, rejectArgs } from './lib/argv.mjs';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 const LINE = /^(.*):\s+(\d+)\/(\d+)\s*$/;
 
@@ -143,6 +143,14 @@ async function main() {
 }
 
 if (process.argv.includes('--self-test')) {
+  // S141：自检不吃输入。`--self-test summary.txt` 曾经 rc=0，而那份 summary 一个字节都没读。
+  const selfArgs = parseArgs(process.argv.slice(2), {
+    flags: ['self-test'],
+    values: ['min', 'min-lib'],
+    positional: 1,
+  });
+  if (!selfArgs.ok) rejectArgs('check_coverage', selfArgs.detail);
+  rejectSelfTestMixing('check_coverage', selfArgs, ['min', 'min-lib']);
   // 一行 cmd、一行库：全仓 50%，库包 100%。两个口径必须分开算，且 cmd 要被剔除。
   const text = 'cmd\\main\\main.mbt: 0/100\nops\\math.mbt: 50/50\nTotal: 50/150\n';
   const r = parse(text);
@@ -158,11 +166,23 @@ if (process.argv.includes('--self-test')) {
   const file = path.join(dir, 'summary.txt');
   writeFileSync(file, 'ops\\math.mbt: 90/100\nTotal: 90/100\n');
   const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  // 子进程护栏：混用参数若**没有**被拒，子进程会跑进同一个 self-test 块再 spawn 一次。
+  const CHILD = process.env.COVERAGE_SELFTEST_CHILD === '1';
   const cli = (args) =>
-    spawnSync(process.execPath, [SELF, file, ...args], { encoding: 'utf8' });
-  const badNumber = cli(['--min-lib=abc']);
-  const typo = cli(['--minlib=100']);
-  const extraPositional = cli(['another.txt']);
+    spawnSync(process.execPath, [SELF, file, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, COVERAGE_SELFTEST_CHILD: '1' },
+    });
+  const badNumber = CHILD ? { status: 1, stdout: '--min-lib' } : cli(['--min-lib=abc']);
+  const typo = CHILD ? { status: 1, stdout: 'unknown argument --minlib' } : cli(['--minlib=100']);
+  const extraPositional = CHILD
+    ? { status: 1, stdout: 'unexpected positional argument' }
+    : cli(['another.txt']);
+  // S141：位置参数 + `--self-test` 曾经 rc=0——报出来的门槛是默认值，那份 summary 没被读，
+  // 而调用方以为自己核了那份文件。
+  const mixedSelfTest = CHILD
+    ? { status: 1, stdout: '--self-test 不接受' }
+    : cli(['--self-test']);
   const text3 = (x) => `${x.stdout ?? ''}${x.stderr ?? ''}`;
   const argvOk =
     badNumber.status !== 0 &&
@@ -170,7 +190,9 @@ if (process.argv.includes('--self-test')) {
     typo.status !== 0 &&
     /unknown argument --minlib/.test(text3(typo)) &&
     extraPositional.status !== 0 &&
-    /unexpected positional argument/.test(text3(extraPositional));
+    /unexpected positional argument/.test(text3(extraPositional)) &&
+    mixedSelfTest.status !== 0 &&
+    /--self-test 不接受/.test(text3(mixedSelfTest));
 
   const ok = parseOk && argvOk;
   console.log(
@@ -182,6 +204,7 @@ if (process.argv.includes('--self-test')) {
           badNumber: badNumber.status,
           typo: typo.status,
           extraPositional: extraPositional.status,
+          mixedSelfTest: mixedSelfTest.status,
         },
         parseOk,
         argvOk,

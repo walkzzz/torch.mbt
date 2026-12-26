@@ -16,7 +16,7 @@ import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseArgs, rejectArgs } from './lib/argv.mjs';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 // 基准打印的是 `name: 3.74 ms/iter`；wasm 运行时的 stdout 偶发把相邻两行合并成
 // 一行，所以按 `ms/iter` 切块再从块尾取 `label: value`，不做整行匹配。
@@ -114,11 +114,14 @@ const SELF_TEST = async () => {
     const typoMin = cli(['--min-metric=20', full]);
     const twoFiles = cli([full, 'extra.txt']);
     const noFile = cli([]);
+    // S141：`--self-test <file>` 曾经 rc=0——那份 bench 输出一个字节都没读。
+    const mixed = cli([full, '--self-test']);
     argvStatus = {
       unknown: unknown.status,
       typoMin: typoMin.status,
       twoFiles: twoFiles.status,
       noFile: noFile.status,
+      mixed: mixed.status,
     };
     argvOk =
       unknown.status !== 0 &&
@@ -128,7 +131,9 @@ const SELF_TEST = async () => {
       twoFiles.status !== 0 &&
       /unexpected positional argument extra.txt/.test(text(twoFiles)) &&
       noFile.status !== 0 &&
-      /需要一份 bench 输出路径/.test(text(noFile));
+      /需要一份 bench 输出路径/.test(text(noFile)) &&
+      mixed.status !== 0 &&
+      /--self-test 不接受/.test(text(mixed));
   }
 
   const pass =
@@ -161,6 +166,8 @@ const args = parseArgs(process.argv.slice(2), SPEC);
 if (!args.ok) rejectArgs('check_bench', args.detail);
 
 if (args.flags.has('self-test')) {
+  // S141：`--self-test a` 曾经 rc=0，那份 bench 输出一个字节都没读。
+  rejectSelfTestMixing('check_bench', args, ['min-metrics', 'summary']);
   process.exit((await SELF_TEST()) ? 0 : 1);
 }
 
