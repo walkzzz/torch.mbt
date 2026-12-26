@@ -94,6 +94,7 @@ try {
     "check_seed_defaults",
     "check_probe_tests",
     "check_roadmap_versions",
+    "check_attr_int_reads",
     "check_deprecated_syntax",
     "check_readme_sync",
     "check_eol",

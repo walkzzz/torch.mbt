@@ -101,6 +101,12 @@ jobs:
           node scripts/check_roadmap_versions.mjs --self-test
           node scripts/check_roadmap_versions.mjs
 
+      # 同一判据写两遍就会分叉：执行侧收了 `to_int`，推断侧还留着九处裸读（S205）。
+      - name: Attribute integer reads
+        run: |
+          node scripts/check_attr_int_reads.mjs --self-test
+          node scripts/check_attr_int_reads.mjs
+
       # GitHub 不把 `README.mbt.md` 当仓库 README（`GET /repos/.../readme` 返回 404），
       # 根目录的 `README.md` 是它的逐字镜像；这条挡住两者漂移。
       - name: README mirror
