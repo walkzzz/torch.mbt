@@ -9,16 +9,23 @@
 //   2026-12-26（S142）实际踩到过：docs/release-tags.md 是 CRLF，用 LF 旧串 `str.replace` 断言失败，
 //   而失败发生在「已经打了 tag」之后，只能 git tag -d 重来。
 //
-// **判的是索引（提交进仓库的字节），不是工作区。** 本仓 `core.autocrlf=true`，工作区里大量文件
-// 被检出成 CRLF 是 git 的正常行为；把工作区换行当缺陷，等于让门禁和 git 自己的检出规则打架。
-// `git ls-files --eol` 直接给出 `i/<状态>`（索引）与 `w/<状态>`（工作区），这里只认 `i/`。
-// 这条是实测出来的：第一版读工作区，当场把 40 多个正常检出成 CRLF 的文件判成 EC-2。
+// **判的是索引与工作区两个状态，各管各的事。**
+//   索引（`i/`）：提交进仓库的字节，别人检出后看到的就是这些。
+//   工作区（`w/`）：脚本真正读的那份内容——`fs.readFileSync` 不看索引。
+// 只判索引会漏掉「已改未 add」的窗口：那段时间工作区是混合的，任何按行匹配的脚本
+// 都跑在故障态上，而门是绿的（S148 实测：本仓 .gitignore / docs/ci.md /
+// docs/perf-commitment.md 三个文件工作区混合，上一轮的门判绿）。
+// 工作区**全** CRLF 不判——那是 `core.autocrlf=true` 的正常检出，不是缺陷；
+// 这条口径的根治办法是 `.gitattributes` 里的 `eol=lf`（EC-4 核它），不是门禁去骂 git。
 //
-// 两条判据：
+// 四条判据：
 //   EC-1  `i/mixed` 即红。这是唯一真正会让脚本随机失败的状态，与平台无关。
-//   EC-2  `.csiv/` 之外的文本文件在索引里必须是 LF。仓库主流是 LF（546/553 个文件），
-//         一个 `i/crlf` 的文件在 Linux 检出、在 diff 里都是整文件变化。
-//         `.csiv/` 里的历史复盘存档豁免——那是不该为门禁改写的历史字节。
+//   EC-2  文本文件在索引里必须是 LF。一条 `i/crlf` 的文件在 Linux 检出、在 diff 里
+//         都是整文件变化。**没有豁免**——早期给 `.csiv/` 的 4 份历史存档开过口子，
+//         那是「口径依赖机器」留下的债，`.gitattributes` 落地后一并还掉。
+//   EC-3  `w/mixed` 即红。索引干净但工作区混合＝还没 add，此刻脚本就是坏的。
+//   EC-4  `.gitattributes` 必须存在且钉死 `eol=lf`。没有它，上面三条都只是
+//         「这台机器上的巧合」：换一个人、换一台机器，检出语义就变了。
 
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises';
@@ -58,17 +65,25 @@ export function verdictOf({ path, buf }) {
       message: `${path}: 混合换行（CRLF ${crlf} 行 / 裸 LF ${lf} 行）——按行替换的脚本会随机漏改`,
     };
   }
-  if (crlf > 0 && !path.startsWith('.csiv/')) {
+  if (crlf > 0) {
     return {
       code: 'EC-2',
-      message: `${path}: 全 CRLF（${crlf} 行）——仓库主流是 LF，全 CRLF 会让 diff 整文件变红`,
+      message: `${path}: 全 CRLF（${crlf} 行）——仓库口径是 LF，全 CRLF 会让 diff 整文件变红`,
     };
   }
   return null;
 }
 
-/** 索引状态判据：输入 `git ls-files --eol` 的 `i/` 状态。 */
-export function verdictOfIndex({ path, i }) {
+/**
+ * 索引与工作区状态判据：输入 `git ls-files --eol` 的 `i/` 与 `w/` 两个状态。
+ *
+ * 为什么两个都要看：脚本读的是**工作区**文件，所以工作区混合才是「按行替换会漏改」
+ * 的直接原因；索引混合则是「别人检出后也混合」的源头。只判索引会漏掉「已改未 add」
+ * 的窗口——那段时间工作区是混合的，任何读文件的脚本都跑在故障态上，而门全绿。
+ *
+ * 工作区全 CRLF **不判**：`core.autocrlf=true` 下那是 git 的正常检出，不是缺陷。
+ */
+export function verdictOfIndex({ path, i, w }) {
   if (i === 'none' || i === '-text' || i === 'unset') return null; // 二进制 / 无换行 / 未设属性
   if (i === 'mixed') {
     return {
@@ -76,10 +91,42 @@ export function verdictOfIndex({ path, i }) {
       message: `${path}: 索引里混合换行——Linux 检出后仍是混合，按行替换的脚本会随机漏改`,
     };
   }
-  if (i === 'crlf' && !path.startsWith('.csiv/')) {
+  if (w === 'mixed') {
+    return {
+      code: 'EC-3',
+      message: `${path}: 工作区文件混合换行（索引是 ${i}）——脚本读的是工作区，现在就是故障态；\`git add\` 之前先跑 \`--fix\``,
+    };
+  }
+  if (i === 'crlf') {
     return {
       code: 'EC-2',
-      message: `${path}: 索引里是全 CRLF——仓库主流是 LF，这份文件在 diff 里整文件变红`,
+      message: `${path}: 索引里是全 CRLF——仓库口径是 LF，这份文件在 diff 里整文件变红`,
+    };
+  }
+  return null;
+}
+
+/**
+ * EC-4：`.gitattributes` 必须存在，且含一条 `eol=lf` 规则。
+ *
+ * 为什么它比前三条更靠前：EC-1/EC-2/EC-3 判的是「现在这几个字节对不对」，
+ * 这一条判的是「明天换一台机器还对不对」。缺了它，`core.autocrlf=true` 的机器
+ * 检出全 CRLF，仓库里所有按 `\n` 拼旧串的脚本又会静默漏改——而这台机器
+ * （Windows 默认配置）就是 autocrlf=true。
+ */
+export function verdictOfAttributes(text) {
+  if (text === null || text === undefined) {
+    return {
+      code: 'EC-4',
+      message:
+        '缺 .gitattributes：换行口径没有钉死，检出语义随每台机器的 core.autocrlf 变；' +
+        '应写入 `* text=auto eol=lf`',
+    };
+  }
+  if (!/^\s*\S.*\beol\s*=\s*lf\b/m.test(text)) {
+    return {
+      code: 'EC-4',
+      message: '.gitattributes 里没有 `eol=lf` 规则：索引可以是 LF，但检出仍是 CRLF，脚本照样漏改',
     };
   }
   return null;
@@ -114,18 +161,34 @@ export function listing(root = process.cwd()) {
   return parseEolListing(r.stdout.toString('utf8'));
 }
 
-async function scan(root = process.cwd(), rows = null) {
+async function scan(root = process.cwd(), rows = null, attrsText = undefined) {
   const list = rows ?? listing(root);
   if (list === null) {
     return { ok: false, problems: ['git ls-files --eol 失败：本门必须在 git 仓库里跑'], checked: 0, offenders: [] };
   }
   const problems = [];
   const offenders = [];
+
+  // EC-4 先判：口径没钉死时，后面三条的绿只是这台机器上的巧合。
+  let attrs = attrsText;
+  if (attrs === undefined) {
+    try {
+      attrs = await readFile(join(root, '.gitattributes'), 'utf8');
+    } catch {
+      attrs = null;
+    }
+  }
+  const av = verdictOfAttributes(attrs);
+  if (av) {
+    problems.push(av.message);
+    offenders.push({ path: '.gitattributes', code: av.code, message: av.message });
+  }
+
   for (const row of list) {
     const v = verdictOfIndex(row);
     if (v) {
       problems.push(v.message);
-      offenders.push({ path: row.path, code: v.code, i: row.i });
+      offenders.push({ path: row.path, code: v.code, i: row.i, w: row.w });
     }
   }
   return { ok: problems.length === 0, problems, checked: list.length, offenders };
@@ -135,10 +198,13 @@ async function scan(root = process.cwd(), rows = null) {
  * 把索引里有问题的文件在工作区改写成 LF。**不碰索引**——`git add` 由人做，
  * 门禁不替人提交。改写是幂等的：已是 LF 的文件不会被重写。
  */
-async function fixAll(root = process.cwd(), rows = null) {
-  const { offenders, checked } = await scan(root, rows);
+async function fixAll(root = process.cwd(), rows = null, attrsText = undefined) {
+  const { offenders, checked } = await scan(root, rows, attrsText);
+  // EC-4 不是改写能解决的事（得人往 .gitattributes 里写规则），单独报，不混进 fixed/remaining
+  const attrProblem = offenders.find((o) => o.code === 'EC-4') ?? null;
+  const fileOffenders = offenders.filter((o) => o.code !== 'EC-4');
   const fixed = [];
-  for (const { path: rel } of offenders) {
+  for (const { path: rel } of fileOffenders) {
     const abs = join(root, rel);
     let buf;
     try {
@@ -154,7 +220,7 @@ async function fixAll(root = process.cwd(), rows = null) {
   // 复查用**字节判据**，不用索引判据：索引要 `git add` 才会变，用索引复查等于永远红。
   // 这里要回答的是「工作区改写生效了吗」，答案是字节层面的。
   const stillBad = [];
-  for (const { path: rel } of offenders) {
+  for (const { path: rel } of fileOffenders) {
     let buf;
     try {
       buf = await readFile(join(root, rel));
@@ -163,7 +229,13 @@ async function fixAll(root = process.cwd(), rows = null) {
     }
     if (verdictOf({ path: rel, buf })) stillBad.push(rel);
   }
-  return { ok: stillBad.length === 0, checked, fixed, remaining: stillBad };
+  return {
+    ok: stillBad.length === 0 && attrProblem === null,
+    checked,
+    fixed,
+    remaining: stillBad,
+    attrProblem: attrProblem?.message ?? null,
+  };
 }
 
 // ---------------------------------------------------------------- self-test
@@ -181,7 +253,8 @@ export async function selfTest() {
     // 字节判据（`--fix` 与本地样本用）
     cases.lfOnlyOk = verdictOf({ path: 'docs/a.md', buf: 'a\nb\nc\n' }) === null;
     cases.crlfOutsideCaught = verdictOf({ path: 'docs/b.md', buf: 'a\r\nb\r\n' })?.code === 'EC-2';
-    cases.crlfInsideCsivOk = verdictOf({ path: '.csiv/c.md', buf: 'a\r\nb\r\n' }) === null;
+    // 没有豁免：`.csiv/` 的 CRLF 历史存档也判（口径依赖机器留下的债，S148 还掉）
+    cases.crlfAnywhereCaught = verdictOf({ path: '.csiv/c.md', buf: 'a\r\nb\r\n' })?.code === 'EC-2';
     cases.mixedCaught = verdictOf({ path: 'docs/d.md', buf: 'a\r\nb\nc\r\n' })?.code === 'EC-1';
     cases.binarySkipped = verdictOf({ path: 'x.bin', buf: Buffer.from([0x41, 0x00, 0x0a, 0x0d, 0x0a]) }) === null;
     cases.singleLineSkipped = verdictOf({ path: 'docs/e.md', buf: 'no newline here' }) === null;
@@ -197,8 +270,23 @@ export async function selfTest() {
     cases.indexLfOk = verdictOfIndex({ path: 'docs/a.md', i: 'lf' }) === null;
     cases.indexMixedCaught = verdictOfIndex({ path: 'docs/d.md', i: 'mixed' })?.code === 'EC-1';
     cases.indexCrlfOutsideCaught = verdictOfIndex({ path: 'docs/b.md', i: 'crlf' })?.code === 'EC-2';
-    cases.indexCrlfInsideCsivOk = verdictOfIndex({ path: '.csiv/c.md', i: 'crlf' }) === null;
+    cases.indexCrlfAnywhereCaught = verdictOfIndex({ path: '.csiv/c.md', i: 'crlf' })?.code === 'EC-2';
     cases.indexNoneSkipped = verdictOfIndex({ path: 'formal/lean-toolchain', i: 'none' }) === null;
+    // EC-3：索引干净、工作区混合 —— 「已改未 add」的窗口，脚本读的就是这份内容
+    cases.workMixedCaught = verdictOfIndex({ path: 'docs/g.md', i: 'lf', w: 'mixed' })?.code === 'EC-3';
+    // 工作区全 CRLF 不判：`core.autocrlf=true` 下那是 git 的正常检出
+    cases.workCrlfOk = verdictOfIndex({ path: 'docs/h.md', i: 'lf', w: 'crlf' }) === null;
+    // 索引和工作区都混合时报索引（源头），不报 EC-3
+    cases.indexMixedBeatsWork = verdictOfIndex({ path: 'docs/i.md', i: 'mixed', w: 'mixed' })?.code === 'EC-1';
+
+    // EC-4：口径钉死没有
+    cases.attrMissingCaught = verdictOfAttributes(null)?.code === 'EC-4';
+    cases.attrNoLfCaught = verdictOfAttributes('* text=auto\n')?.code === 'EC-4';
+    cases.attrOk = verdictOfAttributes('* text=auto eol=lf\n') === null;
+    // 写成 `eol = lf`（带空格）同样成立：口径是语义，不是格式
+    cases.attrSpacedOk = verdictOfAttributes('# 注释\n*.md text eol = lf\n') === null;
+    // `eol=crlf` 不能冒充 LF
+    cases.attrCrlfNotOk = verdictOfAttributes('* text=auto eol=crlf\n')?.code === 'EC-4';
 
     // `git ls-files --eol -z` 的解析（字段顺序、tab、路径里的空格）
     const parsed = parseEolListing('i/lf w/crlf attr/ \tdocs/a b.md\0i/mixed w/mixed attr/  \tx.json\0');
@@ -223,21 +311,32 @@ export async function selfTest() {
     cases.mixingGateOffOk = offProbe.status === 0 && /passed/.test(offProbe.out);
     cases.mixingGateOnCaught = onProbe.status === 1 && /--self-test 不接受 --fix/.test(onProbe.out);
 
-    // 端到端：fix 真的把混合与 CRLF 写成 LF，且 `.csiv` 内不动
+    // 端到端：fix 真的把混合与 CRLF 写成 LF（`.csiv` 也在内，不再豁免）
     const tree = [
       { i: 'mixed', path: 'docs/mixed.md' },
       { i: 'crlf', path: '.csiv/hist.md' },
       { i: 'crlf', path: 'docs/crlf.md' },
+      { i: 'lf', w: 'mixed', path: 'docs/late.md' },
     ];
     await put('docs/mixed.md', 'a\r\nb\nc\r\n');
     await put('.csiv/hist.md', 'x\r\ny\r\n');
     await put('docs/crlf.md', 'p\r\nq\r\n');
-    const fixOut = await fixAll(dir, tree);
+    await put('docs/late.md', 'm\r\nn\n');
+    const ATTRS = '* text=auto eol=lf\n';
+    const fixOut = await fixAll(dir, tree, ATTRS);
     cases.fixTouchedOk = fixOut.fixed.includes('docs/mixed.md') && fixOut.fixed.includes('docs/crlf.md');
-    cases.fixKeptCsivOk = countEol(await readFile(join(dir, '.csiv/hist.md'))).crlf === 2;
+    cases.fixCsivTooOk = fixOut.fixed.includes('.csiv/hist.md');
     cases.fixRewroteOk =
       countEol(await readFile(join(dir, 'docs/mixed.md'))).crlf === 0 &&
       countEol(await readFile(join(dir, 'docs/crlf.md'))).crlf === 0;
+    // 「已改未 add」的混合工作区同样被 --fix 收掉（索引已是 lf，无需再 add）
+    cases.fixLateWorkOk =
+      fixOut.fixed.includes('docs/late.md') && countEol(await readFile(join(dir, 'docs/late.md'))).crlf === 0;
+    cases.fixNoAttrProblemOk = fixOut.attrProblem === null && fixOut.ok === true;
+    // 缺 .gitattributes 时 --fix 不改文件、只报 EC-4（这不是改写能解决的）
+    const noAttr = await fixAll(dir, tree, null);
+    cases.fixReportsAttrOk = noAttr.attrProblem !== null;
+    cases.fixReportsOkFalse = noAttr.ok === false;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -262,11 +361,24 @@ async function main() {
     const r = await fixAll();
     console.log(
       JSON.stringify(
-        { schema: 'eol-gate@1', mode: 'fix', checked: r.checked, fixed: r.fixed, remaining: r.remaining, ok: r.ok },
+        {
+          schema: 'eol-gate@1',
+          mode: 'fix',
+          checked: r.checked,
+          fixed: r.fixed,
+          remaining: r.remaining,
+          attrProblem: r.attrProblem,
+          ok: r.ok,
+        },
         null,
         2,
       ),
     );
+    if (r.attrProblem) {
+      console.error(`eol gate：${r.attrProblem}\n` +
+        '（EC-4 不是 `--fix` 能改的：得人往 .gitattributes 里写一条 `* text=auto eol=lf`）');
+      process.exit(1);
+    }
     if (r.remaining.length > 0) {
       console.error(
         `eol gate：已改写 ${r.fixed.length} 个文件的工作区内容，但仍需 \`git add\` 才会进入索引：\n - ` +
@@ -287,7 +399,8 @@ async function main() {
   );
   if (!r.ok) {
     console.error(
-      `eol gate 失败：\n - ${r.problems.join('\n - ')}\n修法：node scripts/check_eol.mjs --fix 然后 git add`,
+      `eol gate 失败：\n - ${r.problems.join('\n - ')}\n修法：node scripts/check_eol.mjs --fix 然后 git add` +
+        '（EC-4 除外——那条要往 .gitattributes 里写规则）',
     );
     process.exit(1);
   }

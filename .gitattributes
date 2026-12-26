@@ -1,0 +1,10 @@
+# 换行口径：索引 LF、检出 LF，与每台机器的 core.autocrlf 无关。
+#
+# 没有这一行时，Windows 默认 core.autocrlf=true 会把检出写成全 CRLF，
+# 于是任何按 "\n" 匹配行尾的脚本（发布脚本、台账脚本、门禁自己的 --fix）
+# 都会静默漏改：它们拿 LF 旧串去 replace 一份全 CRLF 的文件，一行也匹配不到，
+# 而且匹配不到时不报错。S142 已因此产出过「tag 已打、台账没改」的发版提交。
+#
+# eol=lf 让检出也走 LF，这条链路才不依赖每台机器的 git 配置。
+# 一条规则、没有例外：`scripts/check_eol.mjs` 的 EC-4 就是核这一行在不在。
+* text=auto eol=lf
