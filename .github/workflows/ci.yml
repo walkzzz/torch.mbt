@@ -99,6 +99,13 @@ jobs:
           node scripts/check_eol.mjs --self-test
           node scripts/check_eol.mjs
 
+      # 发版号申报表：`docs/release-tags.md` 是两条执行线之间唯一的版本号契约。
+      # 核顺序（严格降序）、`next` 是否推进、占号三字段是否成套、表与 `moon.mod` 是否一致。
+      - name: Release tag ledger
+        run: |
+          node scripts/check_release_tags.mjs --self-test
+          node scripts/check_release_tags.mjs
+
       # 申报范围逐条核验：Tensor 五项字段、25 个 MVP 算子、autograd、nn/optim
       # 点名模块、示例、跨后端一致性、三 OS 矩阵、文档与许可证。
       - name: Declared scope

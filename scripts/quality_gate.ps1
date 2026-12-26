@@ -93,6 +93,7 @@ try {
     "check_errors",
     "check_readme_sync",
     "check_eol",
+    "check_release_tags",
     "check_local_mirror"
   )) {
     Invoke-Step "node scripts/$gate.mjs --self-test" {
