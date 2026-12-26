@@ -539,6 +539,29 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S68o 两条线唯一的契约，没人核（0.1.304，已完成）
+
+`docs/release-tags.md` 决定「谁占号、`next` 是多少、上一版发了什么」。两条执行线靠它互斥。而 0.1.303 之前：
+
+```
+$ grep -l release-tags scripts/*.mjs
+scripts/check_eol.mjs      # 只出现在一条注释里
+```
+
+没有一道门读它。表写错、顺序乱、`next` 忘了推进、`moon.mod` 与表不一致，全绿。
+
+- 这不是假想风险。S148 实际踩了两次：`tags.py release` 的锚点硬编码 `0.1.298`，0.1.303 被插到表中间；
+  同一命令误跑两次又插进一条占位行 `x`。两次都靠人眼看出来——因为没有任何判据看这张表。
+- 新门 `check_release_tags`，六条：RT-0 小节与四键齐全 · RT-1 严格降序无重复 · RT-2 `next` 推进 ·
+  RT-3 占号三字段成套 · RT-4 内容不许写空话 · RT-5 表与 `moon.mod` 一致。
+- RT-1 的理由不是排版：人从上往下读，第一个数据行就是「上一版」，插一行就让人读错。**门的判据必须对应读者
+  怎么用这份文件**，否则它只是在替某个脚本的实现状态背书。
+- RT-5 关的是两侧门之间那一格：`--tag` 核 tag 与 `moon.mod`，这一条核表与 `moon.mod`。
+  「发了版忘了登记」不会让任何门红，却会让另一条线照着旧 `next` 再发同一个号。
+- 负向验证三条（顺序 / `next` / `moon.mod`）在临时副本上真跑，各自命中对应判据；还原后复验绿。
+- 退出：`quality_gate -QualityOnly` **27/27**（PS 5.1）；`check_release_tags` 自检 16 条；
+  `check_release_ready` 的 `missingDoc` / `missingCiSelfTest` 皆空（新门自动被六道证据纳入）。
+
 ### S68n 换行口径不能落在「这台机器」上（0.1.303，已完成）
 
 上一轮的门只看索引（`i/`），而且仓库没有 `.gitattributes`。两件事叠在一起：检出语义由每台机器的
