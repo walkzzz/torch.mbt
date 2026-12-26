@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.336 |
-| line | perf/gate |
-| at | 2026-12-26T11:05:49Z |
-| next | 0.1.336 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.337 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.336 | src | 张量文档追加位置加权 fingerprint：checksum 是求和，重排与等和替换都不改和因而全瞎；字段存在才判，旧文档仍可读；4 条回归，1296/1296 |
 | 0.1.335 | src | 张量文档 data 项必须是该 dtype 装得下的值：i32/i64 小数与 bool 非 0/1 被 cast_value 静默改写而 checksum（求和）看不见；4 条回归，1292/1292 |
 | 0.1.334 | src | 张量文档 shape 项必须是整数：小数截断后与 data 长度吻合、checksum 又只看 data，两条防线都绕开；3 条回归，1288/1288 |
 | 0.1.333 | src | count_fits_int32 补整数性：小数计数器不再被 to_int() 静默截断（optim steps / train step·epoch / plateau 四计数器）；判据表 + 2 条端到端，1285/1285 |
