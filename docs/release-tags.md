@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.364 |
-| line | perf/gate |
-| at | 2026-12-26T16:09:43Z |
-| next | 0.1.364 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.365 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.364 | src | `narrow` 的上界在 Int32 里回绕（`start=2^31-1`、`length=1` 上界成 -2^31），两侧抄同一句因而一起放行，执行侧越界读是 panic 而非 TorchError；两侧改 Int64，消息里的 {end} 是真值；ir 205、ops 258、全仓 1365。另记：check_errors 反向核对该轮 checked=0（消息改动但 raise 行未动） |
 | 0.1.363 | src | `pad` 的单轴上限在推断侧补齐：`out[axis] + left + right` 的 Int32 加法抬到 Int64、越 cap 即拒，文案取执行侧原句（此前推断侧「接受」并返回负数轴长 `[1,1,-2147483648]`，下游 numel 为负、报错与真实原因无关）；三例 + 合法对照，1362/1362。多轴乘积越限仍由执行侧 tracked_output 拒 |
 | 0.1.362 | src | conv2d 的拒绝面两侧统一：补 `padding < 0`（此前 `padding=-1` 让装载校验算出合法 oh=2 放行、执行才拒）；输出尺寸算术抬到 Int64 并逐步乘越限即停（`padding=2^30` 原先把原因掉包成 window larger）；四句文案与错误类型对齐执行侧；新用例只断言「两侧同一句话」，1359/1359 |
 | 0.1.361 | perf/gate | 第十六道门 attr-int-reads-gate@1：R1 判 `ir/` 生产代码里的 `attr(...).to_int()` 与 `attrs[...].to_int()`（逐处点名行号），R2 判共享家 `ir/attr.mbt` 三个函数齐不齐；刻意不判「所有 to_int」（keepdim / largest 是布尔语义）；自检 7 条样本恰好抓 3 条，注释先剥再判；负向验证改回一处裸读即红并点名 shape_infer.mbt:254；门禁 35 -> 37 步 |
