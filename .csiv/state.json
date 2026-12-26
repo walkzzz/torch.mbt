@@ -3849,6 +3849,17 @@
       "tests": 1356,
       "gates": 35,
       "note": "shape_infer 九处裸 to_int 收进 attr_int；dim_of 加 what；permute 判定次序对齐；新用例断言两侧同一句话；门禁 35/35，moon publish 200 OK"
+    },
+    {
+      "round": 146,
+      "task_id": "S206",
+      "version": "0.1.361",
+      "title": "第十六道门 check_attr_int_reads（attr-int-reads-gate@1）（0.1.361）",
+      "found": 1,
+      "closed": 1,
+      "tests": 1356,
+      "gates": 37,
+      "note": "R1 禁 ir/ 裸 attr(...).to_int()/attrs[...].to_int()，R2 判共享家三函数齐备；自检 7 样本恰好抓 3 条，负向验证改真文件即红；接入三处一次齐"
     }
   ],
   "retrospective": {
