@@ -128,14 +128,20 @@ pub fn scalar(
 
 ///|
 /// Deterministic 32-byte seed derived from an integer.
+///
+/// S192: the digits are the *whole* `Int32`. An earlier version folded the seed
+/// through `seed % 100000000` first, so `seed=1` and `seed=100000001` produced the
+/// same ChaCha8 key and the same stream -- a seed that silently ignores its upper
+/// digits is worse than no seed at all. The widest case is `-2147483648`, which is
+/// 11 characters with the sign, so `12 + 11 = 23 <= 32` still pads; that is why
+/// the `pad < 0` clamp this function used to carry was both unreachable and
+/// unnecessary (and `for 0..<pad` iterates zero times for a negative bound
+/// anyway, so the clamp never changed an outcome even if it had been reached).
 fn seed_bytes(seed : Int32) -> Bytes {
   let prefix = "mtorch-seed-"
-  let digits = (seed % 100000000).to_string()
+  let digits = seed.to_string()
   let used = prefix.length() + digits.length()
-  let mut pad = 32 - used
-  if pad < 0 {
-    pad = 0
-  }
+  let pad = 32 - used
   let buf = StringBuilder()
   buf.write_string(prefix)
   buf.write_string(digits)

@@ -71,12 +71,12 @@
 | 调度组合 | 组合是**乘积**不是替换：warmup `0.36` × plateau `0.5` = `0.18`，替换会给 `0.36` | `optim/schedule_combos_sprint6_wbtest.mbt` |
 | `ReduceLROnPlateau` | `patience=1`、40 个恒定 metric 时 `reductions=19`，终值 `0.5^19 = 1.9073486328125e-6`；metric 每轮改善则 `reductions=0` | `optim/schedule_combos_sprint6_wbtest.mbt` |
 | 训练文档写入侧的嵌入守卫（已消除） | 原先 `save` 有两处「曲线 / 调度器嵌入失败」的 `IoError`，靠「写出去再读回来」拼装文档，解析端与写入端同源故两条都不可达。0.1.288 起改为直接嵌入 JSON 值（`History::to_json` / `ReduceLROnPlateau::state_json_value`），两行随代码消失，不需要再登记为死代码。`_checkpoint_of` 的「缺 tensor 列表」也一并消除：取列表的动作收进唯一的 `document_tensors`，`peek` 与 `load` 共用，缺失时由 `peek` 用例覆盖 | `train/training_state_sections_sprint67_wbtest.mbt` |
-| `seed_bytes` 的补零分支 | `pad < 0` 不可达：前缀 12 字符 + `seed % 100000000` 最多 8 位 = 20，恒小于目标 32；该守卫保留为长度上限变化时的自证 | `tensor/create_view_sprint37_wbtest.mbt` |
+| `seed_bytes` 的补零分支（已消除） | 原先登记「`pad < 0` 不可达，保留为长度上限变化时的自证」。0.1.348 起连守卫一起删除：种子折叠 `seed % 100000000` 被去掉（它既是碰撞源，也没换来定长——补点本身就是定长），`pad` 于是是 `let` 而非 `mut`。整数到十进制字符串是单射，`prefix(12) + 至多 11 字符（`-2147483648`）= 23 <= 32` | `tensor/seed_alias_wbtest.mbt` |
 | `#cfg(not(target="native"))` 的两行 | `sin_turns` / `cos_turns` 的非 native 转发只在 wasm / wasm-gc / js 编译，native 覆盖率运行看不到它们；功能由这三个目标的测试运行覆盖，数字不计入 native 覆盖率 | `numerics/fast_log_sprint38_wbtest.mbt` |
 | 算子内核的非 native 转发 | `ops/math_kernel.mbt` 的 `fast_tanh` / `fast_pow` 与同构的 `ops/exp_kernel.mbt` `approx_exp` 转发只在 wasm / wasm-gc / js 编译，native 覆盖率看不到；功能由三目标测试运行覆盖 | `ops/pow_kernel_sprint51_wbtest.mbt` |
-| `assert_ops_check` 的行失败分支 | 第 479/480/482 行只在某行 `ok()=false` 时执行；`ops_check` 当前 40 行全部通过，且不接受外部行，构造失败必须让某个导数退回错误值——本切片不做，故保留为守卫 | `gradcheck/op_row_sprint41_wbtest.mbt` |
+| `assert_ops_check` 的行失败分支（已消除） | 原先登记「只有某行 `ok()=false` 才执行，而 `ops_check` 的 40 行全过且不接受外部行」。0.1.347 拆出 `pub fn assert_op_checks(rows)` 后，坏行可以被直接构造，两条 `detail` 分支都有用例（数值坏行 / 带 note 坏行） | `gradcheck/assert_ops_check_sprint191_wbtest.mbt` |
 | `train_epoch_mse` 的空批跳过 | `count == 0 → continue` 不可达：`epoch_batches` 对空数据集返回空列表（已测），短尾批至少 1 个样本，`drop_last` 直接丢弃该批而非产出空批 | `train/regress_guards_sprint43_wbtest.mbt` |
-| 混淆矩阵的预测类守卫 | `confusion_matrix` 的 pair 循环里 `predicted < 0 或 predicted >= classes` 不可达：`row_argmax` 只返回 `[0, logits.shape[1])` 内的下标，而 `classes` 就是该 `shape[1]`；保留为索引前的自证 | `train/confusion_guard_sprint44_wbtest.mbt` |
+| 混淆矩阵的预测类守卫（已消除） | 原先登记「`predicted < 0 或 >= classes` 不可达，保留为索引前的自证」。0.1.343 起删除：`classes` 改为首批定宽并拒绝批间变化，`row_argmax` 保证落在 `[0, shape[1])`，这行是本轮自己判据的下游，不是第二道 | `train/confusion_class_count_sprint187_wbtest.mbt` |
 | 逐参数裁剪的缺失梯度分支 | `clip_grad_norm_per_param` 的 `if norm > max_norm` 内 `None => ()` 不可达：`grad_norms` 对无梯度参数报告 `0.0`，而入口已拒绝非正 `max_norm`，`0.0 > max_norm` 恒假；该臂保留为防御 | `optim/sgd_none_grad_sprint49_wbtest.mbt` |
 
 | 副本与链路 | 四个存储入口按「是否独立缓冲 / 是否接链路」分工，不再有两头最坏的组合：`detach` 共享缓冲、断链；`contiguous` 独立缓冲、断链；`to` 独立缓冲、接链路（同设备也可用）；`copy` 自 0.1.219 起独立缓冲、接链路。此前 `copy` 保留 `requires_grad=true` 却不挂闭包，副本是个「声称要梯度的叶子」——`backward()` 不报错、副本收下梯度、源张量什么也拿不到（`x.copy()` 后 `sum(...).backward()` 使 `x.grad` 保持 `None`）。`no_grad` 下 `copy` / `to` 都不记录；要独立缓冲且断链用 `detach().copy()`，直通估计用 `tracked_output` | `tensor/copy_tape_sprint70_wbtest.mbt`、`ops/copy_grad_sprint70_wbtest.mbt` |

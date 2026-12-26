@@ -1,10 +1,12 @@
 ///|
-/// `seed` is derived with `seed % 100000000`, so the integer space of seeds is
-/// not injective: the streams fold every `1e8`. That is a deliberate trade (a
-/// fixed-width seed string), but it is observable - two runs numbered a hundred
-/// million apart initialise identically - so it is pinned here rather than left
-/// to be rediscovered. A negative seed is the third case: it is not entropy, it
-/// is the fixed `chacha8` stream, so two calls agree exactly.
+/// The seed is written as a decimal string and padded to a fixed 32 bytes, so the
+/// ChaCha8 key width never depends on the value. S192 found that the string used
+/// to be built from `seed % 100000000` first: the fold bought nothing (the padding
+/// already fixed the width) and cost injectivity -- `seed=1` and `seed=100000001`
+/// drew byte-identical streams. The fold is gone; this file pins the property it
+/// was supposed to buy instead of the collision it caused, and keeps the negative
+/// case, which is a separate contract: a negative seed is not entropy, it is the
+/// fixed `chacha8` stream, so two calls agree exactly.
 fn same_stream(a : Tensor, b : Tensor) -> Bool {
   if a.numel() != b.numel() {
     return false
@@ -18,15 +20,32 @@ fn same_stream(a : Tensor, b : Tensor) -> Bool {
 }
 
 ///|
-test "a seed and its mirror one hundred million away draw the same numbers" {
+/// The whole `Int32` is the key now, so nothing folds: a seed and the value one
+/// hundred million away must differ, and so must the pair that used to collapse to
+/// zero (`0` and `1e8`). Before S192 both of these were equal.
+test "a seed and its neighbour one hundred million away draw different numbers" {
   let low = randn([16], seed=1)
   let high = randn([16], seed=100000001)
-  assert_true(same_stream(low, high))
-  // The fold is modulo, so the boundary itself maps to zero rather than to a
-  // unique stream either.
+  assert_false(
+    same_stream(low, high),
+    msg="1 and 100000001 still share a stream",
+  )
   let zero = randn([16], seed=0)
-  let folded = randn([16], seed=100000000)
-  assert_true(same_stream(zero, folded))
+  let near = randn([16], seed=100000000)
+  assert_false(
+    same_stream(zero, near),
+    msg="0 and 100000000 still share a stream",
+  )
+}
+
+///|
+/// The width the fold was protecting: the widest seed (`Int32::max`, 10 digits)
+/// still leaves room for the padding, and the extremes separate from each other.
+test "the widest seed still fits the 32-byte key" {
+  let top = rand([8], seed=2147483647)
+  let next = rand([8], seed=2147483646)
+  assert_false(same_stream(top, next))
+  assert_true(same_stream(top, rand([8], seed=2147483647)))
 }
 
 ///|
