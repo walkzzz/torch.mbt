@@ -14,6 +14,22 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.318] - 2026-12-26
+
+修一个让 CI 连续红了六次的门禁契约缺口，并把「本地全绿」这件事本身修好。
+
+`check_deprecated_syntax.mjs`（0.1.315 引入）的 `--self-test` 没有声明 `mixingProbes`。`check_release_ready` 的第七道证据要求每一道门都**显式**声明混用面：空数组表示「我没有混用面」，字段缺失不等于没有混用面。CI 因此从 `release: 0.1.316` 起一路红到 `S161 台账`，共六次。
+
+**为什么本地一次都没看见。** `check_release_ready.mjs` 的 `mixingUndeclared` / `mixingDeclared` / `mixingRejected` 三项只在 `--verify-gates` 时才有值；不带参数时它们都是 `null`。三个 `null` 被我读成了「没问题」，实际是「没检查」。CI 的 `Quality gates` 步骤跑的是 `--verify-gates`，判据根本不是同一个。
+
+仓库里本来就有 `scripts/quality_gate.ps1`，照着 CI 的清单跑，还由 `check_local_mirror` 的 R1/R6/R7 三条判据守着「不许悄悄变短 / 必须真调 / 带 `--verify-gates`」。八轮发版一次都没跑它，只用零散的单门自检拼了一条看起来够严的检查线——拼出来的那条线少了最关键的一步。
+
+- `check_deprecated_syntax.mjs` 的 self-test 补 `mixingProbes: []`
+- `check_release_ready --verify-gates` 本地复现：`mixingUndeclared: []`、`mixingDeclared: 18`、rc=0
+- `scripts/quality_gate.ps1 -QualityOnly`：29/29 全绿
+- `AGENTS.md` 写明发版前跑 `quality_gate.ps1`，并记下这次事故的量词
+- CI 上 `main` 的 `Quality gates` / `Test` × 4 / `Coverage` / `Bench` / `Local mirror` 全部转绿
+
 ## [0.1.317] - 2026-12-26
 
 `conv2d` 的负 `padding` 在参数这一行拒，不再让下游替它编一个错方向的说法。

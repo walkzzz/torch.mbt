@@ -7,7 +7,7 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.317`；首选目标：`wasm`
+- 版本：`0.1.318`；首选目标：`wasm`
 - 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1222/1222 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 性能承诺：五条可判定的门槛（复杂度增长比 / 跨后端比 / 参考机回归预算 / 内存上限 / 基准完备性），逐条绑定可跑命令与 CI 门禁 —— 见下文[《性能承诺》](#性能承诺)，一页纸承诺书在 [docs/perf-commitment-letter.md](docs/perf-commitment-letter.md)
 - 许可证：Apache-2.0
@@ -77,10 +77,10 @@ node scripts/check_perf_commit.mjs --profile=ci \
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.317`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.318`）：
 
 ```
-moon add walkzzz/torch@0.1.317
+moon add walkzzz/torch@0.1.318
 ```
 
 最小前向（三行；`scripts/check_quickstart.mjs` 保证它与 `examples/minimal.mbt` 逐字一致，

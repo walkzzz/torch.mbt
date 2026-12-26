@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.318 |
-| line | perf/gate |
-| at | 2026-12-26T07:18:59Z |
-| next | 0.1.318 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.319 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.318 | gate | check_deprecated_syntax 自检补 mixingProbes；AGENTS.md 写明发版前跑 quality_gate.ps1（CI 曾连续红 6 次而本地全绿） |
 | 0.1.317 | src | conv2d 负 padding 在参数行拒（此前被误诊成 kernel 过大）；核过 avg_pool2d 的 kernel/stride 判据齐备 |
 | 0.1.316 | src | ops/util.mbt 的 numel_of 改 Int64 累乘并判 numel_cap（0 轴先短路），与 core.numel 同一判据 |
 | 0.1.315 | src/gate | 清 13 条 deprecated_syntax（匿名 fn 补 raise）；新增 check_deprecated_syntax 门（第 16 道） |
