@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.328 |
-| line | perf/gate |
-| at | 2026-12-26T08:33:40Z |
-| next | 0.1.328 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.329 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.328 | src | SGD::new 补 weight_decay 判据（Adam/AdamW/RMSprop 早就有）：负值等于把权重推向增长，实测 1.0 一步变 1.5 |
 | 0.1.327 | src | 被委托的判据归责回到调用者：TransformerBlock 补 embed_dim / heads（ffn 宽度默认 0 曾先命中），BatchNorm1d 补自己的 num_features |
 | 0.1.326 | src | 占权重的层在构造期判尺寸：Conv2d 五个参数、Linear 两个、BatchNorm2d num_features、MHA embed_dim（kernel_size=0 原本会建出比输入更大的 bias 广播层） |
 | 0.1.325 | src | accum 一族补 batch_size 判据并排在 micro_batch 之前：batch_size=0 曾报成 micro_batch 8 exceeds batch_size 0，指向合法参数 |
