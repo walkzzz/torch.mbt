@@ -3838,6 +3838,17 @@
       "tests": 1353,
       "gates": 35,
       "note": "S203 补全之后立刻上锁：V1 缺版本逐版点名、V2 头部过期直接红；三条元门禁一次齐"
+    },
+    {
+      "round": 145,
+      "task_id": "S205",
+      "version": "0.1.360",
+      "title": "整数属性判据移入 attr.mbt，形状推断改走同一份（0.1.360）",
+      "found": 1,
+      "closed": 1,
+      "tests": 1356,
+      "gates": 35,
+      "note": "shape_infer 九处裸 to_int 收进 attr_int；dim_of 加 what；permute 判定次序对齐；新用例断言两侧同一句话；门禁 35/35，moon publish 200 OK"
     }
   ],
   "retrospective": {
