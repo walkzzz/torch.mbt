@@ -41,6 +41,16 @@ You can browse and install extra skills here:
   format the code. Check the diffs of `.mbti` file to see if the changes are
   expected.
 
+- **Before a release, run `pwsh -NoProfile -File scripts/quality_gate.ps1`
+  (add `-QualityOnly` to skip tests and coverage).** That script runs the same
+  gate list as `CI`'s `Quality gates` job. Running individual gates by hand is
+  not equivalent: `check_release_ready.mjs` without `--verify-gates` leaves
+  `mixingUndeclared` / `mixingDeclared` / `mixingRejected` as `null` — it did
+  not check them, and `null` reads exactly like "nothing wrong". Measured
+  2026-12-26: six consecutive `CI` runs on `main` failed on a new gate that
+  never declared `mixingProbes`, while every local `check_release_ready` run
+  reported `rc=0`.
+
 - `README.md` is a byte-identical mirror of `README.mbt.md`: GitHub does not treat
   `README.mbt.md` as the repository README (`GET /repos/.../readme` returns 404, the
   landing page then renders nothing), so the root copy exists for GitHub only.
