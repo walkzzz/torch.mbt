@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.330 |
-| line | perf/gate |
-| at | 2026-12-26T08:47:59Z |
-| next | 0.1.330 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.331 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.330 | src | 恢复路径判二阶矩符号（Adam 的 v 与 RMSprop 的 square_avg 共用一句，负 v 让 sqrt 变 NaN、一步写坏参数）+ steps 加 2^31 上界（inf.to_int() 饱和成 2147483647）；非有限矩仍可读，S64 的规格不变 |
 | 0.1.329 | src | 学习率恢复路径与七个入口补判据：load_state_json 直接赋值 lr 绕过 require_close（-0.5 反着走、0.0 冻死、+inf 变 -Infinity），且 !(lr > 0.0) 放过 +inf；0.0 仍放行因为 cosine 的 min_lr=0 是合法终点 |
 | 0.1.328 | src | SGD::new 补 weight_decay 判据（Adam/AdamW/RMSprop 早就有）：负值等于把权重推向增长，实测 1.0 一步变 1.5 |
 | 0.1.327 | src | 被委托的判据归责回到调用者：TransformerBlock 补 embed_dim / heads（ffn 宽度默认 0 曾先命中），BatchNorm1d 补自己的 num_features |
