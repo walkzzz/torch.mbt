@@ -3651,6 +3651,17 @@
       "tests": "1322/1322",
       "gates": "29/29",
       "note": "本轮目标是测 confusion.mbt:194 的 predicted 越界，为了构造「classes 被别的批次覆盖」需要一个会变宽度的 forward——写测试替身时编译器报 Cannot implement trait 'Module' because it is readonly。由此发现更大的问题：fn is pub trait 让包外无法实现，而 fit/evaluate/confusion_matrix/count_parameters 全收 &Module，等于扩展点封闭。改为 pub(open) 后门一开，confusion_matrix 立刻露出静默错位：classes=logits.shape[1] 每批无条件覆盖，矩阵按最后一批宽度分配而 pairs 存着前批预测，实测 [2,2] 后接 [2,3] 得到 3×3 矩阵、classes() 报 3、无报错。修：首批定宽，不一致即拒。方法论补第 3 类零覆盖守卫——它依赖的那个错误还没被修；此类不要先补它的测试，否则测试会变成 bug 的护城河（:194 正是被删掉的那道）。"
+    },
+    {
+      "round": 128,
+      "task_id": "S188",
+      "version": "0.1.344",
+      "title": "optim 的 Optimizer / OptimizerState / LrSchedule 也全是 pub——换优化器这条路同样是关的",
+      "found": 1,
+      "closed": 1,
+      "tests": "1325/1325",
+      "gates": "29/29",
+      "note": "S187 把规则说成句子之后，本轮变成机械核对：扫 optim/nn/train 的 pub trait，剩下三个全站在 &Trait 位置。核对方法是「在另一个包里写一行 impl，看是否报 4145」——读声明不如写这一行可靠。三个改 pub(open)。更重要的是走通而不只是打开：用例在 train 包里定义 S188Opt/S188Plan 交给 fit 跑两 epoch，四条断言各挡一种假通过。踩到的坑写进复盘与 docs/limits.md：第一版 fixture 用 Linear(2,1)+全 0 目标，steps==2、seen==4 都对但参数分毫未变，SGD 对照组同样不动（grad0==0）——C==1 时 softmax 恒 1、cross_entropy 恒 0，属数学边界不加判据；教训是验证 step 被调用必须断言参数值变化，步数与梯度计数在零梯度下都能成立。"
     }
   ],
   "retrospective": {
