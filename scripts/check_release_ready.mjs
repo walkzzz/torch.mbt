@@ -409,6 +409,7 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
     // 工具用同一套判据真跑一遍（它们不在 `check_*.mjs` 里，所以要单独跑）。
     toolsInv.failingSelfTest = [];
     toolsInv.exitOnlySelfTest = [];
+    const toolSelfStdout = new Map();
     for (const tool of TOOL_SELF_TESTS) {
       const raw = runOne(tool);
       const status = typeof raw === 'number' ? raw : raw?.status;
@@ -417,6 +418,7 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
         toolsInv.failingSelfTest.push(tool);
         continue;
       }
+      toolSelfStdout.set(tool, stdout);
       if (!selfProves(stdout)) toolsInv.exitOnlySelfTest.push(tool);
     }
 
@@ -428,23 +430,31 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
     // 要求 rc≠0 且输出含 `--self-test 不接受`。**只看行为，不看代码长什么样**——
     // 声明缺失才是红（忘了处理的唯一可观测形态），声明了却拒不住也是红。
     // 只在真 spawn 时跑：注入 runner 是给自检用的，它不认第二参。
+    //
+    // S146：**工具侧同口径**。上一轮只扫 `check_*.mjs`，于是 `bump_version.mjs` 在自检里声明的
+    // `mixingProbes: [['--dry-run']]` 没有任何人读——声明了却没人执行，与没有声明等价，
+    // 而输出里 `mixingDeclared` 还会把它漏掉、看起来一切正常。清单的边界由文件名决定（第六道
+    // 的教训），第七道不能再重犯：凡进 `TOOL_SELF_TESTS` 的，与门一样报、一样试。
     if (useGuard) {
       mixingRejected = [];
       mixingUndeclared = [];
       mixingDeclared = 0;
-      for (const gate of gates) {
-        if (!selfTestStdout.has(gate)) continue; // 第五道已点名，不重复计
-        const probes = readMixingProbes(selfTestStdout.get(gate));
+      const subjects = [
+        ...[...selfTestStdout].map(([name, out]) => ({ name, out })),
+        ...[...toolSelfStdout].map(([name, out]) => ({ name, out })),
+      ];
+      for (const { name, out } of subjects) {
+        const probes = readMixingProbes(out);
         if (probes === null) {
-          mixingUndeclared.push(gate);
+          mixingUndeclared.push(name);
           continue;
         }
         mixingDeclared++;
         for (const probe of probes) {
-          const raw = runOne(gate, ['--self-test', ...probe]);
+          const raw = runOne(name, ['--self-test', ...probe]);
           const status = typeof raw === 'number' ? raw : raw?.status;
           const output = typeof raw === 'number' ? '' : `${raw?.stdout ?? ''}${raw?.stderr ?? ''}`;
-          if (!judgeMixingProbe({ status, output })) mixingRejected.push(`${gate} ${probe.join(' ')}`);
+          if (!judgeMixingProbe({ status, output })) mixingRejected.push(`${name} ${probe.join(' ')}`);
         }
       }
     }

@@ -14,6 +14,16 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.301] - 2026-12-26
+
+### 修复
+
+- **上一轮加的声明没人读。** 0.1.300 让每道门在自检里声明 `mixingProbes`，但第七道只扫
+  `scripts/check_*.mjs`——`bump_version.mjs` 声明的 `[['--dry-run']]` 没有任何代码去执行，
+  而 `mixingDeclared` 会把它漏掉、看上去一切正常。**声明了却没人执行，与没有声明等价。**
+- 第七道改为「凡进 `TOOL_SELF_TESTS` 的工具与门一样报、一样试」：工具自检 stdout 收进同一张表，
+  逐个 probe 真跑。两条工具侧通路实测过红（声明改成一个自己并不拒的参数 → `mixingRejected`；删掉声明 → `mixingUndeclared`）。
+- 干净树 `mixingDeclared` 从 13 变 14（13 门 + `bump_version`），`mixingUndeclared` 与 `mixingRejected` 仍为空。
 ## [0.1.300] - 2026-12-26
 
 ### 修复

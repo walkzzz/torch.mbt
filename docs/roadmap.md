@@ -539,6 +539,16 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S68l 声明的边界要跟清单的边界对齐（0.1.301，已完成）
+
+0.1.300 加了第七道证据，但只扫 `scripts/check_*.mjs`。`bump_version.mjs` 在自检里声明了 `mixingProbes`，
+没有任何代码读它——声明成了装饰，而 `mixingDeclared` 少算一个也看不出来。
+
+- 事实：加完声明当轮就能看出来（`mixingDeclared: 13` 而声明处共 14 处），当时记进了 deferred 就该当轮修。
+- 修法：第七道的对象集合改成「门 ∪ 工具」，工具自检 stdout 收进同一张 `toolSelfStdout` 表。
+- 判据：干净树 `mixingDeclared: 14`；把工具声明改成 `[['--nope']]` → `mixingRejected` 命中；删掉声明 → `mixingUndeclared` 命中。
+- 备注：这轮的缺陷不是「别人留下的」，是上一轮自己留的口子。**同一轮里能看见的不一致，不要写进 deferred 交给下一轮**——
+  deferred 的语义是「现在做不了」，不是「现在懒得做」。
 ### S68k 混用拒绝：从人工巡查变成第七道证据（0.1.300，已完成）
 
 S141 补位置参数与取值参数、S144 补每道门自己的旗标——两次都靠人工按 SPEC 枚举。这一轮把这件事变成判据：

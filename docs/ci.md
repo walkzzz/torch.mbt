@@ -312,7 +312,15 @@ S144 又扫出三门，两次都是人工按 SPEC 逐个枚举出来的——**�
 - 把 `check_limits.mjs` 的 `mixingProbes: []` 删掉 → `mixingUndeclared: ["check_limits.mjs"]`、rc=1；
 - 把 `judgeMixingProbe` 改成恒 false（判据永不认）→ 九门全进 `mixingRejected`、rc=1。
 
-干净的树上：13 门全部声明（`mixingDeclared: 13`）、`mixingUndeclared` 与 `mixingRejected` 都是空、rc=0。
+**工具侧同口径（S146 补）**：凡进 `TOOL_SELF_TESTS` 的工具与门一样报、一样试。上一轮只扫
+`check_*.mjs`，于是 `bump_version.mjs` 声明的 `mixingProbes: [['--dry-run']]` 没有任何人读——
+**声明了却没人执行，与没有声明等价**，而 `mixingDeclared` 还会把它漏掉、看上去一切正常。
+清单的边界由文件名决定是第六道的教训，第七道不能再重犯。两条工具侧通路实测：把该声明改成
+`[['--nope']]` → `mixingRejected: ["bump_version.mjs --nope"]`、rc=1；把这行删掉 →
+`mixingUndeclared: ["bump_version.mjs"]`、rc=1。
+
+干净的树上：14 个对象全部声明（13 门 + `bump_version`，`mixingDeclared: 14`）、
+`mixingUndeclared` 与 `mixingRejected` 都是空、rc=0。
 
 判据本身也在自检里被测（`gateMixing.readOk` / `gateMixing.judgeOk`）：空数组要读成「声明了、没有 probe」、
 字段缺失与写坏都要读成 `null`、`[[]]` 这种空参数组合要拒收；「拒了」必须同时满足 rc≠0 与文案命中。
