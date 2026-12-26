@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.297
+版本：0.1.298
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -538,6 +538,17 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 判据（为什么这不是措辞问题）：`{"wasm": "1.20", "default": 1.10}` 在旧实现下静默退到 1.10，wasm 门槛被改掉而报告一字不提；1.10 与 1.20 之间正是「整机漂移该不该剥离」的边界，判定结果被一个不可见的回退改掉了。而 `{"wasm": "1.20"}` 报「既没有 wasm」会把人引向加键，真问题（那对引号）永远找不到。
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
+
+### S68i `bump_version` 的参数契约：`--dryrun` 曾是真写盘（0.1.298，已完成）
+
+上一轮把 `--self-test` 与输入参数互斥铺到十三道门上，但**工具**那一侧没扫：`TOOL_SELF_TESTS` 里唯一的 `bump_version.mjs` 根本没走 `lib/argv.mjs`。
+
+- 事实：它只取「第一个不以 `--` 开头的参数」当版本号，其余一概不看。于是 `0.1.300 --dryrun`（少一个连字符）按 dry-run 未开启执行，四个文件的版本号被真改，rc=0；`0.1.999 --self-test` 自检跑完 rc=0，那个号一个字节都没核过。
+- 为什么这条比门禁那几处更贵：门禁错了是「少判一次」，工具错了是**写盘**。一个拼写错误触发批量改写，是这个仓库里唯一一处「输入拼错 → 文件被改」的通路。
+- 交付：改走 `parseArgs`（位置参数恰好一个、只认 `--dry-run` / `--self-test`），未知参数退出 1；`--self-test` 与版本号/`--dry-run` 混用由 `rejectSelfTestMixing` 拒绝。
+- 判据：`1.0.2 --dryrun` 必须 rc≠0 且报 `unknown argument --dryrun`；`1.0.2 --self-test` 必须 rc≠0 且含 `--self-test 不接受`；`--dry-run 1.0.2` 与纯 `--self-test` 必须 rc=0。四个都实测过，前两个进自检的 `argvOk`。
+- 退出：`bump_version.mjs --self-test` 全绿（`argvOk:true`，schema 仍是 `bump-version-selftest@1`，`check_release_ready` 的第六道证据要求因此不变）；`quality_gate -QualityOnly` 通过。
+- 备注：`--dry-run` 与 `--self-test` 现在**二选一**（混用被拒）。理由不是保守——自检不读仓库，`--dry-run` 只在读仓库时才有意义，两者一起给必然是调用方搞错了一个。
 
 ### S68h 基线里多出来的后端键，一条判据都读不到（0.1.297，已完成）
 

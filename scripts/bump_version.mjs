@@ -19,7 +19,9 @@
 //   2. `pkg.generated.mbti` 由 `moon info` 生成，本脚本不代跑，只在 `pending` 里点名。
 
 import { readFile, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const MOD = path.join(ROOT, 'moon.mod');
@@ -127,6 +129,31 @@ const SELF_TEST = () => {
     && !r3.unmoved.includes('README.mbt.md')
     && r3.changed.length === 3;
   const ok = allFour && modOk && verOk && usageOk && readmeOk && historyKept && unmovedCaught && alignedKept;
+
+  // S143：命令行是本工具唯一的危险入口——它一次改写四个文件的版本号，而旧实现只取
+  // 「第一个不以 -- 开头的参数」，其余一概不看。于是 `--dryrun`（少一个连字符）不是
+  // 「试跑」，是**真的写盘**：一个拼写错误就触发了本该被拦住的动作。
+  //
+  // 子进程探针带护栏（BUMP_SELFTEST_CHILD），否则 `--self-test` 会再 spawn 一次。
+  let argvOk = true;
+  let argv = { unknown: null, mixed: null };
+  if (!process.env.BUMP_SELFTEST_CHILD) {
+    const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+    const cli = (a) => spawnSync(process.execPath, [SELF, ...a], {
+      encoding: 'utf8',
+      env: { ...process.env, BUMP_SELFTEST_CHILD: '1' },
+    });
+    const text = (x) => `${x.stdout ?? ''}${x.stderr ?? ''}`;
+    const unknown = cli(['1.0.2', '--dryrun']);
+    const mixed = cli(['1.0.2', '--self-test']);
+    argv = { unknown: unknown.status, mixed: mixed.status };
+    argvOk =
+      unknown.status !== 0 &&
+      /unknown argument --dryrun/.test(text(unknown)) &&
+      mixed.status !== 0 &&
+      /--self-test 不接受/.test(text(mixed));
+  }
+
   return {
     schema: 'bump-version-selftest@1',
     allFour,
@@ -137,20 +164,31 @@ const SELF_TEST = () => {
     historyKept,
     unmovedCaught,
     alignedKept,
-    ok,
+    argv,
+    argvOk,
+    ok: ok && argvOk,
   };
 };
 
 async function main() {
-  const args = process.argv.slice(2);
-  if (args.includes('--self-test')) {
+  const args = parseArgs(process.argv.slice(2), {
+    flags: ['dry-run', 'self-test'],
+    values: [],
+    positional: 1,
+  });
+  if (!args.ok) rejectArgs('bump_version', args.detail);
+
+  if (args.flags.has('self-test')) {
+    // S143：`bump_version 0.1.999 --self-test` 曾经 rc=0——那个版本号一个字节都没核过，
+    // 而退出码 0 读起来像「这个号没问题」。自检不读仓库、不写文件，与版本号是两种模式。
+    rejectSelfTestMixing('bump_version', args, ['dry-run']);
     const r = SELF_TEST();
     console.log(JSON.stringify(r, null, 2));
     if (!r.ok) process.exit(1);
     return;
   }
-  const next = args.find((a) => !a.startsWith('--'));
-  const dry = args.includes('--dry-run');
+  const next = args.positional[0];
+  const dry = args.flags.has('dry-run');
   if (!next || !semver(next)) {
     console.error('用法: node scripts/bump_version.mjs <MAJOR.MINOR.PATCH> [--dry-run] [--self-test]');
     process.exit(2);

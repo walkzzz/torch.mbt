@@ -14,6 +14,24 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.298] - 2026-12-26
+
+### 修复
+
+- **`bump_version.mjs` 只看第一个位置参数，其余一概不看——所以 `--dryrun`（少一个连字符）
+  不是试跑，是真的写盘。** 这是本仓唯一会批量改写四个文件版本号的工具，而它的参数校验只有
+  一句「第一个不以 `--` 开头的参数就是版本号」：
+  - `node scripts/bump_version.mjs 0.1.300 --dryrun` → 旧实现按 **dry-run 未开启**执行，
+    `moon.mod` / `README.mbt.md` / `torch.mbt` / `docs/usage.md` 四处被改，rc=0；
+  - `node scripts/bump_version.mjs 0.1.999 --self-test` → 自检跑完 rc=0，那个版本号一个字节
+    都没被核过，而退出码 0 读起来像「这个号没问题」。
+- 改为走 `scripts/lib/argv.mjs`：位置参数恰好一个，旗标只认 `--dry-run` / `--self-test`，
+  未知参数一律 `argv-error@1` 退出 1；`--self-test` 与版本号或 `--dry-run` 混用由
+  `rejectSelfTestMixing` 拒绝。
+- 自检新增两个子进程探针（`argvOk`，`BUMP_SELFTEST_CHILD` 护栏）：`1.0.2 --dryrun` 必须被拒、
+  `1.0.2 --self-test` 必须被拒。这样「拼写错误不再触发写盘」本身也是被断言钉住的行为，
+  而不只是这一次改对了。
+
 ## [0.1.297] - 2026-12-26
 
 ### 修复
