@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.327 |
-| line | perf/gate |
-| at | 2026-12-26T08:29:56Z |
-| next | 0.1.327 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.328 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.327 | src | 被委托的判据归责回到调用者：TransformerBlock 补 embed_dim / heads（ffn 宽度默认 0 曾先命中），BatchNorm1d 补自己的 num_features |
 | 0.1.326 | src | 占权重的层在构造期判尺寸：Conv2d 五个参数、Linear 两个、BatchNorm2d num_features、MHA embed_dim（kernel_size=0 原本会建出比输入更大的 bias 广播层） |
 | 0.1.325 | src | accum 一族补 batch_size 判据并排在 micro_batch 之前：batch_size=0 曾报成 micro_batch 8 exceeds batch_size 0，指向合法参数 |
 | 0.1.324 | src | 图属性的整数转换走 attr_int / int_attr_value：先在 Double 域判整数与 Int32 范围再转；take_rows 的索引张量同一处理 |
