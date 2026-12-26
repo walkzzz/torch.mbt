@@ -2228,6 +2228,41 @@
         "tag": "v0.1.302"
       },
       "notes": "三条问题里两条是真缺陷、一条是自己写错的判据层：混合换行（S142 已吃过假失败）、rejectSelfTestMixing 的隐含前提（六个旧门集体掩盖了新门的第一个真实用法）、以及「判工作区还是判索引」这个层级选择。第三条的教训最通用：core.autocrlf=true 下工作区换行是 git 的产物，不是人的承诺。"
+    },
+    {
+      "round": 88,
+      "task_id": "S148",
+      "scope": "换行口径落到 `.gitattributes`；check_eol 增 EC-3（工作区混合）/ EC-4（口径钉死）/ EC-5（解析丢行）/ EC-6（.ps1 BOM）；取消 .csiv 豁免（0.1.303）",
+      "closed": [
+        "仓库缺 `.gitattributes`：检出语义完全由每台机器的 `core.autocrlf` 决定；本机 true → 全仓检出 CRLF，按 \"\\n\" 拼旧串的脚本一行也匹配不到且不报错",
+        "`.gitignore` / `docs/ci.md` / `docs/perf-commitment.md` 工作区混合换行，而 S147 的门判绿 `checked:555 problems:[]`——门只读索引，脚本读的是工作区（EC-3）",
+        "`parseEolListing` 正则 `attr\\/(\\S*)[ ]*\\t` 只认空属性；`.gitattributes` 落地后 `attr/text eol=lf` 让每条记录匹配失败被 `filter(Boolean)` 丢掉，实测 `checked: 0, ok: true`（EC-5 + 正则改吃到 tab）",
+        "`quality_gate.ps1` / `sync_s61.ps1` 缺 UTF-8 BOM：PS 5.1 按本地代码页(GBK)解码，中文注释尾字节吃掉后续 `\"`，scripts 直接 parse error（pwsh 7 下正常，EC-6）",
+        "`.csiv/` 4 份历史复盘存档（S92/S93/S95/S107）转索引 LF；`git diff --ignore-cr-at-eol` 为空，正文零字节变化；CRLF 豁免取消",
+        "0.1.303 发布（占号 820cb2f / 发布 94ab386；tag v0.1.303；moon publish 200 OK）"
+      ],
+      "deferred": [
+        "`check_scope --online` / `check_formal --build` 两条真联网/真编译路径仍只有混用拒绝，没有「真跑一次」的判据",
+        "`reference_drift_max_ratio` 默认 1.15 仍未被真实整机漂移触发（等真实场景，不做合成补齐）",
+        "`tags.py` 的插入锚点仍硬编码 `0.1.298`，每次 release 后需要人工跑顺序修正"
+      ],
+      "gates": {
+        "bump": "0.1.303（占号 820cb2f；发布 94ab386）",
+        "eol": "556 文件 0 问题（rc=0，EC-1..EC-6 全绿）；自检 43 条",
+        "verify_gates": "count=14、mixingDeclared=15、undeclared=[]、rejected=[]、rc=0（沿用，本轮未新增门）",
+        "quality_gate": "-QualityOnly 25/25 ALL GATES PASSED，**PS 5.1 与 pwsh 7 各一次**（5.1 在补 BOM 前是 parse error）",
+        "moon_test": "本轮实测 1216/1216 三目标全过（wasm-gc / js / native），非沿用",
+        "publish": "moon publish → Server status: 200 OK",
+        "retro": "事后复盘 S148 blocking=false（blocker 0 / major 0 / closed 191 / total 214）"
+      },
+      "commits": {
+        "claim": "820cb2f",
+        "fix": "587d186 + 58c4f0f + e34b634",
+        "docs": "618efc2 + 64dd8bf",
+        "release": "94ab386",
+        "tag": "v0.1.303"
+      },
+      "notes": "本轮的价值不在修了四个文件，而在三条自指判据：EC-5 判「我有没有看见文件」（门在 0 个文件上跑通会打印 ok），EC-4 判「口径钉死没有」，EC-6 判「解释器读不读得对」。三次假绿（checked:555 / checked:0 / PS7-only）的共同形状是「判据的输入或环境缺了一块，而缺失被读成正常」。操作层面第二次踩 `git checkout -- .` 抹掉未提交改动，已升为禁用纪律。"
     }
   ],
   "retrospective": {
@@ -2301,5 +2336,5 @@
     "coverage": "round25: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round26: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round27: 82.24%，库 7091/7246 = 97.86%，check_coverage rc=0; round28: 82.24%，库 7093/7248 = 97.86%，check_coverage rc=0; round29: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0; round30: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0（与上一轮同值：只改了两行判据，没有增删可执行行）; round36: 470 uncovered line(s) in 58 file(s)（moon clean 后单目标 wasm --enable-coverage；上一轮 504/60 是未 clean 的口径，两者不可比）",
     "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31; round21: ci 每批 rc=0；reference 首批即 62 项全绿（0 项需放宽），与上一轮 A/B 判环境漂移一致；PC-1 add 4.28/4.13、matmul 7.29/7.79、softmax 4.16/4.04；PC-2 最差 randn 2.60×；PC-4 13.86 MiB（图构建 8.31 MiB）；PC-5 31+31; round22: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.68/4.23、matmul 7.07/7.46、softmax 4.46/4.37；PC-2 最差 randn 2.85×；PC-4 13.32 MiB（图构建 8.19 MiB）；PC-5 31+31; round23: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 3.83/4.10、matmul 8.39/7.35、softmax 4.43/4.04；PC-2 最差 randn 2.80×；PC-4 13.8 MiB（图构建 8.25 MiB）；PC-5 31+31; round24: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.21/4.27、matmul 7.45/7.68、softmax 4.30/4.02；PC-2 最差 randn 2.61×（14 项参与）；PC-4 13.4 MiB（图构建 8.26 MiB）；PC-5 31+31; round25: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.38/4.09、matmul 7.33/7.71、softmax 4.79/4.28；PC-2 最差 randn 1.85×（14 项参与）；PC-4 13.77 MiB（图构建 8.22 MiB）；PC-5 31+31; round26: PC-1 add 4.1/3.9、matmul 6.94/8.14、softmax 4.74/4.1；PC-2 15 项最差 `Linear 32x784 -> 128 (fwd)` 1.91×；PC-3 首批 62 项全绿；PC-4 13.78 MiB（图构建 8.23 MiB）；PC-5 31+31; round27: PC-1 add 5.18/4.41、matmul 6.61/7.36、softmax 4.81/4.04；PC-2 15 项最差 conv2d 2.09×；PC-3 第二批 62 项全绿；PC-4 13.38 MiB（图构建 8.25 MiB）；PC-5 31+31; round28: PC-1 add 4.41/4.18、matmul 7.23/7.74、softmax 4.99/4.3；PC-2 14 项最差 randn 1.94×；PC-3 第二批 62 项全绿；PC-4 13.39 MiB（图构建 8.25 MiB）；PC-5 31+31; round29: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽，本机负载 30%–42%）；PC-1 add 4.25/4.32、matmul 7.28/7.68、softmax 5.63/3.99；PC-2 14 项最差 randn 1.88×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round30: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽；先测到负载 70%–100%、等到 20%–32% 才开跑）；PC-1 add 4.36/4.19、matmul 7.71/7.86、softmax 4.22/4.04；PC-2 15 项参与、最差 randn 1.96×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round36: PC-1 add 4.17/3.99、matmul 7.26/7.96、softmax 5.55/4.24；PC-2 清单 15 项、判定 14 项、最差 randn 1.89×、16 项未入清单；PC-3 62 项全绿（本机指纹与基线一致）；PC-4 13.93 MiB；PC-5 31+31；gate_rc=0 ok=true profile=reference"
   },
-  "window_note": "S147 / round 87 / published（0.1.302；换行口径门 check_eol，第十四门）"
+  "window_note": "S148 / round 88 / published（0.1.303；换行口径落到 .gitattributes，EC-3/4/5/6）"
 }
