@@ -273,6 +273,12 @@ pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
   // The fingerprint is optional so that documents written before it existed keep
   // loading; when it is present it must match, which is what makes a reordering
   // visible — the `checksum` above cannot see one.
+  //
+  // S184: 字段存在却**不是数字**时原来是 `None => ()`（当成没有），那等于给出一条
+  // 一句话的绕过路径：把 `"fingerprint":5` 写成 `"fingerprint":"x"`，重排 `data` 就能
+  // 装载成功。本字段是 S180 新增的，没有兼容包袱，所以这里从宽改严——存在就必须是数字。
+  // 缺字段仍然放行（旧文档）；「删掉字段」这条绕不过去，只能靠文档明明说清楚，见
+  // `docs/errors.md` 里本条的「已知边界」。
   match obj.get("fingerprint") {
     Some(stored) =>
       match json_double(stored) {
@@ -282,7 +288,10 @@ pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
               "fingerprint mismatch on load: data is reordered or corrupted",
             )
           }
-        None => ()
+        None =>
+          raise @core.IoError(
+            "fingerprint is present but not a number: a document that carries one must state it numerically",
+          )
       }
     None => ()
   }
