@@ -14,6 +14,20 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.317] - 2026-12-26
+
+`conv2d` 的负 `padding` 在参数这一行拒，不再让下游替它编一个错方向的说法。
+
+`padding` 是 `Int32`，调用方可以写负数。负 padding 的语义是「裁掉边缘」而不是 pad，本实现不支持——但此前它也不是被「不支持」拒的：`padding = -10` 让 `padded_h` 变成负数，撞上的是 `kernel larger than padded input`。**用户读到的意思是他 kernel 写大了，真正的错在 padding 的符号上**，而 kernel 那一行他检查半天也是对的。
+
+同族的 `stride` 早就在参数这一行报（`stride must be positive`），padding 缺了这一句。判据的价值不只在「挡住了」，还在指对了地方。
+
+顺带核过 `avg_pool2d`：`kernel <= 0` 与 `stride` 为负都有判据，`stride == 0` 按 `kernel` 兜底，`conv2d` 的 `stride <= 0` 也在原位——这一族只剩 padding 这一个漏点。
+
+- `moon test --target all` 1244/1244（新增 2 条）
+- `docs/errors.md` 新增 `conv2d padding must not be negative`
+- `check_errors --since=HEAD` rc=0
+
 ## [0.1.316] - 2026-12-26
 
 库里的第三份「形状一共多少元素」实现跟上另外两份。
