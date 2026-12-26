@@ -227,7 +227,7 @@ git tag v0.1.2 && git push origin main --tags
 只存在于「本该被读的文件没被读」，而那句话在日志里没有位置。`scripts/lib/argv.mjs` 因此导出
 `rejectSelfTestMixing(tool, args, extra)`，把旗标、取值、位置参数一并查，命中即
 `argv-error@1` 退出 1，文案写明「请分两次运行」；`check_release_ready` 早在 S105 就按这条口径
-拒绝 `--tag v0.1.999 --self-test`。十三门现已全部接入，每门各带一条子进程断言，探针一律带
+拒绝 `--tag v0.1.999 --self-test`。**凡有 `--self-test` 又有其它能力参数的门全部接入**——0.1.298 又补了三门（`check_formal --build`、`check_scope --online`、`check_perf_commit --record`，后者最贵：`--record` 会重写基线文件，而自检不写盘）。只认 `--self-test` 一项的门（`check_limits` / `check_quickstart` / `check_local_mirror`）没有混用面，位置参数仍由 `parseArgs` 拒。每门各带一条子进程断言，探针一律带
 `*_SELFTEST_CHILD` 护栏——混用若没被拒，子进程会进同一个 self-test 块再 spawn 一次。
 
 **门禁清单自证（六道证据）**：`check_release_ready.mjs` 会扫描 `scripts/check_*.mjs`，逐个校验

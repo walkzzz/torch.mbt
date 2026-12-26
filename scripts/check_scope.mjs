@@ -14,8 +14,9 @@
 // 不做「文件存在即通过」这种弱检查：符号必须能在接口快照里指名道姓地出现。
 
 import { readFile, stat } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { parseArgs, rejectArgs } from './lib/argv.mjs';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const ARGS = parseArgs(process.argv.slice(2), { flags: ['self-test', 'online'] });
@@ -239,6 +240,9 @@ async function check() {
 }
 
 if (ARGS.flags.has('self-test')) {
+  // S144：`--online --self-test` 曾经 rc=0——「联网核对 mooncakes 上的公开 API」被自检吃掉。
+  // 这一项恰好是最需要真跑的：离线核的是本地 .mbti，联网核的是**别人能装到的那份**。
+  rejectSelfTestMixing('check_scope', ARGS, ['online']);
   const failures = [];
   const fnSet = exportedFns('pub fn add(Int32) -> Int32\npub fn[T] map(T) -> T\npub fn SGD::step(Self) -> Unit');
   for (const n of ['add', 'map', 'step']) if (!fnSet.has(n)) failures.push(`exportedFns missed ${n}`);
@@ -247,8 +251,19 @@ if (ARGS.flags.has('self-test')) {
   if (countPubFn('pub fn a()\npub struct B\npub fn b()') !== 2) failures.push('countPubFn mismatch');
   if (MVP_OPS.length !== 25) failures.push(`MVP_OPS is ${MVP_OPS.length}, expected 25`);
   if (new Set(MVP_OPS).size !== MVP_OPS.length) failures.push('MVP_OPS has duplicates');
-  console.log(JSON.stringify({ schema: 'declared-scope-selftest@1', ok: failures.length === 0, failures }, null, 2));
-  process.exit(failures.length === 0 ? 0 : 1);
+  // S144：混用必须被拒，且这条要被断言钉住。子进程带护栏，否则 `--self-test` 会递归。
+  let argvOk = true;
+  if (!process.env.SCOPE_SELFTEST_CHILD) {
+    const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+    const r = spawnSync(process.execPath, [SELF, '--online', '--self-test'], {
+      encoding: 'utf8',
+      env: { ...process.env, SCOPE_SELFTEST_CHILD: '1' },
+    });
+    argvOk = r.status !== 0 && /--self-test 不接受 --online/.test(`${r.stdout}${r.stderr}`);
+  }
+  const allOk = failures.length === 0 && argvOk;
+  console.log(JSON.stringify({ schema: 'declared-scope-selftest@1', ok: allOk, argvOk, failures }, null, 2));
+  process.exit(allOk ? 0 : 1);
 }
 
 const result = await check();

@@ -24,7 +24,7 @@
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { parseArgs, rejectArgs } from './lib/argv.mjs';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 const DEFAULT_BASELINE = 'docs/perf-baseline.json';
 // 跨后端判定域的门限只在这里定义一次：既用于录制时筛清单，也写进基线供判定引用。
@@ -850,6 +850,9 @@ export function resolveOptions(argv) {
 
   return {
     ok: true,
+    // S144：把 parseArgs 的产物一并交出去。`rejectSelfTestMixing` 要看 flags / values /
+    // positional 三处才知道调用方到底给了什么——只留三个布尔字段就查不全。
+    args: a,
     selfTest: a.flags.has('self-test'),
     record: a.flags.has('record'),
     v: a.values,
@@ -1575,12 +1578,15 @@ scaling softmax, 4x elements: ratio=4.00x
     // `--record` 与 `--profile=ci` 同时出现必须早退（不读任何文件），否则 ci 档的
     // 测量会被写成 reference 判据。这条探针不需要产物，因此能在 quality 作业里跑。
     const recordInCi = cli(['--record', '--profile=ci']);
+    // S144：`--record --self-test` 曾经 rc=0——`--record` 会重写基线文件，而自检不写盘。
+    const mixedRecord = cli(['--record', '--self-test']);
     argvStatus = {
       unknown: unknown.status,
       recordWithValue: recordWithValue.status,
       badSamples: badSamples.status,
       badEnum: badEnum.status,
       recordInCi: recordInCi.status,
+      mixedRecord: mixedRecord.status,
     };
     argvOk =
       unknown.status !== 0 &&
@@ -1592,7 +1598,9 @@ scaling softmax, 4x elements: ratio=4.00x
       badEnum.status !== 0 &&
       /--items 只接受 auto/.test(text2(badEnum)) &&
       recordInCi.status === 2 &&
-      /record-not-in-ci/.test(text2(recordInCi));
+      /record-not-in-ci/.test(text2(recordInCi)) &&
+      mixedRecord.status !== 0 &&
+      /--self-test 不接受 --record/.test(text2(mixedRecord));
   }
 
   const allOk = passAll && backendKeysAudited && argvOk;
@@ -1707,6 +1715,9 @@ scaling softmax, 4x elements: ratio=4.00x
 const BOOT = resolveOptions(process.argv.slice(2));
 if (!BOOT.ok) rejectArgs('check_perf_commit', BOOT.detail);
 if (BOOT.selfTest) {
+  // S144：`--record --self-test` 曾经 rc=0。`--record` 是本门唯一会**重写基线文件**的动作
+  // （docs/perf-baseline.json），而自检不写盘——使用者以为基线重录完了，磁盘上一个字节没动。
+  rejectSelfTestMixing('check_perf_commit', BOOT.args, ['record']);
   process.exit(SELF_TEST() ? 0 : 1);
 } else {
   await main(BOOT);

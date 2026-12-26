@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.298
+版本：0.1.299
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -538,6 +538,17 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 判据（为什么这不是措辞问题）：`{"wasm": "1.20", "default": 1.10}` 在旧实现下静默退到 1.10，wasm 门槛被改掉而报告一字不提；1.10 与 1.20 之间正是「整机漂移该不该剥离」的边界，判定结果被一个不可见的回退改掉了。而 `{"wasm": "1.20"}` 报「既没有 wasm」会把人引向加键，真问题（那对引号）永远找不到。
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
+
+### S68j 每道门自己的旗标，逐个核过才算铺完（0.1.299，已完成）
+
+S141 修「位置参数与取值参数被自检吃掉」，S143 修工具侧。但每道门**自己的旗标**一直没逐个核过——而旗标恰恰是「做一件事」的开关：`--build` 是编译、`--online` 是联网核对、`--record` 是重写基线。
+
+- 事实：`check_formal --build --self-test`、`check_scope --online --self-test`、`check_perf_commit --record --self-test` 三门全 rc=0。前两个让「编译」与「联网核对」没发生；第三个最贵——`--record` 会重写 `docs/perf-baseline.json`，而自检不写盘，用户以为基线重录完成。
+- 为什么前两轮扫不到：S141 扫的是位置参数（`--self-test a`），S143 扫的是工具（`bump_version`），两次都对着「已经出过事的那一类」在扫。这一轮换了个枚举法——**把每道门的 SPEC 拉出来，凡 `flags`/`values` 多于 `['self-test']` 的就逐个跑一次混用**，三门当场现形。
+- 交付：三门各接 `rejectSelfTestMixing`；`resolveOptions` 把 `parseArgs` 产物一并交出（审计要看 flags / values / positional 三处）；三门各加一条带护栏的子进程断言。
+- 判据：三个混用 rc≠0 且文案含 `--self-test 不接受`；三门纯 `--self-test` 仍 rc=0、`ok:true`；`check_perf_commit` 的 `argvStatus.mixedRecord` 为 1。
+- 退出：三门自检全绿；`quality_gate -QualityOnly` 通过；`docs/ci.md` 的口径从「十三门全部接入」改成「凡有 self-test 又有能力参数的门全部接入」。
+- 备注：覆盖边界写清了——只认 `--self-test` 的门没有混用面，`check_release_ready` 自 S105 起自拒。**边界的写法比覆盖数更省事**：说「十三门」下一个人会去数门，说「凡有 A 又有 B 的」下一个人会去查条件。
 
 ### S68i `bump_version` 的参数契约：`--dryrun` 曾是真写盘（0.1.298，已完成）
 

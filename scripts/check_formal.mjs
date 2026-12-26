@@ -15,7 +15,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { parseArgs, rejectArgs } from './lib/argv.mjs';
+import { parseArgs, rejectArgs, rejectSelfTestMixing } from './lib/argv.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const ARGS = parseArgs(process.argv.slice(2), { flags: ['self-test', 'build'] });
@@ -128,6 +128,9 @@ async function audit() {
 }
 
 if (ARGS.flags.has('self-test')) {
+  // S144：`--build --self-test` 曾经 rc=0——「顺带编一次 Lean」这个要求被自检吃掉，
+  // 而报告照样说自检通过。门能吃掉的参数不止位置参数，旗标一样会。
+  rejectSelfTestMixing('check_formal', ARGS, ['build']);
   const failures = [];
   const bad = offendingLines('theorem a : True := by\n  sorry\ndef b := 1 -- sorry 出现在注释里\ntheorem c : True := by\n  trivial\naxiom d : False\nlemma e : True := by admit\n');
   const lines = bad.map((o) => o.line);
@@ -135,8 +138,20 @@ if (ARGS.flags.has('self-test')) {
   if (lines.includes(3)) failures.push('offendingLines flagged a comment');
   const names = theoremNames('theorem foo_bar (n : Nat) : n = n := rfl\ntheorem baz : True := trivial\n');
   if (names.join(',') !== 'foo_bar,baz') failures.push(`theoremNames gave ${names.join(',')}`);
-  console.log(JSON.stringify({ schema: 'formal-proofs-selftest@1', ok: failures.length === 0, failures }, null, 2));
-  process.exit(failures.length === 0 ? 0 : 1);
+  // S144：混用必须被拒，且这条要被断言钉住——否则下次有人简化 self-test 分支时
+  // 它会安静地退回去。子进程带护栏，否则 `--self-test` 会递归。
+  let argvOk = true;
+  if (!process.env.FORMAL_SELFTEST_CHILD) {
+    const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+    const r = spawnSync(process.execPath, [SELF, '--build', '--self-test'], {
+      encoding: 'utf8',
+      env: { ...process.env, FORMAL_SELFTEST_CHILD: '1' },
+    });
+    argvOk = r.status !== 0 && /--self-test 不接受 --build/.test(`${r.stdout}${r.stderr}`);
+  }
+  const allOk = failures.length === 0 && argvOk;
+  console.log(JSON.stringify({ schema: 'formal-proofs-selftest@1', ok: allOk, argvOk, failures }, null, 2));
+  process.exit(allOk ? 0 : 1);
 }
 
 const result = await audit();

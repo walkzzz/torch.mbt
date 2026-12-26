@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.299] - 2026-12-26
+
+### 修复
+
+- **又三门在 `--self-test` 旁边还有能力参数，混用时那个参数被静默吃掉。** S141 修的是
+  「与 `--self-test` 同时给出的位置参数与取值参数」，S143 修的是工具侧，但每道门**自己的旗标**
+  一直没逐个核过——而旗标恰恰是「做一件事」的开关：
+  - `check_formal --build --self-test` → rc=0，「顺带编译一次 Lean」没发生；
+  - `check_scope --online --self-test` → rc=0，「联网核对 mooncakes 上那份公开 API」没发生
+    （离线核本地 `.mbti`，在线核别人能装到的那份，两者不是一件事）；
+  - `check_perf_commit --record --self-test` → rc=0，`--record` 是本门唯一会**重写基线文件**
+    的动作，用户以为基线重录完了，磁盘上一个字节没动。
+- 三门各接上 `rejectSelfTestMixing`，并各加一条带护栏的子进程断言
+  （`FORMAL_SELFTEST_CHILD` / `SCOPE_SELFTEST_CHILD` / perf 既有的 `PERF_SELFTEST_CHILD`）：
+  `--build --self-test`、`--online --self-test`、`--record --self-test` 都必须 rc≠0，
+  纯 `--self-test` 必须仍绿。
+- `resolveOptions` 现在把 `parseArgs` 的产物一并交出去（`args`）：混用审计要看 flags / values /
+  positional 三处，只传三个布尔字段就查不全。
+- 覆盖边界：只认 `--self-test` 一项的门（`check_limits` / `check_quickstart` /
+  `check_local_mirror`）没有混用面；`check_release_ready` 早在 S105 起就自拒
+  `--tag` / `--version` / `--verify-gates`。至此**凡有 `--self-test` 又有其它能力参数的门全部接入**。
+
 ## [0.1.298] - 2026-12-26
 
 ### 修复
