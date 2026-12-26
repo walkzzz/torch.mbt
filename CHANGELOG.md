@@ -14,6 +14,46 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.363] - 2026-12-26
+
+**`pad` 的同一道上限，只有执行侧在判——推断侧不只是放过，它算出了一个负数轴长。**
+
+S207 修完 `conv2d`，同族的下一处来得更快：0.1.312（S156）给 `ops/pad.mbt` 加了
+`numel_cap` 上限，`pad(zeros([1,1,1]), [2147483647, 0])` 在 `Int32` 里回绕成 `-2^31`，
+负长度把进程以 `PanicError` 打死——那一版的修法是「加法先抬到 `Int64`，逐轴判一次上限」，
+**只改了执行侧**。形状推断的 `Pad` 分支仍是 `out[axis] + left + right`：
+
+```
+pad([1, 1, 1], 最后一轴 pad [2^31 - 1, 0])
+  infer_shapes -> 接受，返回 [1, 1, -2147483648]
+  execute      -> 拒：pad result needs 2147483648 elements on axis 2, above the 2147483647 limit
+```
+
+比 `conv2d` 那一处更隐蔽：`conv2d` 是「接受后执行才拒」，这里是「接受**且给出一个负的形状**」——
+装载校验通过、`Graph::verify` 拿一个负轴长去和声明比对，`numel` 跟着为负，
+随后的 `ShapeMismatch` 说一句与真实原因无关的话。**负数尺寸从来不是「形状」，它是回绕的痕迹。**
+
+### 修复
+
+`ir/shape_infer.mbt` 的 `Pad` 分支复制执行侧那段 `Int64` 算术与同一句文案
+（`pad result needs {N} elements on axis {k}, above the {cap} limit`）。
+
+多轴乘积越限仍由执行侧的 `tracked_output` 那道 `@core.numel` 拒绝——这一点与 `ops/pad.mbt`
+的注释保持同一口径：这里只挡「单个轴自己就装不下」。
+
+### 证据
+
+新用例 `ir/pad_cap_infer_parity_sprint208_wbtest.mbt` 仍走「先取执行侧那句话、再要求推断侧
+说出同一句」：溢出例、负数 pad、轴数超过秩三例，外加合法的对照（`[1,1,3]` pad 后 `[1,1,6]`，
+两条路都通过）。
+
+- 修前（RED）：`Total tests: 203, passed: 201, failed: 2` —— 溢出例推断侧 `<accepted>`；
+  另一条是我自己把「两个 pad 对」当成了超秩（秩 3 上两对是合法的，改成四对才是超秩）。
+- 修后：`ir` 203/203，全仓 **1362/1362**（较上版 +3），`moon check --deny-warn` 四目标全绿，`.mbti` 无变化。
+- `docs/errors.md` 的 `pad result needs` 行补上 `ir/shape_infer.mbt` 与「推断侧晚修一版时的表现」。
+
+
+
 ## [0.1.362] - 2026-12-26
 
 **`conv2d` 的同一个参数，装载校验与执行两条路给出两个结论——其中一个是「接受」。**
