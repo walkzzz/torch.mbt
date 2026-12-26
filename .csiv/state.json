@@ -2058,6 +2058,40 @@
         "tag": "v0.1.297"
       },
       "notes": "上一轮修的「参数被静默忽略」与这一轮修的「基线键被静默忽略」是同一族：判据只遍历它认识的那份名单，名单外的东西既不被判、也不被提及，而 ok 是「遍历到的都过了」。区别在于上一轮的名单是命令行，这一轮是后端名——POSIX 的 unknown argument 与这里的 PC-0 是同一条口径。"
+    },
+    {
+      "round": 83,
+      "task_id": "S143",
+      "scope": "bump_version 只取第一个位置参数：`--dryrun` 拼错即触发四处文件真写盘，`--self-test` 与版本号混用 rc=0（0.1.298）",
+      "closed": [
+        "实测：`0.1.300 --dryrun` rc=0 且四处文件（moon.mod / README.mbt.md / torch.mbt / docs/usage.md）被真改；`0.1.999 --self-test` rc=0 而版本号一个字节没核",
+        "根因：main() 只有 args.find(a => !a.startsWith('--')) 与 args.includes('--dry-run')，从不问「这些参数我认识几个」",
+        "改为走 scripts/lib/argv.mjs：positional:1、flags ['dry-run','self-test']，未知参数 argv-error@1 退出 1",
+        "--self-test 分支首行 rejectSelfTestMixing('bump_version', args, ['dry-run'])",
+        "自检新增 argvOk 两个子进程探针（BUMP_SELFTEST_CHILD 护栏）：1.0.2 --dryrun 拒、1.0.2 --self-test 拒；schema 仍是 bump-version-selftest@1，check_release_ready 第六道证据不受影响",
+        "0.1.298 发布（tag v0.1.298 = df7a41e；占号 b714c7c；修复 617ab80）"
+      ],
+      "deferred": [
+        "工具侧仍只有「有 --self-test 且在 CI 里跑过」这两条判据：check_release_ready 的 tools.* 不知道某个工具是否走了 argv 解析，本轮靠人工接入而非判据",
+        "docs/errors.md 混合换行未统一（理由同 S139–S142）",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发（等真实场景）"
+      ],
+      "gates": {
+        "bump": "0.1.298（占号 b714c7c 只改 docs/release-tags.md；修复+文档 617ab80；发布 df7a41e）",
+        "self_test": "bump_version --self-test → argvOk:true（unknown:1 / mixed:1），ok:true",
+        "gate_real": "1.0.2 --dryrun rc=1 unknown argument；1.0.2 --self-test rc=1；--dry-run 1.0.2 rc=0 且工作区无改动",
+        "quality_gate": "-QualityOnly 23/23 ALL GATES PASSED",
+        "moon_test": "本轮未改 .mbt 源码，沿用 1216/1216 [native]",
+        "publish": "moon publish → Server status: 200 OK",
+        "retro": "事后复盘 S143 blocking=false（blocker 0 / major 0 / closed 176 / total 199）"
+      },
+      "commits": {
+        "claim": "b714c7c",
+        "fix": "617ab80",
+        "release": "df7a41e",
+        "tag": "v0.1.298"
+      },
+      "notes": "S141 修的是「门与自检之间的调用契约」，S142 修的是「判据与基线之间的名单契约」，这一轮修的是「工具与命令行之间的契约」——三条是同一条：入口认不全输入时，退出码 0 会把「没做」报成「做了」。而这一轮的代价最贵：门禁错了是少判一次，工具错了是写盘。"
     }
   ],
   "retrospective": {
@@ -2131,5 +2165,5 @@
     "coverage": "round25: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round26: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round27: 82.24%，库 7091/7246 = 97.86%，check_coverage rc=0; round28: 82.24%，库 7093/7248 = 97.86%，check_coverage rc=0; round29: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0; round30: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0（与上一轮同值：只改了两行判据，没有增删可执行行）; round36: 470 uncovered line(s) in 58 file(s)（moon clean 后单目标 wasm --enable-coverage；上一轮 504/60 是未 clean 的口径，两者不可比）",
     "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31; round21: ci 每批 rc=0；reference 首批即 62 项全绿（0 项需放宽），与上一轮 A/B 判环境漂移一致；PC-1 add 4.28/4.13、matmul 7.29/7.79、softmax 4.16/4.04；PC-2 最差 randn 2.60×；PC-4 13.86 MiB（图构建 8.31 MiB）；PC-5 31+31; round22: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.68/4.23、matmul 7.07/7.46、softmax 4.46/4.37；PC-2 最差 randn 2.85×；PC-4 13.32 MiB（图构建 8.19 MiB）；PC-5 31+31; round23: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 3.83/4.10、matmul 8.39/7.35、softmax 4.43/4.04；PC-2 最差 randn 2.80×；PC-4 13.8 MiB（图构建 8.25 MiB）；PC-5 31+31; round24: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.21/4.27、matmul 7.45/7.68、softmax 4.30/4.02；PC-2 最差 randn 2.61×（14 项参与）；PC-4 13.4 MiB（图构建 8.26 MiB）；PC-5 31+31; round25: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.38/4.09、matmul 7.33/7.71、softmax 4.79/4.28；PC-2 最差 randn 1.85×（14 项参与）；PC-4 13.77 MiB（图构建 8.22 MiB）；PC-5 31+31; round26: PC-1 add 4.1/3.9、matmul 6.94/8.14、softmax 4.74/4.1；PC-2 15 项最差 `Linear 32x784 -> 128 (fwd)` 1.91×；PC-3 首批 62 项全绿；PC-4 13.78 MiB（图构建 8.23 MiB）；PC-5 31+31; round27: PC-1 add 5.18/4.41、matmul 6.61/7.36、softmax 4.81/4.04；PC-2 15 项最差 conv2d 2.09×；PC-3 第二批 62 项全绿；PC-4 13.38 MiB（图构建 8.25 MiB）；PC-5 31+31; round28: PC-1 add 4.41/4.18、matmul 7.23/7.74、softmax 4.99/4.3；PC-2 14 项最差 randn 1.94×；PC-3 第二批 62 项全绿；PC-4 13.39 MiB（图构建 8.25 MiB）；PC-5 31+31; round29: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽，本机负载 30%–42%）；PC-1 add 4.25/4.32、matmul 7.28/7.68、softmax 5.63/3.99；PC-2 14 项最差 randn 1.88×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round30: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽；先测到负载 70%–100%、等到 20%–32% 才开跑）；PC-1 add 4.36/4.19、matmul 7.71/7.86、softmax 4.22/4.04；PC-2 15 项参与、最差 randn 1.96×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round36: PC-1 add 4.17/3.99、matmul 7.26/7.96、softmax 5.55/4.24；PC-2 清单 15 项、判定 14 项、最差 randn 1.89×、16 项未入清单；PC-3 62 项全绿（本机指纹与基线一致）；PC-4 13.93 MiB；PC-5 31+31；gate_rc=0 ok=true profile=reference"
   },
-  "window_note": "S142 / round 82 / published（0.1.297；PC-0 审计基线后端键，第三个后端不再被静默）"
+  "window_note": "S143 / round 83 / published（0.1.298；bump_version 走 argv 契约，`--dryrun` 不再触发真写盘）"
 }
