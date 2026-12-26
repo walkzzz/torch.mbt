@@ -44,12 +44,18 @@ You can browse and install extra skills here:
 - **Before a release, run `pwsh -NoProfile -File scripts/quality_gate.ps1`
   (add `-QualityOnly` to skip tests and coverage).** That script runs the same
   gate list as `CI`'s `Quality gates` job. Running individual gates by hand is
-  not equivalent: `check_release_ready.mjs` without `--verify-gates` leaves
-  `mixingUndeclared` / `mixingDeclared` / `mixingRejected` as `null` — it did
-  not check them, and `null` reads exactly like "nothing wrong". Measured
-  2026-12-26: six consecutive `CI` runs on `main` failed on a new gate that
-  never declared `mixingProbes`, while every local `check_release_ready` run
-  reported `rc=0`.
+  not equivalent, in two measured ways (both 2026-12-26):
+  - `check_release_ready.mjs` without `--verify-gates` leaves
+    `mixingUndeclared` / `mixingDeclared` / `mixingRejected` as `null` — it did
+    not check them. Read `mixingChecked` (it is `false` in that case), not
+    `mixingUndeclared: null`.
+  - `moon check --target native` without `--deny-warn` reports warnings that
+    `CI` turns into errors. `CI` runs `moon check --deny-warn --target <t>` for
+    every target; 13 `deprecated_syntax` warnings are 13 errors there and 0
+    locally.
+
+  Result of missing both: 18 consecutive red `CI` runs on `main` across
+  versions 0.1.313–0.1.317 while every local check reported `rc=0`.
 
 - `README.md` is a byte-identical mirror of `README.mbt.md`: GitHub does not treat
   `README.mbt.md` as the repository README (`GET /repos/.../readme` returns 404, the

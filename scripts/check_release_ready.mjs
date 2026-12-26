@@ -750,6 +750,17 @@ export async function checkReleaseReady({
     );
   }
   // 第七道：混用面。只在 `--verify-gates` 时才有值（要真跑），所以先判非 null。
+  //
+  // S163：`null` 这个词在这里骗过人。不带 `--verify-gates` 时三个字段都是 `null`，
+  // 而 `null` 在 JSON 里读起来跟「检查过、没问题」一模一样——2026-12-26 连续 18 次
+  // `CI` 红在 `mixingUndeclared`，而每一次本地 `check_release_ready` 都是 rc=0，
+  // 因为我读的就是这三个 `null`。字段名保持原样（`docs/ci.md` 与测试都指着它），
+  // 另加一个布尔把「检查过没有」这件事单独说出来，让「没查」不再长得像「没毛病」。
+  facts.mixingChecked = Array.isArray(inv.mixingUndeclared);
+  if (!facts.mixingChecked) {
+    facts.mixingHint =
+      'mixing 三项为 null 表示**未检查**（需 --verify-gates，CI 的 Quality gates 就是这么跑的），不代表没有问题';
+  }
   if (inv.mixingUndeclared && inv.mixingUndeclared.length > 0) {
     problems.push(
       `这些门的 --self-test 没声明 mixingProbes（该门要求被拒的参数组合；没有混用面就写空数组）：` +
