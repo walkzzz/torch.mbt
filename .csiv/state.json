@@ -2492,6 +2492,47 @@
         "total": 225,
         "blocking": false
       }
+    },
+    {
+      "round": 95,
+      "task_id": "S155",
+      "scope": "cat 首轴改用 Int64 累加并判上限：4 个 [2^30,0] 曾拼出 [0,0] 空张量（0.1.311）",
+      "closed": [
+        "cat 的 out_shape[0] 是各块 shape[0] 的 Int32 之和：四个 [2^30, 0] 加起来是 2^32，回绕成 0；numel_of([0, 0]) 也是 0，缓冲区大小与回绕后的形状互相印证，于是静默返回一个 [0, 0] 空张量",
+        "这个输入是免费的：[2^30, 0] 的 numel 是 0（0 轴优先短路），Array::make(0) 不分配，所以「40 亿行」的请求构造起来不花内存——不是理论缺陷",
+        "@core.numel 能拒这种形状（Int64 累乘 + 越限抛），但它只在 out_shape 算完之后被问一次，那时回绕已经发生；判据必须站在累加那一侧",
+        "修复：total 改 Int64，写回 out_shape 前判 total > @core.numel_cap()，抛 InvalidArgument: cat result needs {N} rows in the first axis, above the {cap} limit",
+        "tensor/cat_reshape_numel_sprint155_wbtest.mbt 三条：4x[2^30,0] 必须抛且带出 4294967296；zeros([0]).reshape([65536,65536]) 必须抛；合法拼接（[2,3]+[1,3]、首块首轴 0）不变；四目标 1231/1231",
+        "reshape 那条路径现状是「报错但来自下游」：numel_of 回绕成 0 后校验通过，挡住的是 tracked_output 里的 @core.numel；用测试钉住两道判据的配合，不做额外改动（改成 numel_of 直接 raise 会改签名并波及 permute_data 内层循环）",
+        "docs/errors.md 登记 cat result needs（锚点 + 源文件同行，S154 收紧后的判据第一次真正拦下一条新消息）；docs/limits.md 的 cat 口径补上首轴上限",
+        "0.1.311 发布：claim 0.1.311（remoteChecked:true）→ bump → ready rc=0 / check_release_tags used=25 problems=[] → release 0.1.311 0.1.312 → tag v0.1.311 → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "docs/release-tags.md 仍只有一个 claimed 槽：两条线同时占号靠 claim_version 远端校验与 push 冲突兜住",
+        "view.mbt 的 numel_of 仍是不校验的 Int32 累乘：reshape 靠下游 tracked_output 兜住，permute_data 的入参只有已校验形状；判据两份实现这件事本身还在",
+        "core/shape.mbt 的 contiguous_strides 用 Int32 累乘（形状必须已过 numel 校验才安全），pub 入口单独调用非法形状会拿到回绕 stride",
+        "check_scope --online / check_formal --build 仍只有混用拒绝，没有「真跑一次」的判据",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发",
+        "「越界才报错」的写法在 optim 之外还有六处（dropout / 调度器 / plateau / groups / create.*），未逐条核"
+      ],
+      "gates": {
+        "bump": "0.1.311（claim_version claim 0.1.311；发布 6e14e92；tag v0.1.311；release 行 next 0.1.312）",
+        "release_tags": "正式 used=25 / newest=0.1.311 / problems=[]",
+        "release_ready": "15 门 / rc=0",
+        "tests": "moon test --target all 1231/1231（wasm / wasm-gc / js / native）",
+        "errors_gate": "check_errors --since=HEAD rc=0（cat result needs 已登记，锚点与 tensor/view.mbt 同行）",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 205,
+        "total": 226,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
