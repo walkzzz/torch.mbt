@@ -14,6 +14,25 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.319] - 2026-12-26
+
+`null` 不能再长得像「没问题」。
+
+`check_release_ready.mjs` 的 `mixingUndeclared` / `mixingDeclared` / `mixingRejected` 只有在带 `--verify-gates` 时才有值；不带时三个都是 `null`。JSON 里 `null` 跟「检查过、很干净」长得一样——0.1.316–0.1.317 十七次 `CI` 红在这三个字段上，而每次本地读到的都是那三个 `null`，我把它读成了通过。
+
+字段名不动（`docs/ci.md` 与既有断言都指着它），另加两个显式字段：
+
+- `mixingChecked: false` —— 这次没检查
+- `mixingHint` —— 「三项为 null 表示**未检查**，不代表没有问题」
+
+同一轮补上第二处判据不对称：`CI` 跑的是 `moon check --deny-warn --target <t>`（四目标），而我本地一直跑 `moon check --target native`，**不带 `--deny-warn`**。0.1.314 那次 `CI` 报的 `Failed with 0 warnings, 13 errors` 就是这么来的——13 条 `deprecated_syntax` 在 CI 是 13 个错误，在本地是 13 行被测完就滚过去的警告。`AGENTS.md` 把这两条差异和事故量词（18 次红、本地全绿）一起写了进去。
+
+顺带纠正上一轮的表述：`AGENTS.md` 原文写「six consecutive CI runs」，实际从 `claim 0.1.313` 起到 `S161 台账` 共 18 次，红因有两个（`--deny-warn` 升错误、`mixingProbes` 缺声明），不是一条。
+
+- `check_release_ready --self-test` rc=0、正式跑 rc=0（`mixingChecked: false` 如实出现）
+- `quality_gate.ps1 -QualityOnly` 29/29
+- `moon test --target all` 1244/1244
+
 ## [0.1.318] - 2026-12-26
 
 修一个让 CI 连续红了六次的门禁契约缺口，并把「本地全绿」这件事本身修好。
