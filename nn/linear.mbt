@@ -15,6 +15,17 @@ pub fn Linear::new(
   seed~ : Int32 = -1,
   init~ : Init = Default,
 ) -> Linear raise @core.TorchError {
+  // Feature counts are judged here, at construction, because a zero passes every
+  // later gate: `[out, 0]` is an empty tensor, so `Init::fans` divides fine,
+  // `numel` is 0 (legal), and `matmul` computes `[N, 0] @ [0, out]` into an
+  // output that is *just the bias broadcast*. The network trains, the shapes all
+  // check out, and every gradient is zero — a typo becomes a silent constant.
+  if in_features < 1 {
+    raise @core.InvalidArgument("Linear in_features must be positive")
+  }
+  if out_features < 1 {
+    raise @core.InvalidArgument("Linear out_features must be positive")
+  }
   let (fan_in, fan_out) = Init::fans([out_features, in_features])
   let weight = init.tensor(
     [out_features, in_features],

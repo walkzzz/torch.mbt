@@ -18,6 +18,29 @@ pub fn Conv2d::new(
   seed~ : Int32 = -1,
   init~ : Init = Default,
 ) -> Conv2d raise @core.TorchError {
+  // Same judgement, same place, as `MaxPool2d::new` / `AvgPool2d::new`: a layer
+  // that cannot mean anything should not exist. `kernel_size = 0` was the worst
+  // of the five — it constructed, and `apply` **succeeded** with an output
+  // *larger* than the input (`padded_h - 0 + 1`), filled with the bias alone,
+  // because an empty kernel accumulates nothing. A typo turned into a layer that
+  // trains and learns nothing. `stride = 0` and `padding < 0` were refused by
+  // `@ops.conv2d` at apply time, which is one call too late and under a message
+  // that names the op rather than the layer that was built wrong.
+  if in_channels < 1 {
+    raise @core.InvalidArgument("Conv2d in_channels must be positive")
+  }
+  if out_channels < 1 {
+    raise @core.InvalidArgument("Conv2d out_channels must be positive")
+  }
+  if kernel_size < 1 {
+    raise @core.InvalidArgument("Conv2d kernel must be positive")
+  }
+  if stride < 1 {
+    raise @core.InvalidArgument("Conv2d stride must be positive")
+  }
+  if padding < 0 {
+    raise @core.InvalidArgument("Conv2d padding must not be negative")
+  }
   let fan_in = in_channels * kernel_size * kernel_size
   let fan_out = out_channels * kernel_size * kernel_size
   let weight = init.tensor(

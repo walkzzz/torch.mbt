@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.326] - 2026-12-26
+
+`nn` 里有两种层：不占权重的层（`MaxPool2d` / `AvgPool2d` / `Embedding` /
+`GroupNorm` / `LayerNorm` / `LSTMCell` / `GRUCell` / `Dropout`）都在参数到达的地方
+拒掉无意义的尺寸；**占权重的层一个也不查**——`Conv2d::new` 五个尺寸参数全放行，
+`Linear::new` 两个全放行，`BatchNorm2d` 只查 `momentum` / `eps`。
+
+这一类缺陷不靠下游兜底，因为 **0 是一个合法的张量形状**：`[out, 0]` 的 `numel`
+是 0，`Init::fans` 照常除，`matmul` 照常算。最安静的是 `kernel_size = 0`：
+
+```
+let layer = Conv2d::new(1, 1, 0)                    // 构造成功
+let y = layer.apply(ones([1, 1, 4, 4]))             // apply 也成功
+// y.shape = [1, 1, 5, 5]  <- 比输入更大
+// y.data  = 25 个相同的 bias 值
+```
+
+空核累加不出任何东西，卷积退化成「把 bias 铺到网格上」；而输出网格还比输入大一圈，
+因为输出高是 `padded_h - k + 1`，`k = 0` 每边多出一格可达。这一层能建、能跑、能训，
+梯度全是 0——一个 typo 变成一个永远学不到东西的层。`stride = 0` 与 `padding < 0`
+稍好一点：构造放行，`apply` 才由 `@ops.conv2d` 拒，晚一次调用，消息点的是 op
+而不是调用者建错的那个层。
+
+五条判据补在 `Conv2d::new`，两条补在 `Linear::new`（`[N,0] @ [0,out]` 得到的是
+**全是 bias 的输出**，形状全对、梯度全 0），一条补在 `BatchNorm2d::new`
+（`BatchNorm1d` 委托，两处报同一句话），一条补在 `MultiheadAttention::new`
+——原来的 `embed_dim % heads != 0` 对 0 恒假（`0 % heads` 是 0），0 被当成
+「能整除」放行到 `Linear::new(0, 0)`。
+
+- `moon test --target all` 1263/1263（新增 5 条）
+- `.mbti` 无变化：纯行为收紧，签名不改
+- `docs/errors.md` 新增 9 行，`check_errors --since=HEAD` rc=0
+- `quality_gate -QualityOnly` 29/29
+
 ## [0.1.325] - 2026-12-26
 
 `accum` 一族三个入口（`train_epoch_accum` / `train_epoch_mse_accum` /

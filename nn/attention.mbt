@@ -21,6 +21,14 @@ pub fn MultiheadAttention::new(
   heads : Int32,
   seed~ : Int32 = -1,
 ) -> MultiheadAttention raise @core.TorchError {
+  // `embed_dim = 0` slipped through the divisibility test below — `0 % heads`
+  // is 0, so "divisible" was true — and then reached `Linear::new(0, 0)`. Named
+  // here so the message names the layer the caller built wrong.
+  if embed_dim < 1 {
+    raise @core.InvalidArgument(
+      "MultiheadAttention needs a positive embed_dim, got \{embed_dim}",
+    )
+  }
   if heads < 1 {
     raise @core.InvalidArgument("MultiheadAttention needs at least one head")
   }

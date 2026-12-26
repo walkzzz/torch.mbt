@@ -40,6 +40,14 @@ pub fn BatchNorm2d::new(
   eps~ : Double = 1.0e-5,
   momentum~ : Double = 0.1,
 ) -> BatchNorm2d raise @core.TorchError {
+  // `num_features = 0` built a layer whose every buffer is an empty tensor:
+  // `numel` 0 is legal, nothing divides by zero on the way in, and the layer
+  // only fails — or worse, normalises nothing — when it is first applied.
+  if num_features < 1 {
+    raise @core.InvalidArgument(
+      "BatchNorm2d needs a positive num_features, got \{num_features}",
+    )
+  }
   if !(momentum >= 0.0 && momentum <= 1.0) {
     raise @core.InvalidArgument(
       "BatchNorm2d momentum must be in [0, 1], got \{momentum}",
