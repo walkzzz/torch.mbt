@@ -6,7 +6,10 @@
 /// methods, but code that wants to checkpoint "the optimizer" without naming it
 /// needs one type to talk to. The trait sits beside the inherent methods rather
 /// than replacing them, so existing callers keep their direct calls.
-pub trait OptimizerState {
+/// `pub(open)` for the S187 reason: a caller checkpointing the whole optimizer
+/// hands back what an entry point gave it, so a trait only this package can
+/// implement would limit checkpointing to the four declared optimizers.
+pub(open) trait OptimizerState {
   fn dump_state(Self) -> String
   fn restore_state(Self, String) -> Unit raise @core.TorchError
 }

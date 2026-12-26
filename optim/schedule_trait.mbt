@@ -9,7 +9,9 @@
 /// Being a pure function of the step is what makes this safe to hand to a driver:
 /// there is no hidden internal counter to fall out of sync with the epoch actually
 /// being run, so a resumed run that restarts at epoch 12 gets epoch 12's rate.
-pub trait LrSchedule {
+/// `pub(open)` for the S187 reason: `fit(..., schedule=)` takes one, so a closed
+/// trait would limit every run to the rules declared here.
+pub(open) trait LrSchedule {
   fn rate_at(Self, Int32) -> Double
 }
 

@@ -175,17 +175,17 @@ pub impl LrSchedule for WarmupCosineLR
 // Type aliases
 
 // Traits
-pub trait LrSchedule {
+pub(open) trait LrSchedule {
   fn rate_at(Self, Int32) -> Double
 }
 
-pub trait Optimizer {
+pub(open) trait Optimizer {
   fn step(Self) -> Unit
   fn learning_rate(Self) -> Double
   fn set_learning_rate(Self, Double) -> Unit
 }
 
-pub trait OptimizerState {
+pub(open) trait OptimizerState {
   fn dump_state(Self) -> String
   fn restore_state(Self, String) -> Unit raise @core.TorchError
 }

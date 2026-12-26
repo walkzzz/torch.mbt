@@ -13,7 +13,11 @@
 /// Kept separate from `OptimizerState` on purpose: a checkpoint and a step are
 /// different requirements, and a future optimizer that is stateless should be
 /// able to implement `step` without pretending to have state to dump.
-pub trait Optimizer {
+/// `pub(open)` rather than `pub`, for the reason S187 found on `nn.Module`: every
+/// `fit` entry point takes `&Optimizer`, so a trait only this package can implement
+/// makes "bring your own optimizer" a closed door — LAMB, Adafactor, or a stepped
+/// rule with a custom update that is not one of the four declared here.
+pub(open) trait Optimizer {
   fn step(Self) -> Unit
   fn learning_rate(Self) -> Double
   fn set_learning_rate(Self, Double) -> Unit
