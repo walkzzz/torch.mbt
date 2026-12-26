@@ -89,6 +89,10 @@ export const checkRow = (row, readSource) => {
 // 不足以证明「文档记过这件事」，会误放行。
 const MIN_PREFIX = 12;
 
+// 联合判定的最小片段长度。低于 4 个字符的片段（`got`、`op`、`a`）在任何一页文档里都能
+// 撞上，拿它当检索条件等于恒真。
+const MIN_FRAGMENT = 4;
+
 // 包外写 `raise @core.InvalidArgument(...)`，`core/` 内部写不带限定的
 // `raise InvalidArgument(...)`——两种都要认，否则换到 core 里加消息就漏检了。
 const RAISE = /\braise\s+(?:@[A-Za-z0-9_/]+\.[A-Za-z0-9_]+|[A-Z][A-Za-z0-9_]*)\s*\(/;
@@ -122,11 +126,26 @@ export function anchorsOf(message) {
  * 扫描 diff 的新增行。
  *
  * - `anchors`：每条消息**最长**的静态片段（≥ MIN_PREFIX 才有检索价值）；
- * - `hidden`：有插值、但所有片段都短于 MIN_PREFIX 的消息。这类消息无法用单一静态
- *   片段检索，但必须被报告出来——静默丢弃等于「没写就不用检查」。
+ * - `joint`：没有 12 字符的单一片段、但有两段 ≥4 字符的静态文字。合起来足以定位，
+ *   所以按「最长两段都要在文档里」判定（S140）——`op \{a} expects \{b} inputs, got \{c}`
+ *   的最长片段是 `inputs, got`（11 字符），单个不够，`expects` + `inputs, got` 就够；
+ * - `hidden`：以上都不成立，无法自动核对。这类必须被**报告**出来并说清差几个字符，
+ *   静默丢弃等于「没写就不用检查」。无插值的短消息也进这一档——以前它既没有锚点、
+ *   又因为没有 `\{` 而不算 hidden，两条路都不进，比「报了但没核对」更糟。
  */
+const dedupeByKey = (items, key) => {
+  const seen = new Set();
+  return items.filter((it) => {
+    const k = key(it);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
+
 export function scanAddedLines(diff) {
   const anchors = [];
+  const joint = [];
   const hidden = [];
   const lines = diff.split('\n');
   for (let i = 0; i < lines.length; i++) {
@@ -140,20 +159,44 @@ export function scanAddedLines(diff) {
       text += `\n${lines[j].slice(1)}`;
     }
     for (const m of text.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
-      const usable = anchorsOf(m[1]).filter((p) => p.length >= MIN_PREFIX);
-      if (usable.length === 0) {
-        if (m[1].includes('\\{')) hidden.push(m[1].replace(/\\"/g, '"').trim());
+      const message = m[1].replace(/\\"/g, '"').trim();
+      const frags = anchorsOf(m[1]);
+      const usable = frags.filter((p) => p.length >= MIN_PREFIX);
+      if (usable.length > 0) {
+        usable.sort((a, b) => b.length - a.length);
+        anchors.push(usable[0]);
         continue;
       }
-      usable.sort((a, b) => b.length - a.length);
-      anchors.push(usable[0]);
+      const pair = frags
+        .filter((p) => p.length >= MIN_FRAGMENT)
+        .sort((a, b) => b.length - a.length)
+        .slice(0, 2);
+      if (pair.length === 2) {
+        joint.push({ message, frags: pair });
+        continue;
+      }
+      const longest = frags.reduce((a, b) => (a.length >= b.length ? a : b), '');
+      hidden.push({ message, longest: longest.length, need: Math.max(1, MIN_PREFIX - longest.length) });
     }
   }
   return {
     anchors: [...new Set(anchors)],
-    hidden: [...new Set(hidden)],
+    joint: dedupeByKey(joint, (j) => j.message),
+    hidden: dedupeByKey(hidden, (h) => h.message),
   };
 }
+
+/** 短消息的联合判定：最长两段静态文字必须同时出现在文档里。 */
+export const jointVerdict = (docText, item) => {
+  const missing = item.frags.filter((f) => !docText.includes(f));
+  if (missing.length === 0) return { ok: true };
+  return {
+    ok: false,
+    problem:
+      `新增的错误消息没有写进 docs/errors.md：「${item.message}」——它没有 ${MIN_PREFIX} 字符的单一静态片段，` +
+      `改按「最长两段」核对，缺 ${missing.map((f) => `「${f}」`).join('、')}`,
+  };
+};
 
 /** 只要锚点，保留给只看「有没有漏登」的调用方。 */
 export function messagesInAddedLines(diff) {
@@ -230,17 +273,17 @@ async function selfTest() {
   ].join('\n');
   const mid = messagesInAddedLines(midDiff);
   const midOk = mid.includes('has two arrows') && mid.includes('does not exist');
-  // 全是短片段的消息（上面第三条）无法产生足够长的锚点，但它必须被**报告**出来，
-  // 不能像以前那样既不检查也不计数。
+  // S140 之前，这条消息落进 hidden（最长片段 `inputs, got` 只有 11 字符，够不上 12）；
+  // 现在它按「最长两段」进了 joint——两条路之外，不存在第三种处置（既不查也不报）。
   const midScan = scanAddedLines(midDiff);
-  const hiddenOk = midScan.hidden.length === 1 && midScan.hidden[0].startsWith('op ');
+  const midJointOk = midScan.hidden.length === 0 && midScan.joint.length === 1;
   const reverseOk =
     messages.includes('layernorm needs a non-empty batch') &&
     messages.includes('is unknown to both operands') &&
     messages.includes('bmm needs at least one batch entry') &&
     !messages.includes('this one was removed') &&
     !messages.includes('not an error message at all, just a local string');
-  const ok = rowsOk && reverseOk && midOk && hiddenOk;
+  const ok = rowsOk && reverseOk && midOk && midJointOk;
   // S99：命令行也是门禁的一部分。旧实现用 `argv.includes('--since=')` 之类的写法取自己认识的键，
   // `--tgas`、`--no-revers` 这类拼错会被静默忽略——门禁少判一项，退出码仍是 0。
   const SELF = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
@@ -303,7 +346,32 @@ async function selfTest() {
   const unparsedOk = unparsedRows(raggedDoc).length === 1
     && unparsedRows('| `ok message here` | 条件 | 处理 | `a.mbt` |').length === 0;
 
-  const allOk = ok && argvOk && escapedPipeOk && multiPathOk && checkRowOk && unparsedOk;
+  // S140：短消息里有一半是可判的。`op \{a} expects \{b} inputs, got \{c}` 没有 12 字符的
+  // 单锚点（最长 `inputs, got` 只有 11），但它的两段静态文字合起来足够定位——要求文档
+  // 同时包含「最长两段」，这类就从「人工核对」变成自动判定。
+  const jointScan = scanAddedLines(
+    [
+      '+      raise @core.InvalidArgument("op \\{op.to_str()} expects \\{op.arity()} inputs, got \\{inputs.length()}")',
+      '+      raise @core.InvalidArgument("plain short")',
+    ].join('\n'),
+  );
+  const jointOk = jointScan.joint.length === 1
+    && jointScan.joint[0].frags.length === 2
+    && jointScan.joint[0].frags.includes('expects')
+    && jointScan.joint[0].frags.includes('inputs, got');
+  const jointHit = jointVerdict('… expects 2 inputs, got 3 …', jointScan.joint[0]);
+  const jointMiss = jointVerdict('… needs 2 inputs, got 3 …', jointScan.joint[0]);
+  const jointVerdictOk = jointHit.ok === true && jointMiss.ok === false && /expects/.test(jointMiss.problem);
+  // 无插值的短消息（`"plain short"` 11 字符）以前两条路都不进：既没有 12 字符锚点，
+  // 又因为没有 `\{` 而不算 hidden——它是**彻底不可见**的，比「报了但没核对」更糟。
+  const hiddenBare = jointScan.hidden.some((h) => h.message === 'plain short');
+  const hiddenDetailOk = jointScan.hidden.every(
+    (h) => typeof h.longest === 'number' && typeof h.need === 'number' && h.need > 0,
+  );
+  const hiddenCoversOk = hiddenBare && hiddenDetailOk;
+
+  const allOk = ok && argvOk && escapedPipeOk && multiPathOk && checkRowOk && unparsedOk
+    && jointOk && jointVerdictOk && hiddenCoversOk;
   console.log(
     JSON.stringify(
       {
@@ -317,6 +385,9 @@ async function selfTest() {
         multiPathOk,
         checkRowOk,
         unparsedOk,
+        jointOk,
+        jointVerdictOk,
+        hiddenCoversOk,
         argv: { rc: argvRc },
         argvOk,
         ok: allOk,
@@ -398,16 +469,33 @@ async function main() {
           );
         }
       }
+      // S140：三类各走一条路，没有第四类。单锚点（≥12）逐条判；短消息按「最长两段」
+      // 联合判；剩下的报出来并说清差几个字符。以前无插值的短消息两条路都不进——彻底不可见。
+      const jointProblems = scan.joint
+        .map((j) => jointVerdict(doc, j))
+        .filter((v) => !v.ok)
+        .map((v) => v.problem);
+      for (const p of jointProblems) problems.push(p);
       reverse = {
         base,
-        checked: messages.length,
-        // 全是短片段的插值消息检索不到，只能人工核对：报出来，但不阻断。
+        checked: messages.length + scan.joint.length,
+        joint: scan.joint.length,
+        // 无法自动核对的消息：报出来，但不阻断（它们常常只是错误值里的标签，不是文案）。
         hidden: scan.hidden.length,
-        ok: messages.every((m) => doc.includes(m)),
+        hiddenItems: scan.hidden,
+        ok: messages.every((m) => doc.includes(m)) && jointProblems.length === 0,
       };
       if (scan.hidden.length > 0) {
         console.error(
-          `errors gate 提示：${scan.hidden.length} 条新增消息没有 ${MIN_PREFIX} 字符以上的静态片段，未做自动核对：\n - ${scan.hidden.join('\n - ')}`,
+          `errors gate 提示：${scan.hidden.length} 条新增消息无法自动核对（没有 ${MIN_PREFIX} 字符的单一片段，` +
+            `也不足两段 ${MIN_FRAGMENT} 字符以上的静态文字）：\n` +
+            scan.hidden
+              .map(
+                (h) =>
+                  ` - 「${h.message}」（最长静态片段 ${h.longest} 字符，差 ${h.need} 个字符就能进自动核对；` +
+                  `若它只是错误值里的标签而不是面向用户的文案，本门不管）`,
+              )
+              .join('\n'),
         );
       }
     }

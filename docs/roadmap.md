@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.294
+版本：0.1.295
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -538,6 +538,17 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 判据（为什么这不是措辞问题）：`{"wasm": "1.20", "default": 1.10}` 在旧实现下静默退到 1.10，wasm 门槛被改掉而报告一字不提；1.10 与 1.20 之间正是「整机漂移该不该剥离」的边界，判定结果被一个不可见的回退改掉了。而 `{"wasm": "1.20"}` 报「既没有 wasm」会把人引向加键，真问题（那对引号）永远找不到。
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
+
+### S68f 反向门的中间一档：有两段、但都不够长（0.1.295，已完成）
+
+上轮收尾时点了 `reverse.hidden` 这条盲区：新增消息若所有静态片段都短于 12 字符，只能人工核对，而门禁只印一个总数。
+
+- 事实：全仓 629 条 `raise` 消息里，单锚点可判 579 条、**两段够长但各自不足 12 字符 10 条**、真不可核对 40 条。中间那 10 条一条都没被核对过——它们不是「短到没价值」，而是「短到单段不够、两段合起来够」。
+- 交付：`scanAddedLines` 三档产出（`anchors` / `joint` / `hidden`）；`jointVerdict` 要求「最长两段（各 ≥4 字符）都出现在 `docs/errors.md`」；`hiddenItems` 逐条带 `longest` / `need`，stderr 从「N 条未核对」变成逐条「最长 11 字符，差 1 个字符就能进自动核对」。
+- 另一个更糟的口子：无插值的短消息（`"plain short"`）以前既无 12 字符锚点、又因不含 `\{` 而不算 hidden——两条路都不进，彻底不可见。现在进 `hiddenItems`。
+- 判据：`MIN_FRAGMENT = 4`，低于 4 字符的片段（`got`、`op`）在任何一页文档里都能撞上，拿它检索等于恒真。
+- 退出：`check_errors --self-test` 全绿（新增 `jointOk` / `jointVerdictOk` / `hiddenCoversOk`）；正式跑 `messages:59`、`problems:[]`、`joint:0`、`hidden:0`（本轮无新增 raise）；`quality_gate -QualityOnly` 23/23。
+- 备注：`midScan` 那三条样本的期望随之改了一条——`op \{a} expects …` 从 hidden 移到 joint，这正是本轮要挪的那一档。
 
 ### S68e 速查表里那七行从来没被校验（0.1.294，已完成）
 
