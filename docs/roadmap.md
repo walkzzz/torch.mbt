@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.296
+版本：0.1.297
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -538,6 +538,17 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 判据（为什么这不是措辞问题）：`{"wasm": "1.20", "default": 1.10}` 在旧实现下静默退到 1.10，wasm 门槛被改掉而报告一字不提；1.10 与 1.20 之间正是「整机漂移该不该剥离」的边界，判定结果被一个不可见的回退改掉了。而 `{"wasm": "1.20"}` 报「既没有 wasm」会把人引向加键，真问题（那对引号）永远找不到。
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
+
+### S68h 基线里多出来的后端键，一条判据都读不到（0.1.297，已完成）
+
+上一轮结尾留的 open nit 说「`cross_backend_items` 的措辞在两个后端变三个时不清楚」。查下来措辞不是问题，**判据的枚举范围**才是：性能门能判的后端写死在四处循环里，名单外的键不会被任何一条判据读到。
+
+- 事实：后端名单散在四处字面量里（PC-1 的 ratio 绑定、PC-3 的逐项循环、漂移门槛、按后端分组）。给基线 `reference` 加一个 `cuda` 键、给 `noise` 加一个 `cuda`、给 `reference_drift_max_ratio` 加一个 `cuda: 1.9`，三种情形都是 `ok: true` 且报告里一次都没出现 `cuda`（实测）。
+- 后果不是脏数据：基线若真的录了第三个后端，那个后端的回归**整体不被判**，而 `ok` 是「所有 check 都过」，报告一路绿。读者会以为三个后端都核过了。
+- 交付：名单收敛为 `KNOWN_TARGETS` 常量并由 PC-3、漂移门槛、按后端分组三处共同使用；新增 PC-0 在其余判据之前审计 `reference` / `noise` / `reference_drift_max_ratio` 的键，名单内与 `default` 之外判红并点名。
+- 判据边界：只判「多」不判「少」。缺键是另一件事，由 PC-2 的 `missing` 与 PC-3 的逐项缺口点名——合并成一条会让「基线录多了」和「本轮没测到」长得一样。
+- 退出：`check_perf_commit --self-test` 全绿（新增 `backendKeysAudited` 四组）；真实基线 `reference` / `noise` 键集均为 `wasm, native`、未设 `reference_drift_max_ratio`，PC-0 判绿；`quality_gate -QualityOnly` 通过。
+- 备注：`default` 必须放行。它是 `reference_drift_max_ratio` 对象里的兜底档（S138 三档），不是后端名——把它判成未知后端，等于把上一轮刚做的三档定性整体作废。
 
 ### S68g `--self-test` 与其它参数是两种模式，不能混（0.1.296，已完成）
 
