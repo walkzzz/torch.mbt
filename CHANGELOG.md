@@ -14,6 +14,37 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.337] - 2026-12-26
+
+这一版没有改一行实现代码。它改的是一件事：**`ops/conv.mbt` 与 `ops/pool.mbt` 声明了
+九条拒绝，而没有任何测试到达过其中任何一条。**
+
+`moon coverage analyze`（2026-12-26）把每一条都标成未覆盖。这不是「少写了检查」，
+是「写了检查但没有东西守着它」——把任何一条比较改反，全部测试仍然全绿：
+
+| 位置 | 那句话 | 覆盖前 |
+|---|---|---|
+| `conv2d` | `stride must be positive` | 未覆盖 |
+| `conv2d` | `padding must not be negative` | 未覆盖 |
+| `conv2d` | `expects 4-D input and weight` | 未覆盖 |
+| `conv2d` | `channel mismatch` | 未覆盖 |
+| `avg_pool2d` | `kernel must be positive` | 未覆盖 |
+| `avg_pool2d` | `stride must be positive` | 未覆盖 |
+| `avg_pool2d` | `expects a 4-D tensor` | 未覆盖 |
+| `avg_pool2d` | `kernel larger than input` | 未覆盖 |
+
+九条全部先实测、再写下来——每条当前都按它自己那句拒绝，所以 `ops/conv_refusals_sprint181_wbtest.mbt`
+钉的是**已证实的行为**，不是提出的期望。
+
+还有三处未覆盖分支是**故意不可达**的，这次在文件头写明了，免得下一个人当成漏测去补：
+
+- `avg_pool2d` 的 `out_h <= 0`：上一句 `kernel > h` 已经先拒，走不到
+- `broadcast_index_map` 的 `out_strides[od] == 0`：零维使 `numel` 为 0，循环不执行
+- `nn/init.mbt` 的 `_ =>` 兜底：注释写着 by construction unreachable
+
+1299/1299（+3 条测试，8 条断言组）。`cmd/main` 的 250 行未覆盖不是缺口：`moon run cmd/main`
+全程 rc=0，覆盖率统计只跑 `moon test`，命令入口本来就不在里面。
+
 ## [0.1.336] - 2026-12-26
 
 前两版用的是同一个方法：问「`checksum` 能测到什么，剩下的是什么」。形状改了它看不出

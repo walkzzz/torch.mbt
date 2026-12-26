@@ -1,0 +1,84 @@
+///|
+/// S181: `ops/conv.mbt` and `ops/pool.mbt` declare nine refusals and no test ever
+/// reached any of them — `moon coverage analyze` reported each as uncovered
+/// (2026-12-26). Having the sentence is not the same as having the check: a
+/// later edit that flips a comparison would keep every test green.
+///
+/// Each case below was measured against the current code before being written
+/// down, so this file pins behaviour rather than proposing it. The two that are
+/// *not* here are dead on purpose: `avg_pool2d`'s `out_h <= 0` cannot be reached
+/// (`kernel > h` already refuses first), and `broadcast_index_map`'s
+/// `out_strides[od] == 0` arm cannot be reached because a zero axis makes the
+/// loop count zero.
+fn s181_err(f : () -> Unit raise @core.TorchError) -> String {
+  try {
+    f()
+    "no error"
+  } catch {
+    @core.InvalidArgument(m) => "InvalidArgument: " + m
+    @core.ShapeMismatch(m) => "ShapeMismatch: " + m
+    _ => "other error"
+  }
+}
+
+///|
+test "conv2d refuses a bad stride, padding and rank" {
+  let x = @tensor.zeros([1, 1, 4, 4])
+  let w = @tensor.zeros([1, 1, 3, 3])
+  assert_true(
+    s181_err(() => ignore(conv2d(x, w, None, stride=0))) ==
+    "InvalidArgument: conv2d stride must be positive",
+  )
+  assert_true(
+    s181_err(() => ignore(conv2d(x, w, None, stride=-3))) ==
+    "InvalidArgument: conv2d stride must be positive",
+  )
+  assert_true(
+    s181_err(() => ignore(conv2d(x, w, None, padding=-1))) ==
+    "InvalidArgument: conv2d padding must not be negative",
+  )
+  let flat = @tensor.zeros([1, 1, 4])
+  assert_true(
+    s181_err(() => ignore(conv2d(flat, w, None))) ==
+    "InvalidArgument: conv2d expects 4-D input and weight",
+  )
+}
+
+///|
+test "conv2d refuses a mismatched channel and an oversized kernel" {
+  let x = @tensor.zeros([1, 1, 4, 4])
+  let wide = @tensor.zeros([1, 2, 3, 3])
+  assert_true(
+    s181_err(() => ignore(conv2d(x, wide, None))) ==
+    "ShapeMismatch: conv2d channel mismatch: 1 vs 2",
+  )
+  let tiny = @tensor.zeros([1, 1, 2, 2])
+  let k3 = @tensor.zeros([1, 1, 3, 3])
+  assert_true(
+    s181_err(() => ignore(conv2d(tiny, k3, None))) ==
+    "InvalidArgument: conv2d kernel larger than padded input",
+  )
+}
+
+///|
+test "avg_pool2d refuses a bad kernel, stride, rank and an oversized kernel" {
+  let x = @tensor.zeros([1, 1, 4, 4])
+  assert_true(
+    s181_err(() => ignore(avg_pool2d(x, 0))) ==
+    "InvalidArgument: avg_pool2d kernel must be positive",
+  )
+  assert_true(
+    s181_err(() => ignore(avg_pool2d(x, 2, stride=-1))) ==
+    "InvalidArgument: avg_pool2d stride must be positive",
+  )
+  let flat = @tensor.zeros([1, 1, 4])
+  assert_true(
+    s181_err(() => ignore(avg_pool2d(flat, 2))) ==
+    "InvalidArgument: avg_pool2d expects a 4-D tensor",
+  )
+  let tiny = @tensor.zeros([1, 1, 2, 2])
+  assert_true(
+    s181_err(() => ignore(avg_pool2d(tiny, 3))) ==
+    "InvalidArgument: avg_pool2d kernel larger than input",
+  )
+}
