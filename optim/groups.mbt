@@ -10,6 +10,36 @@
 ///
 /// The list must have exactly one entry per parameter; an empty list means "all
 /// one" and leaves the arithmetic bit-for-bit unchanged.
+
+///|
+/// The one learning-rate judgement, for every place a rate enters an optimizer.
+///
+/// It used to be `!(lr > 0.0)` written out seven times (three constructors,
+/// three `set_learning_rate`), which refuses zero, negatives and `NaN` but lets
+/// `+inf` through: `inf > 0.0` is true. One step at `lr = inf` on a gradient of
+/// 1.0 writes `-inf` into the parameter, and every later step is `NaN` — the
+/// same shape as `eps = +inf` in `BatchNorm2d` / `LayerNorm` / `GroupNorm`,
+/// where infinities are already refused.
+///
+/// `set_learning_rate` is judged as strictly as construction because a schedule
+/// is the most likely source of a computed rate, and a schedule bug that lands
+/// on `inf` should stop at the setter rather than inside the first update.
+///
+/// The load path uses `state_lr` instead, which allows `0.0` (a cosine schedule
+/// with `min_lr = 0` ends there) and refuses the same infinities.
+pub fn judge_learning_rate(
+  lr : Double,
+  what : String,
+) -> Unit raise @core.TorchError {
+  if !(lr > 0.0) {
+    raise @core.InvalidArgument("\{what} learning rate must be positive")
+  }
+  if !(lr < 1.0 / 0.0) {
+    raise @core.InvalidArgument("\{what} learning rate must be finite")
+  }
+}
+
+///|
 pub fn lr_scale_or_ones(
   params : Array[@tensor.Tensor],
   lr_scale : Array[Double],

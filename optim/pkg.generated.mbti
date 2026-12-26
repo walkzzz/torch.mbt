@@ -22,6 +22,8 @@ pub fn grad_norms(Array[@tensor.Tensor]) -> Array[Double]
 
 pub fn grouped_lr_scale(Array[@tensor.Tensor], Array[(Int32, Double)]) -> Array[Double] raise @core.TorchError
 
+pub fn judge_learning_rate(Double, String) -> Unit raise @core.TorchError
+
 pub fn lr_scale_or_ones(Array[@tensor.Tensor], Array[Double]) -> Array[Double] raise @core.TorchError
 
 pub fn quadratic_loss(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError

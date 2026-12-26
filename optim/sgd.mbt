@@ -29,9 +29,7 @@ pub fn SGD::new(
   // through the velocity buffer; neither is noticeable afterwards, so both are
   // refused here. The bounds themselves are unchanged: `0.0 < lr` and
   // `0.0 <= momentum < 1.0`.
-  if !(lr > 0.0) {
-    raise @core.InvalidArgument("SGD learning rate must be positive")
-  }
+  judge_learning_rate(lr, "SGD")
   if !(momentum >= 0.0 && momentum < 1.0) {
     raise @core.InvalidArgument("SGD momentum must be in [0, 1)")
   }
@@ -81,9 +79,7 @@ pub fn SGD::set_learning_rate(
 ) -> Unit raise @core.TorchError {
   // The same positive form as the constructor: a live rate of `NaN` would be
   // just as poisonous as a `NaN` one at construction.
-  if !(lr > 0.0) {
-    raise @core.InvalidArgument("SGD learning rate must be positive")
-  }
+  judge_learning_rate(lr, "SGD")
   self.lr = lr
 }
 

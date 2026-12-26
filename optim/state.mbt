@@ -154,6 +154,32 @@ fn state_number(
 }
 
 ///|
+/// The learning rate out of a payload, judged — because this is the one
+/// hyperparameter the payload is *allowed* to change.
+///
+/// Every other field goes through `require_close` (a restore into a different
+/// `momentum` or `weight_decay` is refused), but `lr` is read straight into the
+/// optimizer, since a scheduler moves it during training. Being movable is not
+/// the same as being unchecked. Measured before this: `SGD::new` refused
+/// `lr = -0.5` while a payload carrying `"lr":-0.5` was accepted and the next
+/// step went 1.0 -> 1.5 on a gradient of +1.0 (gradient *ascent*), `"lr":0.0`
+/// froze the parameter, and `"lr":1e999` (infinity) made it negative infinity.
+///
+/// `lr = 0` stays legal here although the constructors refuse it: a cosine
+/// schedule with `min_lr = 0` ends at zero, and resuming from that point is a
+/// legitimate state. What is not legal is a rate the arithmetic cannot use —
+/// negative, or infinite (`!(x >= 0.0)` is how `NaN` gets caught too).
+fn state_lr(obj : Map[String, @json.Json]) -> Double raise @core.TorchError {
+  let lr = state_number(obj, "lr")
+  if !(lr >= 0.0 && lr < 1.0 / 0.0) {
+    raise @core.InvalidArgument(
+      "optimizer state records lr=\{lr}, which is not a usable learning rate",
+    )
+  }
+  lr
+}
+
+///|
 fn state_buffers(
   obj : Map[String, @json.Json],
   key : String,
@@ -288,7 +314,7 @@ pub fn Adam::load_state_json(
     }
   }
   self.steps = steps.to_int()
-  self.lr = state_number(obj, "lr")
+  self.lr = state_lr(obj)
 }
 
 ///|
@@ -344,7 +370,7 @@ pub fn SGD::load_state_json(
     }
   }
   self.steps = steps.to_int()
-  self.lr = state_number(obj, "lr")
+  self.lr = state_lr(obj)
 }
 
 ///|
@@ -405,5 +431,5 @@ pub fn RMSprop::load_state_json(
     }
   }
   self.steps = steps.to_int()
-  self.lr = state_number(obj, "lr")
+  self.lr = state_lr(obj)
 }

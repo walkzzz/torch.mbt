@@ -38,9 +38,7 @@ pub fn RMSprop::new(
 ) -> RMSprop raise @core.TorchError {
   // 正向写法（见 `optim/sgd.mbt`）：`NaN` 与任何数的比较都为 false，所以
   // 「越界才报错」的形式会让它整条通过。五条边界本身不变。
-  if !(lr > 0.0) {
-    raise @core.InvalidArgument("RMSprop learning rate must be positive")
-  }
+  judge_learning_rate(lr, "RMSprop")
   if !(alpha >= 0.0 && alpha < 1.0) {
     raise @core.InvalidArgument("RMSprop alpha must be in [0, 1)")
   }
@@ -84,9 +82,7 @@ pub fn RMSprop::set_learning_rate(
   self : RMSprop,
   lr : Double,
 ) -> Unit raise @core.TorchError {
-  if !(lr > 0.0) {
-    raise @core.InvalidArgument("RMSprop learning rate must be positive")
-  }
+  judge_learning_rate(lr, "RMSprop")
   self.lr = lr
 }
 

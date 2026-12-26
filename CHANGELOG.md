@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.329] - 2026-12-26
+
+学习率是检查点里唯一**允许**被改的超参——scheduler 每一步都在改它。于是它的
+恢复路径是全文件里唯一没有判据的地方，而这个例外被当成了通行证。
+
+`load_state_json` 里，`momentum`、`weight_decay`、`eps`、`beta1`、`beta2`、
+`lr_scale` 全部走 `require_close`：与构造时不一致就拒。只有 `lr` 是直接
+`self.lr = state_number(obj, "lr")`。**可移动不等于不必检查**：
+
+```
+payload "lr": -0.5    -> 接受，grad = +1.0 走一步 1.0 -> 1.5   （梯度上升）
+payload "lr":  0.0    -> 接受，参数冻死
+payload "lr":  1e999  -> 接受（Double 的 +inf），一步后 -inf
+payload "lr":  0.5    -> 接受，一步后 0.5                       （正确）
+```
+
+同一句话在构造侧也漏了一半：七处判据都是 `!(lr > 0.0)`，它对 `+inf` 为假，
+所以 `SGD::new([p], 1.0 / 0.0)`、`Adam::new`、`AdamW`、`RMSprop` 的三个构造器
+和三个 `set_learning_rate` 全接受一个无穷步长。
+
+修复分两处，都判在参数到达的那一行：
+
+- `optim/state.mbt` 新增 `state_lr(obj)`：`lr >= 0.0 && lr < +inf`，否则
+  `optimizer state records lr={lr}, which is not a usable learning rate`。
+  **0 合法**——cosine 的 `min_lr = 0` 是合法的训练终点，从那里续训是真实发生过的
+  状态，挡住它会让一批检查点读不回来。
+- `optim/groups.mbt` 新增 `judge_learning_rate(lr, what)`，七处调用点换成它。
+  先 `lr > 0.0`（保留 `must be positive` 原文），再 `lr < +inf`
+  （`must be finite`）。顺序是刻意的：0 和负数继续报上一句，新句子只接管 `+inf`。
+
+测试 `optim/lr_judgement_sprint173_wbtest.mbt` 三条：三个优化器的负 `lr` 恢复都被
+拒；`0.0` 被接受且参数不动（对照组用 `0.5` 证明那一步确实跑了）；七个入口的
+`+inf` 全被拒，且 `0.0` / `-0.5` 的消息仍是 `must be positive`。1272/1272。
+
 ## [0.1.328] - 2026-12-26
 
 `SGD::new` 判 `lr`、判 `momentum`、判 `nesterov && momentum == 0`，**不判
