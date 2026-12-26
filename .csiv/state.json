@@ -2533,6 +2533,47 @@
         "total": 226,
         "blocking": false
       }
+    },
+    {
+      "round": 96,
+      "task_id": "S156",
+      "scope": "pad 单轴 / conv2d 输出尺寸算术抬到 Int64 并判上限：曾以 PanicError 打死宿主进程（0.1.312）",
+      "closed": [
+        "pad 的单轴和是 Int32 加法：pad(zeros([1,1,1]), [2147483647, 0]) 得 2^31，回绕成 -2^31，numel_of 跟着负，Array::make 的负长度立刻 PanicError——调用方的 try 接不住，整个测试进程退出",
+        "conv2d 的输出尺寸与缓冲长度全在 Int32：padding=1073741823 让 out_h 成 2^31-1，n*o*out_h*out_w 回绕成 1，Array::make 拿到「合法」小长度而坐标按四十亿个位置算，越界写同样 PanicError",
+        "共同点：形状参数是调用方随手填的数，却能决定库是否带走宿主进程；PanicError 不是 TorchError，这一层不该有这种权力",
+        "pad 修复：grown 用 Int64（out_shape[axis] + pads[i] + pads[i+1]），超 numel_cap 抛 pad result needs {N} elements on axis {k}, above the {cap} limit；多轴乘积越限仍由 tracked_output 的 @core.numel 拒绝（实测已能拒）",
+        "conv2d 修复：padded_h/padded_w、out_h64/out_w64 全在 Int64 里算，kernel 越界判据同步改 Int64；缓冲长度逐步乘、越限即停——out_h64 单独可达 2^33，四因子连乘会溢出 Int64 回绕成负数让 > cap 为假，判据自己也会漏",
+        "ops/size_overflow_sprint156_wbtest.mbt 四条：pad 单轴（含 2147483648）、conv2d padding=1073741823（含 4611686014132420609）、conv2d padding=2^31-1（含 4294967295，判据不溢出）、合法 pad / conv / stride=2 不变；四目标 1235/1235",
+        "两条路径都是覆盖率报告里的未覆盖行（ops/pad.mbt 1 行、ops/conv.mbt 3 行）：未覆盖的不是新功能，是护栏——没人走过，就没人知道护栏不在",
+        "0.1.312 发布：claim 0.1.312（remoteChecked:true）→ bump → ready rc=0 / check_release_tags newest=0.1.312 problems=[] → release 0.1.312 0.1.313 → tag v0.1.312 → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "docs/release-tags.md 仍只有一个 claimed 槽：两条线同时占号靠 claim_version 远端校验与 push 冲突兜住",
+        "ops/util.mbt 的 numel_of 仍是未校验 Int32 累乘（pub，被 elementwise/gather/index/select/reduce/pad 使用）：实测这些入口都被下游 tracked_output 的 @core.numel 兜住，但兜底依赖脆弱",
+        "core/shape.mbt 的 contiguous_strides 用 Int32 累乘（形状须已过 numel 校验）",
+        "conv2d 的 padding 为负数时语义未定义（走「kernel larger than padded input」拒，但没有专门文案）",
+        "pool 的 stride 只有 kernel 侧护栏，stride 为 0 / 负数的行为未逐条核",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.312（claim_version claim 0.1.312；发布 81a17cd；tag v0.1.312；release 行 next 0.1.313）",
+        "release_tags": "正式 used=26 / newest=0.1.312 / problems=[]",
+        "release_ready": "15 门 / rc=0",
+        "tests": "moon test --target all 1235/1235（wasm / wasm-gc / js / native）",
+        "errors_gate": "check_errors --since=HEAD rc=0（pad result needs / conv2d output needs 已登记）",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 207,
+        "total": 228,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
