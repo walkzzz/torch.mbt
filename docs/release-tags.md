@@ -19,15 +19,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.305 |
-| line | perf/gate |
-| at | 2026-12-26 |
-| next | 0.1.305 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.306 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.305 | perf/gate | check_local_mirror 增 R10：$skip 里的门必须在某个工作流真跑过；自检 30 条 |
 | 0.1.304 | perf/gate | 第十五门 check_release_tags：发版号申报表 RT-0..RT-5；镜像 27 步 |
 | 0.1.303 | perf/gate | 换行口径落到 `.gitattributes`：EC-3 工作区混合 / EC-4 口径钉死 / EC-5 解析丢行 / EC-6 .ps1 BOM；取消 .csiv 豁免（S148） |
 | 0.1.302 | perf/gate | 换行口径门 check_eol；修 rejectSelfTestMixing 前置判断与 errors.md 混合换行（S147） |
