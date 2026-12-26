@@ -244,10 +244,17 @@ fn peek_in(
   let step = document_number(obj, "step")
   let epoch = document_number(obj, "epoch")
   let lr = document_number(obj, "lr")
-  if step < 0.0 {
+  // Both counters are `Int32` on the way out, so both are held to what an `Int32`
+  // can hold. `step < 0.0` was the whole range check, and it lets two kinds of
+  // value through: `+inf` (`+inf < 0.0` is false) and any finite number above
+  // 2^31. `to_int()` saturates either one to 2147483647, so a document claiming
+  // step 3e9 came back as a run at step 2147483647 — and every schedule reading
+  // that position (`WarmupCosineLR`'s `step / total`, `StepLR`'s `step /
+  // step_size`) then works from a position the run never reached.
+  if !(step >= 0.0 && step < 2147483648.0) {
     raise @core.InvalidArgument("training state records \{step} steps")
   }
-  if epoch < 0.0 {
+  if !(epoch >= 0.0 && epoch < 2147483648.0) {
     raise @core.InvalidArgument("training state records \{epoch} epochs")
   }
   // The reader's half of the same bound: a document written by a hand-edited
