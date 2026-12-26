@@ -1,10 +1,28 @@
 ///|
-fn numel_of(shape : Array[Int32]) -> Int32 {
-  let mut n = 1
-  for d in shape {
-    n = n * d
+/// 「这个形状一共多少元素」——本包的私有版本。
+///
+/// 0.1.320 之前是 `n = n * d` 的 Int32 累乘：`[65536, 65536]` 的乘积是 2^32，
+/// 回绕成 0。`reshape` 拿它和 `self.numel()` 比，一个空张量 reshape 到这个形状
+/// 会**通过校验**（0 == 0），然后按 `[65536, 65536]` 的 strides 去展开——
+/// 直到下游 `@core.numel` 才发现不对，报错点离出错点隔了一层 reshape。
+/// 现在与 `@core.numel` / `ops/util.mbt` 同一判据：Int64 累乘，超限当场抛。
+fn numel_of(shape : Array[Int32]) -> Int32 raise @core.TorchError {
+  let cap = @core.numel_cap()
+  // 0 轴先短路：`[2^30, 2, 0]` 一共 0 个元素，按轴累乘却会在中间步超限。
+  if shape.any(fn(d) { d == 0 }) {
+    return 0
   }
-  n
+  let mut n : Int64 = 1L
+  for d in shape {
+    n = n * d.to_int64()
+    if n > cap {
+      let dims = shape.map(fn(x) { "\{x}" }).join(", ")
+      raise @core.InvalidArgument(
+        "shape [\{dims}] needs \{n} elements, above the \{cap} limit",
+      )
+    }
+  }
+  n.to_int()
 }
 
 ///|
@@ -103,7 +121,9 @@ fn permute_data(
   out_shape[d1] = shape[d0]
   let out_strides = @core.contiguous_strides(out_shape)
   let in_strides = @core.contiguous_strides(shape)
-  let n = numel_of(shape)
+  // 交换两轴不改变元素个数，所以答案就是 data 的长度——不必再算一遍形状乘积，
+  // 而多算一遍本身就是 bug 的来源（形状乘积在 Int32 里会回绕）。
+  let n = data.length()
   let out = Array::make(n, 0.0)
   let mut flat = 0
   while flat < n {
