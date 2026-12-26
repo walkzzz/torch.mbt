@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.325 |
-| line | perf/gate |
-| at | 2026-12-26T08:18:03Z |
-| next | 0.1.325 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.326 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.325 | src | accum 一族补 batch_size 判据并排在 micro_batch 之前：batch_size=0 曾报成 micro_batch 8 exceeds batch_size 0，指向合法参数 |
 | 0.1.324 | src | 图属性的整数转换走 attr_int / int_attr_value：先在 Double 域判整数与 Int32 范围再转；take_rows 的索引张量同一处理 |
 | 0.1.323 | src | gather / embedding_gather 的索引范围判据移到 Double 域：to_int 会饱和，判据与消息都只该看用户给的值；inf 由范围检查落网 |
 | 0.1.322 | src | 体检轮：固定种子扫描 55 个 ops 入口 × 60 组讨厌形状 + 轴越界矩阵，零 panic；补齐 OpKind 四张分类表的契约与 model 拒绝面 |

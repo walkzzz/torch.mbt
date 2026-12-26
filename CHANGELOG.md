@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.325] - 2026-12-26
+
+`accum` 一族三个入口（`train_epoch_accum` / `train_epoch_mse_accum` /
+`fit_validated_accum`）都只有 `micro_batch` 的判据——必须为正、不得超过
+`batch_size`——而 `batch_size` 自己一条也没有。
+
+合法输入上看不出来：它会一路走到 `epoch_batches`，那里有 `batch_size <= 0` 的判据。
+但 `micro_batch > batch_size` 排在前面，于是 `batch_size = 0` 的调用者看到的是：
+
+```
+InvalidArgument: micro_batch 8 exceeds batch_size 0
+```
+
+8 是 `micro_batch` 的默认值，完全合法；真正越界的是 `batch_size`。
+**判据拒得对，话说的是另一个参数**——与 0.1.317 的「conv2d 负 padding 报
+kernel larger than padded input」同一个形状。
+
+`batching.mbt` / `evaluate.mbt` / `confusion.mbt` / `regress.mbt` 一直都各有
+`batch_size <= 0` 的判据，只有 `accum` 这一族把这件事交给了下游。三处都补上，
+并且放在 `micro_batch` 判据之前：两个参数同时越界时，先说话的是真正出错的那个。
+
+- `moon test --target all` 1258/1258（新增 2 条）
+- `docs/errors.md` 新增 `batch_size must be positive, got` 一行，`check_errors --since=HEAD` rc=0
+- `quality_gate -QualityOnly` 29/29
+
 ## [0.1.324] - 2026-12-26
 
 上一轮把 `gather` / `embedding_gather` 的索引范围判据搬到了 `Double` 域，理由是
