@@ -1,29 +1,15 @@
 ///|
-/// 「这个形状一共多少元素」——库里的第三份实现，判据必须与 `@core.numel` 逐字一致。
+/// 「这个形状一共多少元素」——**这一份现在只是入口，判据只有 `@core.numel` 一处**。
 ///
-/// 0.1.316 之前这里是 `n = n * d` 的 Int32 累乘：`[65536, 65536]` 的乘积是 2^32，
-/// 回绕成 0，`Array::make(0)` 拿到的是一块空缓冲，而调用方按形状展开坐标时照样越界。
-/// 现在按 Int64 累乘、超过 `@core.numel_cap()` 当场抛——错在哪一行就在哪一行报，
-/// 不必等 `tracked_output` 在下游替它拒。
+/// 0.1.316 之前是 `n = n * d` 的 Int32 累乘；0.1.320 之前这里和 `tensor/view.mbt` 各写一遍
+/// 「0 轴短路 + Int64 逐步累乘 + 超 cap 抛」。三份代码写着同一件事，改上限口径就得改三处。
+///
+/// 0.1.321 收敛时撞见真正的差异：`@core.numel` 会拒**负轴**（`negative dimension in shape`），
+/// 而这两份手写的 numel 不会——`numel_of([-1, 4])` 一路算到 -4 并原样返回，
+/// 接着 `Array::make(-4)` 以 `PanicError` 打死进程。原来「三份判据」不是三个写法，
+/// 是**三份不同的规矩**。
 pub fn numel_of(shape : Array[Int32]) -> Int32 raise @core.TorchError {
-  let cap = @core.numel_cap()
-  // 有 0 轴的形状一共 0 个元素，不管别的轴写多大——这一条必须先判，
-  // 否则 `[2^30, 2, 0]` 会在中间步就超限，把一个「空张量」判成越界。
-  if shape.any(fn(d) { d == 0 }) {
-    return 0
-  }
-  let mut n : Int64 = 1L
-  for d in shape {
-    n = n * d.to_int64()
-    if n > cap {
-      // 手拼维度列表：`\{shape}` 会把 Array 自己的方括号再套一层，变成 `[[65536, 65536]]`。
-      let dims = shape.map(fn(x) { "\{x}" }).join(", ")
-      raise @core.InvalidArgument(
-        "shape [\{dims}] needs \{n} elements, above the \{cap} limit",
-      )
-    }
-  }
-  n.to_int()
+  @core.numel(shape)
 }
 
 ///|

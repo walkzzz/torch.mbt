@@ -1,28 +1,11 @@
 ///|
-/// 「这个形状一共多少元素」——本包的私有版本。
+/// 「这个形状一共多少元素」——判据只有 `@core.numel` 一处，这里只是本包的短名字。
 ///
-/// 0.1.320 之前是 `n = n * d` 的 Int32 累乘：`[65536, 65536]` 的乘积是 2^32，
-/// 回绕成 0。`reshape` 拿它和 `self.numel()` 比，一个空张量 reshape 到这个形状
-/// 会**通过校验**（0 == 0），然后按 `[65536, 65536]` 的 strides 去展开——
-/// 直到下游 `@core.numel` 才发现不对，报错点离出错点隔了一层 reshape。
-/// 现在与 `@core.numel` / `ops/util.mbt` 同一判据：Int64 累乘，超限当场抛。
+/// 0.1.320 之前是 `n = n * d` 的 Int32 累乘：`[65536, 65536]` 回绕成 0，
+/// `reshape` 拿它和 `self.numel()` 比，空张量 reshape 到这个形状会通过校验。
+/// 0.1.321 起直接委托——手写的那份不但会漏上限，还**不拒负轴**（`@core.numel` 拒）。
 fn numel_of(shape : Array[Int32]) -> Int32 raise @core.TorchError {
-  let cap = @core.numel_cap()
-  // 0 轴先短路：`[2^30, 2, 0]` 一共 0 个元素，按轴累乘却会在中间步超限。
-  if shape.any(fn(d) { d == 0 }) {
-    return 0
-  }
-  let mut n : Int64 = 1L
-  for d in shape {
-    n = n * d.to_int64()
-    if n > cap {
-      let dims = shape.map(fn(x) { "\{x}" }).join(", ")
-      raise @core.InvalidArgument(
-        "shape [\{dims}] needs \{n} elements, above the \{cap} limit",
-      )
-    }
-  }
-  n.to_int()
+  @core.numel(shape)
 }
 
 ///|
