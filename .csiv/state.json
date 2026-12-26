@@ -1,5 +1,5 @@
 {
-  "task_id": "S183",
+  "task_id": "S184",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "RELEASE (G0-G5 通过；0.1.261 已发布；十二道门含本地镜像一致性，清单自身也被检查)",
@@ -3607,6 +3607,17 @@
       "tests": "1312/1312",
       "gates": "29/29",
       "note": "补 S182 的一条更细判据：「会执行但错误分支不可达」不是死代码，而是「同一件事做了两遍」的信号——先问函数是否执行，执行则看结果是否另有一处也在算，是则合并；不执行才整段删。抽出 pub fn input_shapes_of 供 graph_from_json 与 model_from_json_string 共用，model.mbt 少 30 行，四条从未出现在用户屏幕上的消息消失。覆盖率 467/41 → 463/40，ir/model.mbt 归零。docs/errors.md 无需改动——那四句从未登记，正是它们不存在的旁证。"
+    },
+    {
+      "round": 124,
+      "task_id": "S184",
+      "version": "0.1.340",
+      "title": "fingerprint 非数字被当成缺失：一句话关掉 0.1.336 的重排检测",
+      "found": 1,
+      "closed": 1,
+      "tests": "1314/1314",
+      "gates": "29/29",
+      "note": "从「可达但零覆盖」的 None => () 出发，不是从不可达分支出发。distinguish 数学边界（等和等权替换可构造，S180 已记）与实现边界（判据根本没被调用：字段写成非数字、被删）——前者是取舍要留档，后者要堵，堵不了的要写进用户文档，因为它决定判据在真实攻击面下的有效范围。checksum 的同类宽松保留（v0.1.32 兼容窗口，format_wbtest:72 钉住），fingerprint 无兼容包袱故改严。删字段绕过的边界写进 docs/errors.md 该行。"
     }
   ],
   "retrospective": {
