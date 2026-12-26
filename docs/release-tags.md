@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.332 |
-| line | perf/gate |
-| at | 2026-12-26T09:09:53Z |
-| next | 0.1.332 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.333 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.332 | src | plateau 四个计数器只判 x < 0：饱和的 bad 让续训第一个坏 epoch 就降到 min_lr，饱和的 cooldown_left/reductions 让之后永不降档；判据上界抽成 core 的 count_fits_int32（第三次同形状，前两处 0.1.330 / 0.1.331） |
 | 0.1.331 | src | peek_in 的两个计数器只判 x < 0.0：+inf 与任何超 2^31 的有限数都被 to_int() 饱和成 2147483647，续训位置与所有调度器曲线静默错位；改成 0 <= x < 2^31 |
 | 0.1.330 | src | 恢复路径判二阶矩符号（Adam 的 v 与 RMSprop 的 square_avg 共用一句，负 v 让 sqrt 变 NaN、一步写坏参数）+ steps 加 2^31 上界（inf.to_int() 饱和成 2147483647）；非有限矩仍可读，S64 的规格不变 |
 | 0.1.329 | src | 学习率恢复路径与七个入口补判据：load_state_json 直接赋值 lr 绕过 require_close（-0.5 反着走、0.0 冻死、+inf 变 -Infinity），且 !(lr > 0.0) 放过 +inf；0.0 仍放行因为 cosine 的 min_lr=0 是合法终点 |
