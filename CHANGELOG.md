@@ -14,6 +14,53 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.360] - 2026-12-26
+
+**同一张手搭的图，`infer_shapes` 与 `execute` 对同一个非整数属性给出两个结论。**
+
+0.1.324 把执行路径上二十余处 `attr(...).to_int()` 收进 `int_attr_value`：先判整数、
+再判 `Int32` 范围、最后才转。但**形状推断那一侧没有跟着改**——`ir/shape_infer.mbt` 里
+九处属性读取仍是裸 `to_int()`，于是：
+
+```
+max_pool2d kernel = 2.5
+  infer_shapes  -> 接受，按 k = 2 推出 [1, 1, 2, 2]
+  execute       -> 拒：max_pool2d kernel must be an integer, got 2.5
+```
+
+一张图能通过装载前的形状校验、到第一次执行时才被拒；而拒绝的理由在装载那一刻本已可见。
+更坏的是**拒绝的理由会被截断改写**：`reshape` 目标 `2.5` 在推断侧先截成 `2`，报出来的是
+`reshape target [2] has 2 elements, input has 3` —— 把「你给了个小数」说成了「元素数不对」。
+用户据此去数元素，怎么数都对不上。
+
+这和 0.1.352 的 `topk` / `row_topk` 是同一族：**同一个判断两套实现**，差别不在结论对不对，
+而在「谁先看到它」。
+
+### 修复
+
+- 判据从 `ir/exec.mbt` 挪到新文件 `ir/attr.mbt`（`attr` / `int_attr_value` / `attr_int`），
+  成为执行与推断共用的唯一一份。判据只有一份，住在它到达的那一行旁边。
+- `ir/shape_infer.mbt` 九处全部改走 `attr_int` / `int_attr_value`：`dim_of` 增加 `what` 参数，
+  覆盖 Gather、`DimMean`/`DimSum`、Reshape、Transpose、Conv2d、MaxPool2d、AvgPool2d、
+  Permute、Narrow、Stack、Concat、Pad、`TopK`/`TopKIndex`。
+- `what` 标签与执行侧**逐字相同**（`mean_dim dim` 与 `sum_dim dim`、`topk k` 与
+  `topk index k` 按算子分叉），否则读报错的人要为同一件事学两套词汇。
+- `permute` 的判定次序也对齐了：执行侧原本先判「每个轴是不是整数」、推断侧先判「给了几个轴」；
+  现在两侧都先数轴、再判整数，同一张坏图报同一句。
+- `keepdim`（`attr(...) != 0.0`）与 `topk` 的 `largest`（`attr(...) > 0.5`）**刻意不动**：
+  它们是布尔语义，不是整数属性。
+- `docs/errors.md` 的 `must be an integer, got \{v}` 行，实现位置从 `ir/exec.mbt` 改为 `ir/attr.mbt`。
+
+### 证据
+
+新用例 `ir/shape_infer_attr_int_sprint205_wbtest.mbt` 不写死两份期望，而是断言
+**两侧给出同一句话**——判据是一致本身，不是某一句文案；另有一条整数对照，
+否则只证明了「什么都会被拒」。
+
+- 修前实测：`moon test --target native ir` → `Total tests: 197, passed: 194, failed: 3`。
+- 修后：`ir` 包 197/197，全仓 `1356/1356`（较上版 +3），
+  `moon check --deny-warn` 四目标（wasm / wasm-gc / js / native）全绿，`.mbti` 无变化。
+
 ## [0.1.359] - 2026-12-26
 
 **两段设计过程一共 145 个版本没有出处，而仓库里没有任何一道门看得到这件事。**

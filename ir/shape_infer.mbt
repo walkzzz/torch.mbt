@@ -54,13 +54,17 @@ fn broadcast_shape(
 
 ///|
 /// Normalizes a possibly negative dimension against `rank`.
+///
+/// S205：轴值先过与执行侧同一道整数门（`attr_int`），`what` 由调用方给出，
+/// 于是同一张坏图在 `infer_shapes` 与 `execute` 说出同一句话。
 fn dim_of(
   attrs : Array[Double],
   index : Int32,
   fallback : Int32,
   rank : Int32,
+  what : String,
 ) -> Int32 raise @core.TorchError {
-  let raw = attr(attrs, index, fallback.to_double()).to_int()
+  let raw = attr_int(attrs, index, fallback.to_double(), what)
   let d = if raw < 0 { raw + rank } else { raw }
   if d < 0 || d >= rank {
     raise @core.InvalidArgument(
@@ -132,7 +136,7 @@ pub fn OpKind::infer_shape(
           "gather index rank \{index.length()} must equal data rank \{data.length()}",
         )
       }
-      let d = dim_of(attrs, 0, 0, data.length())
+      let d = dim_of(attrs, 0, 0, data.length(), "gather dim")
       for k in 0..<data.length() {
         if k != d && index[k] > data[k] {
           raise @core.ShapeMismatch(
@@ -163,7 +167,13 @@ pub fn OpKind::infer_shape(
     Sum | Max | Min | ArgMax => []
     DimMean | DimSum => {
       let shape = inputs[0]
-      let d = dim_of(attrs, 0, -1, shape.length())
+      // `what` 与执行侧逐字相同：同一条判据在两处各报一句不同的话，等于让读报错的人
+      // 学两套词汇（S205）。
+      let what = match self {
+        DimMean => "mean_dim dim"
+        _ => "sum_dim dim"
+      }
+      let d = dim_of(attrs, 0, -1, shape.length(), what)
       let keepdim = attr(attrs, 1, 0.0) != 0.0
       let out : Array[Int32] = []
       for i, dim in shape {
@@ -180,7 +190,7 @@ pub fn OpKind::infer_shape(
     Reshape => {
       let out : Array[Int32] = []
       for v in attrs {
-        let d = v.to_int()
+        let d = int_attr_value(v, "reshape target")
         if d < 0 {
           raise @core.InvalidArgument("reshape target must be non-negative")
         }
@@ -199,8 +209,8 @@ pub fn OpKind::infer_shape(
     }
     Transpose => {
       let shape = inputs[0]
-      let d0 = dim_of(attrs, 0, 0, shape.length())
-      let d1 = dim_of(attrs, 1, 1, shape.length())
+      let d0 = dim_of(attrs, 0, 0, shape.length(), "transpose dim0")
+      let d1 = dim_of(attrs, 1, 1, shape.length(), "transpose dim1")
       let out : Array[Int32] = []
       for i, dim in shape {
         if i == d0 {
@@ -224,8 +234,8 @@ pub fn OpKind::infer_shape(
           "conv2d channel mismatch: input \{x[1]}, weight \{w[1]}",
         )
       }
-      let stride = attr(attrs, 0, 1.0).to_int()
-      let padding = attr(attrs, 1, 0.0).to_int()
+      let stride = attr_int(attrs, 0, 1.0, "conv2d stride")
+      let padding = attr_int(attrs, 1, 0.0, "conv2d padding")
       if stride < 1 {
         raise @core.InvalidArgument("conv2d stride must be at least 1")
       }
@@ -241,8 +251,8 @@ pub fn OpKind::infer_shape(
       if x.length() != 4 {
         raise @core.InvalidArgument("max_pool2d expects an NCHW input")
       }
-      let k = attr(attrs, 0, 2.0).to_int()
-      let raw_stride = attr(attrs, 1, 0.0).to_int()
+      let k = attr_int(attrs, 0, 2.0, "max_pool2d kernel")
+      let raw_stride = attr_int(attrs, 1, 0.0, "max_pool2d stride")
       let stride = if raw_stride <= 0 { k } else { raw_stride }
       if k < 1 || stride < 1 {
         raise @core.InvalidArgument("max_pool2d kernel and stride must be >= 1")
@@ -313,7 +323,7 @@ pub fn OpKind::infer_shape(
       let out : Array[Int32] = []
       let seen = Array::make(rank, false)
       for i in 0..<rank {
-        let raw = attrs[i].to_int()
+        let raw = int_attr_value(attrs[i], "permute dim")
         let d = if raw < 0 { raw + rank } else { raw }
         if d < 0 || d >= rank {
           raise @core.InvalidArgument(
@@ -330,9 +340,9 @@ pub fn OpKind::infer_shape(
     }
     Narrow => {
       let shape = inputs[0]
-      let d = dim_of(attrs, 0, 0, shape.length())
-      let start = attr(attrs, 1, 0.0).to_int()
-      let length = attr(attrs, 2, 1.0).to_int()
+      let d = dim_of(attrs, 0, 0, shape.length(), "narrow dim")
+      let start = attr_int(attrs, 1, 0.0, "narrow start")
+      let length = attr_int(attrs, 2, 1.0, "narrow length")
       if start < 0 || length < 0 || start + length > shape[d] {
         raise @core.InvalidArgument(
           "narrow [\{start}, \{start + length}) out of range for size \{shape[d]}",
@@ -356,7 +366,7 @@ pub fn OpKind::infer_shape(
           "stack requires equal shapes, got \{@core.shape_to_str(a)} and \{@core.shape_to_str(b)}",
         )
       }
-      let d = dim_of(attrs, 0, 0, a.length() + 1)
+      let d = dim_of(attrs, 0, 0, a.length() + 1, "stack dim")
       let out : Array[Int32] = []
       let mut pos = 0
       for k in 0..<(a.length() + 1) {
@@ -378,7 +388,7 @@ pub fn OpKind::infer_shape(
           "concat requires equal ranks, got \{a.length()} and \{b.length()}",
         )
       }
-      let d = dim_of(attrs, 0, 0, a.length())
+      let d = dim_of(attrs, 0, 0, a.length(), "concat dim")
       let out : Array[Int32] = []
       for i, dim in a {
         if i == d {
@@ -411,8 +421,8 @@ pub fn OpKind::infer_shape(
       let mut axis = shape.length() - 1
       let mut i = 0
       while i < pairs {
-        let left = attrs[i * 2].to_int()
-        let right = attrs[i * 2 + 1].to_int()
+        let left = int_attr_value(attrs[i * 2], "pad width")
+        let right = int_attr_value(attrs[i * 2 + 1], "pad width")
         if left < 0 || right < 0 {
           raise @core.InvalidArgument("pad amounts must be non-negative")
         }
@@ -427,8 +437,8 @@ pub fn OpKind::infer_shape(
       if x.length() != 4 {
         raise @core.InvalidArgument("avg_pool2d expects an NCHW input")
       }
-      let k = attr(attrs, 0, 2.0).to_int()
-      let raw_stride = attr(attrs, 1, 0.0).to_int()
+      let k = attr_int(attrs, 0, 2.0, "avg_pool2d kernel")
+      let raw_stride = attr_int(attrs, 1, 0.0, "avg_pool2d stride")
       let stride = if raw_stride <= 0 { k } else { raw_stride }
       if k < 1 || stride < 1 {
         raise @core.InvalidArgument("avg_pool2d kernel and stride must be >= 1")
@@ -447,7 +457,11 @@ pub fn OpKind::infer_shape(
       if shape.length() < 1 {
         raise @core.InvalidArgument("topk needs at least one axis")
       }
-      let k = attr(attrs, 0, 1.0).to_int()
+      let what = match self {
+        TopKIndex => "topk index k"
+        _ => "topk k"
+      }
+      let k = attr_int(attrs, 0, 1.0, what)
       let last = shape[shape.length() - 1]
       if k < 1 || k > last {
         raise @core.InvalidArgument("topk k=\{k} outside [1, \{last}]")

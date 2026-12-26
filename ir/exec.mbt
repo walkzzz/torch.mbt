@@ -61,48 +61,6 @@ fn cast_to(
 }
 
 ///|
-fn attr(attrs : Array[Double], index : Int32, fallback : Double) -> Double {
-  if index < attrs.length() {
-    attrs[index]
-  } else {
-    fallback
-  }
-}
-
-///|
-/// One attribute value, judged as an integer *before* the cast.
-///
-/// S167 fixed the same mistake in `ops/gather.mbt`: `to_int` saturates rather
-/// than trapping, so `4294967296` arrives as `2147483647` and a range test
-/// written after the cast is testing the saturator. Graph attributes are
-/// `Double`s that a hand-built graph (one that never went through
-/// `ir/serialize.mbt::ints_of`) can put anything into, and the value lands in an
-/// axis, a stride or a pool kernel where being wrong is silent.
-///
-/// `inf` passes the integer test (its floor is itself) and is caught by the range
-/// test; `NaN` fails the integer test because `NaN != NaN`.
-fn int_attr_value(v : Double, what : String) -> Int32 raise @core.TorchError {
-  if v != v.floor() {
-    raise @core.InvalidArgument("\{what} must be an integer, got \{v}")
-  }
-  if v < -2147483648.0 || v > 2147483647.0 {
-    raise @core.InvalidArgument("\{what} \{v} is outside the Int32 range")
-  }
-  v.to_int()
-}
-
-///|
-/// `attr` followed by the integer judgement above.
-fn attr_int(
-  attrs : Array[Double],
-  index : Int32,
-  fallback : Double,
-  what : String,
-) -> Int32 raise @core.TorchError {
-  int_attr_value(attr(attrs, index, fallback), what)
-}
-
-///|
 fn eval_node(
   n : Node,
   args : Array[@tensor.Tensor],
@@ -171,6 +129,14 @@ fn eval_node(
     Clamp =>
       @ops.clamp(args[0], min=attr(n.attrs, 0, 0.0), max=attr(n.attrs, 1, 1.0))
     Permute => {
+      // S205：先是「给了几个轴」，再是「每个轴是不是整数」——`ir/shape_infer.mbt`
+      // 也是这个次序，两处连先判哪一条都相同，报错才可对照。
+      let rank = args[0].shape.length()
+      if n.attrs.length() != rank {
+        raise @core.InvalidArgument(
+          "permute expects \{rank} dims, got \{n.attrs.length()}",
+        )
+      }
       let dims : Array[Int32] = []
       for v in n.attrs {
         dims.push(int_attr_value(v, "permute dim"))
