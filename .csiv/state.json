@@ -2696,6 +2696,47 @@
         "total": 231,
         "blocking": false
       }
+    },
+    {
+      "round": 100,
+      "task_id": "S160",
+      "scope": "ops/util.mbt 的 numel_of 改 Int64 累乘并判 numel_cap，三份 numel 实现收敛到同一判据（0.1.316）",
+      "closed": [
+        "库里有三份「形状一共多少元素」：core/shape.mbt::numel（Int64 + 判 cap + 抛错）、tensor/view.mbt::numel_of（Int32 累乘，靠 tracked_output 兜）、ops/util.mbt::numel_of（Int32 累乘，被 elementwise/gather/index/pad/reduce/select 共用）。同一件事三份判据",
+        "静默回绕的伤害不在「算错了」——算错了下游会拒。伤害在它算出来的那个小数字是一个看起来合法的缓冲长度：numel_of([65536, 65536]) 回绕成 0，Array::make(0) 顺利返回，而坐标按 2^32 个位置展开，等下游 @core.numel 拒的时候，报错点离出错加法隔了好几层",
+        "修复：Int64 逐步累乘、超 cap 当场抛 InvalidArgument，文案与 core.numel 逐字一致；broadcast_index_map 跟着带 raise；调用点全在 raising 上下文里，只有测试需要包一层（broadcast_sprint20_wbtest 加 bmap / n_of 两个折错 helper）",
+        "修的过程里撞见第二个真缺陷：初版按轴累乘不做 0 轴短路，把 [2^30, 2, 0]（实际 0 元素）在 2^30*2 这步判成越限——判据的顺序自己成了缺陷。加 shape.any(d == 0) 短路后正确",
+        "消息格式踩坑：\\{shape} 会把 Array 的方括号再套一层变成 [[65536, 65536]]，必须手拼 shape.map(...).join(\", \")",
+        "回归用例 ops/numel_of_judge_sprint160_wbtest.mbt 三条：越限拒绝（2^32 / 逐步停在第二步报 2147483648 / 2^31 刚越 1）、0 轴与合法形状不变（含 [2^30,2,0]、空形状、恰好 cap）、broadcast_index_map 继承同一判据；四目标 1242/1242",
+        "docs/errors.md 那条消息的实现位置补 ops/util.mbt，check_errors --since=HEAD rc=0（锚点 + 同文件同行判据）",
+        "0.1.316 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ ready rc=0 → release 0.1.316 0.1.317 → tag v0.1.316 → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "tensor/view.mbt::numel_of 仍是未校验 Int32 累乘（私有，三处调用：reshape 校验、permute_data 入参已合法、cat 分配现已保证 out_shape 合法）",
+        "core/shape.mbt::contiguous_strides 用 Int32 累乘（形状须已过 numel 校验）",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "conv2d 负 padding 语义未定义；pool 的 stride 为 0 / 负数未核",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发",
+        "numel_of 现在每次调用都做一次 shape.any(d == 0) 扫描 + 逐步比较；热路径（elementwise）每元素运算不受影响，但每次 op 调用多两次 O(rank) 扫描，未做基准对比"
+      ],
+      "gates": {
+        "bump": "0.1.316（claim 后 bump；tag v0.1.316；next 0.1.317）",
+        "release_tags": "used=30 / newest=0.1.316 / problems=[]",
+        "release_ready": "16 门 / rc=0",
+        "tests": "moon test --target all 1242/1242（新增 3 条）",
+        "errors_gate": "check_errors --since=HEAD rc=0",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 211,
+        "total": 232,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
