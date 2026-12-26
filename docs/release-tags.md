@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.360 |
-| line | perf/gate |
-| at | 2026-12-26T15:48:56Z |
-| next | 0.1.360 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.361 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.360 | src | 同一判据两张表：`ir/shape_infer.mbt` 九处属性读取仍是裸 `to_int()`，`max_pool2d kernel=2.5` 装载即过、执行才拒；`reshape` 目标 2.5 被截成 2 后报成「元素数不对」。判据移到 `ir/attr.mbt` 由执行与推断共用，`dim_of` 加 `what` 且与执行侧逐字一致，`permute` 判定次序一并对齐（先数轴再判整数）；测试只断言两侧是同一句话；1356/1356 |
 | 0.1.359 | perf/gate | roadmap 的设计过程缺 145 个版本（0.1.52-0.1.147 与 0.1.310-0.1.358），而全仓没有一道门看得见这件事。补 Phase 0.5（96 版）、Phase 7-10（49 版）与附录 A 版本索引（73 版），并新增 roadmap-versions-gate@1：V1「CHANGELOG 有块而 roadmap 无出处」逐版点名、V2「顶部版本号不等于最新块」直接红；门禁 33 -> 35 步 |
 | 0.1.358 | src | `topk` 与 `row_topk` 对 NaN 的判定不一致且都不可用（插入排序把 NaN 推到中间；`row_topk` 只在第 0 列让 NaN 赢）。统一为「NaN 是最大值」，与 `max`/`argmax` 同口径；`docs/limits.md` 那行「按索引顺序退化」按实测重写 |
 | 0.1.357 | src | 删掉 `train/probe_s188_control_wbtest.mbt`（只 println、零断言，躺了十三个版本，把测试总数抬高 1）；新增 probe-tests-gate@1 判「打印了且无断言」，刻意放过 check_grad/fail(/构造不 raise 三类正当写法（实测 14 处）；接入 CI 与本地镜像 |
