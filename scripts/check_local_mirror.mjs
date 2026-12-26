@@ -186,6 +186,40 @@ export const evidenceNeverFails = (workflows = {}) => {
 };
 
 /**
+ * R10：`$skip` 表承诺「本地跳过，别处跑」——那句话没有任何判据守着。
+ *
+ * R1 只保证「每个门要么在镜像清单里、要么在 `$skip` 表里」。把一门从镜像挪进 `$skip` 就合法了，
+ * 而 `$skip` 的理由栏写的是「CI 里跑」。如果那一步后来被删掉（或从来没加），这道门就从**所有**
+ * 执行路径上消失——R1 绿（它在 skip 表里）、R6 绿（镜像确实调了 quality_gate.ps1）、
+ * `check_release_ready` 的六道证据也绿（它们核「门存在」「接了 argv」「有 --self-test」「写进 ci.md」），
+ * 没有一条核「正式跑在哪」。
+ *
+ * 判据：`$skip` 的每道门，必须在某个工作流（剥注释后）里有一行包含 `scripts/<门>.mjs` 且**不含**
+ * `--self-test` 的调用。只有 `--self-test` 不算——自检证明「门自己能红」，不证明「有人拿真实产物跑过它」。
+ * 这条判据不查「跑出来对不对」，只查「有没有人跑」：**缺席和失败是两件事，前者更安静**。
+ */
+export const skippedRunsElsewhere = ({ skip, workflows = {} }) => {
+  const codes = Object.entries(workflows).map(([name, text]) => [name, stripYamlComments(String(text ?? ''))]);
+  const out = [];
+  for (const row of skip ?? []) {
+    const gate = row.gate;
+    const esc = gate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const callRx = new RegExp(`scripts/${esc}\\.mjs`);
+    const hits = [];
+    for (const [name, code] of codes) {
+      for (const line of code.split('\n')) {
+        if (callRx.test(line)) hits.push({ workflow: name, selfTestOnly: /--self-test/.test(line) });
+      }
+    }
+    const real = hits.filter((h) => !h.selfTestOnly);
+    if (real.length === 0) {
+      out.push({ gate, selfTestOnlyIn: [...new Set(hits.map((h) => h.workflow))].sort() });
+    }
+  }
+  return out;
+};
+
+/**
  * R9：镜像里每个 `Invoke-Step` 都得真的能红。
  *
  * `passed steps: 24` 曾经把 `moon version --all` 算进去——那条命令只打印工具链版本，
@@ -267,6 +301,9 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflo
   // R9：被包成一步、却不可能变红的步骤（打印、echo、`moon version`）。
   const nonAsserting = nonAssertingSteps(mirrorText);
 
+  // R10：被 `$skip` 豁免的门，必须在某个工作流里真跑过（只有 --self-test 不算）。
+  const skippedNeverRuns = skippedRunsElsewhere({ skip, workflows });
+
   const ok =
     missing.length === 0 &&
     extra.length === 0 &&
@@ -280,7 +317,8 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflo
     publishLackVerifyGates.length === 0 &&
     swallowedEvidence.length === 0 &&
     unassertedEvidence.length === 0 &&
-    nonAsserting.length === 0;
+    nonAsserting.length === 0 &&
+    skippedNeverRuns.length === 0;
 
   return {
     ok,
@@ -303,6 +341,7 @@ export const inspectMirror = ({ mirrorText, gateNames, ciText, docsText, workflo
     swallowedEvidence,
     unassertedEvidence,
     nonAsserting,
+    skippedNeverRuns,
   };
 };
 
@@ -439,42 +478,56 @@ const SELF_TEST = async () => {
     ].join('\n'),
   };
 
-  const clean = inspectMirror({ mirrorText: cleanMirror, gateNames: names, ciText, docsText, workflows: publishWorkflows });
+  // R10 样本：`$skip` 里的门必须在某个工作流里真跑过一次（只有 --self-test 不够）。
+  const gateWorkflows = {
+    'ci.yml': [
+      '- name: Bench structure',
+      '  run: node scripts/check_gamma.mjs coverage.txt --min=60 --min-lib=80',
+    ].join('\n'),
+  };
+
+  const clean = inspectMirror({ mirrorText: cleanMirror, gateNames: names, ciText, docsText, workflows: { ...publishWorkflows, ...gateWorkflows } });
   const dropped = inspectMirror({
     mirrorText: cleanMirror.replace(/check_beta/g, 'check_other'),
     gateNames: names,
     ciText,
     docsText,
+    workflows: gateWorkflows,
   });
   const ghost = inspectMirror({
     mirrorText: `${cleanMirror}\n# scripts/check_ghost.mjs\n`,
     gateNames: names,
     ciText,
     docsText,
+    workflows: gateWorkflows,
   });
   const noVerify = inspectMirror({
     mirrorText: cleanMirror.replace(' --verify-gates', ''),
     gateNames: names,
     ciText,
     docsText,
+    workflows: gateWorkflows,
   });
   const noReason = inspectMirror({
     mirrorText: cleanMirror.replace('needs real benchmark artifacts', ''),
     gateNames: names,
     ciText,
     docsText,
+    workflows: gateWorkflows,
   });
   const looser = inspectMirror({
     mirrorText: cleanMirror.replace('--min-lib=80', '--min-lib=50'),
     gateNames: names,
     ciText,
     docsText,
+    workflows: gateWorkflows,
   });
   const undocumented = inspectMirror({
     mirrorText: cleanMirror,
     gateNames: names,
     ciText,
     docsText: '| `scripts/other.mjs` | x |',
+    workflows: gateWorkflows,
   });
   // 只出现在注释里的 CI 引用：`grep` 数得到 1，真调用是 0。
   const commentOnly = inspectMirror({
@@ -482,6 +535,7 @@ const SELF_TEST = async () => {
     gateNames: names,
     ciText: '# 本地镜像门禁：`scripts/quality_gate.ps1` 自称「CI 的本地镜像」',
     docsText,
+    workflows: gateWorkflows,
   });
 
   const cleanOk = clean.ok === true;
@@ -495,6 +549,27 @@ const SELF_TEST = async () => {
   const docsCaught = undocumented.ok === false && undocumented.documented === false;
   const ciCallOk = clean.ciRunsMirror === true;
   const commentOnlyCaught = commentOnly.ok === false && commentOnly.ciRunsMirror === false;
+  // R10：`$skip` 的门在别处真跑才合格；只有 --self-test 或哪儿都没有都必须点名。
+  const skippedRunsOk = clean.ok === true && clean.skippedNeverRuns.length === 0;
+  const skippedSelfTestOnlyCaught = (() => {
+    const r = skippedRunsElsewhere({
+      skip: [{ gate: 'check_gamma', reason: 'needs real artifacts' }],
+      workflows: { 'ci.yml': '- run: node scripts/check_gamma.mjs --self-test' },
+    });
+    return r.length === 1 && r[0].gate === 'check_gamma' && r[0].selfTestOnlyIn.join(',') === 'ci.yml';
+  })();
+  const skippedNeverRunsCaught = (() => {
+    const r = skippedRunsElsewhere({ skip: [{ gate: 'check_gamma', reason: 'x' }], workflows: {} });
+    return r.length === 1 && r[0].gate === 'check_gamma' && r[0].selfTestOnlyIn.length === 0;
+  })();
+  // 注释里的调用不算真跑：`# node scripts/check_gamma.mjs …` 必须被判成缺席。
+  const skippedCommentOnlyCaught = (() => {
+    const r = skippedRunsElsewhere({
+      skip: [{ gate: 'check_gamma', reason: 'x' }],
+      workflows: { 'ci.yml': '# node scripts/check_gamma.mjs coverage.txt' },
+    });
+    return r.length === 1;
+  })();
   // R7：发布工作流缺 --verify-gates 必须点名；合规样本与非发布工作流不许报。
   const publishCaught = publishersWithoutVerifyGates(publishLacking).join(',') === 'release.yml';
   const publishClean = publishersWithoutVerifyGates(publishWorkflows).length === 0;
@@ -581,12 +656,16 @@ const SELF_TEST = async () => {
     evidenceGateMiss &&
     nonAssertingCaught &&
     liveNonAssertingClean &&
+    skippedRunsOk &&
+    skippedSelfTestOnlyCaught &&
+    skippedNeverRunsCaught &&
+    skippedCommentOnlyCaught &&
     argvOk;
 
   console.log(
     JSON.stringify(
       {
-        schema: 'local-mirror-selftest@6',
+        schema: 'local-mirror-selftest@7',
         mixingProbes: [],
         cleanOk,
         dropCaught,
@@ -610,6 +689,10 @@ const SELF_TEST = async () => {
         liveNonAsserting,
         liveStepCount,
         liveNonAssertingClean,
+        skippedRunsOk,
+        skippedSelfTestOnlyCaught,
+        skippedNeverRunsCaught,
+        skippedCommentOnlyCaught,
         argv: argvStatus,
         argvOk,
         ok: pass,
@@ -712,6 +795,12 @@ if (!report.ok) {
   }
   for (const s of report.unassertedEvidence) {    console.error(
       `${s.workflow} 把 ${s.file} 归档成发布证据，却从没用 test -s 断言过它非空`,
+    );
+  }
+  for (const s of report.skippedNeverRuns) {
+    const where = s.selfTestOnlyIn.length ? `只在 ${s.selfTestOnlyIn.join('、')} 里跑过 --self-test` : '任何工作流里都没有调用';
+    console.error(
+      `${s.gate} 被本地镜像 $skip 豁免，理由写的是「CI 里跑」，但${where}——它从所有执行路径上消失了`,
     );
   }
 }

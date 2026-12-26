@@ -539,6 +539,22 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S68p 「CI 里跑」这句话，没人核（0.1.305，已完成）
+
+`quality_gate.ps1` 的 `$skip` 表豁免四道门，每道都写着「CI 里跑」。这四个字是**承诺**，而 0.1.304 之前
+没有任何判据核它。
+
+- R1 只回答「每个门要么在镜像清单里、要么在 `$skip` 表里」。把一门从镜像挪进 `$skip` 就合法了。
+  若 CI 里那一步后来被删（或从来没加），它就从**所有**执行路径上消失。
+- 消失时谁会红？R1 不红（它在 `$skip` 里）；R6 不红（镜像确实调了 `quality_gate.ps1`）；
+  `check_release_ready` 的六道证据不红（门存在、接了 argv、有 `--self-test`、写进了 `ci.md`）。
+  **四道门查的都是「门存在」，没有一条查「谁在跑它」。**
+- R10 的判据：`$skip` 每道门在某个工作流（剥注释后）里有一行 `scripts/<门>.mjs` 且不含 `--self-test`。
+  只有自检不算——自检证明「门自己能红」，不证明「有人拿真实产物跑过它」。
+- 负向验证：删掉 `ci.yml` 里 `check_bench.mjs bench-wasm-1.txt` 两行 → rc=1，
+  `skippedNeverRuns: [{gate:"check_bench", selfTestOnlyIn:["ci.yml"]}]`，文案「从所有执行路径上消失了」。
+- 退出：`check_local_mirror` 自检 30 条；`quality_gate -QualityOnly` **27/27**（步数不变，同一门内加判据）。
+
 ### S68o 两条线唯一的契约，没人核（0.1.304，已完成）
 
 `docs/release-tags.md` 决定「谁占号、`next` 是多少、上一版发了什么」。两条执行线靠它互斥。而 0.1.303 之前：

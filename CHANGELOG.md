@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.305] - 2026-12-26
+
+### 新增
+
+- **`check_local_mirror` 增 R10：`$skip` 表里每道门都必须在某个工作流里真跑过。** `$skip` 的理由栏
+  写的是「CI 里跑」，这句话此前没有任何判据守着。R1 只保证「每个门要么在镜像清单里、要么在 `$skip` 表里」，
+  所以把一门从镜像挪进 `$skip` 就合法了；若 CI 里那一步后来被删掉（或从来没加），这道门就从**所有**
+  执行路径上消失，而 R1 绿、R6 绿、`check_release_ready` 的六道证据也全绿——它们核的是「门存在」
+  「镜像调了 `quality_gate.ps1`」「门带了 `--self-test`」，没有一条核「正式跑在哪」。
+
+  判据：`$skip` 的每道门，必须在某个工作流（剥 YAML 注释后）里有一行包含 `scripts/<门>.mjs`
+  且**不含** `--self-test`。只有自检不算——自检证明「门自己能红」，不证明「有人拿真实产物跑过它」。
+  违者进 `skippedNeverRuns`，并报出它「只在哪个工作流里跑过自检」或「任何工作流里都没有调用」。
+
+  现状四道被豁免的门都在别处真跑：`check_bench` / `check_convbench` / `check_perf_commit` 在
+  `ci.yml`，`check_release_evidence` 在 `release.yml`。**缺席和失败是两件事，前者更安静**。
+
+### 自检
+
+- 从 26 条增到 **30 条**：`skippedRunsOk`（合规样本不报）、`skippedSelfTestOnlyCaught`（只有自检要点名）、
+  `skippedNeverRunsCaught`（哪儿都没有要点名）、`skippedCommentOnlyCaught`（注释里的调用不算真跑）。
+
 ## [0.1.304] - 2026-12-26
 
 ### 新增
