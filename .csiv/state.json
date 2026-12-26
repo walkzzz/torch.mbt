@@ -3783,6 +3783,17 @@
       "tests": 1345,
       "gates": "29/29",
       "note": "major：默认初始化相关性；三条用例先验能失败（锚点换回 211 / sub_layer_seed 换回 Int32 加法）"
+    },
+    {
+      "round": 140,
+      "task_id": "S200",
+      "version": "0.1.356",
+      "title": "循环层默认种子常数（401/407）+ seed-defaults 门禁",
+      "found": 2,
+      "closed": 2,
+      "tests": 1347,
+      "gates": 31,
+      "note": "S199 那族的第三、第四处：LSTMCell 用 407、GRUCell 用 401 当默认种子，两个默认单元逐位相同、seed=401/407 是默认值别名、base+2 在顶端回绕。改由 sub_layer_anchor/sub_layer_seed 派生。真正的产出是 scripts/check_seed_defaults.mjs（扫 395 个 .mbt 抓 if seed < 0 { 整数 }），首次接入被三条元门禁拦下（脚本表/ci.yml self-test/mixingProbes），据此在 docs/ci.md 加了「新增一道门要改三处」清单。"
     }
   ],
   "retrospective": {
