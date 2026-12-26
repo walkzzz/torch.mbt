@@ -2614,6 +2614,47 @@
         "total": 229,
         "blocking": false
       }
+    },
+    {
+      "round": 98,
+      "task_id": "S158",
+      "scope": "契约轮：8 个放大形状的 ops 入口全部落 TorchError、无 PanicError，固化为回归矩阵（0.1.314）",
+      "closed": [
+        "0.1.310–0.1.313 四轮修的其实是同一件事：Int32 里算尺寸，算完直接进 Array::make；每轮都要等到某个入口撞出 PanicError 才知道该修哪里，因为护栏本身在覆盖率报告里就是未覆盖行",
+        "换一种写法：ops/shape_limit_contract_sprint158_wbtest.mbt 把越限输入依次喂给 broadcast / pad（单轴 [2147483647,0,0,0] 与多轴 [32767,32768,32767,32768]）/ cat / concat / conv2d（padding=2^30-1 与 2^31-1）/ stack 八个入口，outcome() 只允许两种结局：正常返回且 numel 自洽，或抛 TorchError",
+        "PanicError 会让整个测试进程退出，所以这个文件能跑完本身就是断言——这是把「不可捕获的进程级失败」当成可测试属性的唯一办法",
+        "实测八项全部 error，无新缺陷：前四轮的修法已经把这类入口守住了。这一版的产出不是修 bug，而是把偶然的干净变成可回归的属性",
+        "踩坑：catch 里写 @core.TorchError(_) 不成立（TorchError 是 error type，不是构造器），改用 _ =>；cat 在 @tensor 包，ops 侧只有 concat",
+        "踩坑：release 行的列结构是「版本 | 线 | 内容」三列，我先写成四列把 src 挤到内容位，check_release_tags 的 RT-4 判「内容只有 3 字」——门禁读的是第 3 列",
+        "0.1.314 发布：claim 0.1.314（remoteChecked:true）→ bump → ready rc=0 → release 0.1.314 0.1.315 → tag v0.1.314（修正行后 -f 重打）→ push --atomic --force → moon publish 200 OK"
+      ],
+      "deferred": [
+        "moon publish 时有 13 条 deprecated_syntax 警告：「This fn may raise error but is not annotated with raise, this kind of effect inference is deprecated」——这是未来会变成编译错误的东西，下轮的候选",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "ops/util.mbt 的 numel_of 仍是未校验 Int32 累乘",
+        "core/shape.mbt 的 contiguous_strides 用 Int32 累乘",
+        "conv2d 负 padding 语义未定义；pool 的 stride 为 0 / 负数未核",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发",
+        "check_release_tags 的 RT-4 只在「内容列过短」时报警，列位移（四列）也能被它抓到，但没有正向断言「行必须是三列」"
+      ],
+      "gates": {
+        "bump": "0.1.314（claim 4f84a41；release dba2bcf + 修正 9098b47；tag v0.1.314；next 0.1.315）",
+        "release_tags": "used=28 / newest=0.1.314 / ok=true",
+        "release_ready": "15 门 / rc=0",
+        "tests": "moon test --target all 1239/1239",
+        "errors_gate": "本轮无新增错误消息，docs/errors.md 不变",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 22,
+        "blocker": 0,
+        "major": 0,
+        "minor": 16,
+        "nit": 6,
+        "closed": 209,
+        "total": 230,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
