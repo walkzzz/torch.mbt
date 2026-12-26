@@ -3475,6 +3475,61 @@
         "total": 253,
         "blocking": false
       }
+    },
+    {
+      "round": 116,
+      "task_id": "S176",
+      "scope": "同一个 to_int() 上界判据的第三处：ReduceLROnPlateau 的四个计数器，并把判据抽到 core（0.1.332）",
+      "closed": [
+        "选题：按 S175 的教训「修完之后再扫谁还在用同一个转换」，全仓列 .to_int()，逐个问「这个值能否从外部文档读进来」",
+        "筛出四处能读进来的：optim/state.mbt 的 steps（0.1.330 已修）、train/training_state.mbt 的 step/epoch（0.1.331 已修）、optim/plateau_state.mbt 的四个计数器（未修）、ir 的三个维度读取（另案，维度还经 numel 的上限）",
+        "读 plateau_state.mbt:116：if seen < 0.0 || bad < 0.0 || cooldown_left < 0.0 || reductions < 0.0 —— 与前两处完全同形",
+        "探针（已删）：四个计数器的 1e999 与 3e9 全部 accepted，to_int() 得 2147483647；负数仍走原 IoError；2147483647 本身合法",
+        "危害比前两处更直接，因为它落在调度器上：bad 饱和后恒大于 patience，续训第一个没进步的 epoch 立刻降档并每步都降，一路到 min_lr；cooldown_left 或 reductions 饱和则相反，之后永远不再降档。两种都是「训练看着在跑、学习率曲线已经死了」",
+        "第一次修复把负数也并进新消息，state_payload_sprint32_wbtest.mbt:206 立刻红——它钉的是 0.1.32 起的 IoError 与原句。按规则改回两层",
+        "修复定稿：负数保留 plateau state records a negative counter（IoError，表示文档被改过）；超出范围用新句 plateau state records {what}={value}（InvalidArgument）。两种坏形状分开，分诊才有用",
+        "判据上界抽到 core：core/shape.mbt 新增 pub fn count_fits_int32(value)，0 <= value <= numel_limit。numel_limit 早就在（numel 判形状用它），不是新造常量，是把已有真值暴露成可调用的判据",
+        "三处调用点全部换成 @core.count_fits_int32（plateau 四个、optim state_steps、train peek_in 两个）",
+        "回归：optim/plateau_counters_sprint176_wbtest.mbt 三条（四个计数器的 inf 与 3e9 逐条被拒且点名、2147483647 合法即上界闭、负数原句与原错误类型）",
+        "moon test --target native 1282/1282（+3）；core/pkg.generated.mbti +2 行（count_fits_int32 是 pub）",
+        "docs/errors.md +1 行。check_errors 两次红都是格式问题：message 格不能写成参数化的 {what}={value}（首路径要含原文），改成一条真实原文 + 注释列写出另外三条原文，四条片段才都能在文档里找到",
+        "0.1.332 发布：gate 29/29（提交源码之后）→ claim → push → bump（unmoved:[]）→ release 行 → check_release_tags ok:true → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "ir 侧的维度读取（shape_infer.mbt / serialize.mbt / model.mbt）未逐个查：它们读的是维度，先经 numel 的上限判据，但那道上限拿到的是 to_int() 之后的 Int32，可能同样已饱和——下一轮该从 numel_cap 的注释出发核对",
+        "core.count_fits_int32 是 count_fits_int32 而非 count_fits_int32_or_raise：三处调用点仍各写自己的消息与 if。是否再收一层（接收消息串的 checked_count）留待出现第四处再定",
+        "台账 found_at / closed_at / found_phase 三个字段 256 条全缺，e 与 τ 结构上不可测（历轮遗留，未处理）",
+        "nn 侧的 load 路径没有同等强度的对照检查（mtorch-model/1 与 mtorch-checkpoint/1 的数值槽位）",
+        "optim 的 velocity / momentum_buffer 仍不判值（S64 口径：发散痕迹可读）；velocity=inf 一步后参数 -Infinity，要不要在 step 处报错是取值问题",
+        "accum 一族参数判据散落三处无共用入口",
+        "Sequential::new([]) / ModuleList::new([]) 空容器无判据（空 Sequential 是恒等层，按 PyTorch 惯例合法，暂不动）",
+        "add_node 不校验 attrs 语义",
+        "cmd/ 250 行未覆盖；bench/convbench 手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖",
+        "「拼接轴求和」在 cat / concat 各修一次，无统一入口",
+        "numel_of 薄封装的热路径未基准对比",
+        "reference_drift_max_ratio 1.15 未被真实整机漂移触发",
+        "check_release_tags 的 RT-5 与 mbti drift 在 bump 之后必红（设计如此），未加 --allow-pending-release"
+      ],
+      "gates": {
+        "bump": "0.1.332（claim 后 bump；tag v0.1.332；next 0.1.333）",
+        "release_tags": "used=46 / newest=0.1.332 / problems=[]",
+        "quality_gate": "29/29 ALL GATES PASSED（提交源码之后、bump 之前）",
+        "tests": "moon test --target native 1282/1282（新增 3 条）",
+        "errors_gate": "check_errors ok:true（+1 行参数化登记，含四条原文）",
+        "mbti": "core +2 行 count_fits_int32",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 235,
+        "total": 256,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
