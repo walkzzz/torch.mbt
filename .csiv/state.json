@@ -3422,6 +3422,59 @@
         "total": 251,
         "blocking": false
       }
+    },
+    {
+      "round": 115,
+      "task_id": "S175",
+      "scope": "检查点里两个计数器的半边判据：train 的 step / epoch 只判 x < 0，+inf 与超 2^31 的有限数被 to_int() 饱和（0.1.331）",
+      "closed": [
+        "选题：S174 修完 optim 的 steps 之后，反扫「还有谁把 Double 转 Int32」——train/training_state.mbt::peek_in 就是同形状",
+        "读 peek_in：if step < 0.0 与 if epoch < 0.0，两句话就是整个范围判据。紧邻的 lr 判据在 S90 已写成 lr > 0.0 && lr < +inf（正向加带上界），两个计数器没跟上",
+        "探针（已删）：用 save 生成合法文档，替换 \"step\":0 再 peek。step=1e999 -> 2147483647、epoch=1e999 -> 2147483647、step=3e9 -> 2147483647、step=-5 拒",
+        "新增认知：+inf 不是唯一漏网形状。3e9 有限、非负、是合法 JSON 数字，同样被 to_int() 饱和——判据必须写上界，不能只写「非有限」",
+        "危害：续训从第 2147483647 步开始，WarmupCosineLR 的 step/total 远超 1、StepLR 的 step/step_size 已除到底，学习率曲线静默错位而训练照常跑，日志上看不出异常",
+        "修复：train/training_state.mbt::peek_in 两个计数器改成 0 <= x < 2^31，负数沿用原句（training state records {step} steps / {epoch} epochs）",
+        "回归：train/training_step_bounds_sprint175_wbtest.mbt 三条。第 3 条钉边界：2147483647 合法、2147483648 被拒，上界严格小于",
+        "moon test --target native 1279/1279（+3）；.mbti 无变化（peek_in 是私有）",
+        "docs/errors.md +2 行（两条历史都未登记：training state records {step} steps / {epoch} epochs）；check_errors ok:true",
+        "0.1.331 发布：gate 29/29（提交源码之后）→ claim → push → bump（unmoved:[]）→ release 行 → check_release_tags ok:true → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "「谁还在用同一个 to_int()」这一扫未做穷尽：本轮只人工看了 train 与 optim 两个包，tensor/ir 里若也有 Double->Int32 的读回路径未查",
+        "同一族的下一个候选：mmap/序列化路径里的 Int32 属性值（int_attr_value 与 ir/serialize.mbt::ints_of 是两份判据）",
+        "台账 found_at / closed_at / found_phase 三个字段 253 条全缺，e 与 τ 结构上不可测（历轮遗留，未处理）",
+        "nn 侧的 load 路径没有同等强度的对照检查（mtorch-model/1 与 mtorch-checkpoint/1 的数值槽位）",
+        "optim 的 velocity / momentum_buffer 仍不判值（S64 的口径：发散痕迹可读）；但 S174 实测 velocity=inf 一步后参数 -Infinity，要不要在 step 处报错是取值问题",
+        "构造判据统一到 helper 只做了 optim 侧两项，nn 侧 13 条仍各写各的",
+        "accum 一族参数判据散落三处无共用入口",
+        "Sequential::new([]) / ModuleList::new([]) 空容器无判据（已知：空 Sequential 是恒等层，按 PyTorch 惯例合法，暂不动）",
+        "add_node 不校验 attrs 语义",
+        "cmd/ 250 行未覆盖；bench/convbench 手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖",
+        "「拼接轴求和」在 cat / concat 各修一次，无统一入口",
+        "numel_of 薄封装的热路径未基准对比",
+        "reference_drift_max_ratio 1.15 未被真实整机漂移触发",
+        "check_release_tags 的 RT-5 与 mbti drift 在 bump 之后必红（设计如此），未加 --allow-pending-release"
+      ],
+      "gates": {
+        "bump": "0.1.331（claim 后 bump；tag v0.1.331；next 0.1.332）",
+        "release_tags": "used=45 / newest=0.1.331 / problems=[]",
+        "quality_gate": "29/29 ALL GATES PASSED（提交源码之后、bump 之前）",
+        "tests": "moon test --target native 1279/1279（新增 3 条）",
+        "errors_gate": "check_errors ok:true（+2 行，均为历史未登记）",
+        "mbti": "无变化",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 232,
+        "total": 253,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
