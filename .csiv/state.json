@@ -1,5 +1,5 @@
 {
-  "task_id": "S181",
+  "task_id": "S182",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "RELEASE (G0-G5 通过；0.1.261 已发布；十二道门含本地镜像一致性，清单自身也被检查)",
@@ -3585,6 +3585,17 @@
       "tests": "1299/1299",
       "gates": "29/29",
       "note": "首次用覆盖率取证。判据价值 = 判对了 × 有人会因它红了而知道；缺后者，前者会悄悄变假。cmd/main 250 行未覆盖已排除。"
+    },
+    {
+      "round": 122,
+      "task_id": "S182",
+      "version": "0.1.338",
+      "title": "三处死守卫：同一句消息报两遍，第二道算术上恒假；并补同族漏测的第三、第四个成员",
+      "found": 2,
+      "closed": 2,
+      "tests": "1308/1308",
+      "gates": "29/29",
+      "note": "S181 把三处走不到的分支标成「故意不可达」，本质分错了：走不到且不该存在要删，走不到但该存在要写明理由，该存在只是没人走要补测。删 conv2d/max_pool2d/avg_pool2d 的第二道 kernel 守卫（padded_h-kh>=0 + stride>0 使 out>=1 恒真），覆盖率 475/44 → 467/41。同族漏测补齐：max_pool2d 四条、train_epoch_mse_accum 五条、Graph::new/set_outputs/execute/plan 六条。关闭问题.py 的 --match 宽松匹配把两条新记录一次命中，nit 那条被写上了major 的处置，已手工更正（教训：--match 命中多个时必须逐个核对再关）。"
     }
   ],
   "retrospective": {
