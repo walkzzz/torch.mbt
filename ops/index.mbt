@@ -246,7 +246,18 @@ pub fn concat(
     raise @core.DTypeMismatch("concat requires equal dtypes")
   }
   let out_shape = a.shape.copy()
-  out_shape[d] = a.shape[d] + b.shape[d]
+  // S157: 这一行原来是 `a.shape[d] + b.shape[d]`，`Int32` 加法。两块各 `2^30` 行的
+  // 空张量（`numel` 为 0，不占内存）拼起来是 `2^31`，回绕成 `-2^31`，下游
+  // `@core.numel` 报的是 `negative dimension in shape` —— 用户看到的是「负维度」，
+  // 真相是「首轴装不下」，排查直接被带到错的方向。`cat` 在 0.1.311 修的是同一族，
+  // 但那是 `view.mbt` 的另一份实现，这条没跟着改。
+  let grown = a.shape[d].to_int64() + b.shape[d].to_int64()
+  if grown > @core.numel_cap() {
+    raise @core.InvalidArgument(
+      "concat result needs \{grown} elements on axis \{d}, above the \{@core.numel_cap()} limit",
+    )
+  }
+  out_shape[d] = grown.to_int()
   let out_strides = @core.contiguous_strides(out_shape)
   let n = numel_of(out_shape)
   let a_strides = a.strides

@@ -91,6 +91,7 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `cat requires equal dtypes` | `cat` 的输入 dtype 不同（如 `i32` 块拼 `f32` 块） | 结果只取第一个块的 dtype，混拼会静默截断（3.7 → 3）；先 `to_dtype` 对齐 | `tensor/view.mbt` |
 | `cat requires equal devices` | `cat` 的输入分处不同设备 | 结果只落在第一个块的设备上，搬过去的块不再有来源；先 `to_device` 对齐 | `tensor/view.mbt` |
 | `cat result needs` | 各块首轴之和超过 `numel_limit`（`2^31 - 1`，0.1.311 起拒）。消息形如 `cat result needs {N} rows in the first axis, above the {cap} limit` | 首轴曾是 `Int32` 累加：四个 `[2^30, 0]`（`numel` 为 0，实际不分配）拼起来的首轴本应 `2^32`，回绕成 `0`，而 `numel_of([0, 0])` 也是 `0`——缓冲区大小与回绕后的形状互相印证，`cat` 静默返回一个 `[0, 0]` 空张量。`@core.numel` 能拒这种形状，但它只看 `out_shape`，拿到的已是回绕值 | `tensor/view.mbt` |
+| `concat result needs` | 拼接轴上 `a.shape[d] + b.shape[d]` 超过 `numel_limit`（`2^31 - 1`，0.1.313 起拒）。消息形如 `concat result needs {N} elements on axis {d}, above the {cap} limit` | 这条轴曾是 `Int32` 加法：两块各 `2^30` 行的空张量（`numel` 为 0）拼起来是 `2^31`，回绕成 `-2^31`，下游 `@core.numel` 报的是 `negative dimension in shape`——**用户看到「负维度」，真相是「首轴装不下」**，排查被带到错的方向。`cat`（`tensor/view.mbt`）在 0.1.311 修的是同一族的另一份实现，`concat` 这条当时没跟着改 | `ops/index.mbt` |
 | `model weight entry slot \{n} is not an integer` | `model_from_json_string` 的某个 weight entry 的 `slot` 是 `0.5`、`-0.5`、`NaN` 或超出 `Int32` 范围（0.1.245 起）。同一判据 `n != n.floor()` 早在 `ir/serialize.mbt::ints_of` 里用于图文档的整数字段 | `slot` 是**输入槽号**，`Double::to_int` 会截断：`0.5` 与 `-0.5` 都变成槽 0。文件里写着一个本 bundle 不存在的槽号，却能装载成功，权重被绑到文档从未提过的输入上；`Model::new` 那道「负槽号必须拒」的检查在 JSON 这条路径上从未被执行过 | `ir/model.mbt` |
 
 ## 排查顺序

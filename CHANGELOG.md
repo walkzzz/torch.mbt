@@ -14,6 +14,32 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.313] - 2026-12-26
+
+### 修复
+
+- **`concat` 的拼接轴用 `Int32` 相加：两块空张量拼出一个「负维度」。**
+  `a.shape[d] + b.shape[d]` 是 `Int32` 加法。两块各 `2^30` 行的空张量（`numel` 为 0，
+  不占内存）拼起来是 `2^31`，回绕成 `-2^31`，下游 `@core.numel` 报
+  `InvalidArgument: negative dimension in shape`。
+
+  **报错没错，诊断错了**：用户看到「负维度」，会去查形状数组里哪一维写了负数——而那个
+  负数不是他写的，是加法溢出来的。真相是「拼接后的轴装不下」，与 `cat` 在 0.1.311 修的
+  是同一族缺陷；`cat` 落在 `tensor/view.mbt`，`concat` 落在 `ops/index.mbt`，是另一份实现，
+  当时没跟着改。
+
+  现在先用 `Int64` 求和、判 `numel_cap`，超限抛
+  `concat result needs {N} elements on axis {d}, above the {cap} limit`。
+
+  三条特征测试（`ops/concat_broadcast_limit_sprint157_wbtest.mbt`）：`concat` 越限的首轴
+  （带出 `2147483648` 且不再出现「negative dimension」）、广播把两个空张量声明成
+  `[65536, 65536]`（乘积 `2^32`，拒绝来自广播那一层的 `needs 4294967296 elements`）、
+  以及合法拼接（含 0 行块、按列拼）与常规广播不变。
+
+### 文档
+
+- `docs/errors.md` 登记 `concat result needs`，并写明它与 `cat result needs` 是同族的两份实现。
+
 ## [0.1.312] - 2026-12-26
 
 ### 修复
