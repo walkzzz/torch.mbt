@@ -189,11 +189,12 @@ pub fn reduce_grad_to_shape(
     let mut d = 0
     while d < target.length() {
       let out_dim = d + offset
-      let coord = if out_strides[out_dim] == 0 {
-        0
-      } else {
-        flat / out_strides[out_dim] % out_shape[out_dim]
-      }
+      // No `out_strides[out_dim] == 0` arm: `out_strides` is computed from
+      // `out_shape` two lines up, so a zero stride means some trailing dimension is
+      // zero, which makes `numel(out_shape) == 0` and keeps this loop from running at
+      // all. The broadcast itself is handled by the `target[d] == 1` test below —
+      // that is the widened axis, and it is the only one this function has to zero.
+      let coord = flat / out_strides[out_dim] % out_shape[out_dim]
       let c = if target[d] == 1 { 0 } else { coord }
       t_index = t_index + c * target_strides[d]
       d = d + 1

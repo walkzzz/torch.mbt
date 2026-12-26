@@ -30,11 +30,11 @@ pub fn broadcast_index_map(
     let mut d = 0
     while d < target.length() {
       let od = d + offset
-      let coord = if out_strides[od] == 0 {
-        0
-      } else {
-        flat / out_strides[od] % out_shape[od]
-      }
+      // Same reasoning as `@core.reduce_grad_to_shape`: `out_strides` is derived
+      // from `out_shape` here, so a zero stride implies `numel(out_shape) == 0`, and
+      // the `while flat < n` above then never enters. A widened axis is
+      // `target[d] == 1`, handled on the next line.
+      let coord = flat / out_strides[od] % out_shape[od]
       let c = if target[d] == 1 { 0 } else { coord }
       ti = ti + c * target_strides[d]
       d = d + 1

@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.345] - 2026-12-26
+
+**S185 定的规矩执行了，但搜法不对，所以漏了第三份。**
+
+S181 在 `ops/util.mbt` 的 `broadcast_index_map` 里发现一段走不到的代码：
+
+```moonbit
+let coord = if out_strides[od] == 0 { 0 } else { flat / out_strides[od] % out_shape[od] }
+```
+
+当时的处置是**留一条注释说明它走不到**。S189 在 `core/shape.mbt` 的
+`reduce_grad_to_shape` 里找到同一个分支——同一算术、同一注释、同一个 `contiguous_strides`
+来源，只有循环变量叫 `out_dim` 而不是 `od`：
+
+```moonbit
+let coord = if out_strides[out_dim] == 0 { 0 } else { flat / out_strides[out_dim] % out_shape[out_dim] }
+```
+
+S185 的规矩是「删一处守卫后用同一算术、同一消息、借用注释全仓 grep 一遍」。这条规矩**执行了**
+——但搜的是 S181 写下的那句话和那个标识符，而拷贝把标识符改了。**规矩对，搜法错。**
+
+**为什么它走不到（算术）。** `out_strides = contiguous_strides(out_shape)`，右起累乘：
+`stride[i]` 是 `shape[i+1..]` 的乘积。它等于 0 当且仅当某个后继维为 0，而那时
+`numel(out_shape) == 0`，外层 `while flat < n` 一次都不进。广播本身由下一行
+`if target[d] == 1 { 0 } else { coord }` 处理——那才是被拓宽的轴。
+
+两处一并删除，各留注写明上面这段算术。`ops/conv_refusals_sprint181_wbtest.mbt` 的文件头
+补了第三次复发的记录，并改写结论：**删守卫之后要搜的是算术，不是行文**——
+`contiguous_strides(...)` 喂给一个 `== 0` 判断，这个形状才是线索；包着它的标识符可以自由
+改名，而这一对里两个都改了。
+
+行为不变（`1325/1325`，`reduce_grad_to_shape` 的 5 条与 `broadcast_index_map` 的 2 条仍在）。
+覆盖率清单少两行，少一份拷贝。
+
 ## [0.1.344] - 2026-12-26
 
 **S187 的规则说出口之后，剩下的就是机械核对：`&Trait` 的 `Trait` 必须是 `pub(open)`。**

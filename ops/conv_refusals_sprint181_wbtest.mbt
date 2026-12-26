@@ -13,6 +13,15 @@
 /// S182 deleted it — it was a second copy of the same sentence — and S185 found the
 /// same copy in `ir/shape_infer.mbt` for max and average pooling. "Unreachable, so
 /// warn the next reader" turned out to be the wrong treatment twice.)
+///
+/// S189: the `out_strides == 0` arm above got the same treatment and was wrong a
+/// third time. S181 found it in `ops/util.mbt` and wrote a note; `core/shape.mbt`'s
+/// `reduce_grad_to_shape` carries the same arm with the loop variable named
+/// `out_dim` instead of `od`, so a grep for the sentence S181 wrote down does not
+/// reach it. Both are deleted now. **The search after deleting a guard has to be
+/// for the arithmetic, not for the line as written** — `contiguous_strides(...)`
+/// feeding an `== 0` test is the thing to look for; the identifiers around it are
+/// free to differ, and in this pair both of them did.
 fn s181_err(f : () -> Unit raise @core.TorchError) -> String {
   try {
     f()
