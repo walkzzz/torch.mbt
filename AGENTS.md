@@ -42,8 +42,14 @@ You can browse and install extra skills here:
   expected.
 
 - **Before a release, run `pwsh -NoProfile -File scripts/quality_gate.ps1`
-  (add `-QualityOnly` to skip tests and coverage).** That script runs the same
-  gate list as `CI`'s `Quality gates` job. Running individual gates by hand is
+  (add `-QualityOnly` to skip tests and coverage) — before `bump_version.mjs`,
+  not after.** That script runs the same gate list as `CI`'s `Quality gates` job.
+  Run it after the bump and two gates go red **by design**, which reads like a
+  regression and is not one: `moon info + mbti drift` requires `*.mbti` to be
+  already committed (the bump rewrites `pkg.generated.mbti`'s VERSION), and
+  `check_release_tags` RT-5 requires the used table's newest entry to equal
+  `moon.mod` (which only the `release` registration makes true). Measured
+  2026-12-26: 27/29 after the bump, 29/29 at the same tree before it. Running individual gates by hand is
   not equivalent, in two measured ways (both 2026-12-26):
   - `check_release_ready.mjs` without `--verify-gates` leaves
     `mixingUndeclared` / `mixingDeclared` / `mixingRejected` as `null` — it did

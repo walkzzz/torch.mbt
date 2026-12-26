@@ -3139,6 +3139,64 @@
         "total": 241,
         "blocking": false
       }
+    },
+    {
+      "round": 110,
+      "task_id": "S170",
+      "scope": "占权重的层在构造期判尺寸：Conv2d 五条、Linear 两条、BatchNorm2d num_features、MHA embed_dim（0.1.326）",
+      "closed": [
+        "选题：nn 里不占权重的层（MaxPool2d / AvgPool2d / Embedding / GroupNorm / LayerNorm / LSTMCell / GRUCell / Dropout）都在参数到达处判尺寸，占权重的层一个也不判",
+        "探针九组（nn 包内 wbtest）：kernel_size=0 accepted / =−1 negative dimension in shape / in_channels=0 accepted / out_channels=0 accepted / stride=0 accepted / stride=−2 accepted / padding=−1 accepted / legal accepted",
+        "构造成功后 apply 的实测：Conv2d(1,1,0).apply(ones([1,1,4,4])) 返回 shape=[1,1,5,5]、25 个相同值 −0.6159697771072388（= bias）——空核累加不出东西，卷积退化成「把 bias 广播到网格」，而输出网格比输入更大（输出高 = padded_h − k + 1，k=0 每边多一格可达）",
+        "为什么下游兜不住：0 是合法张量形状。[out,0] 的 numel 是 0，@core.numel 上限判据没有话说，Init::fans 除得动，matmul / conv2d 照常算——形状校验也不红",
+        "Linear(0,4) 同理：[N,0] @ [0,4] 得到全是 bias 的输出，形状全对、梯度全 0",
+        "MultiheadAttention 的 embed_dim=0 被原判据放行的机制：0 % heads == 0，divisibility 那条对 0 恒真，于是落到 Linear::new(0, 0)",
+        "修复：nn/conv.mbt 五条（in_channels / out_channels / kernel_size / stride / padding，全排在 fan_in 之前）；nn/linear.mbt 两条（排在 Init::fans 之前）；nn/norm.mbt BatchNorm2d num_features（BatchNorm1d 委托，两处同一句话）；nn/attention.mbt embed_dim（排在 heads 之前）",
+        "次序承载信息：Conv2d 先问「这个层有没有意义」（通道数与核），再问「怎么滑」（stride / padding），最后才算 fan_in",
+        "回归：nn/layer_ctor_guards_sprint170_wbtest.mbt 五条 test（含 kernel_size=0 与 1x1 的对照：1x1 同尺寸、0x0 曾放大）；moon test --target native 1263/1263",
+        "接口：.mbti diff 为空——纯行为收紧，签名不改",
+        "docs/errors.md +9 行；check_errors --since=HEAD rc=0",
+        "流程缺陷（本轮新增并登记）：quality_gate -QualityOnly 必须在 bump_version.mjs 之前跑。bump 后实测 27/29（mbti drift 要求 *.mbti 已提交；RT-5 要求 used 表 newest == moon.mod，只有 release 登记才成立），reset 回 bump 前同一棵树 29/29。AGENTS.md 已补写这一段与两个红门的名字",
+        "0.1.326 发布：claim（remoteChecked:true）→ gate 29/29（bump 前）→ bump（pending 提示 moon info，已跑）→ release 0.1.326 0.1.327 → check_release_tags ok:true（used=40）→ tag → push --atomic → moon publish Server status: 200 OK",
+        "踩坑一：nn 包内 wbtest 不能写 @nn.Conv2d::new（4037 package not imported），要写 Conv2d::new",
+        "踩坑二：helper 参数写 () -> Unit raise @core.TorchError 撞 4118，接收侧要放宽成 () -> Unit raise（与 S159 同一条）",
+        "踩坑三：assert_true(expr 换行 == \"...\") 撞 4014（has String wanted Bool）——二元运算符不能起行；拆成 let 再断言",
+        "踩坑四：BatchNorm2d 没有 gamma() getter，取形状要经 BatchNorm1d::affine()"
+      ],
+      "deferred": [
+        "Math 类层的构造判据仍未统一到一个 helper：Conv2d 五条、Linear 两条、BatchNorm2d 一条各自写 if，与 accum 一族的散落是同一种形状",
+        "BatchNorm1d 的报错文案是 BatchNorm2d 的（委托造成），用户看层名对不上；要么参数化层名，要么各写一条",
+        "Conv2d 的 fan_in / fan_out 仍是 Int32 累乘（in_channels * k * k）——已论证不溢出（numel 上限先兜住），但与 contiguous_strides 一样属于「靠上游证明」的写法",
+        "int_attr_value 与 ir/serialize.mbt::ints_of 是两份整数属性判据（文档边界 / 执行边界），义务相同实现不同",
+        "accum 一族参数判据散落三处无共用入口",
+        "add_node 不校验 attrs 语义（各 op 不同），判据留在 eval 处",
+        "cmd/ 的 250 行未覆盖（CLI demo 入口）；bench/convbench 手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖（平台探测分支）",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "numel_of 是薄封装，热路径未做基准对比",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发",
+        "check_release_tags 的 RT-5 与 mbti drift 门在 bump 之后按设计必红——是否给 check_release_tags 加 --allow-pending-release（claimed == moonVersion 时降 warn）属取舍，未动"
+      ],
+      "gates": {
+        "bump": "0.1.326（claim 后 bump；tag v0.1.326；next 0.1.327）",
+        "release_tags": "used=40 / newest=0.1.326 / problems=[]",
+        "release_ready": "16 门 rc=0",
+        "quality_gate": "29/29 ALL GATES PASSED（在 bump 之前跑）",
+        "tests": "moon test --target native 1263/1263（新增 5 条）",
+        "errors_gate": "check_errors --since=HEAD rc=0（+9 行）",
+        "mbti": "diff 为空",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 222,
+        "total": 243,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
