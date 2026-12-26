@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.349 |
-| line | perf/gate |
-| at | 2026-12-26T12:34:23Z |
-| next | 0.1.349 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.350 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.349 | src | Dropout 每实例派生独立随机流（new(p, seed) 与 Linear::new 同约定）：修掉两层 dropout 遮罩逐位相同、正则化退化成一层跑两遍；@tensor.seed_bytes 提升为 pub |
 | 0.1.348 | src | seed_bytes 不再折叠 seed % 1e8：整型 seed 写入 32 字节密钥，消除 1 与 100000001 的同流碰撞；补零 clamp 与 mut pad 一并删除 |
 | 0.1.347 | src | gradcheck: assert_op_checks split out; the failure path runs for the first time |
 | 0.1.346 | src | fit_validated_accum's three slicing refusals pinned, the last copy of that family |
