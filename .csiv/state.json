@@ -3805,6 +3805,17 @@
       "tests": 1346,
       "gates": 33,
       "note": "train/probe_s188_control_wbtest.mbt 是 S188 的对照探针：只 println before/after/grad0，零断言，躺了十三个版本，一直绿，只把测试总数抬高 1。删除（1347 → 1346，减的是假用例）。门禁 scripts/check_probe_tests.mjs 的判据刻意取「打印了且一个断言都没有」——只判「无断言」会误伤 14 处正当写法（check_grad / fail( / 构造不 raise 即通过的冒烟）。首次按 S200 的「新增一道门要改三处」清单接入，元门禁一次 ok。"
+    },
+    {
+      "round": 142,
+      "task_id": "S202",
+      "version": "0.1.358",
+      "title": "topk / row_topk 的 NaN 判定统一为「最大」+ 账本第 27 行按实测重写",
+      "found": 1,
+      "closed": 1,
+      "tests": 1353,
+      "gates": 33,
+      "note": "入口是核账本：docs/limits.md 写「含 NaN 的行按类索引顺序退化排列」，实测 topk([1,NaN,2],3) 与 topk([NaN,1,2],3) 都给出 indices [2,1,0]（插入排序对 NaN 三段裸比较全为假，两边反复挤）；第二层是 train/topk.mbt 的 row_topk 只写 v > best_v，NaN 在第 0 列不可被超越、在其它列被当最小跳过。两处统一成「NaN 是最大值」（与 max/argmax 同口径），多 NaN 保低索引在前。用例 ops/topk_nan_order_sprint202_wbtest.mbt 4 条 + train/topk_nan_row_sprint202_wbtest.mbt 3 条；负向验证 ops 5 红、train 2 红。"
     }
   ],
   "retrospective": {
