@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.328] - 2026-12-26
+
+`SGD::new` 判 `lr`、判 `momentum`、判 `nesterov && momentum == 0`，**不判
+`weight_decay`**。同族的 `Adam` / `AdamW` / `RMSprop` 早就拒这一条，只有 SGD 漏着。
+
+`step` 里算的是 `grad = grad + weight_decay * p`。负系数不是「少正则一点」，
+是**把权重推向增长**：
+
+```
+p = 1.0 的参数量，显式零梯度，lr = 1.0，weight_decay = -0.5
+走一步 -> p = 1.5
+```
+
+「正则」让权重长了 50%。`NaN` 更安静：它过同一个 `!= 0.0` 判断，第一步就把
+每个参数写成 `NaN`，而 `NaN` loss 通常被当成数据或学习率问题去找。
+
+- `optim/sgd.mbt::SGD::new` 加 `!(weight_decay >= 0.0)` 判据（正向写法，`NaN` 一并拒）
+- 回归 `optim/sgd_weight_decay_sign_sprint172_wbtest.mbt` 两条：负值与 `NaN` 都被拒；
+  同参数同零梯度下 `+0.5` 让 1.0 变 0.5——同一个算式、相反方向，这就是符号必须被判
+  而不是被写进文档的理由
+- `moon test --target native` 1269/1269（新增 2 条）
+- `.mbti` 无变化
+- `docs/errors.md` +1 行，`check_errors` rc=0
+- `quality_gate -QualityOnly` 29/29
+
 ## [0.1.327] - 2026-12-26
 
 判据拒得对，名词说错对象——本轮两处，都在「包着别的层的层」里。

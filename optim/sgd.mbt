@@ -40,6 +40,17 @@ pub fn SGD::new(
       "Nesterov momentum requires a non-zero momentum",
     )
   }
+  // The fourth knob, and the only one this constructor did not judge. `Adam`,
+  // `AdamW` and `RMSprop` have all refused a negative (or NaN) decay for a
+  // while; `SGD` accepted it and computed `grad + weight_decay * p`, which for
+  // `-0.5` is a pull *away* from zero. Measured on a parameter of 1.0 with a
+  // zero gradient, one step at `lr = 1.0` and `weight_decay = -0.5` ends at 1.5:
+  // the "regulariser" grew the weight by 50%. `NaN` is worse — it passes
+  // `!= 0.0`, then writes `NaN` into every parameter on the first step, and a
+  // NaN loss afterwards looks like a data problem.
+  if !(weight_decay >= 0.0) {
+    raise @core.InvalidArgument("SGD weight decay must not be negative")
+  }
   let lr_scale = lr_scale_or_ones(params, lr_scale)
   let velocity : Array[Array[Double]] = []
   for p in params {

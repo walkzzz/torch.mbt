@@ -63,6 +63,7 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `RMSprop weight decay must not be negative` | `RMSprop::new` 的 `weight_decay` 为负数或 `NaN` | 负的衰减等于把权重推向增长；不加正则给 `0.0` | `optim/rmsprop.mbt` |
 | `RMSprop momentum must be in [0, 1)` | `RMSprop::new` 的 `momentum` 为负、`>= 1` 或 `NaN` | 取 `[0, 1)`；`NaN` 只有在 0.1.232 起才被拒 | `optim/rmsprop.mbt` |
 | `Adam epsilon must be positive` | `Adam::new` 的 `eps` 为 0、负数或 `NaN`（0.1.232 起；此前完全不查） | `step` 里算的是 `lr * m_hat / (sqrt(v_hat) + eps)`：负的 `eps` 让分母变 0（除零得 `inf`）或变号（更新反向），一步就把参数带偏 | `optim/adam.mbt` |
+| `SGD weight decay must not be negative` | `SGD::new` 的 `weight_decay` 为负数或 `NaN`（0.1.328 起；此前 `lr` / `momentum` / `nesterov` 三条都判，只有这一条不判） | `step` 里算的是 `grad = grad + weight_decay * p`：负系数是**把权重推向增长**。实测参数量 1.0、显式零梯度、`lr = 1.0`、`weight_decay = -0.5` 走一步得 1.5——「正则」让权重长了 50%。`NaN` 过同一个 `!= 0.0` 判断，第一步就把每个参数写成 `NaN`，之后的 `NaN` loss 看起来像数据问题。`Adam` / `AdamW` / `RMSprop` 早已拒这一条，`SGD` 是同一族里漏掉的那份实现 | `optim/sgd.mbt` |
 | `Adam weight decay must not be negative` | `Adam::new` 的 `weight_decay` 为负数或 `NaN`（0.1.232 起；此前完全不查） | 负的 `weight_decay` 在 L2 一支里等于把权重推向增长。要「不加正则」给 `0.0` | `optim/adam.mbt` |
 | `AdamW betas must be in [0, 1)` | `adamw` 的 `beta1`/`beta2` 越界或 `NaN`（0.1.232 起；此前 `adamw` 只查学习率） | 同 `Adam`：`0 <= beta < 1`，`NaN` 一并拒绝 | `optim/adam.mbt` |
 | `AdamW epsilon must be positive` | `adamw` 的 `eps` 为 0、负数或 `NaN`（0.1.232 起） | 同 `Adam`：分母上的加数必须为正 | `optim/adam.mbt` |
