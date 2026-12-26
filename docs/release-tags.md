@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.324 |
-| line | perf/gate |
-| at | 2026-12-26T08:13:27Z |
-| next | 0.1.324 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.325 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.324 | src | 图属性的整数转换走 attr_int / int_attr_value：先在 Double 域判整数与 Int32 范围再转；take_rows 的索引张量同一处理 |
 | 0.1.323 | src | gather / embedding_gather 的索引范围判据移到 Double 域：to_int 会饱和，判据与消息都只该看用户给的值；inf 由范围检查落网 |
 | 0.1.322 | src | 体检轮：固定种子扫描 55 个 ops 入口 × 60 组讨厌形状 + 轴越界矩阵，零 panic；补齐 OpKind 四张分类表的契约与 model 拒绝面 |
 | 0.1.321 | src | 两份手写 numel_of 委托 core.numel，补上负轴判据（曾返回 -4 导致 Array::make panic）；三份判据归一 |

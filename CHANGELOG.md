@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.324] - 2026-12-26
+
+上一轮把 `gather` / `embedding_gather` 的索引范围判据搬到了 `Double` 域，理由是
+`to_int` 会饱和。当时在同一份 `ir/exec.mbt` 里记了一笔：那里有二十余处
+`attr(n.attrs, i, d).to_int()`，把图属性转成 `Int32` 交给 ops——轴、stride、
+pool kernel、reshape 目标、topk 的 `k`——同一条饱和路径还在。
+
+当时的自我安慰是「`ir/serialize.mbt::ints_of` 在读图时判过整数性与范围」。那只覆盖
+**从文档读进来的**图。程序直接 `add_node` 构造的图不经过它，`attrs=[10000000000.0]`
+的 softmax 节点会一路走到 `resolve_dim`，用户看到的是
+`dimension 2147483647 out of range for rank 1`——一个他们从未写过的数。
+
+这轮把那笔补上，并且按同一形状处理两条通道：
+
+- **属性通道**：新增 `int_attr_value(v, what)` 与 `attr_int(attrs, i, fallback, what)`，
+  先判整数（`v != v.floor()`，`NaN` 落在这条）、再判 `Int32` 范围、最后才 `to_int`。
+  消息点名是哪个属性并原样回引：`softmax dim 10000000000 is outside the Int32 range`、
+  `transpose dim0 must be an integer, got 0.5`。二十余处调用点全部换过来，名字逐个按上下文取
+  （`conv2d stride` / `max_pool2d kernel` / `narrow length` / `topk index k` …）。
+- **数据通道**：`int_values`（`take_rows` 的索引张量）原来只判整数性，范围交给下游。
+  下游看到的是饱和后的 `Int32`，于是拒得对、说得错。范围判据移进来，与整数判据并排。
+
+`inf` 在两个通道里都由范围判据落网：它的 `floor` 是它自己，整数检查放行。
+
+- `moon test --target all` 1257/1257（新增 2 条）
+- `docs/errors.md` 新增两行（`must be an integer, got` / `is outside the Int32 range`），
+  `check_errors --since=HEAD` rc=0
+- `quality_gate -QualityOnly` 29/29
+
 ## [0.1.323] - 2026-12-26
 
 `gather` 与 `embedding_gather` 的索引存在 `Tensor` 里，也就是 `Double`。两处都写成
