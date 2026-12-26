@@ -22,12 +22,13 @@
 | claimed | — |
 | line | — |
 | at | — |
-| next | 0.1.307 |
+| next | 0.1.308 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.307 | perf/gate | 空批语义钉成回归（batch_norm 三形状 + 梯度）；台账处置 7 条存量；tags.py claim 核远端 |
 | 0.1.306 | src + perf/gate | S69：`log_softmax` 空维反向闭包 + `evaluate` 零批拒绝；S68q：`batch_norm` 空批语义回归；测试 1216→1222，库包 98.40% |
 | 0.1.305 | perf/gate | check_local_mirror 增 R10：$skip 里的门必须在某个工作流真跑过；自检 30 条 |
 | 0.1.304 | perf/gate | 第十五门 check_release_tags：发版号申报表 RT-0..RT-5；镜像 27 步 |

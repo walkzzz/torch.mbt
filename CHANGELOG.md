@@ -14,7 +14,7 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
-## [0.1.306] - 2026-12-26
+## [0.1.307] - 2026-12-26
 
 ### 新增
 
@@ -25,10 +25,30 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 
   三条测试：`N = 0` / `H = 0` / `W = 0` 三种退化形状都返回同形状空张量；空批 backward 后
   `gamma` / `beta` 梯度为 0、`input` 梯度为空；非空批完全不受影响（单样本单像素输出全 0）。
+  四个目标（wasm / wasm-gc / js / native）各 `1222 / 1222` 通过；这三条走的是已被覆盖的空批路径，
+  不改变覆盖行数。
 
 - **`ops/norm.mbt` 就地注明这条依赖**：谁要在这里接 running stats，必须先把 `per_channel == 0`
   分出来，而不是让 NaN 在局部数组里过一趟。**没有改逻辑**——改逻辑在当前行为下不可观测，
   改了就只是把无可测差异的代码写进历史。
+
+### 台账
+
+- 处置 7 条存量 open（均为「已修未关」或「已确认行为正确」）：`docs/errors.md` 混合换行、
+  `.csiv` 文本 LF 化后 diff 全翻转、复盘报告 CRLF、`tags.py` 锚点硬编码、`load_table` 只比形状、
+  同形状写入点绕过 `cast_value`、`batch_norm` 空批 NaN。未关的仍按 minor / nit 记在台账里。
+
+### 修复（工具侧）
+
+- **`tags.py`（发版号申报工具，不入库）claim 前核远端。** 本轮实测第一次真撞号：本地
+  `next = 0.1.306`，写入并提交，push 时远端已被另一条线占着，`docs/release-tags.md` 冲突。
+  现在 claim 先 `git fetch` 读 `origin/main` 那份：远端 `claimed` 非空且不等于本次版本 → 拒；
+  等于本次版本但 `line` 不是本线 → 拒；远端 `next` 不等于本次版本 → 拒；本次版本不高于
+  已用表最大版本 → 拒。`release` 的插入也改为按版本号排序，不再依赖硬编码锚点。
+
+## [0.1.306] - 2026-12-26
+
+### 新增
 
 - **`ops/empty_norm_wbtest.mbt` 增 1 条：空维 `log_softmax` 的反向。** `log_softmax` 的零宽维度早退分支与
   `softmax` 是同一份守卫，但此前只有前向（形状 / numel）与 `softmax` 的反向被测过，早退里那段
@@ -40,12 +60,6 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
   `drop_last=true` 且批大于数据集（唯一的批被丢掉）。两条分别断言
   `InvalidArgument: evaluate visited no samples`，并对比同一批数据在 `drop_last=false` 下 `samples()=4`、
   `batches()=1`——证明拒绝来自被丢掉的批，而不是数据本身。
-
-### 台账
-
-- 处置 7 条存量 open（均为「已修未关」或「已确认行为正确」）：`docs/errors.md` 混合换行、
-  `.csiv` 文本 LF 化后 diff 全翻转、复盘报告 CRLF、`tags.py` 锚点硬编码、`load_table` 只比形状、
-  同形状写入点绕过 `cast_value`、`batch_norm` 空批 NaN。未关的仍按 minor / nit 记在台账里。
 
 ### 变更
 
