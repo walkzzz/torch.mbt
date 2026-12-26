@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.341 |
-| line | perf/gate |
-| at | 2026-12-26T11:49:00Z |
-| next | 0.1.341 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.342 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.341 | src | 删 ir/shape_infer 两处死 pool 守卫（S182 只修了 ops 侧）；infer_shapes 索引边界写明为何保留 |
 | 0.1.340 | src | fingerprint 字段存在但非数字时改为拒绝（原为静默跳过，一行字符串即可关掉重排检测）；删字段的边界写入 errors.md |
 | 0.1.339 | src | 模型文档的 graph.inputs 与图文档共用一份解析器（input_shapes_of），删四条从未可达的消息 |
 | 0.1.338 | src | 删三处死守卫（同一句报两遍）；补 max_pool2d / mse_accum / ir 入口同族漏测 |
