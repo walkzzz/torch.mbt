@@ -14,6 +14,46 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.330] - 2026-12-26
+
+`check_buffer_layout` 数了恢复的缓冲里有几个数，从不看那几个数是什么。同族的
+`RMSprop` 有一句自己的值判据（`square_avg` 不能为负），`Adam` 的 `v` 是**同一个
+二阶矩**换个名字，一句都没有：
+
+```
+payload "v":[[-1.0]]        -> 接受，一步后参数写成 NaN
+payload "v":["-Infinity"]   -> 接受，一步后参数写成 NaN
+```
+
+`step` 里算的是 `denom = v_hat.sqrt() + eps`，负的 `v_hat` 一开根号就是 `NaN`。
+
+步数计数器是镜像的另一半：判据 `steps < 0.0` 对 `+inf` 为假，而
+`inf.to_int()` 饱和成 `2147483647`——检查点自称跑了二十亿步，之后 Adam 的偏差
+修正恒为 1，步长永远等于第一步，而这份状态写回 JSON 时还是合法的。
+
+```
+payload "steps": 1e999  -> 接受，steps 变 2147483647
+```
+
+修复在 `optim/state.mbt`：
+
+- `check_second_moment(buffers, key)`：逐元素判负值，`v` 与 `square_avg` 共用，
+  `optimizer state \{key}[\{i}][\{j}] is negative`。`RMSprop` 那句内联扫描删掉，
+  消息一字不变。
+- `state_steps(obj)`：`0 <= steps < 2^31`，否则 `optimizer state records \{steps} steps`
+  （负数沿用原句）。
+
+**只判符号，不判有限性**，这条线是刻意画的。`optim/nonfinite_state_wbtest.mbt`
+（S64）钉着另一半：发散之后 moment 是唯一记录，`state_buffers` 特意走张量编码器
+读回 `"NaN"` / `"Infinity"`，就是为了让这份检查点还能打开。发散的 `v = inf` 让
+下一步更新为 0，那是 Adam 在「这个矩开不出根」时的诚实表现；而**负数**根本不可能
+由 `step` 产生（平方梯度只加不减），只可能来自手改或别的工具——它才是把一份可读的
+状态变成毒状态的那一种。`m` 是一阶矩，有方向，判据不外溢到它。
+
+测试 `optim/state_second_moment_sprint174_wbtest.mbt` 四条：Adam 的负 `v` 与
+RMSprop 的负 `square_avg` 报同一句话；负 `m` 仍被接受；`steps` 的 `1e999` 与 `-1`
+分别被拒且消息分开；发散矩仍可读、续训后参数保持不动。1276/1276。
+
 ## [0.1.329] - 2026-12-26
 
 学习率是检查点里唯一**允许**被改的超参——scheduler 每一步都在改它。于是它的

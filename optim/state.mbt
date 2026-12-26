@@ -180,6 +180,55 @@ fn state_lr(obj : Map[String, @json.Json]) -> Double raise @core.TorchError {
 }
 
 ///|
+/// Refuses a second-moment buffer that holds a negative entry.
+///
+/// `check_buffer_layout` confirms there is one number per parameter element; it
+/// says nothing about what those numbers are. Measured before this: a payload
+/// carrying `"v":[[-1.0]]` — the second moment Adam divides by — was accepted and
+/// the next step wrote `NaN` into the parameter, while `RMSprop` refused the very
+/// same quantity under the name `square_avg`.
+///
+/// Only the sign is judged here, not finiteness, and that line is deliberate.
+/// `optim/nonfinite_state_wbtest.mbt` (S64) pins the other half: after a
+/// divergence the moments are the only record of it, and `state_buffers` reads
+/// them back through the tensor encoder precisely so `"NaN"` / `"Infinity"` can
+/// survive the round trip. A diverged `v = inf` then makes the next update zero,
+/// which is Adam being honest about a moment it cannot take a root of; there is
+/// nothing to guess. A **negative** moment cannot come out of `step` at all —
+/// squared gradients only add — so one in a payload was edited or written by
+/// another tool, and it is the only case that turns a readable state into a
+/// poisoned one.
+fn check_second_moment(
+  buffers : Array[Array[Double]],
+  key : String,
+) -> Unit raise @core.TorchError {
+  for i in 0..<buffers.length() {
+    for j in 0..<buffers[i].length() {
+      if buffers[i][j] < 0.0 {
+        raise @core.InvalidArgument(
+          "optimizer state \{key}[\{i}][\{j}] is negative",
+        )
+      }
+    }
+  }
+}
+
+///|
+/// Reads the step counter and keeps it inside what an `Int32` can hold.
+///
+/// `state_number` only accepts a JSON number, so `"NaN"` cannot arrive here, but
+/// `1e999` can: it parses as `+inf`, `+inf < 0.0` is false, and `inf.to_int()`
+/// saturates to 2147483647 — a checkpoint claiming 2.1 billion steps, after
+/// which Adam's bias correction sits at 1 forever.
+fn state_steps(obj : Map[String, @json.Json]) -> Int32 raise @core.TorchError {
+  let steps = state_number(obj, "steps")
+  if !(steps >= 0.0 && steps < 2147483648.0) {
+    raise @core.InvalidArgument("optimizer state records \{steps} steps")
+  }
+  steps.to_int()
+}
+
+///|
 fn state_buffers(
   obj : Map[String, @json.Json],
   key : String,
@@ -303,17 +352,16 @@ pub fn Adam::load_state_json(
   let v = state_buffers(obj, "v")
   check_buffer_layout(m, self.params, "m")
   check_buffer_layout(v, self.params, "v")
-  let steps = state_number(obj, "steps")
-  if steps < 0.0 {
-    raise @core.InvalidArgument("optimizer state records \{steps} steps")
-  }
+  // `m` is a signed first moment; `v` is the second moment, the same
+  // quantity RMSprop guards on its own buffer.
+  check_second_moment(v, "v")
   for i in 0..<m.length() {
     for j in 0..<m[i].length() {
       self.m[i][j] = m[i][j]
       self.v[i][j] = v[i][j]
     }
   }
-  self.steps = steps.to_int()
+  self.steps = state_steps(obj)
   self.lr = state_lr(obj)
 }
 
@@ -360,16 +408,12 @@ pub fn SGD::load_state_json(
   require_lr_scale(obj, self.lr_scale)
   let velocity = state_buffers(obj, "velocity")
   check_buffer_layout(velocity, self.params, "velocity")
-  let steps = state_number(obj, "steps")
-  if steps < 0.0 {
-    raise @core.InvalidArgument("optimizer state records \{steps} steps")
-  }
   for i in 0..<velocity.length() {
     for j in 0..<velocity[i].length() {
       self.velocity[i][j] = velocity[i][j]
     }
   }
-  self.steps = steps.to_int()
+  self.steps = state_steps(obj)
   self.lr = state_lr(obj)
 }
 
@@ -412,24 +456,13 @@ pub fn RMSprop::load_state_json(
   let momentum_buffer = state_buffers(obj, "momentum_buffer")
   check_buffer_layout(square_avg, self.params, "square_avg")
   check_buffer_layout(momentum_buffer, self.params, "momentum_buffer")
-  let steps = state_number(obj, "steps")
-  if steps < 0.0 {
-    raise @core.InvalidArgument("optimizer state records \{steps} steps")
-  }
+  check_second_moment(square_avg, "square_avg")
   for i in 0..<square_avg.length() {
     for j in 0..<square_avg[i].length() {
-      // A negative square average is not reachable from `step`, so a payload
-      // holding one was edited or came from another tool: reject it instead of
-      // taking the square root of a negative number.
-      if square_avg[i][j] < 0.0 {
-        raise @core.InvalidArgument(
-          "optimizer state square_avg[\{i}][\{j}] is negative",
-        )
-      }
       self.square_avg[i][j] = square_avg[i][j]
       self.momentum_buffer[i][j] = momentum_buffer[i][j]
     }
   }
-  self.steps = steps.to_int()
+  self.steps = state_steps(obj)
   self.lr = state_lr(obj)
 }
