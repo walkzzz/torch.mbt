@@ -3045,6 +3045,53 @@
         "total": 239,
         "blocking": false
       }
+    },
+    {
+      "round": 108,
+      "task_id": "S168",
+      "scope": "图属性与 take_rows 索引的整数转换也搬到 Double 域：attr_int / int_attr_value（0.1.324）",
+      "closed": [
+        "线索是 S167 deferred 的第一项：ir/exec.mbt 有 20 处 attr(n.attrs, i, d).to_int()，同一条饱和路径还在",
+        "当时的自我安慰是「ints_of 在读图时判过整数性与范围」——那只覆盖从 JSON 读进来的图；程序直接 add_node 的图不经过它",
+        "探针：Graph::new(1) + add_node(Softmax, attrs=[1e10]) + execute → 'dimension 2147483647 out of range for rank 1'。2147483647 是 1e10 饱和后的值，用户从未写过",
+        "覆盖面清点：属性通道 20 处（softmax dim / mean_dim dim / sum_dim dim / reshape target / transpose dim0,dim1 / conv2d stride,padding / max_pool2d kernel,stride / avg_pool2d kernel,stride / narrow dim,start,length / stack dim / concat dim / pad widths / permute dims / topk k / topk index k / gather dim）；数据通道 1 处（int_values 给 take_rows 的索引张量）",
+        "修复：新增 int_attr_value(v, what) 与 attr_int(attrs, i, fallback, what) —— 先判 v != v.floor()（NaN 落这条）、再判 Int32 范围、最后才 to_int；消息点名属性并原样回引",
+        "20 处调用点全部换过来，what 按上下文逐个取（conv2d stride / max_pool2d kernel / narrow length / topk index k / pad width …），报错能直接定位属性",
+        "数据通道：int_values 里范围判据与整数判据并排，消息回引 v 而不是下游看到的饱和值",
+        "inf 在两个通道都由范围判据落网：floor 是它自己，整数检查放行",
+        "docs/errors.md 新增两行（must be an integer, got / is outside the Int32 range）；check_errors --since=HEAD 首次红在『新增消息未登记』，登记后 rc=0——这是 S154 建立的判据第二次在无人干预下抓到新消息",
+        "踩坑：Conv2d 的 arity() 是 3（input / weight / bias），测试只传一个输入会先撞 'graph expects 3 inputs, got 1'，看不到属性判据",
+        "0.1.324 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ release 0.1.324 0.1.325 → quality_gate 29/29 → check_release_tags ok:true → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "add_node 本身不校验 attrs 语义（各 op 不同），判据留在 eval 处；若将来有静态校验阶段，这套 attr_int 可以前移",
+        "ir/serialize.mbt::ints_of 与 ir/exec.mbt::int_attr_value 现在是两份「整数属性」判据（一份在文档边界、一份在执行边界），义务相同、实现不同",
+        "cmd/ 的 250 行未覆盖（CLI demo 入口）；bench/convbench 的手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖（平台探测分支）",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "numel_of 是薄封装，多一层调用，热路径未做基准对比",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发",
+        "docs/errors.md 是「最常见」的精选而非全量清单，门禁只追新增行；历史文案若已改写不会被发现"
+      ],
+      "gates": {
+        "bump": "0.1.324（claim 后 bump；tag v0.1.324；next 0.1.325）",
+        "release_tags": "used=38 / newest=0.1.324 / problems=[]",
+        "release_ready": "16 门 rc=0",
+        "quality_gate": "29/29 ALL GATES PASSED",
+        "tests": "moon test --target all 1257/1257（新增 2 条）",
+        "errors_gate": "check_errors --since=HEAD 首次红（两条新增消息未登记），登记后 rc=0",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 219,
+        "total": 240,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
