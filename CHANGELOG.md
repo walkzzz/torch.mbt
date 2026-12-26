@@ -14,6 +14,20 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.315] - 2026-12-26
+
+清掉 13 条 `deprecated_syntax` 警告，并把它变成第 16 道门。
+
+警告原文是「This `fn` may raise error but is not annotated with `raise`, this kind of effect inference is deprecated」。含义是**现在能编，将来不能**：它不影响退出码、不影响测试、不影响格式化，所以三条判据全绿而它一条不少地留在输出里，等编译器收紧语法那天一次性变成编译错误。
+
+13 条全部出在 S156 / S157 / S158 三轮新写的 `wbtest` 里——三轮都只有一句 `fn() { … }` 去调 raising 函数。修法是给匿名函数显式标 `raise`；`outcome` 的参数类型也跟着从 `() -> Tensor raise TorchError` 放宽到 `() -> Tensor raise`（`raise TorchError` 会被当成 error 值，编译不过；`raise` 单独的 effect 标注才对得上）。
+
+这一版真正的产出是 `scripts/check_deprecated_syntax.mjs`：`moon check` 输出里不许出现 `deprecated_syntax`，`--self-test` 用纯函数 `countDeprecated` / `deprecatedSizes` 对样例断言计数与定位。同步进 `docs/ci.md`、`.github/workflows/ci.yml`、`scripts/quality_gate.ps1`（`check_local_mirror` 的 R1 要求镜像清单与磁盘上的 `check_*.mjs` 相等，少一处就红）。
+
+- `moon check --target native` 0 警告、rc=0
+- `moon test --target all` 1239/1239（wasm / wasm-gc / js / native）
+- 门禁 16 道 `rc=0`
+
 ## [0.1.314] - 2026-12-26
 
 契约轮：把「形状越限时 ops 一律给 `TorchError`、绝不 `PanicError`」做成回归矩阵。
