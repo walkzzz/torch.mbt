@@ -1,5 +1,5 @@
 {
-  "task_id": "torch-nonfinite-roundtrip",
+  "task_id": "S177",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "RELEASE (G0-G5 通过；0.1.261 已发布；十二道门含本地镜像一致性，清单自身也被检查)",
@@ -3530,6 +3530,17 @@
         "total": 256,
         "blocking": false
       }
+    },
+    {
+      "round": 117,
+      "task_id": "S177",
+      "version": "0.1.333",
+      "title": "计数器接受小数，to_int() 静默截断（count_fits_int32 自己只写了一半）",
+      "found": 4,
+      "closed": 4,
+      "tests": "1285/1285",
+      "gates": "29/29",
+      "note": "第四次同形状，且是上一轮刚抽出的判据本身。fits 承诺两件事（装得下、不丢信息），实现只做了一件。"
     }
   ],
   "retrospective": {
