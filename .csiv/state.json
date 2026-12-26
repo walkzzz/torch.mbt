@@ -3673,6 +3673,17 @@
       "tests": "1325/1325",
       "gates": "29/29",
       "note": "S181 在 ops/util.mbt 发现 broadcast_index_map 的 out_strides==0 分支走不到，处置是留注释；S185 立了「删一处后全仓搜」的规矩也执行了，但搜的是 S181 写下的标识符 od，而 core/shape.mbt 的同一份拷贝把循环变量改名为 out_dim——同算术、同结构、同注释口吻。本轮覆盖率取证找到第二份，两处一并删除并留算术注（contiguous_strides 的 stride==0 ⇒ 某后继维为 0 ⇒ numel==0 ⇒ 循环不进入）。结论改写为：删守卫之后要搜的是算术不是行文，线索形状是 contiguous_strides(...) 喂给一个 ==0 判断。同类核过四项（einsum dim==0 除零护栏、sgd None 模式安全、nn/init 枚举穷尽、planner last<0 索引安全）并写明保留理由。行为零变化。"
+    },
+    {
+      "round": 130,
+      "task_id": "S190",
+      "version": "0.1.346",
+      "title": "batch_size 判据家族的第三份也零覆盖——S45 测了同函数另外五条，恰好跳过这三条",
+      "found": 1,
+      "closed": 1,
+      "tests": "1328/1328",
+      "gates": "29/29",
+      "note": "同一族判据（batch_size<=0 / micro_batch<=0 / micro_batch>batch_size）在本仓出现三次：S169 测 train_epoch_accum、S182 测 train_epoch_mse_accum、本轮补 fit_validated_accum。S45 测过该函数另外五条拒绝，跳过这三条，理由是「和上面那个函数的同一件事」——而「显然一样」正是前两份长期零覆盖的原因。除三条拒绝外还钉住判据顺序（0/0 归咎 batch，因为 batch_size 单独判且判在最前）与边界（4/2 合法、3/3 相等不切片）。顺序必须有断言：两段对调不会被任何功能用例发现。该族三份至此全部有用例守着。"
     }
   ],
   "retrospective": {
