@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.357 |
-| line | perf/gate |
-| at | 2026-12-26T15:04:16Z |
-| next | 0.1.357 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.358 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.357 | src | 删掉 `train/probe_s188_control_wbtest.mbt`（只 println、零断言，躺了十三个版本，把测试总数抬高 1）；新增 probe-tests-gate@1 判「打印了且无断言」，刻意放过 check_grad/fail(/构造不 raise 三类正当写法（实测 14 处）；接入 CI 与本地镜像 |
 | 0.1.356 | src | LSTMCell/GRUCell 的默认种子也是常数（401/407，S199 那族漏掉的两处）；新增 seed-defaults-gate@1 扫「if seed < 0 { 整数 }」并接入 CI（首接被三条元门禁拦下后补齐登记） |
 | 0.1.355 | src | 复合层用固定常数当默认种子（MHA 211 / TransformerBlock 307）：两个默认注意力逐位相同、seed=211 是隐藏别名、base+2/4/6 在顶端回绕让三个子层同流；改为 fresh_id 锚点 + Int64 取模派生，三条用例先验能失败 |
 | 0.1.354 | src | 偏置种子派生的边界：seed + 1 在 Int32::max 回绕成负数落进「不复现」哨兵，Linear/Conv2d 的 bias 与未播种流逐位相同而 weight 跟着种子；改由 bias_seed_of 在 Int64 派生，两条测试先验过能失败 |
