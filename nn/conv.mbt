@@ -57,7 +57,7 @@ pub fn Conv2d::new(
         fan_in~,
         fan_out~,
         requires_grad=true,
-        seed=if seed < 0 { -1 } else { seed + 1 },
+        seed=bias_seed_of(seed),
       ),
     )
   } else {
