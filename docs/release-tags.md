@@ -19,15 +19,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.303 |
-| line | perf/gate |
-| at | 2026-12-26 |
-| next | 0.1.303 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.304 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.303 | perf/gate | 换行口径落到 `.gitattributes`：EC-3 工作区混合 / EC-4 口径钉死 / EC-5 解析丢行 / EC-6 .ps1 BOM；取消 .csiv 豁免（S148） |
 | 0.1.302 | perf/gate | 换行口径门 check_eol；修 rejectSelfTestMixing 前置判断与 errors.md 混合换行（S147） |
 | 0.1.301 | perf/gate | 第七道覆盖工具侧：声明了却没人执行等价于没声明（S146） |
 | 0.1.300 | perf/gate | 第七道证据：门自报混用面、清单照它真跑一次（S145） |
