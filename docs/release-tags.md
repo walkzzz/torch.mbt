@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.345 |
-| line | perf/gate |
-| at | 2026-12-26T12:08:04Z |
-| next | 0.1.345 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.346 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.345 | src | the dead stride-zero arm in broadcast index mapping deleted in its second location too |
 | 0.1.344 | src | Optimizer/OptimizerState/LrSchedule opened; a custom optimizer is proven to drive fit |
 | 0.1.343 | src | Module trait opened to other packages; confusion_matrix refuses a class count that changes between batches |
 | 0.1.342 | src | einsum's six refusals pinned; the diagonal branch and label_in's hit arm reached by one spec |

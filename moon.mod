@@ -11,7 +11,7 @@
 
 name = "walkzzz/torch"
 
-version = "0.1.344"
+version = "0.1.345"
 
 readme = "README.mbt.md"
 
