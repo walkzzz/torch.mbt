@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.348 |
-| line | perf/gate |
-| at | 2026-12-26T12:21:20Z |
-| next | 0.1.348 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.349 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.348 | src | seed_bytes 不再折叠 seed % 1e8：整型 seed 写入 32 字节密钥，消除 1 与 100000001 的同流碰撞；补零 clamp 与 mut pad 一并删除 |
 | 0.1.347 | src | gradcheck: assert_op_checks split out; the failure path runs for the first time |
 | 0.1.346 | src | fit_validated_accum's three slicing refusals pinned, the last copy of that family |
 | 0.1.345 | src | the dead stride-zero arm in broadcast index mapping deleted in its second location too |
