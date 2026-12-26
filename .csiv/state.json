@@ -3772,6 +3772,17 @@
       "tests": 1342,
       "gates": "29/29",
       "note": "S192/S193 同族第三变体；新增 bias_seed_of 在 Int64 派生，用例先验能失败（两条都红）"
+    },
+    {
+      "round": 139,
+      "task_id": "S199",
+      "version": "0.1.355",
+      "title": "复合层用固定常数当默认种子（MHA 211 / TransformerBlock 307）：两个默认注意力逐位相同、seed=211 别名、顶端回绕让三子层同流",
+      "found": 1,
+      "closed": 1,
+      "tests": 1345,
+      "gates": "29/29",
+      "note": "major：默认初始化相关性；三条用例先验能失败（锚点换回 211 / sub_layer_seed 换回 Int32 加法）"
     }
   ],
   "retrospective": {
