@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.333] - 2026-12-26
+
+上一版刚把三个计数器读取点的范围判据抽成 `core.count_fits_int32`，第四版问题就
+出在这个判据自己身上：它说了「fits」，却没说是整数。`to_int()` 除了**饱和**还会
+**截断**，而 `1.9` 有限、非负、远小于 `2^31`——三条都过，然后静默变成 `1`。
+
+实测（`optim` / `train` 三处读取点同形）：
+
+- `"steps": 1.9` → 接受，读回第 **1** 步；写回 JSON 时 `1.9` 已抹成 `1`
+- `"seen": 2.7` → 接受，读回 **2**；`bad` / `cooldown_left` / `reductions` 同理
+- `"step": 0.5` → 接受，续训从第 **0** 步开始
+
+危害比饱和更隐蔽：饱和至少跳到「二十亿」，一眼看得出不对；截断只差一点点，
+`StepLR` 的 `step / step_size` 可能正好跨过档位边界，学习率曲线随之错位而
+训练照常收敛到某个值——事后无法从检查点看出是什么时候走岔的。
+
+同族的整数判据早就在了：`nn/embed.mbt`、`nn/gather.mbt`、`nn/loss.mbt` 三处
+在用索引前都写了 `raw != raw.floor()`。计数器和索引是同一个约束——它必须是
+一个整的个数，不是「差不多这么大的数」。
+
+修复是把 `core.count_fits_int32` 补全成三段，三个读取点一行不用改：
+
+```moonbit
+value >= 0.0 && value <= numel_limit.to_double() && value == value.floor()
+```
+
+新消息一条不用加：三处延续各自原有的句子（`optimizer state records \{steps} steps`、
+`training state records \{step} steps`、`plateau state records seen=\{seen}`），
+所以读报错的人不必再学一句话。
+
+回归：`core/count_int32_sprint177_wbtest.mbt` 一张判据表（合法三种 / 越界三种 /
+小数两种 / 负与非数各一种，含 `NaN`），`optim/fractional_counter_sprint177_wbtest.mbt`
+两条端到端（小数被拒且未写入、紧跟的整数值仍能加载；`plateau` 小数被拒且
+`seen` 未动）。1285/1285。
+
 ## [0.1.332] - 2026-12-26
 
 `ReduceLROnPlateau` 的四个计数器（`seen` / `bad` / `cooldown_left` / `reductions`）

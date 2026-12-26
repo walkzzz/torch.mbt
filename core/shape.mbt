@@ -17,19 +17,27 @@ pub fn numel_cap() -> Int64 {
 ///|
 /// Whether a number read from a document can become an `Int32` counter.
 ///
-/// `Double::to_int` **saturates**: it does not raise, and it cannot tell
-/// `1e999` or `3e9` apart from a real count of `2147483647`. So a reader that
-/// only writes `if value < 0.0 { raise }` has half a range check — it refuses
-/// the one input the conversion does not silently mangle (a negative number)
-/// and accepts the two it does (`+inf`, and any finite value above the limit).
+/// `Double::to_int` **saturates and truncates**: it does not raise, it cannot tell
+/// `1e999` or `3e9` apart from a real count of `2147483647`, and it turns `1.9`
+/// into `1` without a word. So a reader has to refuse three shapes, and the one
+/// that looks harmless is the third:
 ///
-/// Three readers carried exactly that half check and were repaired one release
-/// each before this existed: `optim`'s optimizer `steps` (0.1.330), `train`'s
-/// `step` / `epoch` (0.1.331), and `ReduceLROnPlateau`'s four counters
-/// (0.1.332). The bound lives here now so the fourth reader has something to
-/// call instead of a comment to remember.
+/// - negative — refused, but that was the *whole* check three times over
+/// - `+inf`, or any finite value above the limit — saturates to 2147483647
+/// - fractional — truncates to the floor, so `"steps": 1.9` quietly becomes step 1
+///
+/// The third one is not hypothetical: `nn/embed.mbt`, `nn/gather.mbt` and
+/// `nn/loss.mbt` all guard an index with `raw != raw.floor()` before indexing,
+/// while the three counter readers below did not — measured 2026-12-26,
+/// `"steps": 1.9` loaded as step 1 and `"seen": 2.7` as seen 2.
+///
+/// `optim`'s optimizer `steps` (0.1.330), `train`'s `step` / `epoch` (0.1.331)
+/// and `ReduceLROnPlateau`'s four counters (0.1.332) each carried the
+/// negative-only half of this; the bound moved here in 0.1.332 and the
+/// integrality check in 0.1.333, so the fourth reader has one call to make
+/// instead of three comments to remember.
 pub fn count_fits_int32(value : Double) -> Bool {
-  value >= 0.0 && value <= numel_limit.to_double()
+  value >= 0.0 && value <= numel_limit.to_double() && value == value.floor()
 }
 
 ///|
