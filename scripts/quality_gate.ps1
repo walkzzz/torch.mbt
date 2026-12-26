@@ -91,6 +91,7 @@ try {
     "check_quickstart",
     "check_limits",
     "check_errors",
+    "check_deprecated_syntax",
     "check_readme_sync",
     "check_eol",
     "check_release_tags",

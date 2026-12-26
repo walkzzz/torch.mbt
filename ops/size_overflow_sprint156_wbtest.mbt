@@ -28,7 +28,7 @@ fn probe_message(f : () -> Unit raise) -> String {
 
 ///|
 test "s156 pad refuses a single axis that wraps" {
-  let msg = probe_message(fn() {
+  let msg = probe_message(fn() raise {
     pad(@tensor.zeros([1, 1, 1]), [2147483647, 0, 0, 0]) |> ignore
   })
   assert_true(msg.contains("2147483648"))
@@ -39,7 +39,7 @@ test "s156 pad refuses a single axis that wraps" {
 test "s156 conv2d refuses an output that wraps to a small buffer" {
   let x = @tensor.zeros([1, 1, 1, 1])
   let w = @tensor.zeros([1, 1, 1, 1])
-  let msg = probe_message(fn() {
+  let msg = probe_message(fn() raise {
     conv2d(x, w, None, padding=1073741823) |> ignore
   })
   assert_true(msg.contains("4611686014132420609"))
@@ -52,7 +52,7 @@ test "s156 conv2d refuses an output that wraps to a small buffer" {
 test "s156 conv2d limit check does not overflow Int64" {
   let x = @tensor.zeros([1, 1, 1, 1])
   let w = @tensor.zeros([1, 1, 1, 1])
-  let msg = probe_message(fn() {
+  let msg = probe_message(fn() raise {
     conv2d(x, w, None, padding=2147483647) |> ignore
   })
   assert_true(msg.contains("4294967295"))

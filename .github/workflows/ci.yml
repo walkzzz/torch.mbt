@@ -144,6 +144,8 @@ jobs:
         run: |
           node scripts/check_errors.mjs --self-test
           node scripts/check_errors.mjs
+          node scripts/check_deprecated_syntax.mjs --self-test
+          node scripts/check_deprecated_syntax.mjs
 
   # 这面镜子自称是 CI 的本地镜像，却从来没人照过它：在 0.1.261 之前，
   # 全仓对 `quality_gate.ps1` 的唯一引用是一句注释。

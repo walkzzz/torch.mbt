@@ -26,7 +26,7 @@ fn s157_message(f : () -> Unit raise) -> String {
 test "s157 concat refuses an axis that wraps" {
   let a = @tensor.zeros([1073741824, 0])
   let b = @tensor.zeros([1073741824, 0])
-  let msg = s157_message(fn() { concat(a, b, dim=0) |> ignore })
+  let msg = s157_message(fn() raise { concat(a, b, dim=0) |> ignore })
   assert_true(msg.contains("2147483648"))
   assert_true(msg.contains("concat result needs"))
   assert_true(!msg.contains("negative dimension"))
@@ -38,7 +38,7 @@ test "s157 concat refuses an axis that wraps" {
 test "s157 broadcast addition refuses a product that wraps" {
   let a = @tensor.zeros([1, 65536])
   let b = @tensor.zeros([65536, 1])
-  let msg = s157_message(fn() { add(a, b) |> ignore })
+  let msg = s157_message(fn() raise { add(a, b) |> ignore })
   assert_true(msg.contains("4294967296"))
 }
 

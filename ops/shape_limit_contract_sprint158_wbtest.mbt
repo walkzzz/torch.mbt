@@ -12,7 +12,7 @@
 /// 每个入口另外检查返回值：若它选择「正常返回」，形状必须自洽（`numel` 不越限）。
 /// 这条防的是「静默返回一个形状说四十亿、缓冲为空的张量」——`cat` 在 0.1.311
 /// 之前就是这样。
-fn outcome(f : () -> @tensor.Tensor raise @core.TorchError) -> String {
+fn outcome(f : () -> @tensor.Tensor raise) -> String {
   try {
     let t = f()
     // 正常返回时形状必须自洽：`numel()` 自己也会拒越限形状。
@@ -33,20 +33,20 @@ fn outcome(f : () -> @tensor.Tensor raise @core.TorchError) -> String {
 test "s158 ops never panic on an over-limit shape" {
   // 每个都是「合法输入 + 离谱参数」：空张量的 `numel` 为 0，构造是免费的。
   let big_row = @tensor.zeros([1073741824, 0])
-  let probe_broadcast = outcome(fn() {
+  let probe_broadcast = outcome(fn() raise {
     add(@tensor.zeros([1, 65536]), @tensor.zeros([65536, 1]))
   })
-  let probe_pad = outcome(fn() {
+  let probe_pad = outcome(fn() raise {
     pad(@tensor.zeros([1, 1, 1]), [2147483647, 0, 0, 0])
   })
-  let probe_pad_multi = outcome(fn() {
+  let probe_pad_multi = outcome(fn() raise {
     pad(@tensor.zeros([1, 1, 1]), [32767, 32768, 32767, 32768])
   })
-  let probe_cat = outcome(fn() {
+  let probe_cat = outcome(fn() raise {
     @tensor.cat([big_row, big_row, big_row, big_row])
   })
-  let probe_concat = outcome(fn() { concat(big_row, big_row, dim=0) })
-  let probe_conv = outcome(fn() {
+  let probe_concat = outcome(fn() raise { concat(big_row, big_row, dim=0) })
+  let probe_conv = outcome(fn() raise {
     conv2d(
       @tensor.zeros([1, 1, 1, 1]),
       @tensor.zeros([1, 1, 1, 1]),
@@ -54,7 +54,7 @@ test "s158 ops never panic on an over-limit shape" {
       padding=1073741823,
     )
   })
-  let probe_conv_max = outcome(fn() {
+  let probe_conv_max = outcome(fn() raise {
     conv2d(
       @tensor.zeros([1, 1, 1, 1]),
       @tensor.zeros([1, 1, 1, 1]),
@@ -62,7 +62,7 @@ test "s158 ops never panic on an over-limit shape" {
       padding=2147483647,
     )
   })
-  let probe_stack = outcome(fn() {
+  let probe_stack = outcome(fn() raise {
     stack([@tensor.zeros([65536, 65536]), @tensor.zeros([65536, 65536])], dim=0)
   })
   // 「ok」与「error」都算合格；任何别的字符串说明它返回了一个不自洽的张量。
