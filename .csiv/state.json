@@ -3307,6 +3307,64 @@
         "total": 245,
         "blocking": false
       }
+    },
+    {
+      "round": 113,
+      "task_id": "S173",
+      "scope": "学习率判据的两条旁路：恢复路径直接赋值，与 !(lr > 0.0) 放过 +inf（0.1.329）",
+      "closed": [
+        "选题：S172 修的是「判据缺席」，顺着它看同一族的下一处——lr 在 sgd/adam/rmsprop 的 load_state_json 里是唯一直接赋值、不走 require_close 的超参",
+        "读 optim/state.mbt 确认机制：momentum / weight_decay / eps / beta1 / beta2 / lr_scale 全部 require_close（与构造值不一致即拒），只有 self.lr = state_number(obj, \"lr\")。原因是 scheduler 会改 lr，所以它不能要求相等——**「可移动」被当成了「不必检查」**",
+        "探针（optim/probe_state_lr_sprint173_wbtest.mbt，修复后删）：lr=-0.5 accepted 且一步后 1.0->1.5（grad 为 +1.0，正学习率应得 0.5）；lr=0.0 accepted 且参数冻死；lr=1e999 accepted 且一步后 -Infinity；lr=0.5 正常",
+        "同一次探针扫构造侧：SGD::new lr=-0.5 拒、lr=inf accepted；Adam::new / RMSprop::new 的 inf 同样 accepted。根因是判据写法 !(lr > 0.0)，它对 +inf 为假——七处入口同形",
+        "修复一：optim/state.mbt 新增 fn state_lr(obj)，判 lr >= 0.0 && lr < 1.0/0.0；**0 放行**，因为 cosine 的 min_lr=0 是合法终点，从那里续训是真实发生过的状态，挡住它会让一批检查点读不回来",
+        "修复二：optim/groups.mbt 新增 pub fn judge_learning_rate(lr, what)。顺序刻意：先 lr > 0.0 保留 'must be positive' 原文，再 lr < +inf 报 'must be finite'；0 与负数继续报上一句，新句子只接管 +inf",
+        "七处调用点全部换掉：sgd.mbt:32 / sgd.mbt:82 / adam.mbt:35 / adam.mbt:73 / adam.mbt:118 / rmsprop.mbt:41 / rmsprop.mbt:85",
+        "修复后复跑：-0.5 拒（optimizer state records lr=-0.5, which is not a usable learning rate）、0.0 accepted、1e999 拒（报 Infinity）、四个构造器与三个 setter 的 inf 全拒（... must be finite）",
+        "回归：optim/lr_judgement_sprint173_wbtest.mbt 三条。第 2 条是关键——0.0 放行后参数不动，另起一个 0.5 的 optimizer 证明那一步确实跑了，否则「冻住」也可能只是 step 没执行",
+        "moon test --target native 1272/1272（+3）；.mbti +1 行（judge_learning_rate 是 pub，与 groups.mbt 里 lr_scale_or_ones 同族）",
+        "docs/errors.md：SGD/Adam/RMSprop 三行合并为参数化行 '{what} learning rate must be positive'（位置改 optim/groups.mbt），新增 finite 行与 optimizer state records lr 行；check_errors ok:true",
+        "流程坑一：把消息收进 helper 会改变「消息在哪」，而文档记的是文件位置——check_errors 判「文档行的第一条路径里要有消息原文」，三行指向 sgd.mbt/rmsprop.mbt 立刻红",
+        "流程坑二：文档锚点必须带源码里的反斜杠——'optimizer state records lr=\\{lr}' 写成 'lr={lr}' 时 includes 判不中",
+        "流程坑三：bump 之前跑 gate 仍红在 'moon info + mbti drift'，因为本次源码改动本身就带 .mbti 变化；与 S170 记的「bump 之后必红」是两回事，需先提交 .mbti 再跑 gate",
+        "0.1.329 发布：gate 29/29（提交源码之后）→ claim → push claim → bump（next 0.1.330）→ release 行 → check_release_tags ok:true → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "同族扫法继续可用：optim 里 state 装载路径除 lr 以外的字段已全走 require_close，但 nn 侧的 load 路径没有同等强度的对照，未系统检查",
+        "state.mbt 的 steps 只有 steps < 0.0 判据、无有限性判据（NaN.to_int() 饱和成 0，未列为缺陷）",
+        "「缺席的判据」仍需靠同族构造函数参数矩阵人工对比，工具扫不出",
+        "台账 found_at / closed_at / found_phase 三个字段 245 条全缺——e 与 τ 因此在结构上不可测；这是历轮遗留，本轮未处理",
+        "构造判据统一到 helper 的工作只做了 optim 侧 lr 一项，nn 侧 13 条、optim 侧其余 10 条仍各写各的",
+        "int_attr_value 与 ir/serialize.mbt::ints_of 是两份整数属性判据",
+        "accum 一族参数判据散落三处无共用入口",
+        "Sequential::new([]) / ModuleList::new([]) 空容器无判据",
+        "add_node 不校验 attrs 语义",
+        "cmd/ 250 行未覆盖；bench/convbench 手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖",
+        "「拼接轴求和」在 cat / concat 各修一次，无统一入口",
+        "numel_of 薄封装的热路径未基准对比",
+        "reference_drift_max_ratio 1.15 未被真实整机漂移触发",
+        "check_release_tags 的 RT-5 与 mbti drift 在 bump 之后必红（设计如此），未加 --allow-pending-release"
+      ],
+      "gates": {
+        "bump": "0.1.329（claim 后 bump；tag v0.1.329；next 0.1.330）",
+        "release_tags": "used=43 / newest=0.1.329 / problems=[]",
+        "quality_gate": "29/29 ALL GATES PASSED（提交源码之后、bump 之前）",
+        "tests": "moon test --target native 1272/1272（新增 3 条）",
+        "errors_gate": "check_errors ok:true（三行合并 + 两行新增）",
+        "mbti": "+1 行 judge_learning_rate",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 227,
+        "total": 248,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
