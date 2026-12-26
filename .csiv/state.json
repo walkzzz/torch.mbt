@@ -3893,6 +3893,17 @@
       "tests": 1365,
       "gates": 37,
       "note": "两侧都改 Int64，消息里的 {end} 是真值；ir 用例断言两侧同一句 + 合法对照，ops 用例直接打窄口。另记 check_errors 反向核对该轮 checked=0（消息改动但 raise 行未动），下一轮单独修那道门。"
+    },
+    {
+      "round": 150,
+      "task_id": "S210",
+      "version": "0.1.365",
+      "title": "check_errors 反向核对按 raise 语句判：改消息字面量不再等于没改",
+      "found": 1,
+      "closed": 1,
+      "tests": 1365,
+      "gates": 37,
+      "note": "三条互相依赖的判断（语句为单位 / 剥字符串数括号 / diff 带上下文）缺一条洞就还在；自检加三条探针 + 真文件负向验证（--since=v0.1.363 从 checked=0 到 1，删文档行即红）。"
     }
   ],
   "retrospective": {
