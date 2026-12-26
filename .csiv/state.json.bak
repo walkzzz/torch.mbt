@@ -1,5 +1,5 @@
 {
-  "task_id": "S178",
+  "task_id": "S179",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "RELEASE (G0-G5 通过；0.1.261 已发布；十二道门含本地镜像一致性，清单自身也被检查)",
@@ -3552,6 +3552,17 @@
       "tests": "1288/1288",
       "gates": "29/29",
       "note": "顺 to_int 往文档链底部走，而非横向扫；ir/model 与 nn/checkpoint 两个候选实测被既有判据兜住。"
+    },
+    {
+      "round": 119,
+      "task_id": "S179",
+      "version": "0.1.335",
+      "title": "张量文档 dtype 与 data 矛盾：cast_value 静默改写，checksum 求和看不见",
+      "found": 1,
+      "closed": 1,
+      "tests": "1292/1292",
+      "gates": "29/29",
+      "note": "同一文件里连做两层（S178 形状、S179 dtype）。checksum 是有损聚合，凡不改聚合值的失真都在它量程外。"
     }
   ],
   "retrospective": {
