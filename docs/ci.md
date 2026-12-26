@@ -156,6 +156,16 @@ git tag v0.1.2 && git push origin main --tags
 
 ## 5. 脚本
 
+**新增一道门要改三处，缺一处就是红。** 这不是建议，是仓库自己的元门禁在查：
+
+1. 下面这张表加一行（否则 `check_release_ready.mjs --verify-gates` 判表里漏门）；
+2. `.github/workflows/ci.yml` 里显式跑一次 `--self-test`（否则同一条判「有门但没自检」）；
+3. `--self-test` 输出的 JSON 里声明 `mixingProbes`（数组，没有就写 `[]`；否则判「自检没说它在探什么」）。
+
+S200 首次接入 `check_seed_defaults.mjs` 时三条全中，一条不差。**它们拦得对**：缺任何一条，
+门要么不在表里（没人知道它存在），要么在 CI 里只跑正式不跑自检（自检坏了没人发现）。
+新增门时先照着这三处抄，再跑 `node scripts/check_release_ready.mjs --verify-gates`。
+
 | 脚本 | 用途 |
 | --- | --- |
 | `scripts/lib/argv.mjs` | 门禁共用命令行解析：未知参数与缺值一律 `argv-error@1` + 退出 1；`--k=v` 与 `--k v` 两种写法都收 |
