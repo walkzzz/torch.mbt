@@ -3750,6 +3750,17 @@
       "tests": 1340,
       "gates": "29/29",
       "note": "消息文案可验证：改后 static 前缀 32 字符，check_errors reverse.checked=1；台账按「每轮人工核 3 条」规则核了 52/53/55/62 四行"
+    },
+    {
+      "round": 137,
+      "task_id": "S197",
+      "version": "0.1.353",
+      "title": "limits.md 第 111/112 行仍写「不可达」而守卫在 S185 已删；同时把「已消除」标记做成有约束的（limits-gate@2）",
+      "found": 1,
+      "closed": 1,
+      "tests": 1340,
+      "gates": "29/29",
+      "note": "新判据可失败：删掉版本号后 rc=1 并指出具体行；10 条已消除全部带版本，零迁移成本"
     }
   ],
   "retrospective": {
