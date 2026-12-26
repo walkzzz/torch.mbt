@@ -214,7 +214,15 @@ pub fn equal_mask(
   for k in 0..<n {
     data[k] = if a.data[ai[k]] == b.data[bi[k]] { 1.0 } else { 0.0 }
   }
+  // 这一支走不到：`data` 的长度就是 `numel_of(out_shape)`，且没有父节点，
+  // `tracked_output` 的长度校验不会失败。但「走不到」不等于「崩了就没关系」——
+  // 原来的消息是 `"unreachable"`，它一句里有三个空缺：哪个函数、多少元素、原始原因。
+  // 哪天 `tracked_output` 的约定变了，拿到这句话的人只能去读源码。
+  // S196: 换成能就地看出问题形态的一句话。
   @tensor.tracked_output(data, out_shape, @core.F32, a.device, [], fn(_) { () }) catch {
-    _ => raise @core.InvalidArgument("unreachable")
+    e =>
+      raise @core.InvalidArgument(
+        "equal_mask could not materialise \{n} output values: \{e.to_str()}",
+      )
   }
 }
