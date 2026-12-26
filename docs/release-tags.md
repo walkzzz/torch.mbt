@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.351 |
-| line | perf/gate |
-| at | 2026-12-26T12:52:57Z |
-| next | 0.1.351 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.352 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.351 | perf/gate | 修正已知边界登记表两处腐化：broadcast_index_map 的零 stride 分支在 0.1.345 已删但账本仍写「保留为除零防护」，clip_grad_norm_per_param 的同一处 None 分支被两个 sprint 各记一次（已合并） |
 | 0.1.350 | src | 说清 fit(seed) 的管辖范围（批序，不进模型）：含无种子 Dropout 的模型两次运行权重分叉，带种子则逐位重放；fit 文档、usage、limits 同步，两半都有用例钉住 |
 | 0.1.349 | src | Dropout 每实例派生独立随机流（new(p, seed) 与 Linear::new 同约定）：修掉两层 dropout 遮罩逐位相同、正则化退化成一层跑两遍；@tensor.seed_bytes 提升为 pub |
 | 0.1.348 | src | seed_bytes 不再折叠 seed % 1e8：整型 seed 写入 32 字节密钥，消除 1 与 100000001 的同流碰撞；补零 clamp 与 mut pad 一并删除 |
