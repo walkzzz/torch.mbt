@@ -93,6 +93,14 @@ jobs:
           node scripts/check_probe_tests.mjs --self-test
           node scripts/check_probe_tests.mjs
 
+      # `docs/roadmap.md` 自称是开发排期，规则里还写着「两条线各自 append 自己的 section」，
+      # 但 S70 之后每一轮都只写了 CHANGELOG，roadmap 停在 0.1.299；更早的 0.1.52–0.1.147
+      # 从来没写进去。补完之后一共缺 145 个版本，而没有任何门看得到——这道门看的就是它。
+      - name: Roadmap versions
+        run: |
+          node scripts/check_roadmap_versions.mjs --self-test
+          node scripts/check_roadmap_versions.mjs
+
       # GitHub 不把 `README.mbt.md` 当仓库 README（`GET /repos/.../readme` 返回 404），
       # 根目录的 `README.md` 是它的逐字镜像；这条挡住两者漂移。
       - name: README mirror
