@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.347 |
-| line | perf/gate |
-| at | 2026-12-26T12:15:40Z |
-| next | 0.1.347 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.348 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.347 | src | gradcheck: assert_op_checks split out; the failure path runs for the first time |
 | 0.1.346 | src | fit_validated_accum's three slicing refusals pinned, the last copy of that family |
 | 0.1.345 | src | the dead stride-zero arm in broadcast index mapping deleted in its second location too |
 | 0.1.344 | src | Optimizer/OptimizerState/LrSchedule opened; a custom optimizer is proven to drive fit |
