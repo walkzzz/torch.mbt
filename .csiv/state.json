@@ -2655,6 +2655,47 @@
         "total": 230,
         "blocking": false
       }
+    },
+    {
+      "round": 99,
+      "task_id": "S159",
+      "scope": "13 条 deprecated_syntax 清零并升成第 16 道门（0.1.315）",
+      "closed": [
+        "线索藏在 moon publish 的收尾行里：`(13 warnings, 0 errors)`。moon check 退出码 0、moon test 1239/1239、moon fmt --check 干净——三条判据全绿，13 条警告一条不少，因为没有任何门把警告当判据",
+        "警告原文是「This fn may raise error but is not annotated with raise, this kind of effect inference is deprecated」：含义是现在能编、将来不能，等编译器收紧语法那天一次性变成编译错误",
+        "13 条全在三轮新写的 wbtest 里（S156 三处、S157 两处、S158 八处），共性都是 probe_message(fn() { }) / outcome(fn() { }) 去调 raising 函数",
+        "修复踩了两个坑：写 fn() raise @core.TorchError 报 wanted: Error（raise TorchError 被当成 error 值）；写 fn() raise 单独报 wanted: TorchError, has: Error（推成泛 Error）。正解是两侧同时放宽——接收侧类型 () -> Tensor raise（不带具体 error 类型），调用侧 fn() raise",
+        "新增 scripts/check_deprecated_syntax.mjs（deprecated-syntax-gate@1）：moon check 输出不许出现 deprecated_syntax，--self-test 用纯函数 countDeprecated / deprecatedSites 对样例断言计数 2 与定位 29/41 行；同步进 docs/ci.md、.github/workflows/ci.yml、scripts/quality_gate.ps1（check_local_mirror 的 R1 要求镜像清单与磁盘 check_*.mjs 相等）",
+        "顺带修 docs/release-tags.md 的 0.1.314 行：此前写成四列把 src 挤进内容位，RT-4 判「内容只有 3 字」——三列是「版本 | 线 | 内容」",
+        "0.1.315 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ ready rc=0 → release 0.1.315 0.1.316 → tag v0.1.315 → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "check_deprecated_syntax 只看 deprecated_syntax 一个标记，别的「现在能编将来不能」类别（如某些 warning 编号）未覆盖",
+        "脚本本身可以有 --self-test 但正式跑要 spawn moon（约 40s），CI 里排在 check_errors 之后",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "ops/util.mbt 的 numel_of 仍是未校验 Int32 累乘",
+        "core/shape.mbt 的 contiguous_strides 用 Int32 累乘",
+        "conv2d 负 padding 语义未定义；pool 的 stride 为 0 / 负数未核",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.315（claim 后 bump；tag v0.1.315；next 0.1.316）",
+        "release_tags": "used=29 / newest=0.1.315 / problems=[]",
+        "release_ready": "16 门 / rc=0",
+        "tests": "moon test --target all 1239/1239",
+        "warnings": "moon check --target native deprecated_syntax 13 → 0",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 210,
+        "total": 231,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
