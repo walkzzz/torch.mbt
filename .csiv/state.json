@@ -3827,6 +3827,17 @@
       "tests": 1353,
       "gates": 33,
       "note": "文档轮，无版本号推进；Phase 0.5 + Phase 7/8/9/10，145 个版本各自一句设计判断"
+    },
+    {
+      "round": 144,
+      "task_id": "S204",
+      "version": "0.1.359",
+      "title": "roadmap-versions 门 + 版本索引附录（0.1.359）",
+      "found": 0,
+      "closed": 0,
+      "tests": 1353,
+      "gates": 35,
+      "note": "S203 补全之后立刻上锁：V1 缺版本逐版点名、V2 头部过期直接红；三条元门禁一次齐"
     }
   ],
   "retrospective": {
