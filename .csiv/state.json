@@ -2779,6 +2779,50 @@
         "total": 233,
         "blocking": false
       }
+    },
+    {
+      "round": 102,
+      "task_id": "S162",
+      "scope": "CI 连续 6 次红而本地门禁全绿：新门缺 mixingProbes 声明 + 发版清单绕过了 quality_gate.ps1（0.1.318）",
+      "closed": [
+        "用户要求检查 CI 报错，gh run list 显示 main 上连续六次 CI failure，从 release: 0.1.316 一路红到 S161 台账；而每轮发版前 node scripts/check_release_ready.mjs 都是 rc=0",
+        "CI 日志根因：release-ready 检查失败——这些门的 --self-test 没声明 mixingProbes：check_deprecated_syntax.mjs。第七道证据要求每道门显式声明混用面，空数组表示「没有」，字段缺失不等于「没有」",
+        "为什么本地没看见：check_release_ready 的 mixingUndeclared / mixingDeclared / mixingRejected 只在 --verify-gates 时才有值，不带参数时三个都是 null。我把 null 读成「没问题」，实际是「没检查」；CI 的 Quality gates 步骤跑的是 --verify-gates，判据根本不是同一条",
+        "更深的流程缺陷：仓库本来就有 scripts/quality_gate.ps1，照 CI 清单跑，并由 check_local_mirror 的 R1/R6/R7 守着「不许悄悄变短 / 必须真调 / 带 verify-gates」。八轮发版一次都没跑它，只用零散单门自检拼了一条看起来够严的检查线——拼出来的线少了最关键一步",
+        "修复 1：check_deprecated_syntax.mjs 的 self-test JSON 补 mixingProbes: []，注释写明为什么是空数组、以及缺字段会被判 mixingUndeclared",
+        "修复 2：AGENTS.md 的 Tooling 段写入「发版前跑 pwsh -NoProfile -File scripts/quality_gate.ps1（可加 -QualityOnly）」，并记下这次事故的量词（六次 CI、本地全绿）",
+        "验证：check_release_ready --verify-gates → mixingUndeclared [] / mixingDeclared 18 / rc=0；quality_gate.ps1 -QualityOnly → 29/29 ALL GATES PASSED；push 后 gh run view 显示 Quality gates / Test×4 / Coverage / Bench / Local mirror 全部 ✓",
+        "踩坑：bump 到 0.1.318 后、release 登记前跑 quality_gate 会红在 check_release_tags（RT-5：moon.mod 0.1.318 而已用表最大 0.1.317）——那是 bump 与 release 之间的正常中间态，先 claim release 再跑整套",
+        "0.1.318 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ release 0.1.318 0.1.319 → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "「本地全绿≠CI 全绿」现在靠 AGENTS.md 的纪律条款约束，没有代码判据强制；要硬化可让 check_release_ready 在某处提醒「mixingUndeclared 为 null 表示未检查」——但它自己就是那个 null",
+        "quality_gate.ps1 只在 Windows 上跑（PowerShell），非 Windows 开发者仍只能靠 CI",
+        "mixingProbes 字段缺失与空数组在 JSON 层面都是「没有混用面」的候选，目前靠 check_release_ready 的第七道证据区分",
+        "tensor/view.mbt::numel_of 仍是未校验 Int32 累乘",
+        "core/shape.mbt::contiguous_strides 用 Int32 累乘",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.318（claim 后 bump；tag v0.1.318；next 0.1.319）",
+        "release_tags": "used=32 / newest=0.1.318 / problems=[]",
+        "release_ready": "16 门 rc=0；--verify-gates mixingUndeclared [] / mixingDeclared 18",
+        "quality_gate": "scripts/quality_gate.ps1 -QualityOnly 29/29 ALL GATES PASSED",
+        "tests": "moon test --target all 1244/1244",
+        "ci": "push 后 main CI 全绿（Quality gates / Test×4 / Coverage / Bench / Local mirror）",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 213,
+        "total": 234,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
