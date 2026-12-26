@@ -2865,6 +2865,47 @@
         "total": 235,
         "blocking": false
       }
+    },
+    {
+      "round": 104,
+      "task_id": "S164",
+      "scope": "tensor/view.mbt 的 numel_of 收敛到同一判据，三份实现归一；permute_data 不再重算元素数（0.1.320）",
+      "closed": [
+        "库里第三份「形状一共多少元素」：view.mbt 的私有 numel_of 仍是 Int32 累乘，服务 reshape 校验与 cat 分配",
+        "缺陷链：zeros([0]).reshape([65536, 65536]) → numel_of 回绕成 0、self.numel() 也是 0、0 != 0 为假 → 校验通过，一个空张量被承认可以变成 2^32 个元素，直到下游 @core.numel 才拒",
+        "S155（0.1.311）曾把这条链钉成「下游会拒」——那是对现状的容忍，不是对判据的要求。这版让 reshape 自己拒",
+        "修复：0 轴短路 + Int64 逐步累乘 + 超 cap 抛 InvalidArgument，文案与 core.numel 逐字一致；docs/errors.md 实现位置补 tensor/view.mbt",
+        "顺带修 permute_data：交换两轴不改变元素个数，答案是 data.length()。直接加 raise 会传染到 backward 闭包 fn(g) { acc_grad(self, permute_data(...)) }（闭包类型不接受 raise），而正确答案本来就不需要算，所以改取长度、签名保持不 raise",
+        "踩坑：wbtest 在包内，zeros 前不能加 @tensor. 前缀（4037: package tensor is not imported）",
+        "回归用例 tensor/view_numel_judge_sprint164_wbtest.mbt 三条：reshape 越限自拒（空输入 / 非空输入 / 逐步停报 2147483648）、0 轴与合法路径不变（[2^30,2,0] 合法、[6]→[2,3]、长度不符仍报 cannot reshape）、transpose 不再重算（[2,3,4]→[4,3,2]，numel 24）",
+        "0.1.320 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ release 0.1.320 0.1.321 → quality_gate 29/29 → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "core/shape.mbt::contiguous_strides 用 Int32 累乘（形状合法时 strides 本身正确，acc 的 wrap 不影响输出，属理论风险）",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "三份 numel 实现现在判据一致但仍是三份代码：将来若改上限口径，仍要改三处",
+        "nn/ 一层至今未进过这个闭环（未审）",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.320（claim 后 bump；tag v0.1.320；next 0.1.321）",
+        "release_tags": "used=34 / newest=0.1.320 / problems=[]",
+        "release_ready": "16 门 rc=0",
+        "quality_gate": "29/29 ALL GATES PASSED",
+        "tests": "moon test --target all 1247/1247（新增 3 条）",
+        "errors_gate": "首次 ok:false 点名 tensor/view.mbt，登记后 rc=0",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 215,
+        "total": 236,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
