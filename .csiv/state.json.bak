@@ -1,5 +1,5 @@
 {
-  "task_id": "S179",
+  "task_id": "S180",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "RELEASE (G0-G5 通过；0.1.261 已发布；十二道门含本地镜像一致性，清单自身也被检查)",
@@ -3563,6 +3563,17 @@
       "tests": "1292/1292",
       "gates": "29/29",
       "note": "同一文件里连做两层（S178 形状、S179 dtype）。checksum 是有损聚合，凡不改聚合值的失真都在它量程外。"
+    },
+    {
+      "round": 120,
+      "task_id": "S180",
+      "version": "0.1.336",
+      "title": "checksum 是求和，重排与等和替换全瞎；追加位置加权 fingerprint",
+      "found": 1,
+      "closed": 1,
+      "tests": "1296/1296",
+      "gates": "29/29",
+      "note": "同一文件第三次。判据：有损聚合的量程外是什么——形状 / 类型 / 顺序与等和替换，四类现已各有判据与测试。"
     }
   ],
   "retrospective": {
