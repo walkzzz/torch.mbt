@@ -144,6 +144,7 @@ const SELF_TEST = async () => {
     JSON.stringify(
       {
         schema: 'readme-sync-selftest@1',
+        mixingProbes: [['--fix']],
         alreadySameFixed: alreadySame.fixed,
         alreadySameQuiet,
         driftCheckCaught,

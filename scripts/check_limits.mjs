@@ -31,7 +31,9 @@ async function main() {
   if (selfTest) {
     const paths = evidencePaths('见 `ops/reduce.mbt` 与 `examples/minimal.mbt`，以及 `docs/limits.md`。');
     const ok = paths.length === 2 && paths[0] === 'ops/reduce.mbt';
-    console.log(JSON.stringify({ schema: 'limits-gate@1', selfTest: true, paths, ok }, null, 2));
+    console.log(
+      JSON.stringify({ schema: 'limits-gate@1', selfTest: true, mixingProbes: [], paths, ok }, null, 2),
+    );
     if (!ok) process.exit(1);
     return;
   }

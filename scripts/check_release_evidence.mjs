@@ -203,6 +203,7 @@ const SELF_TEST = async () => {
     JSON.stringify(
       {
         schema: 'release-evidence-selftest@1',
+        mixingProbes: [['probe.txt']],
         cleanBenchOk,
         cleanMemOk,
         garbageRejected,

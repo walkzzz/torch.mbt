@@ -358,9 +358,14 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
   let exitOnlySelfTest = null;
   let selfChecked = false;
   let selfSkippedRecursion = null;
+  let mixingRejected = null;
+  let mixingUndeclared = null;
+  let mixingDeclared = null;
   if (runSelfTests) {
-    const runOne = runner ?? ((file) => {
-      const r = spawnSync(process.execPath, [`scripts/${file}`, '--self-test'], {
+    // 第二参是**追加到 `--self-test` 之后**的参数（第七道证据要拿它拼混用命令）。
+    // 注入 runner 只收 `(file) => ...`（S108 的用例只回一个数字），第二参传过去被忽略也无害。
+    const runOne = runner ?? ((file, args = ['--self-test']) => {
+      const r = spawnSync(process.execPath, [`scripts/${file}`, ...args], {
         cwd: ROOT,
         encoding: 'utf8',
         timeout: 180000,
@@ -368,7 +373,7 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
         // 递归护栏：子进程再 `--verify-gates` 时能认出「我在上一层的子进程里」。
         env: { ...process.env, CSIV_GATE_CHILD: '1' },
       });
-      return { status: r.status, stdout: r.stdout ?? '' };
+      return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
     });
     failingSelfTest = [];
     exitOnlySelfTest = [];
@@ -383,6 +388,7 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
     // 若在那里也跳过自己，self-test 的「自己必须被检查」断言会永远为假（S112 实测踩到）。
     const useGuard = runner === null;
     const selfName = 'check_release_ready.mjs';
+    const selfTestStdout = new Map();
     for (const gate of gates) {
       if (useGuard && gate === selfName && process.env.CSIV_GATE_CHILD === '1') {
         selfSkippedRecursion = gate;
@@ -393,6 +399,7 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
       // runner 允许只回一个数字（S108 的注入式用例就是这么写的），此时视作「无自证输出」。
       const status = typeof raw === 'number' ? raw : raw?.status;
       const stdout = typeof raw === 'number' ? '' : (raw?.stdout ?? '');
+      if (status === 0) selfTestStdout.set(gate, stdout);
       if (status !== 0) {
         failingSelfTest.push(gate);
         continue;
@@ -412,6 +419,35 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
       }
       if (!selfProves(stdout)) toolsInv.exitOnlySelfTest.push(tool);
     }
+
+    // 第七道证据：**门要报出自己的混用面，清单要真的照它试一次**。
+    // 前六道里没有一道管「这个门到底接没接混用拒绝」。S141 扫出两门漏网、S144 又扫出三门，
+    // 两次都是人工按 SPEC 枚举出来的——说明这件事必须自动化，否则每加三道门就要再扫一遍。
+    // 判据分两半：门在自检 JSON 里声明 `mixingProbes`（该门要求被拒的参数组合，空数组表示
+    // 自己没有任何能力参数、也就没有混用面）；清单把它接在 `--self-test` 后面跑一次，
+    // 要求 rc≠0 且输出含 `--self-test 不接受`。**只看行为，不看代码长什么样**——
+    // 声明缺失才是红（忘了处理的唯一可观测形态），声明了却拒不住也是红。
+    // 只在真 spawn 时跑：注入 runner 是给自检用的，它不认第二参。
+    if (useGuard) {
+      mixingRejected = [];
+      mixingUndeclared = [];
+      mixingDeclared = 0;
+      for (const gate of gates) {
+        if (!selfTestStdout.has(gate)) continue; // 第五道已点名，不重复计
+        const probes = readMixingProbes(selfTestStdout.get(gate));
+        if (probes === null) {
+          mixingUndeclared.push(gate);
+          continue;
+        }
+        mixingDeclared++;
+        for (const probe of probes) {
+          const raw = runOne(gate, ['--self-test', ...probe]);
+          const status = typeof raw === 'number' ? raw : raw?.status;
+          const output = typeof raw === 'number' ? '' : `${raw?.stdout ?? ''}${raw?.stderr ?? ''}`;
+          if (!judgeMixingProbe({ status, output })) mixingRejected.push(`${gate} ${probe.join(' ')}`);
+        }
+      }
+    }
   }
   return {
     count: gates.length,
@@ -423,8 +459,43 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
     exitOnlySelfTest,
     selfChecked,
     selfSkippedRecursion,
+    mixingRejected,
+    mixingUndeclared,
+    mixingDeclared,
     tools: toolsInv,
   };
+}
+
+/**
+ * 读一门自检 JSON 里的混用面声明。
+ *
+ * 三态：字段缺失 → `null`（该报没报，清单判红）；空数组 → `[]`（明确声明「我没有混用面」）；
+ * 非空 → 该门要求被拒的参数组合，每项是一段参数数组。
+ * 只认字符串数组组成的数组；声明写坏了也算「没报」，不猜。
+ */
+export function readMixingProbes(stdout) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(stdout ?? '').trim());
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const probes = parsed.mixingProbes;
+  if (!Array.isArray(probes)) return null;
+  if (!probes.every((p) => Array.isArray(p) && p.length > 0 && p.every((a) => typeof a === 'string'))) {
+    return null;
+  }
+  return probes;
+}
+
+/**
+ * 一次混用探测是否被拒。**要求两件事同时成立**：退出码非 0，且输出点名 `--self-test 不接受`。
+ * 只看退出码不够——参数拼错、文件不存在、断言挂了都会 rc≠0，那些不是「拒了混用」。
+ */
+export function judgeMixingProbe({ status, output } = {}) {
+  if (typeof status !== 'number' || status === 0) return false;
+  return /--self-test 不接受/.test(String(output ?? ''));
 }
 
 /**
@@ -666,6 +737,19 @@ export async function checkReleaseReady({
   if (inv.selfSkippedRecursion) {
     problems.push(
       `清单在子进程里跳过了自身（CSIV_GATE_CHILD=1）：${inv.selfSkippedRecursion} —— 本次运行不能作为发布依据`,
+    );
+  }
+  // 第七道：混用面。只在 `--verify-gates` 时才有值（要真跑），所以先判非 null。
+  if (inv.mixingUndeclared && inv.mixingUndeclared.length > 0) {
+    problems.push(
+      `这些门的 --self-test 没声明 mixingProbes（该门要求被拒的参数组合；没有混用面就写空数组）：` +
+        inv.mixingUndeclared.join(', '),
+    );
+  }
+  if (inv.mixingRejected && inv.mixingRejected.length > 0) {
+    problems.push(
+      `这些门自己声明要拒的混用，真跑却没拒（rc=0 或文案里没有「--self-test 不接受」）：` +
+        inv.mixingRejected.join(' | '),
     );
   }
   facts.gates = inv;
@@ -977,9 +1061,29 @@ const SELF_TEST = async () => {
     return { skipped: false, ok: bad.length === 0, count: entries.length, bad };
   })();
 
+  // 第七道证据（混用面）的**判据本身**也要被测：字段三态 + 「拒了」的两件事。
+  // 不测判据，判据写松了（比如空数组也当没声明、或只看 rc 不看文案）照样一路绿。
+  const probeField = (v) =>
+    readMixingProbes(JSON.stringify(v === undefined ? { schema: 'x@1', ok: true } : { schema: 'x@1', ok: true, mixingProbes: v }));
+  const mixingReadOk =
+    Array.isArray(probeField([])) &&
+    probeField([]).length === 0 &&
+    Array.isArray(probeField([['--build']])) &&
+    probeField([['--build']])[0][0] === '--build' &&
+    probeField(undefined) === null &&
+    probeField('--build') === null &&
+    probeField([[]]) === null &&
+    probeField([['--build', 2]]) === null &&
+    readMixingProbes('not json') === null &&
+    readMixingProbes('null') === null;
+  const mixingJudgeOk =
+    judgeMixingProbe({ status: 1, output: 'x --self-test 不接受 --build' }) === true &&
+    judgeMixingProbe({ status: 0, output: '--self-test 不接受' }) === false &&
+    judgeMixingProbe({ status: 1, output: 'boom' }) === false &&
+    judgeMixingProbe({}) === false;
+
   const ok =
-    good.version === '0.1.1' &&
-    good.license === 'Apache-2.0' &&
+    good.version === '0.1.1' &&    good.license === 'Apache-2.0' &&
     bad.license === 'MIT' &&
     Array.isArray(multiline.keywords) &&
     multiline.keywords.join(',') === 'torch,wasm' &&
@@ -1019,9 +1123,13 @@ const SELF_TEST = async () => {
     behindCaught &&
     behindQuiet &&
     wiredBehindCaught &&
-    wiredBehindProcessOnly;
+    wiredBehindProcessOnly &&
+    mixingReadOk &&
+    mixingJudgeOk;
   return {
     schema: 'release-ready-selftest@2',
+    mixingProbes: [['--verify-gates']],
+    gateMixing: { readOk: mixingReadOk, judgeOk: mixingJudgeOk },
     good,
     bad,
     multiline,

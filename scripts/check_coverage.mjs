@@ -199,6 +199,7 @@ if (process.argv.includes('--self-test')) {
     JSON.stringify(
       {
         schema: 'coverage-gate-selftest@2',
+        mixingProbes: [['--min=70']],
         ...r,
         argv: {
           badNumber: badNumber.status,

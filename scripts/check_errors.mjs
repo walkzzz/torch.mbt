@@ -391,6 +391,7 @@ async function selfTest() {
       {
         schema: 'errors-gate@2',
         selfTest: true,
+        mixingProbes: [['--no-reverse']],
         parsed,
         messages,
         mid,

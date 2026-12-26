@@ -147,6 +147,7 @@ const SELF_TEST = async () => {
     JSON.stringify(
       {
         schema: 'bench-gate-selftest@1',
+        mixingProbes: [['--min-metrics=20']],
         cleanPass: clean.ok,
         tooFewCaught: !tooFew.ok,
         failedCaught: !withFailed.ok,

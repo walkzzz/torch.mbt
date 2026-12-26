@@ -156,6 +156,7 @@ const SELF_TEST = () => {
 
   return {
     schema: 'bump-version-selftest@1',
+    mixingProbes: [['--dry-run']],
     allFour,
     modOk,
     verOk,

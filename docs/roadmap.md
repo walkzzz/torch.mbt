@@ -539,6 +539,20 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S68k 混用拒绝：从人工巡查变成第七道证据（0.1.300，已完成）
+
+S141 补位置参数与取值参数、S144 补每道门自己的旗标——两次都靠人工按 SPEC 枚举。这一轮把这件事变成判据：
+门自报混用面（`mixingProbes`），清单照它试一次。
+
+- 事实：`check_release_ready --verify-gates` 原先把「门在不在 / 接没接 argv / 有没有自检 / 文档与 CI / 自检自报姓名」
+  六道都核了，唯独没人核「混用会不会拒」；而这条正是 S141-S144 四轮反复出事的同一处。
+- 判据分两半：声明缺失（`mixingUndeclared`）与「声明了却拒不住」（`mixingRejected`）各自判红；
+  「拒了」要求 rc≠0 **且** 文案含 `--self-test 不接受`——只看退出码会把「参数拼错/文件不存在」当成功。
+- 为什么不用形状判据：grep 门里有没有 `rejectSelfTestMixing` 会把实现钉成模板，改名换位就失效。
+  自报 + 立刻验证是行为层面的契约，且与第六道（自检自报姓名）同一层次。
+- 交付：`readMixingProbes` / `judgeMixingProbe` 两个纯函数 + `inspectGates` 第七道；13 门与 `bump_version` 各加声明；
+  `docs/ci.md` 从「六道证据」改为「七道证据」并写清两条通路怎么红的。
+- 备注：`check_convbench` 的 `ok` 是 `every(v === true)`，新加的声明数组会把自检判红——**给自检输出加字段前先看 `ok` 怎么算**。
 ### S68j 每道门自己的旗标，逐个核过才算铺完（0.1.299，已完成）
 
 S141 修「位置参数与取值参数被自检吃掉」，S143 修工具侧。但每道门**自己的旗标**一直没逐个核过——而旗标恰恰是「做一件事」的开关：`--build` 是编译、`--online` 是联网核对、`--record` 是重写基线。

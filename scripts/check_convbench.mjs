@@ -135,6 +135,7 @@ const SELF_TEST = async () => {
 
   return {
     schema: 'convbench-gate-selftest@1',
+    mixingProbes: [['probe.txt']],
     cleanPass: clean.ok === true,
     missingKeyCaught: missingKey.ok === false && missingKey.problems.some((p) => p.includes('缺少 bundle/plain ratio')),
     failedMarkCaught: failedMark.ok === false && failedMark.problems.some((p) => p.includes('基准报告失败')),
@@ -197,7 +198,9 @@ const main = async () => {
         argv.mixedWithSelfTest === 1;
     const ok =
       Object.entries(base)
-        .filter(([k]) => k !== 'schema' && k !== 'absentOkField')
+        // `schema` 是字符串、`absentOkField` 是诊断值、`mixingProbes` 是声明数组——
+        // 三者都不是「过/不过」的布尔，`every(v === true)` 会把它们判成失败。
+        .filter(([k]) => k !== 'schema' && k !== 'absentOkField' && k !== 'mixingProbes')
         .every(([, v]) => v === true) && argvOk;
     console.log(REPORT({ ...base, argv, argvOk, ok }));
     process.exit(ok ? 0 : 1);

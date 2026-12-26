@@ -230,7 +230,7 @@ git tag v0.1.2 && git push origin main --tags
 拒绝 `--tag v0.1.999 --self-test`。**凡有 `--self-test` 又有其它能力参数的门全部接入**——0.1.298 又补了三门（`check_formal --build`、`check_scope --online`、`check_perf_commit --record`，后者最贵：`--record` 会重写基线文件，而自检不写盘）。只认 `--self-test` 一项的门（`check_limits` / `check_quickstart` / `check_local_mirror`）没有混用面，位置参数仍由 `parseArgs` 拒。每门各带一条子进程断言，探针一律带
 `*_SELFTEST_CHILD` 护栏——混用若没被拒，子进程会进同一个 self-test 块再 spawn 一次。
 
-**门禁清单自证（六道证据）**：`check_release_ready.mjs` 会扫描 `scripts/check_*.mjs`，逐个校验
+**门禁清单自证（七道证据）**：`check_release_ready.mjs` 会扫描 `scripts/check_*.mjs`，逐个校验
 ① 接了 `scripts/lib/argv.mjs`；② 自己带 `--self-test`；③ 写进了本文件的脚本表；
 ④ **在本工作流里真的跑了 `--self-test`**；⑤ **那个 `--self-test` 此刻真的返回 0**；
 ⑥ **它返回 0 时还说得清自己测了什么**（stdout 是 JSON、带 `schema` 字符串、`ok` 不为 `false`）。
@@ -289,6 +289,34 @@ rc≠0 收进 `gates.failingSelfTest`，rc=0 但拿不出自检 JSON 收进 `gat
 `SPEC.flags = ['self-test']` 恰好命中而过关，而 `bump_version.mjs` 里只写 `'--self-test'`，
 被判成「没有自检」。**判据应当查参数 `--self-test`，不是查某个别处的写法恰好包含它。**
 
+
+**第七道证据：门要报出自己的混用面，清单要真的照它试一次（S145 / 0.1.300）。**
+前六道没有一道管「这道门到底接没接 `--self-test` 与其它参数的互斥拒绝」。S141 扫出两门漏网、
+S144 又扫出三门，两次都是人工按 SPEC 逐个枚举出来的——**每加三道门就要再扫一遍人工**，这不是判据，是巡查。
+
+判据分两半，缺一不可：
+
+1. **门要声明**。每个门的 `--self-test` 输出里必须有 `mixingProbes`：该门要求被拒的参数组合（形如
+   `[['--build']]`）。空数组是**明确声明**「我没有能力参数、也就没有混用面」（`check_limits` / `check_quickstart` / `check_local_mirror` 这三门就是空的）。字段缺失不是「没有混用面」，
+   是「没说」——判红，记进 `gates.mixingUndeclared`。
+2. **清单要真跑**。`--verify-gates` 把每个声明的 probe 接在 `--self-test` 后面跑一次，要求**两件事同时成立**：
+   rc≠0 **且** 输出含 `--self-test 不接受`。只看退出码不够——参数拼错、文件不存在、断言挂了都会 rc≠0，
+   那些不是「拒了混用」。未通过的进 `gates.mixingRejected`（形如 `check_formal.mjs --build`）。
+
+**只看行为，不看代码长什么样。** 判据不去 grep 门里有没有写 `rejectSelfTestMixing`——那会把实现钉死成
+一个模板，改名、换位置、换个写法就失效；而门自己声明「我要拒这个」、清单照着试一次，是行为层面的契约，
+实现怎么变都行。代价是自报：但它和第六道（自检要自报姓名）是同一层次的自报，且**自报之后立刻被验证**。
+
+两条通路都实测过红（2026-12-26，0.1.300 前）：
+
+- 把 `check_limits.mjs` 的 `mixingProbes: []` 删掉 → `mixingUndeclared: ["check_limits.mjs"]`、rc=1；
+- 把 `judgeMixingProbe` 改成恒 false（判据永不认）→ 九门全进 `mixingRejected`、rc=1。
+
+干净的树上：13 门全部声明（`mixingDeclared: 13`）、`mixingUndeclared` 与 `mixingRejected` 都是空、rc=0。
+
+判据本身也在自检里被测（`gateMixing.readOk` / `gateMixing.judgeOk`）：空数组要读成「声明了、没有 probe」、
+字段缺失与写坏都要读成 `null`、`[[]]` 这种空参数组合要拒收；「拒了」必须同时满足 rc≠0 与文案命中。
+**不测判据，判据写松了照样一路绿。**
 ## 6. 首次演练记录
 
 | 流水线 | run | 结果 |

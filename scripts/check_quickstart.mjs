@@ -44,7 +44,9 @@ async function main() {
     const snippet = extractReadmeSnippet('x\n<!-- quickstart -->\n```moonbit\nlet a = 1\n\n// note\nlet b = 2\n```\n');
     const block = extractCodeBlock('fn f() {\n  // BEGIN quickstart\n  let a = 1\n  let b = 2\n  // END quickstart\n}\n');
     const same = JSON.stringify(snippet) === JSON.stringify(block);
-    console.log(JSON.stringify({ schema: 'quickstart-gate@1', selfTest: true, same, ok: same }, null, 2));
+    console.log(
+      JSON.stringify({ schema: 'quickstart-gate@1', selfTest: true, mixingProbes: [], same, ok: same }, null, 2),
+    );
     if (!same) process.exit(1);
     return;
   }

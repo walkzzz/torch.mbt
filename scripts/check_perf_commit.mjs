@@ -1606,6 +1606,7 @@ scaling softmax, 4x elements: ratio=4.00x
   const allOk = passAll && backendKeysAudited && argvOk;
   console.log(JSON.stringify({
     schema: 'perf-commit-selftest@1',
+    mixingProbes: [['--record']],
     cleanPass: okRun.ok,
     quadraticCaught: !badRun.ok,
     regressionCaught: !slowRun.ok,

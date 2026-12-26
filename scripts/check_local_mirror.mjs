@@ -587,6 +587,7 @@ const SELF_TEST = async () => {
     JSON.stringify(
       {
         schema: 'local-mirror-selftest@6',
+        mixingProbes: [],
         cleanOk,
         dropCaught,
         ghostCaught,

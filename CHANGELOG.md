@@ -14,6 +14,24 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.300] - 2026-12-26
+
+### 修复
+
+- **前六道证据都管不到「这道门到底接没接混用拒绝」。** `check_release_ready.mjs` 的清单自证
+  已经核了「门在磁盘上 / 接了 argv / 带 `--self-test` / 写进文档 / CI 里真跑 / 自检自报姓名」，
+  但没有一道核「`--self-test` 与其它参数混用时会不会拒」。S141 靠人工扫出两门漏网、S144 又扫出三门——
+  **每加三道门就要再扫一遍人工，那不是判据，是巡查**。
+- 第七道证据：每个门的 `--self-test` 输出必须带 `mixingProbes`（该门要求被拒的参数组合；空数组表示
+  明确「没有混用面」），`--verify-gates` 把它们接在 `--self-test` 后面真跑一次，要求 rc≠0 **且** 文案含
+  `--self-test 不接受`。字段缺失记进 `gates.mixingUndeclared`，跑不拒记进 `gates.mixingRejected`，两者都判红。
+- 判据只看行为、不看代码形状：不去 grep 门里有没有写 `rejectSelfTestMixing`（那会把实现钉死成模板），
+  而是让门自报、清单照它试一次。
+- 13 门全部声明（含 3 门空数组），工具侧 `bump_version.mjs` 同口径声明 `--dry-run`。两条通路都实测过红：
+  删掉 `check_limits` 的声明 → `mixingUndeclared` 命中；把 `judgeMixingProbe` 改成恒 false → 九门全进
+  `mixingRejected`。判据本身也在自检里被测（`gateMixing.readOk` / `gateMixing.judgeOk`）。
+- 顺带修掉 `check_convbench` 的一个自检脆弱点：它的 `ok` 是 `Object.entries(base).every(v === true)`，
+  新增的声明数组会把整个自检判红；过滤名单补上 `mixingProbes`。**往自检输出里加字段前，先看它的 `ok` 怎么算。**
 ## [0.1.299] - 2026-12-26
 
 ### 修复

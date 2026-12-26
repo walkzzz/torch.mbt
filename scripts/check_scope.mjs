@@ -262,7 +262,19 @@ if (ARGS.flags.has('self-test')) {
     argvOk = r.status !== 0 && /--self-test 不接受 --online/.test(`${r.stdout}${r.stderr}`);
   }
   const allOk = failures.length === 0 && argvOk;
-  console.log(JSON.stringify({ schema: 'declared-scope-selftest@1', ok: allOk, argvOk, failures }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        schema: 'declared-scope-selftest@1',
+        ok: allOk,
+        argvOk,
+        mixingProbes: [['--online']],
+        failures,
+      },
+      null,
+      2,
+    ),
+  );
   process.exit(allOk ? 0 : 1);
 }
 
