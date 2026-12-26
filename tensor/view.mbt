@@ -219,7 +219,7 @@ pub fn cat(tensors : Array[Tensor]) -> Tensor raise @core.TorchError {
   for d in 1..<rank {
     trailing = trailing * first.shape[d].to_int64()
   }
-  let mut total = 0
+  let mut total : Int64 = 0
   for t in tensors {
     if t.rank() != rank {
       raise @core.ShapeMismatch("cat requires equal ranks")
@@ -241,10 +241,21 @@ pub fn cat(tensors : Array[Tensor]) -> Tensor raise @core.TorchError {
       }
       d = d + 1
     }
-    total = total + t.shape[0]
+    total = total + t.shape[0].to_int64()
+  }
+  // S155: `total` was an `Int32` sum, so the joined first axis could wrap. Four
+  // `[2^30, 0]` blocks (each `numel` 0, so nothing is actually allocated) sum to
+  // `2^32`, which wraps to `0`: `numel_of([0, 0])` is 0 too, so the buffer size
+  // agreed with the wrapped shape and `cat` returned an empty `[0, 0]` tensor
+  // instead of refusing. `@core.numel` already refuses such a shape, but it is
+  // only consulted on `out_shape` -- after the wrap has happened.
+  if total > @core.numel_cap() {
+    raise @core.InvalidArgument(
+      "cat result needs \{total} rows in the first axis, above the \{@core.numel_cap()} limit",
+    )
   }
   let out_shape = first.shape.copy()
-  out_shape[0] = total
+  out_shape[0] = total.to_int()
   let chunk = trailing.to_int()
   let data = Array::make(numel_of(out_shape), 0.0)
   let offsets = Array::make(tensors.length(), 0)
