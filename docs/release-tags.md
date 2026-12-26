@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.362 |
-| line | perf/gate |
-| at | 2026-12-26T15:59:38Z |
-| next | 0.1.362 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.363 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.362 | src | conv2d 的拒绝面两侧统一：补 `padding < 0`（此前 `padding=-1` 让装载校验算出合法 oh=2 放行、执行才拒）；输出尺寸算术抬到 Int64 并逐步乘越限即停（`padding=2^30` 原先把原因掉包成 window larger）；四句文案与错误类型对齐执行侧；新用例只断言「两侧同一句话」，1359/1359 |
 | 0.1.361 | perf/gate | 第十六道门 attr-int-reads-gate@1：R1 判 `ir/` 生产代码里的 `attr(...).to_int()` 与 `attrs[...].to_int()`（逐处点名行号），R2 判共享家 `ir/attr.mbt` 三个函数齐不齐；刻意不判「所有 to_int」（keepdim / largest 是布尔语义）；自检 7 条样本恰好抓 3 条，注释先剥再判；负向验证改回一处裸读即红并点名 shape_infer.mbt:254；门禁 35 -> 37 步 |
 | 0.1.360 | src | 同一判据两张表：`ir/shape_infer.mbt` 九处属性读取仍是裸 `to_int()`，`max_pool2d kernel=2.5` 装载即过、执行才拒；`reshape` 目标 2.5 被截成 2 后报成「元素数不对」。判据移到 `ir/attr.mbt` 由执行与推断共用，`dim_of` 加 `what` 且与执行侧逐字一致，`permute` 判定次序一并对齐（先数轴再判整数）；测试只断言两侧是同一句话；1356/1356 |
 | 0.1.359 | perf/gate | roadmap 的设计过程缺 145 个版本（0.1.52-0.1.147 与 0.1.310-0.1.358），而全仓没有一道门看得见这件事。补 Phase 0.5（96 版）、Phase 7-10（49 版）与附录 A 版本索引（73 版），并新增 roadmap-versions-gate@1：V1「CHANGELOG 有块而 roadmap 无出处」逐版点名、V2「顶部版本号不等于最新块」直接红；门禁 33 -> 35 步 |
