@@ -3684,6 +3684,17 @@
       "tests": "1328/1328",
       "gates": "29/29",
       "note": "同一族判据（batch_size<=0 / micro_batch<=0 / micro_batch>batch_size）在本仓出现三次：S169 测 train_epoch_accum、S182 测 train_epoch_mse_accum、本轮补 fit_validated_accum。S45 测过该函数另外五条拒绝，跳过这三条，理由是「和上面那个函数的同一件事」——而「显然一样」正是前两份长期零覆盖的原因。除三条拒绝外还钉住判据顺序（0/0 归咎 batch，因为 batch_size 单独判且判在最前）与边界（4/2 合法、3/3 相等不切片）。顺序必须有断言：两段对调不会被任何功能用例发现。该族三份至此全部有用例守着。"
+    },
+    {
+      "round": 131,
+      "task_id": "S191",
+      "version": "0.1.347",
+      "title": "校验器的失败路径从没被产生过：assert_ops_check 既是唯一来源又是断言者",
+      "found": 1,
+      "closed": 1,
+      "tests": "1332/1332",
+      "gates": "29/29",
+      "note": "覆盖率 454/34（S182 时 475/44），逐个看文件发现 gradcheck/ops_check.mbt 两条零覆盖就在 assert_ops_check 的 detail 分支里。原因不是没测试而是结构不可达：该函数既用 ops_check() 造表又断言表，而表全过，所以 !row.ok() 永不成立——这条「失败时说什么」的消息从未被任何一次运行产生过，而它正是断言器存在的理由。处置是把入口拆成两个：pub fn assert_op_checks(rows)，assert_ops_check 委托它。失败行可注入（两条分支各有用例，数值故意不同以免反写漏检），调用方也可断言子集。docs/errors.md 补登该消息，首次按 \\{name} 写被 check_errors 拦下——门禁要求文档插值名与源码逐字一致，读者才能按文档 grep 到源码。"
     }
   ],
   "retrospective": {
