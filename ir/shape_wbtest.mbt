@@ -40,12 +40,15 @@ test "conv and pool shapes follow the floor rule" {
   assert_true(shapes_equal(inferred[c], [1, 8, 32, 32]))
   assert_true(shapes_equal(inferred[p], [1, 8, 16, 16]))
   // A kernel larger than the padded input must be reported, not wrapped.
+  // S207：这条拒绝改成与 `ops/conv.mbt` 同一句（`InvalidArgument`），推断侧此前报
+  // `ShapeMismatch: conv2d window larger than padded input`——两边类型与文案都不同。
   let bad = Graph::new(3)
   ignore(bad.add_node(Conv2d, [0, 1, 2], [1, 8, 1, 1], attrs=[1.0, 0.0]))
   let caught = try {
     let _ = bad.infer_shapes([[1, 3, 2, 2], [8, 3, 3, 3], [8]])
     false
   } catch {
+    @core.InvalidArgument(_) => true
     @core.ShapeMismatch(_) => true
     _ => false
   }

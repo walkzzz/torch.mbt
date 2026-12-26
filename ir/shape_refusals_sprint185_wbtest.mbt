@@ -27,7 +27,7 @@ test "shape inference refuses a convolution window larger than its padded input"
   big.set_outputs([y])
   assert_true(
     s185_err(() => ignore(big.verify([[1, 1, 2, 2], [1, 1, 3, 3], [1]]))) ==
-    "ShapeMismatch: conv2d window larger than padded input",
+    "InvalidArgument: conv2d kernel larger than padded input",
   )
   // A kernel that fits verifies, so the refusal above is about the window and not
   // about the graph being malformed.

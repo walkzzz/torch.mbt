@@ -80,15 +80,15 @@ test "conv2d separates layout, channel, stride and window" {
   )
   assert_eq(
     msg_of(Conv2d, [[1, 2, 4, 4], [1, 1, 3, 3], [1]], []),
-    "ShapeMismatch: conv2d channel mismatch: input 2, weight 1",
+    "ShapeMismatch: conv2d channel mismatch: 2 vs 1",
   )
   assert_eq(
     msg_of(Conv2d, [[1, 1, 4, 4], [1, 1, 3, 3], [1]], [0.0, 0.0]),
-    "InvalidArgument: conv2d stride must be at least 1",
+    "InvalidArgument: conv2d stride must be positive",
   )
   assert_eq(
     msg_of(Conv2d, [[1, 1, 2, 2], [1, 1, 3, 3], [1]], [1.0, 0.0]),
-    "ShapeMismatch: conv2d window larger than padded input",
+    "InvalidArgument: conv2d kernel larger than padded input",
   )
 }
 

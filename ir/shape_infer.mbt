@@ -230,21 +230,43 @@ pub fn OpKind::infer_shape(
         raise @core.InvalidArgument("conv2d expects NCHW input and OIHW weight")
       }
       if x[1] != w[1] {
-        raise @core.ShapeMismatch(
-          "conv2d channel mismatch: input \{x[1]}, weight \{w[1]}",
-        )
+        raise @core.ShapeMismatch("conv2d channel mismatch: \{x[1]} vs \{w[1]}")
       }
       let stride = attr_int(attrs, 0, 1.0, "conv2d stride")
       let padding = attr_int(attrs, 1, 0.0, "conv2d padding")
       if stride < 1 {
-        raise @core.InvalidArgument("conv2d stride must be at least 1")
+        raise @core.InvalidArgument("conv2d stride must be positive")
       }
-      let oh = (x[2] + 2 * padding - w[2]) / stride + 1
-      let ow = (x[3] + 2 * padding - w[3]) / stride + 1
-      if oh < 1 || ow < 1 {
-        raise @core.ShapeMismatch("conv2d window larger than padded input")
+      // S207：这一段必须与 `ops/conv.mbt` 逐字同义。此前这里少了「负 padding」这条判据，
+      // 而且算术全在 `Int32` 里：`padding = -1` 让装载校验放行（`oh = 2`）、执行才拒；
+      // `padding = 2^30` 让 `x[2] + 2 * padding` 回绕成负数，报成「window larger」，
+      // 而真实原因是输出元素数装不下。同一个参数在两条路上得到两个结论。
+      if padding < 0 {
+        raise @core.InvalidArgument("conv2d padding must not be negative")
       }
-      [x[0], w[0], oh, ow]
+      let padded_h = x[2].to_int64() + 2L * padding.to_int64()
+      let padded_w = x[3].to_int64() + 2L * padding.to_int64()
+      if w[2].to_int64() > padded_h || w[3].to_int64() > padded_w {
+        raise @core.InvalidArgument("conv2d kernel larger than padded input")
+      }
+      let out_h64 = (padded_h - w[2].to_int64()) / stride.to_int64() + 1L
+      let out_w64 = (padded_w - w[3].to_int64()) / stride.to_int64() + 1L
+      // 逐步乘、越限即停，与 `ops/conv.mbt` 同形：`out_h64` 自己可达 `2^33`，
+      // 连乘会在 `Int64` 里回绕成负数，而回绕后的 `> cap` 是假。
+      let mut total : Int64 = 1
+      for d in [x[0].to_int64(), w[0].to_int64(), out_h64, out_w64] {
+        if d > @core.numel_cap() || total > @core.numel_cap() {
+          total = if d > total { d } else { total }
+          break
+        }
+        total = total * d
+      }
+      if total > @core.numel_cap() {
+        raise @core.InvalidArgument(
+          "conv2d output needs \{total} elements, above the \{@core.numel_cap()} limit",
+        )
+      }
+      [x[0], w[0], out_h64.to_int(), out_w64.to_int()]
     }
     MaxPool2d => {
       let x = inputs[0]
