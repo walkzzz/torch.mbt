@@ -3816,6 +3816,17 @@
       "tests": 1353,
       "gates": 33,
       "note": "入口是核账本：docs/limits.md 写「含 NaN 的行按类索引顺序退化排列」，实测 topk([1,NaN,2],3) 与 topk([NaN,1,2],3) 都给出 indices [2,1,0]（插入排序对 NaN 三段裸比较全为假，两边反复挤）；第二层是 train/topk.mbt 的 row_topk 只写 v > best_v，NaN 在第 0 列不可被超越、在其它列被当最小跳过。两处统一成「NaN 是最大值」（与 max/argmax 同口径），多 NaN 保低索引在前。用例 ops/topk_nan_order_sprint202_wbtest.mbt 4 条 + train/topk_nan_row_sprint202_wbtest.mbt 3 条；负向验证 ops 5 红、train 2 红。"
+    },
+    {
+      "round": 143,
+      "task_id": "S203",
+      "version": "0.1.358",
+      "title": "补全 roadmap：0.1.52-0.1.147 与 0.1.310-0.1.358 的设计过程",
+      "found": 1,
+      "closed": 1,
+      "tests": 1353,
+      "gates": 33,
+      "note": "文档轮，无版本号推进；Phase 0.5 + Phase 7/8/9/10，145 个版本各自一句设计判断"
     }
   ],
   "retrospective": {
