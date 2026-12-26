@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.354 |
-| line | perf/gate |
-| at | 2026-12-26T14:20:07Z |
-| next | 0.1.354 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.355 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.354 | src | 偏置种子派生的边界：seed + 1 在 Int32::max 回绕成负数落进「不复现」哨兵，Linear/Conv2d 的 bias 与未播种流逐位相同而 weight 跟着种子；改由 bias_seed_of 在 Int64 派生，两条测试先验过能失败 |
 | 0.1.353 | perf/gate | limits-gate@2：标「已消除」的行必须写清删除版本（0.1.xxx），把「分支曾经在、何时不在」变成可机读记录；同轮核完第 111/112 行并改正（S185 删的两条仍写着「不可达」） |
 | 0.1.352 | src | equal_mask 的防御 catch 从 "unreachable" 换成带元素数与内层原因的文案并登记进错误表；limits.md 三条腐化校正：pool 与 conv 的输出下界在 S182 已删（仍写「保留为自证」）、初始化器 None 分支的不可达理由误写成「Init 只有三种取值」（实际 7 个变体） |
 | 0.1.351 | perf/gate | 修正已知边界登记表两处腐化：broadcast_index_map 的零 stride 分支在 0.1.345 已删但账本仍写「保留为除零防护」，clip_grad_norm_per_param 的同一处 None 分支被两个 sprint 各记一次（已合并） |
