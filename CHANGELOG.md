@@ -14,6 +14,16 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.314] - 2026-12-26
+
+契约轮：把「形状越限时 ops 一律给 `TorchError`、绝不 `PanicError`」做成回归矩阵。
+
+前四轮（0.1.310–0.1.313）修的是同一件事的不同面孔——`Int32` 里算尺寸、算完直接进 `Array::make`，每次都先在某个入口撞上 `PanicError` 才知道，因为护栏本身没有测试走过。`ops/shape_limit_contract_sprint158_wbtest.mbt` 把一个越限输入依次喂给 broadcast / pad（单轴与多轴）/ cat / concat / conv2d（`padding=2^30-1` 与 `2^31-1`）/ stack 八个入口，要求每个落在「正常返回且形状自洽」或「`TorchError`」两种结局里；`PanicError` 会让进程退出，所以这个文件跑完本身就是断言。
+
+实测八项全部 `error`，无新缺陷——说明前四轮的修法已经把这类入口守住了。这一版的产出是**把偶然的干净变成可回归的属性**。
+
+- `moon test --target all` 1239/1239（wasm / wasm-gc / js / native）
+- 无源码改动、无新增错误消息（`docs/errors.md` 不变）
 ## [0.1.313] - 2026-12-26
 
 ### 修复

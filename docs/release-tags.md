@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.314 |
-| line | perf/gate |
-| at | 2026-12-26T06:57:24Z |
-| next | 0.1.314 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.315 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.314 | 契约轮：越限形状八个 ops 入口全部 TorchError、无 PanicError，固化为回归矩阵 | src | 2026-12-26 |
 | 0.1.313 | perf/gate | concat 拼接轴改 Int64 求和（曾把 2^31 报成「负维度」）；广播乘积 2^32 边界钉住；errors.md 登记 concat result needs |
 | 0.1.312 | perf/gate | pad 单轴 / conv2d 输出尺寸算术抬到 Int64 并判 numel_cap（曾 PanicError 打死进程）；conv2d 判据逐步乘防 Int64 溢出；errors.md 登记两条 |
 | 0.1.311 | perf/gate | cat 首轴改 Int64 累加并判上限（4 个 [2^30,0] 曾拼出 [0,0]）；errors.md 登记 cat result needs |
