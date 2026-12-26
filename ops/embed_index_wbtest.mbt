@@ -60,6 +60,13 @@ test "embedding_gather still reads whole indices, and refuses the ones outside t
 /// The boundary before the guard runs: `+inf` is not an integer either, but it
 /// already failed as out of range, and the message says so. Keeping that shape
 /// means a token id of `inf` keeps reporting a range problem, not a type one.
+///
+/// The message quotes `Infinity`, not `2147483647`. It used to quote the latter:
+/// the range test sat *after* `to_int`, which saturates, so the caller who wrote
+/// `inf` was told about a number they never wrote. The test had pinned the
+/// saturator's output as if it were the contract. Judging range in the `Double`
+/// domain fixes both the message and the fact that the test was measuring
+/// `to_int` instead of the index.
 test "embedding_gather reports an infinite index as out of range" {
   let table = @tensor.Tensor::from_data([0.0, 1.0], [1, 2])
   assert_eq(
@@ -68,7 +75,7 @@ test "embedding_gather reports an infinite index as out of range" {
         embedding_gather(table, @tensor.Tensor::from_data([1.0 / 0.0], [1])),
       )
     }),
-    "IndexOutOfBounds: embedding index 2147483647 outside [0, 1)",
+    "IndexOutOfBounds: embedding index Infinity outside [0, 1)",
   )
 }
 

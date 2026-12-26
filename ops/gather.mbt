@@ -54,16 +54,24 @@ pub fn gather(
         if raw != raw.floor() {
           raise @core.InvalidArgument("gather index \{raw} is not an integer")
         }
+        // Judge the range in the `Double` domain, before the cast. `to_int` is
+        // not a checked conversion: it saturates (2^32 arrives as 2147483647),
+        // so a range test written after it is testing the saturator, not the
+        // user's index, and the message quotes a number the caller never wrote.
+        // `inf` reaches this line (its floor is itself) and is caught right here.
+        if raw < 0.0 || raw >= limit.to_double() {
+          raise @core.IndexOutOfBounds(
+            "gather index \{raw} outside [0, \{limit}) on axis \{d}",
+          )
+        }
         picked = raw.to_int()
       } else {
         src = src + coord * in_strides[k]
       }
     }
-    if picked < 0 || picked >= limit {
-      raise @core.IndexOutOfBounds(
-        "gather index \{picked} outside [0, \{limit}) on axis \{d}",
-      )
-    }
+    // No second range test here: `picked` came from a `Double` already proven to
+    // lie in `[0, limit)` above, and `limit` is an axis length, so the cast is
+    // exact. Two copies of one rule is how the two copies drift.
     offsets[flat] = src + picked * in_strides[d]
     data[flat] = t.data[offsets[flat]]
   }

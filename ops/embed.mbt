@@ -32,12 +32,16 @@ pub fn embedding_gather(
     if raw != raw.floor() {
       raise @core.InvalidArgument("embedding index \{raw} is not an integer")
     }
-    let row = raw.to_int()
-    if row < 0 || row >= rows {
+    // Range is judged in the `Double` domain, before the cast, for the reason
+    // spelled out in `ops/gather.mbt`: `to_int` saturates rather than trapping,
+    // so a test written after it would be testing the saturator and would quote
+    // a number the caller never wrote. `inf` is caught here too.
+    if raw < 0.0 || raw >= rows.to_double() {
       raise @core.IndexOutOfBounds(
-        "embedding index \{row} outside [0, \{rows})",
+        "embedding index \{raw} outside [0, \{rows})",
       )
     }
+    let row = raw.to_int()
     idx[i] = row
     for d in 0..<dim {
       data[i * dim + d] = weight.data[row * dim + d]
