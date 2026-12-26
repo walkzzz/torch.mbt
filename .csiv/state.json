@@ -3739,6 +3739,17 @@
       "tests": 1340,
       "gates": "29/29",
       "note": "台账修正，无行为变更；自动判据试过（代码片段回搜源码）误报 20/89，放弃，改记为每轮人工核 3 条的阈值规则"
+    },
+    {
+      "round": 136,
+      "task_id": "S196",
+      "version": "0.1.352",
+      "title": "登记表再腐化三条（pool/conv 下界 S182 已删、Init 不可达理由误称三种取值）+ equal_mask 的 \"unreachable\" 零信息消息",
+      "found": 2,
+      "closed": 2,
+      "tests": 1340,
+      "gates": "29/29",
+      "note": "消息文案可验证：改后 static 前缀 32 字符，check_errors reverse.checked=1；台账按「每轮人工核 3 条」规则核了 52/53/55/62 四行"
     }
   ],
   "retrospective": {
