@@ -3365,6 +3365,63 @@
         "total": 248,
         "blocking": false
       }
+    },
+    {
+      "round": 114,
+      "task_id": "S174",
+      "scope": "恢复路径不看缓冲里的值：Adam 的 v 无符号判据（同族的 square_avg 有），steps 无上界（inf 饱和成 2147483647）（0.1.330）",
+      "closed": [
+        "选题：S173 的 deferred 第一条就是「state 装载路径除 lr 以外的字段未系统检查」，顺着它读 state.mbt 的三个 loader",
+        "发现：check_buffer_layout 只数「有几个数」，不看「那几个数是什么」。RMSprop 有一句自己的 square_avg < 0.0 判据，Adam 的 v 是同一个二阶矩换个名字，一句都没有",
+        "探针（已删）实测：adam v=-1.0 接受且一步后参数 NaN；v=1e999 接受且更新量变 0（冻死）；v=\"NaN\" 与 v=\"-Infinity\" 也接受——因为 state_buffers 走 @tensor.json_double，特意读张量编码器写的字符串哨兵",
+        "同一探针扫 steps：steps=1e999 接受，读回是 2147483647（inf.to_int() 饱和），之后 Adam 偏差修正恒为 1、步长永远等于第一步",
+        "对照：rmsprop square_avg=-1 拒（optimizer state square_avg[0][0] is negative）——族内唯一一条值判据，正好是 Adam v 的现成模板",
+        "第一版修复（所有缓冲都要有限）撞了 S64 的规格：optim/nonfinite_state_wbtest.mbt 两条红。该文件头写着「发散之后 moment 是唯一的记录，必须能读回」。按不可协商规则 5 停下，没删测试",
+        "重新画线：只判符号。负数不可能由 step 产生（平方梯度只加不减），只能来自手改或别的工具；NaN / +inf 是发散的真实痕迹，S64 要求可读",
+        "修复：optim/state.mbt 新增 check_second_moment(buffers, key) 逐元素判 < 0.0，v 与 square_avg 共用；RMSprop 的内联扫描删除，消息一字不变",
+        "修复：optim/state.mbt 新增 state_steps(obj)：0 <= steps < 2^31，否则 optimizer state records {steps} steps（负数沿用原句）",
+        "m 是一阶矩、有方向，判据不外溢到它。用例第 2 条正面钉住负 m 仍合法",
+        "回归：optim/state_second_moment_sprint174_wbtest.mbt 四条。第 4 条钉住 v=inf 仍可读、续训后参数不动——防止后来者再加 finite 把 S64 破掉",
+        "moon test --target native 1276/1276（+4）；.mbti 无变化（两个 helper 都是私有）",
+        "docs/errors.md +2 行（optimizer state {key}[{i}][{j}] is negative、optimizer state records {steps} steps——两条历史上都未登记）；check_errors ok:true。文档锚点必须写源码里的反斜杠形式 \\{key}，写成 {key} 判不中",
+        "0.1.330 发布：gate 29/29（提交源码之后）→ claim → push → bump（unmoved:[]）→ release 行 → check_release_tags ok:true → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "SGD 的 velocity 与 RMSprop 的 momentum_buffer 仍不判值——它们是发散的痕迹（±inf/NaN），按 S64 的口径可读；但 S174 实测 velocity=inf 一步后参数 -Infinity，这条要不要在 step 处报错而非 load 处判，是取值问题",
+        "「缺席的判据」仍只能靠同族参数矩阵人工对比。这一轮用的手法是：先在族内找「同一物理量的另一处是否有判据」——square_avg vs v 是第一个成立的例子",
+        "台账 found_at / closed_at / found_phase 三个字段 251 条全缺，e 与 τ 结构上不可测（历轮遗留，未处理）",
+        "nn 侧的 load 路径没有同等强度的对照检查（mtorch-model/1 与 mtorch-checkpoint/1 的数值槽位）",
+        "构造判据统一到 helper 只做了 optim 侧 lr（judge_learning_rate）与二阶矩（check_second_moment），nn 侧 13 条仍各写各的",
+        "int_attr_value 与 ir/serialize.mbt::ints_of 是两份整数属性判据",
+        "accum 一族参数判据散落三处无共用入口",
+        "Sequential::new([]) / ModuleList::new([]) 空容器无判据",
+        "add_node 不校验 attrs 语义",
+        "cmd/ 250 行未覆盖；bench/convbench 手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖",
+        "「拼接轴求和」在 cat / concat 各修一次，无统一入口",
+        "numel_of 薄封装的热路径未基准对比",
+        "reference_drift_max_ratio 1.15 未被真实整机漂移触发",
+        "check_release_tags 的 RT-5 与 mbti drift 在 bump 之后必红（设计如此），未加 --allow-pending-release"
+      ],
+      "gates": {
+        "bump": "0.1.330（claim 后 bump；tag v0.1.330；next 0.1.331）",
+        "release_tags": "used=44 / newest=0.1.330 / problems=[]",
+        "quality_gate": "29/29 ALL GATES PASSED（提交源码之后、bump 之前）",
+        "tests": "moon test --target native 1276/1276（新增 4 条）",
+        "errors_gate": "check_errors ok:true（+2 行，两条均为历史未登记）",
+        "mbti": "无变化",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 230,
+        "total": 251,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
