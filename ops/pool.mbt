@@ -27,11 +27,11 @@ pub fn avg_pool2d(
   if kernel > h || kernel > w {
     raise @core.InvalidArgument("avg_pool2d kernel larger than input")
   }
+  // S182: 下面原来还有一道 `out_h <= 0 || out_w <= 0`，报同一句话。它在结构上
+  // 永远不成立（`kernel <= h`、`kernel <= w`、`s > 0` ⇒ 商非负 ⇒ `out >= 1`），
+  // 是上面那句落位之前留下的残留；两处报同一消息还会让人以为存在另一种越界。
   let out_h = (h - kernel) / s + 1
   let out_w = (w - kernel) / s + 1
-  if out_h <= 0 || out_w <= 0 {
-    raise @core.InvalidArgument("avg_pool2d kernel larger than input")
-  }
   // One reciprocal for the whole tensor; the divisor is the window area.
   let inv = 1.0 / (kernel * kernel).to_double()
   let data = Array::make(n * c * out_h * out_w, 0.0)

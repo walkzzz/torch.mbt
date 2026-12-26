@@ -14,6 +14,49 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.338] - 2026-12-26
+
+上一版把三处走不到的分支标成「故意不可达」，写在测试文件头上警告后来人别去补。
+这一版把它们删了，并且补上了同一条链上**真正漏掉的那个成员**。
+
+**一、三处死守卫：同一句话报了两遍，后一遍永远不成立。**
+
+`conv2d`、`max_pool2d`、`avg_pool2d` 各自先判一次越界，再在算出 `out` 之后判一次，
+两处 `raise` 的是**同一句消息**。后一处必然为假：
+
+- `conv2d`：前面已判 `kh <= padded_h && kw <= padded_w`，`stride > 0`，所以
+  `(padded_h - kh) / stride >= 0`，`out_h64 >= 1`。`out_h64 <= 0` 恒假。
+- `max_pool2d` / `avg_pool2d`：前面已判 `kernel <= h && kernel <= w`，`s > 0`，
+  同理 `out_h >= 1`。
+
+留着它的代价不是「多两行」，而是**审计读到的是错的信息**：括号里那句 `out_h <= 0`
+读起来像「还有第二种越界情形，第一道没覆盖」，实际没有；覆盖率也永远到不了它，
+于是下一轮取证会把它当成欠测试去补（本轮开头正是这样）。三处一并删除，原处留注释
+写明算术上的理由。
+
+**二、同族漏测的第三个、第四个。**
+
+`moon coverage analyze` 暴露的是「这一族里谁判了、谁没测」：`conv2d` 的
+`kernel larger than...` 测了，`max_pool2d` 的同句没测；`train_epoch_accum` 的
+`batch_size must be positive` 测了，`train_epoch_mse_accum` 的同句没测。
+
+| 新测试 | 钉住 |
+|---|---|
+| `ops/pool_refusals_sprint182_wbtest.mbt` | `max_pool2d` 的 kernel 越界 / 零 kernel / 负 stride / 低秩四条 |
+| `train/mse_accum_refusals_sprint182_wbtest.mbt` | `train_epoch_mse_accum` 的 batch_size / micro_batch / 顺序 / 低秩四条 |
+| `ir/graph_refusals_sprint182_wbtest.mbt` | `Graph::new(0)`、`set_outputs` 越界、`execute` 输入数、`plan` 空后端 |
+
+全部先实测再写下来。`train_epoch_mse_accum` 与 `train_epoch_accum` 一样，**先由
+batch_size 自己答复**：`batch_size=0, micro_batch=0` 报的是 batch size，不是 micro
+batch，否则消息指向错的旋钮。
+
+**三、清掉一个留了十三轮的探针。** `accum_batch_size_sprint169_wbtest.mbt` 的头注释
+写着「临时探针（S169 选题，定稿前删）」，一直在跑 `println`。现在改成断言，测试条数
+不变。
+
+覆盖率 467 行 / 41 文件（上一版 475 / 44）；`ops/pool.mbt`、`ir/exec.mbt`、
+`ir/graph.mbt` 三个文件从清单上消失。1308/1308（+9 条测试）。
+
 ## [0.1.337] - 2026-12-26
 
 这一版没有改一行实现代码。它改的是一件事：**`ops/conv.mbt` 与 `ops/pool.mbt` 声明了

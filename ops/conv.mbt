@@ -48,11 +48,13 @@ pub fn conv2d(
   if kh.to_int64() > padded_h || kw.to_int64() > padded_w {
     raise @core.InvalidArgument("conv2d kernel larger than padded input")
   }
+  // S182: 这里原来还有第二道 `out_h64 <= 0 || out_w64 <= 0` 守卫，报的是同一句
+  // `conv2d kernel larger than padded input`。它在结构上永远不成立：上面已经判过
+  // `kh <= padded_h`、`kw <= padded_w`，而 `stride > 0`，所以 `padded_h - kh >= 0`
+  // 的整除商非负，`out_h64 >= 1`。删掉它，因为留着会让审计读成「第一道之外还有
+  // 一种没被它覆盖的情形」——实际没有，而且覆盖率永远到不了它，反被当成缺测试。
   let out_h64 = (padded_h - kh.to_int64()) / stride.to_int64() + 1L
   let out_w64 = (padded_w - kw.to_int64()) / stride.to_int64() + 1L
-  if out_h64 <= 0L || out_w64 <= 0L {
-    raise @core.InvalidArgument("conv2d kernel larger than padded input")
-  }
   // 逐步乘、越限即停：`out_h64` 自己可以到 `2^33`（`padding` 是 `Int32`），
   // 直接连乘会溢出 `Int64`，而溢出成负数之后 `> cap` 是假 —— 判据会漏。
   let mut total : Int64 = 1
@@ -231,11 +233,11 @@ pub fn max_pool2d(
   if kernel > h || kernel > w {
     raise @core.InvalidArgument("max_pool2d kernel larger than input")
   }
+  // S182: 第二道 `out_h <= 0 || out_w <= 0` 守卫已删。上面那句保证 `kernel <= h`
+  // 且 `kernel <= w`，`s > 0`，所以 `out_h`、`out_w` 都 >= 1；它永远不会触发，
+  // 却报同一句话，读起来像「还有第二种越界情形」。
   let out_h = (h - kernel) / s + 1
   let out_w = (w - kernel) / s + 1
-  if out_h <= 0 || out_w <= 0 {
-    raise @core.InvalidArgument("max_pool2d kernel larger than input")
-  }
   let data = Array::make(n * c * out_h * out_w, 0.0)
   let arg = Array::make(n * c * out_h * out_w, 0)
   let xdata = input.data
