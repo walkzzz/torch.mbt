@@ -448,7 +448,18 @@ pub fn OpKind::infer_shape(
         if left < 0 || right < 0 {
           raise @core.InvalidArgument("pad amounts must be non-negative")
         }
-        out[axis] = out[axis] + left + right
+        // S208: 这一行原来是 `out[axis] + left + right`，全在 `Int32` 里——
+        // 与 `ops/pad.mbt` 的 S156 修法不同步。`pad([1,1,1], [2^31 - 1, 0])` 的和是
+        // `2^31`，回绕成 `-2^31`：执行侧早就拒了，推断侧却「接受」，还返回一个负数轴长，
+        // 下游 `numel` 跟着为负，报出来的话与真实原因无关。算术抬到 `Int64`，
+        // 文案与执行侧逐字相同（同一道上限，两条路一个说法）。
+        let grown = out[axis].to_int64() + left.to_int64() + right.to_int64()
+        if grown > @core.numel_cap() {
+          raise @core.InvalidArgument(
+            "pad result needs \{grown} elements on axis \{axis}, above the \{@core.numel_cap()} limit",
+          )
+        }
+        out[axis] = grown.to_int()
         axis = axis - 1
         i = i + 1
       }
