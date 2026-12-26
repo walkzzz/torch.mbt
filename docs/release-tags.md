@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.329 |
-| line | perf/gate |
-| at | 2026-12-26T08:41:00Z |
-| next | 0.1.329 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.330 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.329 | src | 学习率恢复路径与七个入口补判据：load_state_json 直接赋值 lr 绕过 require_close（-0.5 反着走、0.0 冻死、+inf 变 -Infinity），且 !(lr > 0.0) 放过 +inf；0.0 仍放行因为 cosine 的 min_lr=0 是合法终点 |
 | 0.1.328 | src | SGD::new 补 weight_decay 判据（Adam/AdamW/RMSprop 早就有）：负值等于把权重推向增长，实测 1.0 一步变 1.5 |
 | 0.1.327 | src | 被委托的判据归责回到调用者：TransformerBlock 补 embed_dim / heads（ffn 宽度默认 0 曾先命中），BatchNorm1d 补自己的 num_features |
 | 0.1.326 | src | 占权重的层在构造期判尺寸：Conv2d 五个参数、Linear 两个、BatchNorm2d num_features、MHA embed_dim（kernel_size=0 原本会建出比输入更大的 bias 广播层） |
