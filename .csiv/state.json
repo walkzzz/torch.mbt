@@ -3794,6 +3794,17 @@
       "tests": 1347,
       "gates": 31,
       "note": "S199 那族的第三、第四处：LSTMCell 用 407、GRUCell 用 401 当默认种子，两个默认单元逐位相同、seed=401/407 是默认值别名、base+2 在顶端回绕。改由 sub_layer_anchor/sub_layer_seed 派生。真正的产出是 scripts/check_seed_defaults.mjs（扫 395 个 .mbt 抓 if seed < 0 { 整数 }），首次接入被三条元门禁拦下（脚本表/ci.yml self-test/mixingProbes），据此在 docs/ci.md 加了「新增一道门要改三处」清单。"
+    },
+    {
+      "round": 141,
+      "task_id": "S201",
+      "version": "0.1.357",
+      "title": "删除只打印不断言的探针用例 + probe-tests 门禁",
+      "found": 1,
+      "closed": 1,
+      "tests": 1346,
+      "gates": 33,
+      "note": "train/probe_s188_control_wbtest.mbt 是 S188 的对照探针：只 println before/after/grad0，零断言，躺了十三个版本，一直绿，只把测试总数抬高 1。删除（1347 → 1346，减的是假用例）。门禁 scripts/check_probe_tests.mjs 的判据刻意取「打印了且一个断言都没有」——只判「无断言」会误伤 14 处正当写法（check_grad / fail( / 构造不 raise 即通过的冒烟）。首次按 S200 的「新增一道门要改三处」清单接入，元门禁一次 ok。"
     }
   ],
   "retrospective": {
