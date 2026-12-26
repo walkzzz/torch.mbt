@@ -539,6 +539,23 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S68s 空张量是最难查的失败（0.1.309，已完成）
+
+`arange` 的 `step` 在 0.1.233 就被要求为正，而 `start` / `end` 一直是裸的。`+inf` 的 `step` 又能
+过「正数」这一关（`inf > 0` 为真）。三者任取非有限值，`(end - start) / step` 得 `NaN` 或 `0`，
+`ceil(...).to_int()` 得 `0`，于是**成功返回一个长度 0 的张量**。
+
+这一族缺陷的共同形状：**失败被编码成一个合法的正常结果**。空张量不是错误值，它是 `arange(0, 0)`
+的正确答案；`NaN` 至少还是 `NaN`，可以被下游的 `is_nan` 抓到，`[0]` 抓不到——它看起来就像
+「你要的范围是空的」。所以判据不能停在「值对不对」，要停在「这个结果能不能与正常结果区分」。
+
+- 三条新消息：`arange start must be finite` / `arange end must be finite` / `arange step must be finite`，
+  判据用 `is_nan` / `is_inf`（与同文件 `uniform` 一致；`is_finite` 接受 `Float`）。
+- 测 `4` 条：非有限 `start`（NaN / -inf）、非有限 `end`（NaN / +inf）、无穷 `step`、以及
+  「有限边界行为不变」（正常区间 / 空区间 / 负数起点 / `end < start`）。测试 `1222` → **`1226`**。
+- `docs/errors.md` 首次登记把三条消息挤在一行，`check_errors` 的反向判据把整串当成一条去源码里找，
+  当场红——**门既抓「新增未登记」，也抓「登记了但源码里没有」**。拆成三行转绿。
+
 ### S68r 只在某个人的 `%TEMP%` 里存在的保护（0.1.308，已完成）
 
 上一轮（S151）撞号那次，救命的是一份临时脚本：`%TEMP%\tags.py` 在 `claim` 之前 `git fetch` 读了

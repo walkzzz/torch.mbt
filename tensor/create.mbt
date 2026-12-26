@@ -63,6 +63,21 @@ pub fn arange(
   if !(step > 0.0) {
     raise @core.InvalidArgument("arange step must be positive")
   }
+  // `step > 0.0` 拦不住 `+inf`（`inf > 0` 为真），而 `start` / `end` 此前从没被要求有限：
+  // `arange(NaN, 3)`、`arange(0, NaN)`、`arange(0, 3, step = inf)` 三个都得到 `(end-start)/step`
+  // 为 `NaN` 或 `0`，`ceil(...).to_int()` 是 `0`——**成功返回一个空张量**，与「区间本来就空」
+  // 形状一模一样。空区间是合法答案，所以调用方拿到 `[0]` 时无法区分「范围是空的」和「参数不是数」。
+  // `±inf` 不是「很长」，是「长度无法表示」。判据沿用同文件 `uniform` 的写法：
+  // `is_nan` / `is_inf` 而不是 `is_finite`（后者接受 `Float`）。
+  if start.is_nan() || start.is_inf() {
+    raise @core.InvalidArgument("arange start must be finite")
+  }
+  if end.is_nan() || end.is_inf() {
+    raise @core.InvalidArgument("arange end must be finite")
+  }
+  if step.is_inf() {
+    raise @core.InvalidArgument("arange step must be finite")
+  }
   let n = @math.ceil((end - start) / step).to_int()
   let count = if n < 0 { 0 } else { n }
   let data = Array::make(count, 0.0)
