@@ -3640,6 +3640,17 @@
       "tests": "1320/1320",
       "gates": "29/29",
       "note": "S182-S185 处理的零覆盖 raise 全是「第二道」——同一件事做了两遍，删掉一份。本轮第一次处理另一类：只有一道、也确实只有一个出口，但没有任何测试阻止它被改坏。ir/einsum.mbt 的六个拒绝里，对角形式分支（:213）与 label_in 的命中分支（:243）零覆盖，原因是没有任何测试写过「第二个操作数重复标签」的 spec。一条 \"ij,jj->i\" 同时到达两处。判据：覆盖率清单上零覆盖的 raise，先问它是第二道还是唯一一道——第二道删，唯一一道必须有用例守着，「记一笔留档」不算处置。另断言判据顺序（尺寸先于对角），因为调换顺序不会被功能测试发现。"
+    },
+    {
+      "round": 127,
+      "task_id": "S187",
+      "version": "0.1.343",
+      "title": "nn.Module 是 pub 而非 pub(open)：所有训练 API 收 &Module，自带模块这条路一直关着",
+      "found": 2,
+      "closed": 2,
+      "tests": "1322/1322",
+      "gates": "29/29",
+      "note": "本轮目标是测 confusion.mbt:194 的 predicted 越界，为了构造「classes 被别的批次覆盖」需要一个会变宽度的 forward——写测试替身时编译器报 Cannot implement trait 'Module' because it is readonly。由此发现更大的问题：fn is pub trait 让包外无法实现，而 fit/evaluate/confusion_matrix/count_parameters 全收 &Module，等于扩展点封闭。改为 pub(open) 后门一开，confusion_matrix 立刻露出静默错位：classes=logits.shape[1] 每批无条件覆盖，矩阵按最后一批宽度分配而 pairs 存着前批预测，实测 [2,2] 后接 [2,3] 得到 3×3 矩阵、classes() 报 3、无报错。修：首批定宽，不一致即拒。方法论补第 3 类零覆盖守卫——它依赖的那个错误还没被修；此类不要先补它的测试，否则测试会变成 bug 的护城河（:194 正是被删掉的那道）。"
     }
   ],
   "retrospective": {
