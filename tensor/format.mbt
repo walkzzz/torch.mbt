@@ -176,6 +176,7 @@ pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
   } else {
     raise @core.IoError("device must be a string")
   }
+  let dtype = dtype_from_str(dtype_str)
   let shape_field = require_field(obj, "shape")
   let shape_json = if shape_field is Array(a) {
     a
@@ -208,6 +209,24 @@ pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
   let data : Array[Double] = []
   for v in data_json {
     if json_double(v) is Some(n) {
+      // The document says what its dtype is, so a value that dtype cannot hold
+      // without loss is a document contradicting itself, and `checksum` cannot
+      // see it: the checksum is a sum, and truncation often leaves it unchanged.
+      // `[1.5, -1.5]` in an `i32` tensor sums to 0 before and after, `2.5` sums
+      // to 2 and the writer of a tampered file writes 2. Measured 2026-12-26:
+      // all four of `i32 [2.5]`, `i64 [7.25]`, `bool [2]` and `i32 [1.5, -1.5]`
+      // loaded, each as a tensor its own document disagrees with.
+      //
+      // `cast_value` is the judge because it is the one place storage precision
+      // is enforced, so `cast_value(n) == n` is exactly "this dtype stores n".
+      // Float dtypes are not judged: a document written by `serialize` already
+      // holds values rounded to its dtype, and a hand-written `f32` file with
+      // `0.1` has always been accepted and rounded.
+      if !dtype.is_float() && dtype.cast_value(n) != n {
+        raise @core.IoError(
+          "data entry \{n} is not representable as \{dtype.to_str()}",
+        )
+      }
       data.push(n)
     } else {
       raise @core.IoError("data entries must be numbers")
@@ -216,7 +235,7 @@ pub fn deserialize(input : String) -> Tensor raise @core.TorchError {
   let tensor = Tensor::from_data(
     data,
     shape,
-    dtype=dtype_from_str(dtype_str),
+    dtype~,
     device=device_from_str(device_str),
   )
   let computed = tensor.sum_all()
