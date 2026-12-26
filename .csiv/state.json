@@ -2999,6 +2999,52 @@
         "total": 238,
         "blocking": false
       }
+    },
+    {
+      "round": 107,
+      "task_id": "S167",
+      "scope": "gather / embedding_gather 的索引范围判据从 to_int 之后搬到 Double 域（0.1.323）",
+      "closed": [
+        "选题路径：optim 的 40+ 条构造判据、nn 的 eps/momentum、scheduler 的 gamma 全部已是正向写法 !(x > 0)，NaN 被拒——这几块已硬；cmd/ 250 行未覆盖是 demo 函数，跑起来要训练，不适合进测试",
+        "改探索引：gather 的 indices 是 Tensor（Double），原写法先 raw.to_int() 再判范围",
+        "探针结果：index = 2^32 → 报 'gather index 2147483647 outside [0, 3)'；index = 2^31 → 同一个数。拒得对，理由错",
+        "判读一：to_int 不是检查型转换，它饱和（2^32 → 2147483647，-1e10 → -2147483648）。判据测的是饱和器，不是索引。这一版恰好拒了，但正确性寄存在一个没有文档承诺的转换行为上；若 to_int 改成截断，2^32 就是 0——合法索引，静默读错行、梯度也回错行",
+        "判读二：消息报的是转换后的值，用户写 4294967296 被告知 2147483647。ops/embed_index_wbtest.mbt:63 把这个饱和值当契约钉住了，注释还写「keeping that shape」——测试钉住了一个实现细节，于是它变成了契约",
+        "修复：gather 与 embedding_gather 都改判 raw < 0.0 || raw >= limit.to_double()，之后再 to_int；消息原样回引 raw",
+        "inf 现在由范围检查落网：它的 floor 等于它自己，整数性检查放行；原来靠 to_int 饱和到 Int32::MAX 才被挡住，是巧合",
+        "删掉 gather 循环后那份重复范围检查：picked 来自已证明落在 [0, limit) 的 Double，limit 是轴长，转换精确。一条规则写两遍，是两遍开始分叉的方式",
+        "回归：ops/index_range_double_domain_sprint167_wbtest.mbt 两条（2^32 / 2^31 / -1e10 / inf / 越界一位 / 负数 / 1.5 / NaN + 合法路径），embed_index_wbtest 的 inf 断言改为 Infinity",
+        "踩坑：wbtest 里 let one = fn(v : Double) -> @tensor.Tensor { ... } 会撞 4122（from_data 会 raise，显式返回类型未标 raise）；改成 fn(v : Double) -> @tensor.Tensor raise 又撞 4118（匿名函数 raise 类型不匹配）。正解是不写 helper，把 from_data 内联进 ops_guard_message 的闭包，让类型自行推断",
+        "0.1.323 发布：claim（remoteChecked:true）→ bump（unmoved:[]）→ release 0.1.323 0.1.324 → quality_gate 29/29 → check_release_tags ok:true → tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "ir/exec.mbt 有 20 余处 attr(n.attrs, i, d).to_int() 把图属性（Double）转 Int32 交给 ops；ir/serialize.mbt::ints_of 在读图时判过整数性与范围，但 exec 自己的转换没有第二道判据——属性由程序直接构造（不经 JSON）时同一条饱和路径还在",
+        "cmd/ 的 250 行未覆盖（CLI demo 入口）；bench/convbench 的手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖（平台探测分支）",
+        "core/shape.mbt::contiguous_strides 的 Int32 累乘：只有当 numel > 0 时 strides 才会被使用，此时 acc ≤ numel ≤ 上限，不溢出；已论证无缺陷",
+        "「拼接轴求和」在 cat / concat 各修一次，仍无统一判据入口",
+        "numel_of 是薄封装，多一层调用，热路径未做基准对比",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发"
+      ],
+      "gates": {
+        "bump": "0.1.323（claim 后 bump；tag v0.1.323；next 0.1.324）",
+        "release_tags": "used=37 / newest=0.1.323 / problems=[]",
+        "release_ready": "16 门 rc=0",
+        "quality_gate": "29/29 ALL GATES PASSED",
+        "tests": "moon test --target all 1255/1255（新增 2 条，改 1 条既有断言）",
+        "errors_gate": "check_errors --since=HEAD rc=0（锚点 outside [0, 未变，无新增登记）",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 218,
+        "total": 239,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
