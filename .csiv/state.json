@@ -3251,6 +3251,62 @@
         "total": 244,
         "blocking": false
       }
+    },
+    {
+      "round": 112,
+      "task_id": "S172",
+      "scope": "SGD::new 补 weight_decay 判据——同族唯一漏掉的一份（0.1.328）",
+      "closed": [
+        "选题：S171 的 deferred 里「Math 类层的构造判据未统一」引我到 optim 看构造函数，读 SGD::new 时发现它判 lr / momentum / nesterov，唯独不判 weight_decay",
+        "grep 全 optim：Adam（adam.mbt:44）、AdamW（adam.mbt:84）、RMSprop（rmsprop.mbt:50）都有 'weight decay must not be negative'；SGD 一处都没有",
+        "探针五组：SGD wd=-0.5 accepted / SGD wd=NaN accepted / Adam wd=-0.5 拒 / RMSprop wd=-0.5 拒 / SGD wd=0.5 accepted",
+        "危害实测而非推理：p=1.0、set_grad([0.0]) 显式零梯度、lr=1.0、weight_decay=-0.5 走一步得 p=1.5——「正则」让权重长了 50%。同参数同零梯度、+0.5 得 0.5：同算式、反方向",
+        "NaN 更安静：过 self.weight_decay != 0.0（NaN != 0.0 为真），第一步把每个参数写成 NaN，而 NaN loss 通常被当成数据/学习率/初始化问题去找",
+        "为什么踩空（认知修正）：S166 的结论「optim 的浮点判据已全部正向写法」依据是扫现有判据的写法；SGD 的问题不是写法而是**判据根本不存在**——扫「现有判据的写法」看不见「缺席的判据」。与 0.1.325 的 accum 一族同形",
+        "修复：optim/sgd.mbt::SGD::new 加 !(weight_decay >= 0.0)，正向写法挡三档；位置在 nesterov 之后，四个超参各一句与 Adam 的顺序一致",
+        "回归：optim/sgd_weight_decay_sign_sprint172_wbtest.mbt 两条。第二条是本次关键：正面钉住「符号决定方向」（+0.5 让 1.0 变 0.5），只写「负值被拒」等于只钉了门没钉住门后的方向",
+        "moon test --target native 1269/1269；.mbti diff 为空",
+        "docs/errors.md +1 行；check_errors rc=0",
+        "踩坑一：optim 包内 wbtest 不能用 @optim. 前缀（4037），写 SGD::new",
+        "踩坑二：自写 let ps = fn() raise { [...] } 喂给 optim_error 撞 4118（错误类型不是 @core.TorchError），内联字面量即可",
+        "踩坑三：assert_true(换行 expr 换行 == \"...\") 撞 4014——二元运算符不能起行，先 let m = ... 再断言",
+        "踩坑四（API 语义）：p.zero_grad() 是 grad = None，optimizer 会整条跳过该参数（match p.grad { None => () }）；要造「零梯度」得用 set_grad([0.0])，zero_grad_values() 才是「把已存在梯度清零」",
+        "0.1.328 发布：gate 29/29（bump 之前）→ claim → bump（unmoved:[]）→ release 0.1.328 0.1.329 → check_release_tags ok:true（used=42）→ tag → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "「缺席的判据」比「写错的判据」更难扫：现有工具（check_errors / check_deprecated_syntax / quality_gate）都只看已写下的东西。可做的方向是「同族构造函数参数矩阵」——把 Adam/AdamW/RMSprop/SGD 的参数列表并排放，逐参数问「这族里谁判了、谁没判」，本轮只手工做了 weight_decay 一项",
+        "optim 的 state.mbt 里 weight_decay 在三个 optimizer 各存一份、各校验一份（state_number），未系统检查 state 装载路径是否也拒负值",
+        "Math 类层的构造判据仍未统一到 helper（nn 侧 13 条、optim 侧 11 条）",
+        "int_attr_value 与 ir/serialize.mbt::ints_of 是两份整数属性判据",
+        "accum 一族参数判据散落三处无共用入口",
+        "add_node 不校验 attrs 语义",
+        "cmd/ 250 行未覆盖；bench/convbench 手写参数解析未验证坏参数",
+        "sysinfo/sysinfo.mbt 6 行未覆盖",
+        "「拼接轴求和」在 cat / concat 各修一次，无统一入口",
+        "numel_of 薄封装的热路径未基准对比",
+        "reference_drift_max_ratio 1.15 未被真实整机漂移触发",
+        "check_release_tags 的 RT-5 与 mbti drift 在 bump 之后必红（设计如此），未加 --allow-pending-release"
+      ],
+      "gates": {
+        "bump": "0.1.328（claim 后 bump；tag v0.1.328；next 0.1.329）",
+        "release_tags": "used=42 / newest=0.1.328 / problems=[]",
+        "release_ready": "16 门 rc=0",
+        "quality_gate": "29/29 ALL GATES PASSED（bump 之前）",
+        "tests": "moon test --target native 1269/1269（新增 2 条）",
+        "errors_gate": "check_errors rc=0（+1 行）",
+        "mbti": "diff 为空",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 224,
+        "total": 245,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
