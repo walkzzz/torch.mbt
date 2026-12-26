@@ -2451,6 +2451,47 @@
         "total": 223,
         "blocking": false
       }
+    },
+    {
+      "round": 94,
+      "task_id": "S154",
+      "scope": "arange 长度上限在 Int32 回绕之前判；check_errors 反向判据不再被同款文案顶替（0.1.310）",
+      "closed": [
+        "arange 的长度由 ceil((end - start) / step).to_int() 得到，to_int() 在 Int32 上回绕：arange(0.0, 4.0e9) 的 4e9 变 -294967296，被 `if n < 0 { 0 }` 的「空区间」分支吞成 0，numel([0]) 完全合法——上限判据拿到的是回绕后的形状，永远不会有话说",
+        "反方向更糟：arange(0.0, 1.0e10) 回绕成 1410065408，numel 认为形状合法，Array::make(1410065408, ...) 真的去分配约 11 GB——写在参数里的量词错误被读成一次合法的大分配",
+        "修复：按 Float 算长度、转 Int32 之前判上限（count_d.is_nan() / is_inf() / > numel_cap），core/shape.mbt 新增 pub fn numel_cap() -> Int64 作单一出处；文案 arange range needs {N} elements, above the {cap} limit",
+        "tensor/arange_length_sprint154_wbtest.mbt 三条用例（4e9 / 1e10 / Int32 上限内行为不变）；moon test --target all 1228/1228（wasm / wasm-gc / js / native）",
+        "check_errors 反向判据的真缺陷：原来 doc.includes(anchor) 是「锚点在整篇文档任意位置出现过」就算登记过，实测把新消息的登记行整行删掉门仍 rc=0——它与 ir/graph.mbt 的 `needs … elements, above the …` 共用最长片段 elements, above the，旧表格替新消息答了到",
+        "判据收紧：锚点必须与这条消息所在的源文件出现在同一行（anchorVerdict；scanAddedLines 从 +++ b/<path> 取 file，anchorsDetail 每项带 {text, also, file}）；正向判据 checkRow 不动，照旧要求首列逐字出现在 paths[0]",
+        "自检新增三条断言：只登记同款另一条（别的文件）→ 拒；同一文件但没写锚点 → 拒；锚点与文件同行 → 过。负向验证：删掉登记行后 rc 从 0 变 1，且点名「登记行要同时含锚点和源文件「tensor/create.mbt」」；还原后 rc=0",
+        "0.1.310 发布：claim_version claim 0.1.310（remoteChecked:true）→ bump → 门禁 15 门 rc=0 / check_release_tags used=24 problems=[] → release 0.1.310 0.1.311 → tag v0.1.310 → push --atomic → moon publish 200 OK"
+      ],
+      "deferred": [
+        "docs/release-tags.md 仍只有一个 claimed 槽：两条线同时占号靠 claim_version 远端校验与 push 冲突兜住",
+        "check_errors 的锚点仍是「最长静态片段」：首段够长（如 einsum label，12 字符）也够独特时仍取最长，两段都进过文档时谁在配谁不易看出来",
+        "check_scope --online / check_formal --build 仍只有混用拒绝，没有「真跑一次」的判据",
+        "reference_drift_max_ratio 默认 1.15 仍未被真实整机漂移触发",
+        "「越界才报错」的写法在 optim 之外还有六处（dropout / 调度器 / plateau / groups / create.*），未逐条核",
+        "arange 之外，其余用 ceil(...).to_int() 直接取整的构造点（full / randn 的 shape 乘积）未逐个核是否也有回绕入口"
+      ],
+      "gates": {
+        "bump": "0.1.310（claim_version claim 0.1.310；发布 05e2a82；tag v0.1.310；release 行 next 0.1.311）",
+        "release_tags": "正式 used=24 / newest=0.1.310 / problems=[]",
+        "release_ready": "15 门 / rc=0（gate 自检未跳过、mixed 两数组空）",
+        "tests": "moon test --target all 1228/1228（wasm / wasm-gc / js / native）",
+        "errors_gate": "check_errors --self-test rc=0；--since=HEAD rc=0；负向（删登记行）rc=1",
+        "publish": "Server status: 200 OK"
+      },
+      "retro": {
+        "issues": 21,
+        "blocker": 0,
+        "major": 0,
+        "minor": 15,
+        "nit": 6,
+        "closed": 204,
+        "total": 225,
+        "blocking": false
+      }
     }
   ],
   "retrospective": {
