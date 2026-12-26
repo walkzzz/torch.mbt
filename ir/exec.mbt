@@ -70,6 +70,39 @@ fn attr(attrs : Array[Double], index : Int32, fallback : Double) -> Double {
 }
 
 ///|
+/// One attribute value, judged as an integer *before* the cast.
+///
+/// S167 fixed the same mistake in `ops/gather.mbt`: `to_int` saturates rather
+/// than trapping, so `4294967296` arrives as `2147483647` and a range test
+/// written after the cast is testing the saturator. Graph attributes are
+/// `Double`s that a hand-built graph (one that never went through
+/// `ir/serialize.mbt::ints_of`) can put anything into, and the value lands in an
+/// axis, a stride or a pool kernel where being wrong is silent.
+///
+/// `inf` passes the integer test (its floor is itself) and is caught by the range
+/// test; `NaN` fails the integer test because `NaN != NaN`.
+fn int_attr_value(v : Double, what : String) -> Int32 raise @core.TorchError {
+  if v != v.floor() {
+    raise @core.InvalidArgument("\{what} must be an integer, got \{v}")
+  }
+  if v < -2147483648.0 || v > 2147483647.0 {
+    raise @core.InvalidArgument("\{what} \{v} is outside the Int32 range")
+  }
+  v.to_int()
+}
+
+///|
+/// `attr` followed by the integer judgement above.
+fn attr_int(
+  attrs : Array[Double],
+  index : Int32,
+  fallback : Double,
+  what : String,
+) -> Int32 raise @core.TorchError {
+  int_attr_value(attr(attrs, index, fallback), what)
+}
+
+///|
 fn eval_node(
   n : Node,
   args : Array[@tensor.Tensor],
@@ -84,7 +117,8 @@ fn eval_node(
     Relu => @ops.relu(args[0])
     Sigmoid => @ops.sigmoid(args[0])
     Tanh => @ops.tanh(args[0])
-    Softmax => @ops.softmax(args[0], dim=attr(n.attrs, 0, -1.0).to_int())
+    Softmax =>
+      @ops.softmax(args[0], dim=attr_int(n.attrs, 0, -1.0, "softmax dim"))
     Sum => @ops.sum(args[0])
     Max => @ops.max(args[0])
     Min => @ops.min(args[0])
@@ -92,40 +126,40 @@ fn eval_node(
     DimMean =>
       @ops.mean_dim(
         args[0],
-        attr(n.attrs, 0, -1.0).to_int(),
+        attr_int(n.attrs, 0, -1.0, "mean_dim dim"),
         keepdim=attr(n.attrs, 1, 0.0) != 0.0,
       )
     DimSum =>
       @ops.sum_dim(
         args[0],
-        attr(n.attrs, 0, -1.0).to_int(),
+        attr_int(n.attrs, 0, -1.0, "sum_dim dim"),
         keepdim=attr(n.attrs, 1, 0.0) != 0.0,
       )
     Reshape => {
       let target : Array[Int32] = []
       for v in n.attrs {
-        target.push(v.to_int())
+        target.push(int_attr_value(v, "reshape target"))
       }
       args[0].reshape(target)
     }
     Transpose =>
       args[0].transpose(
-        attr(n.attrs, 0, 0.0).to_int(),
-        attr(n.attrs, 1, 1.0).to_int(),
+        attr_int(n.attrs, 0, 0.0, "transpose dim0"),
+        attr_int(n.attrs, 1, 1.0, "transpose dim1"),
       )
     Conv2d =>
       @ops.conv2d(
         args[0],
         args[1],
         Some(args[2]),
-        stride=attr(n.attrs, 0, 1.0).to_int(),
-        padding=attr(n.attrs, 1, 0.0).to_int(),
+        stride=attr_int(n.attrs, 0, 1.0, "conv2d stride"),
+        padding=attr_int(n.attrs, 1, 0.0, "conv2d padding"),
       )
     MaxPool2d =>
       @ops.max_pool2d(
         args[0],
-        attr(n.attrs, 0, 2.0).to_int(),
-        stride=attr(n.attrs, 1, 0.0).to_int(),
+        attr_int(n.attrs, 0, 2.0, "max_pool2d kernel"),
+        stride=attr_int(n.attrs, 1, 0.0, "max_pool2d stride"),
       )
     LayerNorm =>
       @ops.layer_norm(args[0], args[1], args[2], eps=attr(n.attrs, 0, 1.0e-5))
@@ -139,48 +173,51 @@ fn eval_node(
     Permute => {
       let dims : Array[Int32] = []
       for v in n.attrs {
-        dims.push(v.to_int())
+        dims.push(int_attr_value(v, "permute dim"))
       }
       @ops.permute(args[0], dims)
     }
     Narrow =>
       @ops.narrow(
         args[0],
-        attr(n.attrs, 0, 0.0).to_int(),
-        attr(n.attrs, 1, 0.0).to_int(),
-        attr(n.attrs, 2, 1.0).to_int(),
+        attr_int(n.attrs, 0, 0.0, "narrow dim"),
+        attr_int(n.attrs, 1, 0.0, "narrow start"),
+        attr_int(n.attrs, 2, 1.0, "narrow length"),
       )
-    Stack => @ops.stack([args[0], args[1]], dim=attr(n.attrs, 0, 0.0).to_int())
+    Stack =>
+      @ops.stack([args[0], args[1]], dim=attr_int(n.attrs, 0, 0.0, "stack dim"))
     Select => @ops.select(args[0], args[1], args[2])
     Sdpa => @ops.scaled_dot_product_attention(args[0], args[1], args[2])
     Silu => @ops.silu(args[0])
-    Concat => @ops.concat(args[0], args[1], dim=attr(n.attrs, 0, 0.0).to_int())
+    Concat =>
+      @ops.concat(args[0], args[1], dim=attr_int(n.attrs, 0, 0.0, "concat dim"))
     Pad => {
       let pads : Array[Int32] = []
       for i in 0..<(n.attrs.length() - 1) {
-        pads.push(n.attrs[i].to_int())
+        pads.push(int_attr_value(n.attrs[i], "pad width"))
       }
       @ops.pad(args[0], pads, value=attr(n.attrs, n.attrs.length() - 1, 0.0))
     }
     AvgPool2d =>
       @ops.avg_pool2d(
         args[0],
-        attr(n.attrs, 0, 2.0).to_int(),
-        stride=attr(n.attrs, 1, 0.0).to_int(),
+        attr_int(n.attrs, 0, 2.0, "avg_pool2d kernel"),
+        stride=attr_int(n.attrs, 1, 0.0, "avg_pool2d stride"),
       )
     TopK =>
       @ops.topk(
         args[0],
-        attr(n.attrs, 0, 1.0).to_int(),
+        attr_int(n.attrs, 0, 1.0, "topk k"),
         largest=attr(n.attrs, 1, 1.0) > 0.5,
       ).values
     Einsum => @ops.einsum(n.spec(), args[0], args[1])
-    Gather => @ops.gather(args[0], attr(n.attrs, 0, 0.0).to_int(), args[1])
+    Gather =>
+      @ops.gather(args[0], attr_int(n.attrs, 0, 0.0, "gather dim"), args[1])
     TakeRows => @ops.take_rows(args[0], int_values(args[1]))
     TopKIndex => {
       let picked = @ops.topk(
         args[0],
-        attr(n.attrs, 0, 1.0).to_int(),
+        attr_int(n.attrs, 0, 1.0, "topk index k"),
         largest=attr(n.attrs, 1, 1.0) > 0.5,
       )
       let data : Array[Double] = []
@@ -212,6 +249,14 @@ fn int_values(t : @tensor.Tensor) -> Array[Int32] raise @core.TorchError {
     let v = t.data[i]
     if v != v.floor() {
       raise @core.InvalidArgument("take_rows index \{v} is not an integer")
+    }
+    // The range judgement belongs here, beside the integer one, and before the
+    // cast: `to_int` saturates, so an index of `2^32` would arrive downstream as
+    // `2147483647` and the refusal would quote a number the caller never wrote.
+    if v < -2147483648.0 || v > 2147483647.0 {
+      raise @core.InvalidArgument(
+        "take_rows index \{v} is outside the Int32 range",
+      )
     }
     out.push(v.to_int())
   }
