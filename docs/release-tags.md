@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.312 |
-| line | perf/gate |
-| at | 2026-12-26T06:38:41Z |
-| next | 0.1.312 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.313 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.312 | perf/gate | pad 单轴 / conv2d 输出尺寸算术抬到 Int64 并判 numel_cap（曾 PanicError 打死进程）；conv2d 判据逐步乘防 Int64 溢出；errors.md 登记两条 |
 | 0.1.311 | perf/gate | cat 首轴改 Int64 累加并判上限（4 个 [2^30,0] 曾拼出 [0,0]）；errors.md 登记 cat result needs |
 | 0.1.310 | perf/gate | arange 长度上限在 Int32 回绕之前判（4e9→空张量、1e10→十几 GB 分配），core 新增 numel_cap()；check_errors 反向判据改「锚点与源文件同行」，同款文案不再顶替 |
 | 0.1.309 | perf/gate | arange 拒非有限 start/end/step（此前静默返回空张量）；errors.md 登记三条新消息 |
