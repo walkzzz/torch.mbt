@@ -222,7 +222,7 @@ fn check_second_moment(
 /// which Adam's bias correction sits at 1 forever.
 fn state_steps(obj : Map[String, @json.Json]) -> Int32 raise @core.TorchError {
   let steps = state_number(obj, "steps")
-  if !(steps >= 0.0 && steps < 2147483648.0) {
+  if !@core.count_fits_int32(steps) {
     raise @core.InvalidArgument("optimizer state records \{steps} steps")
   }
   steps.to_int()

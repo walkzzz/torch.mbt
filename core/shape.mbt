@@ -15,6 +15,24 @@ pub fn numel_cap() -> Int64 {
 }
 
 ///|
+/// Whether a number read from a document can become an `Int32` counter.
+///
+/// `Double::to_int` **saturates**: it does not raise, and it cannot tell
+/// `1e999` or `3e9` apart from a real count of `2147483647`. So a reader that
+/// only writes `if value < 0.0 { raise }` has half a range check — it refuses
+/// the one input the conversion does not silently mangle (a negative number)
+/// and accepts the two it does (`+inf`, and any finite value above the limit).
+///
+/// Three readers carried exactly that half check and were repaired one release
+/// each before this existed: `optim`'s optimizer `steps` (0.1.330), `train`'s
+/// `step` / `epoch` (0.1.331), and `ReduceLROnPlateau`'s four counters
+/// (0.1.332). The bound lives here now so the fourth reader has something to
+/// call instead of a comment to remember.
+pub fn count_fits_int32(value : Double) -> Bool {
+  value >= 0.0 && value <= numel_limit.to_double()
+}
+
+///|
 /// Product of all dimensions. Raises on negative dimensions, and on a product
 /// that does not fit in `Int32`.
 ///

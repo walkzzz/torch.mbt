@@ -6,6 +6,8 @@ pub fn broadcast_shape(Array[Int32], Array[Int32]) -> Array[Int32] raise TorchEr
 
 pub fn contiguous_strides(Array[Int32]) -> Array[Int32]
 
+pub fn count_fits_int32(Double) -> Bool
+
 pub fn fresh_id() -> Int32
 
 pub fn is_grad_enabled() -> Bool

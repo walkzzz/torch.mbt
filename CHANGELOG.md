@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.332] - 2026-12-26
+
+`ReduceLROnPlateau` 的四个计数器（`seen` / `bad` / `cooldown_left` / `reductions`）
+的整个范围判据是 `x < 0.0`——和 `0.1.330` 修的优化器 `steps`、`0.1.331` 修的
+`step` / `epoch` **是同一个形状**，第三次出现：
+
+```
+"seen":          1e999  -> 接受，to_int() = 2147483647
+"bad":           3e9    -> 接受，to_int() = 2147483647
+"cooldown_left": 1e999  -> 接受，to_int() = 2147483647
+"reductions":    3e9    -> 接受，to_int() = 2147483647
+```
+
+危害比前两处更直接：`bad` 一旦饱和就恒大于 `patience`，续训**第一个没进步的 epoch
+立刻降档，一路降到 `min_lr`**；`cooldown_left` 或 `reductions` 饱和则相反——之后
+永远不再降档。两种都是「训练看着在跑、学习率曲线已经死了」。
+
+修复分两半：
+
+- `core/shape.mbt` 新增 `pub fn count_fits_int32(value) -> Bool`：`0 <= value <= 2^31-1`。
+  判据上界复用已有的 `numel_limit`，不再是一个散落的字面量。这是给第四个读者的
+  东西——`to_int()` 饱和而不报错这件事，此前只在三处注释里各写一遍。
+- `ReduceLROnPlateau::load_state_json` 四个计数器各判一次，
+  `plateau state records \{what}=\{value}`。**负数保留原句**
+  （`plateau state records a negative counter`，`IoError`）——被改过的文档与
+  「会饱和的值」是两种坏形状，消息分开才好分诊。`optim/state.mbt` 与
+  `train/training_state.mbt` 的两处判据也换成这个谓词。
+
+测试 `optim/plateau_counters_sprint176_wbtest.mbt` 三条：四个计数器的 `1e999` 与
+`3e9` 都被拒且消息点名；`2147483647` 仍合法（上界是闭的，`Int32` 真能数到它）；
+负数仍报原来的 `IoError` 句子。1282/1282。
+
 ## [0.1.331] - 2026-12-26
 
 训练文档里两个计数器在结构体里是 `Int32`，读回来时的整个范围判据是 `x < 0.0`。

@@ -113,8 +113,35 @@ pub fn ReduceLROnPlateau::load_state_json(
   let bad = plateau_number(obj, "bad")
   let cooldown_left = plateau_number(obj, "cooldown_left")
   let reductions = plateau_number(obj, "reductions")
+  // Two shapes of bad counter, two sentences. A negative one is a document that
+  // was edited or written by another tool and keeps the `IoError` it has had
+  // since 0.1.32; a value that a `to_int()` would saturate — `+inf`, or any
+  // finite number above `Int32` — is the one that used to slip through, because
+  // `x < 0.0` is false for both.
+  //
+  // What saturating does downstream: `bad` above `patience` is true forever, so
+  // a resumed run cut the rate on its first worse epoch and kept cutting to
+  // `min_lr`; a saturated `cooldown_left` or `reductions` did the reverse and
+  // stopped any further reduction for good. The name travels in the message
+  // because "a negative counter" cannot say which of the four was wrong.
   if seen < 0.0 || bad < 0.0 || cooldown_left < 0.0 || reductions < 0.0 {
     raise @core.IoError("plateau state records a negative counter")
+  }
+  if !@core.count_fits_int32(seen) {
+    raise @core.InvalidArgument("plateau state records seen=\{seen}")
+  }
+  if !@core.count_fits_int32(bad) {
+    raise @core.InvalidArgument("plateau state records bad=\{bad}")
+  }
+  if !@core.count_fits_int32(cooldown_left) {
+    raise @core.InvalidArgument(
+      "plateau state records cooldown_left=\{cooldown_left}",
+    )
+  }
+  if !@core.count_fits_int32(reductions) {
+    raise @core.InvalidArgument(
+      "plateau state records reductions=\{reductions}",
+    )
   }
   self.current = current
   self.best = plateau_number(obj, "best")

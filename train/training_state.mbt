@@ -251,10 +251,10 @@ fn peek_in(
   // step 3e9 came back as a run at step 2147483647 — and every schedule reading
   // that position (`WarmupCosineLR`'s `step / total`, `StepLR`'s `step /
   // step_size`) then works from a position the run never reached.
-  if !(step >= 0.0 && step < 2147483648.0) {
+  if !@core.count_fits_int32(step) {
     raise @core.InvalidArgument("training state records \{step} steps")
   }
-  if !(epoch >= 0.0 && epoch < 2147483648.0) {
+  if !@core.count_fits_int32(epoch) {
     raise @core.InvalidArgument("training state records \{epoch} epochs")
   }
   // The reader's half of the same bound: a document written by a hand-edited
