@@ -539,6 +539,30 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S68n 换行口径不能落在「这台机器」上（0.1.303，已完成）
+
+上一轮的门只看索引（`i/`），而且仓库没有 `.gitattributes`。两件事叠在一起：检出语义由每台机器的
+`core.autocrlf` 决定，门却只核索引——**工作区那份没人看，而脚本读的恰恰是工作区。**
+
+- 活证据：本仓 `.gitignore` / `docs/ci.md` / `docs/perf-commitment.md` 三个文件工作区混合换行，
+  上一轮的门判绿（`checked: 555, problems: [], ok: true`）。
+- 根因不是这三个文件，是 `.gitattributes` 缺席。Windows 默认 `autocrlf=true`，检出全 CRLF；仓库里所有
+  按 `"\n"` 拼旧串的脚本（发布、台账、`check_eol --fix` 自己）在全 CRLF 文件上一行也匹配不到且不报错。
+- 修法：`.gitattributes` 写 `* text=auto eol=lf`（一条规则、没有例外），`git add --renormalize` 后
+  4 份 `.csiv/` 历史存档转 LF——`git diff --ignore-cr-at-eol` 为空，正文一字节未动。豁免取消。
+- 判据：EC-3 判 `w/mixed`（不判工作区全 CRLF，那是 git 的正常检出）；EC-4 核 `.gitattributes` 里的
+  `eol=lf` 在不在。**规则与判据分开**：规则是「明天换一台机器还对不对」，需要人写；门只能核「这句话还在不在」。
+- 新门抓出新门自己的缺陷（第二次了）：`parseEolListing` 的正则 `attr\/(\S*)[ ]*\t` 只认空属性。
+  仓库一有 `.gitattributes`，记录变成 `attr/text eol=lf`，**全部匹配失败、被 `filter(Boolean)` 静默丢掉**，
+  实测输出 `checked: 0, ok: true`——一整个仓库被当成没有文件。这类缺陷的形状是「门的输入被截断，
+  于是干净等于没看见」，所以补了 EC-5：`total ≠ parsed` 即红。
+- 第三个缺陷：`quality_gate.ps1` / `sync_s61.ps1` 无 BOM，PS 5.1 按 GBK 解码中文注释，尾字节吃掉后续 `"`
+  → parse error（pwsh 7 下正常，所以只有 5.1 用户撞上）。补 BOM，EC-6 核它。
+- 记录：`.gitattributes` 落地后 `git checkout -- .` 会按新属性重写工作区，而它同时抹掉未提交改动——
+  本轮实际踩到：`check_eol.mjs` 的解析修复被抹掉，随后 `checked: 0` 又出现一次。**别用 `git checkout`
+  恢复，用 `shutil.copyfile` 备份**（S145 已记过一次，同一坑第二次）。
+- 退出：`quality_gate -QualityOnly` 在 PS 5.1 与 pwsh 7 下均 25/25；`check_eol` 556 文件 0 问题；自检 43 条。
+
 ### S68m 混合换行是故障源，不是排版问题（0.1.302，已完成）
 
 `docs/errors.md` 在索引里就是混合换行（CRLF 71 / 裸 LF 21）。混着的时候，任何「按行替换」的脚本都得先选一个

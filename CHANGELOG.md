@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.303] - 2026-12-26
+
+### 新增
+
+- **`scripts/check_eol.mjs` 增三条判据（EC-3/EC-4/EC-6）与一条自保判据（EC-5）。** 换行门从「判索引」
+  扩到「索引 + 工作区 + 口径本身」：**EC-3** `w/mixed` 即红（索引干净但工作区是混合＝改完还没 `git add`，
+  脚本此刻读的就是坏内容）；**EC-4** `.gitattributes` 必须存在且钉死 `eol=lf`；**EC-6** `.ps1` 必须带
+  UTF-8 BOM。**EC-5** 是判据自己的体检：`git ls-files` 给的记录数 ≠ 解析出的条数即红——那意味着
+  「0 问题」只是没看见。
+- **`.gitattributes`：`* text=auto eol=lf`。** 一条规则、没有例外。它决定的是「检出语义」，不是某个文件的
+  字节：没有它，一台 `core.autocrlf=true` 的机器（Windows 默认）会把全仓检出成 CRLF。
+
+### 修复
+
+- **换行口径完全依赖每台机器的 `core.autocrlf`。** 本机 `autocrlf=true`，于是检出全 CRLF；仓库里所有按
+  `"\n"` 拼旧串的脚本（发布脚本、台账脚本、`check_eol --fix` 自己）在一份全 CRLF 的文件上一行也匹配不到，
+  而且匹配不到时不报错。S142 的「tag 已打、台账没改」就是这条链的下游。
+- **`.gitignore` / `docs/ci.md` / `docs/perf-commitment.md` 三个文件工作区是混合换行，而上一轮的门判绿。**
+  原因很直接：门只读 `git ls-files --eol` 的 `i/`（索引），工作区那份没人看——而脚本读的恰恰是工作区。
+  EC-3 补上这一格。修法是 `--fix` 后 `git add`，工作区与索引归一为 LF。
+- **`parseEolListing` 认不出带属性的记录。** 正则写的是 `attr\/(\S*)[ ]*\t`，只能匹配空属性或无空格属性；
+  一等仓库有了 `.gitattributes`，`attr/` 变成 `text eol=lf`（含空格），**每一条记录都匹配失败**、被
+  `filter(Boolean)` 静默丢掉。实测输出：`checked: 0, problems: [], ok: true`——一整个仓库被当成没有文件，
+  门报绿。改成正则吃到 tab 为止，并把「解析不许丢行」写成 EC-5 与自检断言（`parseNoDropOk`）。
+- **`scripts/quality_gate.ps1` 与 `scripts/sync_s61.ps1` 缺 UTF-8 BOM。** Windows PowerShell 5.1 对无 BOM
+  文件按本地代码页（简中机器是 GBK）解码，中文注释的 3 字节序列会和紧随的 `"` 拼成双字节汉字，引号消失、
+  脚本直接 parse error：`Unexpected token '}'` / `The assignment expression is not valid`。**pwsh 7 下
+  一样的内容完全正常**，所以只有 5.1 用户会撞上。两个文件补 BOM 后 5.1 下 `quality_gate -QualityOnly`
+  25/25 通过（此前是解析期就挂）。
+
+### 变更
+
+- **`.csiv/` 的 CRLF 豁免取消。** 4 份历史复盘存档（S92/S93/S95/S107）在 `git add --renormalize` 时
+  转为索引 LF；`git diff --ignore-cr-at-eol` 为空，正文一个字节没动。豁免原本的理由是「不该为门禁改写
+  历史字节」，但那个理由保护的是「口径可以随机器变」——`eol=lf` 落地后，这条债该还而不是继续挂着。
+
 ## [0.1.302] - 2026-12-26
 
 ### 新增
