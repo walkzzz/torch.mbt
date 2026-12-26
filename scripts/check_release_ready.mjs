@@ -295,7 +295,7 @@ export const readVcs = (tag) => {
  * 只认三件事：stdout 是 JSON 对象、带非空 `schema` 字符串、`ok` 不为 `false`。
  * 为什么不是「输出非空」——`echo ok` 也算非空；为什么不是「必须含 selftest 字样」——
  * `check_errors`/`check_limits`/`check_quickstart` 的自检复用的是门本体 schema
- * （`errors-gate@2` 等），强求字样会误判三门。`schema` 是这十一门唯一共同的自我描述。
+ * （`errors-gate@2` 等），强求字样会误判三门。`schema` 是这各门唯一共同的自我描述。
  */
 export function selfProves(stdout) {
   const text = String(stdout ?? '').trim();
@@ -346,7 +346,7 @@ export async function inspectGates({ runSelfTests = false, runner = null } = {})
   // `if (process.argv.includes('--self-test')) process.exit(0);`，它立刻变成一个什么都不做的
   // 空壳，而 `--verify-gates` 仍 `ok:true`、`failingSelfTest: []`、rc=0。
   // 空的 exit 0 说不出自己测了什么，所以判据是：stdout 必须是 JSON、必须带 `schema` 字符串、
-  // 且 `ok` 不为 false。十一门本来就都吐 `<schema>@N` 的 JSON，这道门只是把它从「习惯」变成「契约」。
+  // 且 `ok` 不为 false。各门本来就都吐 `<schema>@N` 的 JSON，这道门只是把它从「习惯」变成「契约」。
   // 工具（不在 `check_*.mjs` 里）走同一套静态判据。
   const toolSources = {};
   for (const tool of TOOL_SELF_TESTS) {

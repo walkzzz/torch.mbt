@@ -171,6 +171,7 @@ git tag v0.1.2 && git push origin main --tags
 | `scripts/check_perf_commit.mjs` | 性能承诺门（PC-1..PC-5），十三个取值参数全部校验类型与枚举；`--record` 重录基线；**`--record` 与 `--profile=ci` 同时出现直接退出 2（`record-not-in-ci`）**：ci 档的语义是不与参考机基线比绝对值，用它录出来的基线自相矛盾，且 `env.cpu` 会落成 `unknown`，让 PC-3 的跨机判断失效；**`--record` 的 `env.cpu` / `env.cores` 与判定侧共用同一套 `hostFingerprint`**（真去问 `os.cpus()`，空白串与 0 视为没给），拿不到型号时退出 2（`record-needs-cpu`）——基线不记「跟谁比」，判定只能按默认判 |
 | `scripts/check_readme_sync.mjs` | `README.md` 必须是 `README.mbt.md` 的逐字镜像；`--fix` 修完**重读比对**，收敛才报 `fixed: true` |
 | `scripts/check_release_evidence.mjs` | 发布证据形貌门（`release-evidence@1`）：E1 文件名必须对上已登记的形貌（`bench*` / `memcheck*`，没登记的类型直接红）；E2 标题行必须是该证据自己的标题；E3 必须出现计量单位（bench ≥ 8 行 `ms/iter` + ≥ 1 个 `ratio: N.NNx`，memcheck ≥ 6 个 `MiB`）；E4 不许出现失败标记（`panicked` / `Traceback` / `error[E…]` / 行首 `Error:` / `unreachable executed`）。零个文件不算通过 |
+| `scripts/check_eol.mjs` | 换行口径门（`eol-gate@1`）：同一个文件在**索引**里不许混合 CRLF 与裸 LF（EC-1），`.csiv/` 之外的文本文件在索引里必须是 LF（EC-2，`.csiv/` 历史复盘存档豁免）。判的是 `git ls-files --eol` 的 `i/` 状态、不是工作区——`core.autocrlf=true` 让工作区大量文件检出成 CRLF 是 git 的正常行为，第一版读工作区当场把 40 多个正常文件判红。`--fix` 只改写工作区（`git add` 由人做），复查用字节判据而非索引判据（索引要 add 才变，用索引复查等于永远红） |
 | `scripts/check_local_mirror.mjs` | 本地镜像一致性门（`local-mirror@1`）：`scripts/quality_gate.ps1` 里的门 ∪ 显式 `$skip` 表必须等于磁盘上的 `scripts/check_*.mjs`（多一个少一个都红）；`$skip` 每项必须带非空理由；镜像必须跑 `--verify-gates`；出现 `--min` / `--min-lib` 时必须与 CI 同值；`docs/ci.md` 必须提到该脚本；**R6**：`ci.yml` 剥掉 YAML 注释后必须真的调用 `quality_gate.ps1`（注释不算调用）；**R7**：任何包含 `moon publish` 的工作流都必须跑 `--verify-gates`，违者列进 `publishLackVerifyGates`；**R8**：被 `gh release create` 归档的发布证据，生产命令不许带 `|| true`（违者进 `swallowedEvidence`），且必须被断言过（`test -s` 或 `check_release_evidence.mjs`，违者进 `unassertedEvidence`）——证据的价值在于它能不能不成立 |
 | `scripts/quality_gate.ps1` | **本地 Windows 镜像门禁**，把 CI 里那几道静态门按同一份清单跑一遍：`moon fmt --check`、四目标 `moon check --deny-warn`、`moon info` + `.mbti` 漂移、8 道 `check_*.mjs`（各自 `--self-test` + 正式跑）、`check_release_ready --verify-gates`；`-QualityOnly` 跳过测试与覆盖率，`-SkipCoverage` 只跳覆盖率。跑不了的三道（`check_bench` / `check_convbench` / `check_perf_commit`）写在 `$skip` 表里并给出理由，由 `check_local_mirror.mjs` 守着这张表不许悄悄变短 |
 | `scripts/bump_version.mjs` | 一次搬全四处「当前版本」引用（`moon.mod` / `README.mbt.md` / `torch.mbt` 的 `pub const VERSION` / `docs/usage.md`）；`current()` 三分成 `changed` / `aligned`（已经是目标版本）/ `unmoved`（锚点找不到）；`unmoved` 非空即退出 1，`pending` 点名还需 `moon info` 刷 `pkg.generated.mbti`；`--self-test` 用纯函数 `planBump()` 验四处全改、历史版本不动、`unmoved` 与 `aligned` 不混；**未知参数与 `--self-test` 混用一律退出 1**（0.1.298）：旧实现只取「第一个不以 `--` 开头的参数」，其余一概不看，于是 `--dryrun`（少一个连字符）不是试跑而是**真的写盘**——一个拼写错误就触发了本该被拦住的动作；`0.1.999 --self-test` 则让那个版本号一个字节都没被核、退出码 0 读起来像「这个号没问题」。现在走 `scripts/lib/argv.mjs`，位置参数恰好一个、`--dry-run` 与 `--self-test` 二选一，断言 `argvOk` 用两个子进程探针钉住（`--dryrun` 拒、`--self-test` 与版本号混用拒） |
@@ -240,7 +241,7 @@ git tag v0.1.2 && git push origin main --tags
 前四项照样全空、`ok: true`——「写了自检」和「自检是绿的」是两件事，前者靠 `grep`，后者只能靠执行。
 第六条补的是第五条的同类盲区：**退出码 0 有两种含义**——「断言全过了」和「一行都没跑」。在实际文件顶部插一句
 `if (process.argv.includes('--self-test')) process.exit(0);`，该门立刻变成空壳，而第五条只看 rc，
-照样 `ok: true`、`failingSelfTest: []`。所以第六道要 stdout：十一门的自检本来就都吐 `<schema>@N` 的 JSON，
+照样 `ok: true`、`failingSelfTest: []`。所以第六道要 stdout：各门的自检本来就都吐 `<schema>@N` 的 JSON，
 这道门只是把它从「习惯」变成「契约」。三种坏法各有各的字段：`missingSelfTest`（没写）、
 `failingSelfTest`（跑了但红）、`exitOnlySelfTest`（跑了但空转）；三者是同一条链上的三层。
 `--verify-gates` 逐门 `spawnSync(node scripts/<门> --self-test)`（自身除外，否则递归；
@@ -285,7 +286,7 @@ rc≠0 收进 `gates.failingSelfTest`，rc=0 但拿不出自检 JSON 收进 `gat
 `{count, missingSelfTest, missingDoc, missingCiSelfTest, failingSelfTest, exitOnlySelfTest}`。
 `--verify-gates` 时工具也和门一样真跑一遍、一样要求「自报姓名」（无 JSON/schema 即空转）。
 
-顺带修掉一处判据错位：原来查的是字符串 `'self-test'`（带引号、不带 `--`），十一门因为
+顺带修掉一处判据错位：原来查的是字符串 `'self-test'`（带引号、不带 `--`），各门因为
 `SPEC.flags = ['self-test']` 恰好命中而过关，而 `bump_version.mjs` 里只写 `'--self-test'`，
 被判成「没有自检」。**判据应当查参数 `--self-test`，不是查某个别处的写法恰好包含它。**
 

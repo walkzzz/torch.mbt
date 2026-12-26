@@ -104,6 +104,12 @@ export function rejectArgs(tool, detail) {
  * @param {string[]} extra 与自检互斥的参数名（不带 `--`），旗标与取值都查
  */
 export function rejectSelfTestMixing(tool, args, extra = []) {
+  // **先问「这次到底跑不跑自检」。** 原来的实现只看 extra 有没有出现，于是
+  // `check_eol --fix`（只写文件、根本不跑自检）也被判成「--self-test 不接受 --fix」——
+  // 判据把「我要做这件事」当成了「我要和自检一起做这件事」。
+  // 2026-12-26（S147）新门 `check_eol` 第一次在自检分支之外调用它，当场撞上：
+  // 六个旧门全都在 `if (selfTest)` 里调用，所以「调用点保证有 self-test」这个隐含前提从没被验证过。
+  if (!args.flags?.has('self-test')) return;
   const mixed = [
     ...extra
       .filter((k) => args.flags?.has(k) || args.values?.[k] !== undefined)

@@ -539,6 +539,19 @@ perf/gate 线自查清单上的一条 open nit：`driftCapOf` 的对象分支把
 - 退出：`node scripts/check_perf_commit.mjs --self-test` 全绿，新增 `driftCapShapesOk`（四种形态：键在值错无 default / 键在值错有 default / default 值错 / 键不在但 default 可用）；`docs/perf-commitment.md` 新增 §4.10；`quality_gate -QualityOnly` 23/23。
 - 备注：这是 0.1.292 落地的占号规则第一次被本线使用——占号提交 `dc8d332` 只改 `docs/release-tags.md`，先推上去再动 `scripts/`，整段开发窗口里已发布版本号始终是 0.1.292。
 
+### S68m 混合换行是故障源，不是排版问题（0.1.302，已完成）
+
+`docs/errors.md` 在索引里就是混合换行（CRLF 71 / 裸 LF 21）。混着的时候，任何「按行替换」的脚本都得先选一个
+换行串去拼旧串——总有一半行匹配不到，而且匹配不到的时候脚本通常什么也不说。
+
+- 事实：`git ls-files --eol` 报 `i/mixed` 的文件只有两个：`docs/errors.md` 与 `.csiv/iterations.jsonl`。
+- 判据（新门 `check_eol`）：EC-1 索引里混合即红；EC-2 `.csiv/` 外的文件在索引里必须 LF；`.csiv/` 历史存档只受 EC-1 约束。
+- 坑一：第一版读工作区，当场把 40 多个正常检出成 CRLF 的文件判红——`core.autocrlf=true` 下工作区 CRLF 是 git 的正常行为，
+  判据必须读索引（`git ls-files --eol` 的 `i/`）。
+- 坑二：`--fix` 后拿索引复查永远红（索引要 `git add` 才变），复查要用字节判据。
+- 坑三（新门顺手抓出的真缺陷）：`rejectSelfTestMixing` 不看「这次跑不跑自检」，`check_eol --fix` 被误判成混用。
+  六个旧门都在 `if (selfTest)` 里调用它，隐含前提从没被验证——补齐前置判断后判据才自足。
+- 退出：`quality_gate -QualityOnly` 25/25；第七道把新门自动纳入（删其声明 → `mixingUndeclared` 命中）。
 ### S68l 声明的边界要跟清单的边界对齐（0.1.301，已完成）
 
 0.1.300 加了第七道证据，但只扫 `scripts/check_*.mjs`。`bump_version.mjs` 在自检里声明了 `mixingProbes`，

@@ -92,6 +92,13 @@ jobs:
           node scripts/check_local_mirror.mjs --self-test
           node scripts/check_local_mirror.mjs
 
+      # 换行口径：同一个文件里不许同时出现 CRLF 与裸 LF。判的是**索引**（提交进仓库的字节），
+      # 不是工作区——`core.autocrlf=true` 让工作区大量文件检出成 CRLF 是 git 的正常行为。
+      - name: EOL consistency
+        run: |
+          node scripts/check_eol.mjs --self-test
+          node scripts/check_eol.mjs
+
       # 申报范围逐条核验：Tensor 五项字段、25 个 MVP 算子、autograd、nn/optim
       # 点名模块、示例、跨后端一致性、三 OS 矩阵、文档与许可证。
       - name: Declared scope
