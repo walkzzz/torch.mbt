@@ -1,7 +1,21 @@
 # 首期交付验收对照（V0.1 / 本期赛期范围）
 
 本文件把「首期交付目标」的每一项落到可执行命令、可检查文件与可复现数据上，供评审与申报引用。
-所有命令均在仓库根目录（`torch.mbt/`）执行，工具链 `moon 0.1.20661126` / `moonc v1.0.0-rc1+3c0520448`。
+所有命令均在仓库根目录（`torch.mbt/`）执行，工具链 `moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9`（比赛要求 `moonc >= 1.0.0-rc3`）。
+
+## 0. 比赛验收九条对照
+
+| # | 验收条 | 证据（命令 / 文件） | 实测结果 |
+| --- | --- | --- | --- |
+| 1 | MoonBit 为主要语言，`moonc >= 1.0.0-rc3` | `moonc -v`；751 个受版本控制文件里 463 个 `.mbt`（其余为文档、脚本、CI） | `v1.0.0-rc3+59b6157b9`；`core/tensor/ops/nn/optim/train/ir` 全部 MoonBit |
+| 2 | GitHub 仓库公开、提交记录清晰 | <https://github.com/walkzzz/torch.mbt>；`git log --oneline` | `visibility=PUBLIC`；760 个提交，`feat/fix/chore/docs/test` 前缀 + 每版一条 release 行 |
+| 3 | 源代码结构清晰、能完成声明的核心功能 | `README.mbt.md`《架构分层》；`docs/architecture.md`；`scripts/check_scope.mjs` | 6 层（core / tensor / ops / nn / optim / ir），申报 11 项逐条机器核验 `ok=true` |
+| 4 | README 说明目标 / 安装 / 用法 / 示例，且可复现 | `README.mbt.md`《快速开始》；`moon add walkzzz/torch@0.1.373` | 空目录深克隆后 `moon check --target wasm` 与 `moon test --target native` 均 `rc=0`（1379/1379） |
+| 5 | 持续集成覆盖检查 / 构建 / 测试 | `.github/workflows/ci.yml`（quality / test / test-release / coverage / bench / consumer） | 三 OS × debug/release 矩阵；`quality` 含 `fmt --check`、四目标 `check --deny-warn`、`*.mbti` 漂移、11 条门禁 |
+| 6 | 至少一个可运行示例或最小样例 | `examples/minimal.mbt`（三行前向）；`moon run cmd/main` | 演示实跑 `rc=0`，输出张量 / 解析梯度 / MLP 损失 / 规划链路；`examples/minimal_wbtest.mbt` 断言等于手算 |
+| 7 | 完整测试覆盖核心功能路径 | `moon test --target all`；`moon coverage report -f summary` | 四目标各 **1379/1379**；覆盖率全仓 83.34%、库包 **98.85%** |
+| 8 | 已发布到 mooncakes.io | `https://mooncakes.io/api/v0/modules/walkzzz/torch` | `latest_version=0.1.373`、`build_status=success`、注册表共 365 个版本 |
+| 9 | OSI 认可的开源许可证；移植须合规 | `LICENSE`（Apache-2.0）、`NOTICE`、`moon.mod` 的 `license` | GitHub 识别 `apache-2.0`；无第三方代码收录，PyTorch 仅为 API 风格参照（见《许可证》） |
 
 ## 1. 总览
 
@@ -26,7 +40,7 @@
 ```bash
 moon check --deny-warn            # 零警告
 moon fmt && git diff --exit-code  # 无格式漂移
-moon test --target all            # 1222/1222 × native / wasm / wasm-gc / js
+moon test --target all            # 1379/1379 × native / wasm / wasm-gc / js
 moon test --target all --release  # 同上
 moon run --target native cmd/memcheck
 moon run --release cmd/bench
@@ -145,8 +159,8 @@ registry 侧时间戳与服务端构建状态可复核：`curl -s https://moonca
 | 编译 | `moon check --deny-warn --target {native,wasm,wasm-gc,js}` | 零警告 |
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | 无漂移（0 个文件变更） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `ok=true`，`strayMedia=0` |
-| 测试 | `moon test --target all [--release]` | 1222/1222 × 4 目标 × debug/release |
-| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7194/8698 = 82.71%；**仅库包 7141/7257 = 98.40%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
+| 测试 | `moon test --target all [--release]` | 1379/1379 × 4 目标 × debug/release |
+| 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 全仓 7371/8844 = 83.34%；**仅库包 7318/7403 = 98.85%**（`cmd/` 四个可执行程序合计 1441 行不参与，见下） |
 
 覆盖率两个口径并列，是因为分母里有一块不能记在单元测试账上：`cmd/bench`（395 行）、
 `cmd/main`（860 行）、`cmd/memcheck`（93 行）、`cmd/convbench`（93 行）是四个独立可执行程序，CI 用 `moon run` 端到端
