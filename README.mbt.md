@@ -8,7 +8,7 @@
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
 - 版本：`0.1.373`；首选目标：`wasm`；工具链下限 `moonc >= 1.0.0-rc3`（本仓库在 `v1.0.0-rc3+59b6157b9` 上实测，CI 跟踪 latest）
-- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1379/1379 通过（native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
+- 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1379/1379 通过（0.1.373 实测；native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 性能承诺：五条可判定的门槛（复杂度增长比 / 跨后端比 / 参考机回归预算 / 内存上限 / 基准完备性），逐条绑定可跑命令与 CI 门禁 —— 见下文[《性能承诺》](#性能承诺)，一页纸承诺书在 [docs/perf-commitment-letter.md](docs/perf-commitment-letter.md)
 - 许可证：Apache-2.0
 
@@ -231,8 +231,8 @@ pub(open) trait Backend {
 
 ```
 moon check --deny-warn
-moon test                  # 1379/1379（native）
-moon test --target all     # 1379/1379 × native / wasm / wasm-gc / js
+moon test                  # 0.1.373 实测 1379/1379（native）
+moon test --target all     # 0.1.373 实测 1379/1379 × native / wasm / wasm-gc / js
 moon test --target all --release
 ```
 
