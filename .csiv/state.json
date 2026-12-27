@@ -1,5 +1,5 @@
 {
-  "task_id": "S224",
+  "task_id": "S225",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "RELEASE (0.1.377 已提交并发 tag；本地门禁 37/37；S224 入库：扫 view/reduce/elementwise/create 共 80 个候选，唯一 survivor 是 transpose 的 a0==rank 格子，补三条越界组合后 view 35/35 MS 1.0，另三块 45/45)",
@@ -4057,6 +4057,17 @@
       "tests": 1390,
       "gates": 37,
       "note": "扫了四块没进过扫描的判据面，共 80 个候选：tensor/view.mbt 35（34 killed / MS 0.9714）、ops/reduce.mbt 16/16、ops/elementwise.mbt 18/18、tensor/create.mbt 11/11，后三块一次 MS 1.0——它们早被空集 / NaN / 上界那几轮磨过，MS 1.0 本身是「这里不需要补」的记录。唯一 survivor 在 view.mbt:136：transpose 的越界守卫是一句四连判断 a0 < 0 || a0 >= rank || a1 < 0 || a1 >= rank，而既有两条用例分别落在 a0 < 0（create_view_sprint37 的 transpose(-3,0)，-3 归一成 -1）与 a1 >= rank（同文件 transpose(0,2)），view_negative_axis_sprint67 是 a0 < 0 的第二个副本——a0 == rank 这个格子从未被访问。放宽成 > 之后 transpose(2,0) 在 rank 2 上拿 shape[2] 去写 out_shape，越界读成 PanicError，而报错面上它应该是可捕获的 InvalidArgument——拒绝面从 TorchError 掉到进程级 panic。新增 tensor/view_transpose_axis_boundary_sprint224_wbtest.mbt：(2,0)/(0,2)/(2,2) 三个组合必须报同一句 transpose dimension out of range（把两个轴钉在同一份判据上，将来若有人把守卫拆成两句、只改一句仍然红），外加 transpose(-2,-1) 合法且数据真的交换（[1,2,3,4] → [1,3,2,4]），免得上面三条只证明了「什么都会被拒」。定向破坏 :136 a0 >= rank → > 点名新用例 :12，但形态是进程崩溃（PanicError 不可捕获，测试框架只能报「这个测试炸了」），这正说明该格子在实现里是越界读而不是拒绝；还原 SHA256 一致；修后 view.mbt 35/35 killed MS 1.0。库代码零改动：判据没错，验的位置不全。判据层面把上一轮的「只在一个坐标取 0」落成可查的写法：数 || 链里的边界条数，再数用例把其中几个单独置真，两者相等这条守卫才算被验过。tensor 121->122，全仓 1389->1390，门禁 37/37（bump 前一次、提交后一次均一次通过）。"
+    },
+    {
+      "round": 165,
+      "task_id": "S225",
+      "version": "0.1.378",
+      "title": "共用一段布局代码不等于共用一份验收：log_softmax 只验末轴 + gelu 奇次项被 5e-2 吞掉（0.1.378）",
+      "found": 4,
+      "closed": 4,
+      "tests": 1392,
+      "gates": 37,
+      "note": "扫两块没进过扫描的内核，共 138 个候选：ops/matmul.mbt 85（82 killed / 3 survived / MS 0.9647）、ops/activation.mbt 53（49 killed / 4 survived / MS 0.9245）。matmul 的三条（:38 :72 :82 的 +4<=dim → <）是累加顺序等价：四路展开的最后一块退给 dot_transposed 尾循环，数学对象不变、相对误差 ~1e-16，仓库对 matmul 全是容差断言，故按契约放行并在 revisit_if 写「哪天承诺逐位可复现（wasm 与 native 相同）就立刻变真缺口」。activation 的 4 条是真缺口，分两组：(1) log_softmax 的 outer=numel/(dim_size*inner) 与 base=o*dim_size*inner+i（:206 :213 :245）——所有既有 log_softmax 用例都走 dim=1 的二维输入，inner==1 时 i 恒为 0、* 与 / 同值；而同文件的 softmax 有 ops_grad_wbtest.mbt:41 的 dim=0 [3,4] 梯度用例，它的 i 会跑到 3，于是两个函数共用一套布局代码却只验过其中一个；(2) gelu backward 的 inner=c*(x+0.044715x^3)（:62）符号反向只让 gelu'(1) 从 1.08296 变 1.08699（0.37%），唯一覆盖它的是 gradcheck 的 row_vjp，容差 5e-2，缺陷落在「比数值噪声大、比容差小」的那一段。新增 ops/activation_axis_and_gelu_sprint225_wbtest.mbt 两条：log_softmax(dim=0) 于 [2,3] 三列取互不相同的输入差 3/4/8（同差的三列会让「丢掉 i」的错版自我一致，用例变同义反复），断言每列差、每列绝对值 -d-ln(1+e^-d) 与 sum 的梯度 1-2·softmax；gelu backward 在 x=1.0/-1.5 用 h=1e-3 的中心差分对齐（仓库 core.DType 无 F64、from_data 默认 F32，h=1e-5 时 f32 量化噪声被 2h 放大到 0.17% 与缺陷 0.37% 同量级，实测 1.08480 vs 真值 1.08296；h=1e-3 噪声降到 ~6e-5 才把两者分开），容差 2e-4·(1+|numeric|)。定向破坏四处：:206 :213 :245 都是负下标崩溃并点名新用例（只证明 i>0 这条路被走到），:62 是断言红；另做一次不崩溃的破坏 :213 的 + i → + 0（三列都读第 0 列）红在「第 1 列的差」，证明断言本身在钉数值。还原后 sha256(ops/activation.mbt) 与破坏前一致。修后同 seed 429 全采 53：53 killed / MS 1.0。库代码零改动，ops 266->268，全仓 1390->1392，门禁 37/37（bump 前、提交后各一次一次通过）。"
     }
   ],
   "retrospective": {
