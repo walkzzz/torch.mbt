@@ -14,6 +14,31 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.377] - 2026-12-27
+
+**`transpose` 的一句守卫守两个轴，既有用例各占一个格子——`a0 == rank` 从来没被访问过。**
+
+这一轮扫了四块没进过扫描的判据面：`tensor/view.mbt` 35 个候选、`ops/reduce.mbt` 16、
+`ops/elementwise.mbt` 18、`tensor/create.mbt` 11，共 80 个。后三块一次 16/16、18/18、
+11/11 全 killed（MS 1.0）——它们被早年的空集 / NaN / 上界轮次磨过。`view.mbt` 剩 1 个
+survivor（MS 0.9714）：`:136` 的
+`if a0 < 0 || a0 >= rank || a1 < 0 || a1 >= rank` 把 `>=` 改成 `>` 仍全绿，因为
+`create_view_sprint37_wbtest.mbt` 试的是 `transpose(-3, 0)`（`a0 < 0`）与
+`transpose(0, 2)`（`a1 >= rank`）—— **`a0 == rank` 没人碰过**。
+
+后果不是文案不对，而是**拒绝面掉级**：`transpose(2, 0)` 在 rank 2 上会拿 `shape[2]`
+去写 `out_shape`，越界读成 `PanicError`，调用方的 `try { } catch { e => … }` 捕不到。
+
+新增 `tensor/view_transpose_axis_boundary_sprint224_wbtest.mbt` 一条：`(2,0)`、`(0,2)`、
+`(2,2)` 三个组合报同一句 `transpose dimension out of range`（把两个轴的边界钉在同一份
+判据上，将来拆成两句守卫、只改一句也会红），外加 `transpose(-2, -1)` 仍然合法且数据
+真的交换——免得上面三条只证明了「什么都会被拒」。
+
+定向破坏 `:136` 的 `a0 >= rank` → `a0 > rank` 点名新用例（形态是进程崩溃，因为
+`PanicError` 不可捕获，这本身证明该格子是越界读而不是拒绝）。还原后 SHA256 一致；
+修后 `tensor/view.mbt` 35/35 killed、MS 1.0。库代码零改动，`tensor` 121 → 122，
+全仓 1389 → 1390。
+
 ## [0.1.376] - 2026-12-27
 
 **`ops/conv.mbt` 第一次进扫描：`91` 个候选里 `12` 个存活，全部落在「通道数、样本数、

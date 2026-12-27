@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.377 |
-| line | src |
-| at | 2026-12-27T12:34:28Z |
-| next | 0.1.377 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.378 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.377 | 2026-12-27 | S224：扫 tensor/view(35)、ops/reduce(16)、ops/elementwise(18)、tensor/create(11) 共 80 个候选；transpose 的 a0==rank 格子从未验过（放宽即越界 panic），补三条越界组合钉同一句文案，修后 view 35/35 MS 1.0 |
 | 0.1.376 | 2026-12-27 | S223：ops/conv 首扫 91 个候选 12 个存活，全落在「通道/样本/窗口行列 = 1」的角；补 conv2d 多通道与 batch backward、max_pool2d NaN 兜底取址判据（87/91 killed，MS 0.956） |
 | 0.1.375 | 2026-12-27 | S222：optim 包首扫；sgd 的 norm + 1e-6 亚 eps 区间反向放大（20/20 killed），scheduler 两条判等价 |
 | 0.1.374 | 2026-12-27 | S221：ir/shape_infer.mbt 四条守卫边界（stack 轴插入 / gather 非轴越界 / conv2d numel 连乘 / dim_of 轴上界），68 候选 67 killed，MS 0.9853 |
