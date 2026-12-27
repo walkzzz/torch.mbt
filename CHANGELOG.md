@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.379] - 2026-12-27
+
+**`batch_norm` 的 `beta` 在每一份用例里都是 0，`gamma`/`beta` 的梯度从来没有被读过。**
+
+扫 `ops/norm.mbt`（41 个候选，38 → 41 killed）与 `ops/loss.mbt`（33，一次 1.0）。
+`loss.mbt` 的 1.0 是记录而不是运气：`cross_entropy` / `nll_loss` / `mse_loss` 的
+空批次与 target 长度那两轮已经磨过。
+
+`norm.mbt` 的三个 survivor 全在 `batch_norm`，且都不是守卫问题：
+
+- `:116` 前向 `xhat * gamma + beta` 的 `+` → `-`：每一份 `batch_norm` 用例的 `beta`
+  都是 `[0, 0]`（`einsum_norm_guard_sprint53_wbtest.mbt:135`、`batch_norm_empty_batch_sprint151_wbtest.mbt:14`），
+  `+0` 与 `-0` 同值；
+- `:146` / `:147` 的 `gg[ch] += dy*xhat`、`gb[ch] += dy` 改成 `-=`：`gradcheck` 的
+  `row_vjp` 只对**输入**做中心差分（`check_vjp(f, x, cotangent)` 里没有参数张量），
+  而 `y` 对 `gamma`/`beta` 是仿射的 —— 仿射系数错号只改变 `dL/dgamma`、`dL/dbeta`，
+  不影响 `dL/dx`。`layer_norm` 的 `gamma`/`beta` 走原语组合，错不进手写累加器；
+  `batch_norm` 手写了 `gg`/`gb`，却没有一条用例读过它们。
+
+新增 `ops/batch_norm_affine_and_param_grad_sprint226_wbtest.mbt` 两条，输入
+`[1,2,3,1]`（通道 0 `[1,2,6]`、通道 1 `[0,-4,-2]`，`eps=0`）：
+
+- 前向：`gamma=[2,-0.5]`、`beta=[0.5,1.25]`，逐元素对手算值；
+- 参数梯度：cotangent **非均匀**（`[1,-2,0.5|3,0.25,-1]`），断言
+  `gamma.grad=[0.6943651,3.3680484]`、`beta.grad=[-0.5,2.25]`。
+
+写用例时踩到两个会让人白写的坑，都记进证据：`xhat` 的和**天然为 0**（中心化的定义），
+所以 `dy` 全 1 时 `sum(dy*xhat)` 恒为 0，`gg` 的错号两边都一样；`[1,C,1,1]` 单像素时
+`xhat` 恒为 0，`gg` 同样退化。取 `H=3` 且 cotangent 非均匀，两个坑才都绕开。
+
+定向破坏三处全部是**断言红**并点名新用例（与上一轮「三处崩溃 + 一处断言」相反，
+这一轮判据真在钉数值），还原后 SHA256 一致；修后 `norm.mbt` 41/41 MS 1.0。
+库代码零改动，`ops` 268 → 270，全仓 1392 → 1394。
+
 ## [0.1.378] - 2026-12-27
 
 **`log_softmax` 只验过末轴，`gelu` 的奇次项被 5e-2 的容差吞掉——两处都不是守卫写错，
