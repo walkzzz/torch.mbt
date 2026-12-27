@@ -1,75 +1,230 @@
 {
-  "at": "2026-12-27T06:08:13Z",
+  "at": "2026-12-27T06:16:11Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "train/topk.mbt",
-  "cmd": "moon test --target native -p walkzzz/torch/train",
+  "pattern": "ops/einsum.mbt",
+  "cmd": "moon test --target native -p walkzzz/torch/ops",
   "syntaxCmd": "moon check --target native",
-  "candidates": 9,
-  "sampled": 8,
-  "killed": 8,
+  "candidates": 33,
+  "sampled": 33,
+  "killed": 33,
   "survived": 0,
   "invalid": 0,
-  "valid": 8,
+  "valid": 33,
   "MS": 1.0,
   "threshold": 0.6,
   "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
-      "line": 66,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 291,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 282,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 306,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 87,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 209,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 172,
       "mutation": "!=→==",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
-      "line": 37,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 19,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 304,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 146,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 120,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 186,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 38,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 275,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 221,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 163,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 57,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 74,
       "mutation": "<=→<",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
-      "line": 93,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
-      "line": 55,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
-      "line": 98,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
-      "line": 62,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
       "line": 104,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 274,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 22,
       "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
-      "line": 65,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 203,
       "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 298,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 88,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 48,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 299,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 184,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 161,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 49,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 92,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 281,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 307,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 292,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\einsum.mbt",
+      "line": 168,
+      "mutation": " + → - ",
       "verdict": "killed"
     }
   ],
   "scope": {
-    "package": "walkzzz/torch/train",
+    "package": "walkzzz/torch/ops",
     "consumers": [
-      "examples"
+      "examples",
+      "gradcheck",
+      "ir",
+      "nn",
+      "optim",
+      "train"
     ],
     "restricted": true,
-    "hint": "--cmd 只跑 walkzzz/torch/train 自己的用例，但 walkzzz/torch/train 还被 examples 引用：这些包里的断言看不见本次变异，survivor 可能只是口径产物，MS 也只是这个口径的 MS。要结论就换最宽的口径复跑（整仓用例），并在报告里写清跑了谁。"
+    "hint": "--cmd 只跑 walkzzz/torch/ops 自己的用例，但 walkzzz/torch/ops 还被 examples、gradcheck、ir、nn、optim、train 引用：这些包里的断言看不见本次变异，survivor 可能只是口径产物，MS 也只是这个口径的 MS。要结论就换最宽的口径复跑（整仓用例），并在报告里写清跑了谁。"
   },
   "status": "ok"
 }
