@@ -1,5 +1,5 @@
 {
-  "task_id": "S225",
+  "task_id": "S226",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "RELEASE (0.1.377 已提交并发 tag；本地门禁 37/37；S224 入库：扫 view/reduce/elementwise/create 共 80 个候选，唯一 survivor 是 transpose 的 a0==rank 格子，补三条越界组合后 view 35/35 MS 1.0，另三块 45/45)",
@@ -4068,6 +4068,17 @@
       "tests": 1392,
       "gates": 37,
       "note": "扫两块没进过扫描的内核，共 138 个候选：ops/matmul.mbt 85（82 killed / 3 survived / MS 0.9647）、ops/activation.mbt 53（49 killed / 4 survived / MS 0.9245）。matmul 的三条（:38 :72 :82 的 +4<=dim → <）是累加顺序等价：四路展开的最后一块退给 dot_transposed 尾循环，数学对象不变、相对误差 ~1e-16，仓库对 matmul 全是容差断言，故按契约放行并在 revisit_if 写「哪天承诺逐位可复现（wasm 与 native 相同）就立刻变真缺口」。activation 的 4 条是真缺口，分两组：(1) log_softmax 的 outer=numel/(dim_size*inner) 与 base=o*dim_size*inner+i（:206 :213 :245）——所有既有 log_softmax 用例都走 dim=1 的二维输入，inner==1 时 i 恒为 0、* 与 / 同值；而同文件的 softmax 有 ops_grad_wbtest.mbt:41 的 dim=0 [3,4] 梯度用例，它的 i 会跑到 3，于是两个函数共用一套布局代码却只验过其中一个；(2) gelu backward 的 inner=c*(x+0.044715x^3)（:62）符号反向只让 gelu'(1) 从 1.08296 变 1.08699（0.37%），唯一覆盖它的是 gradcheck 的 row_vjp，容差 5e-2，缺陷落在「比数值噪声大、比容差小」的那一段。新增 ops/activation_axis_and_gelu_sprint225_wbtest.mbt 两条：log_softmax(dim=0) 于 [2,3] 三列取互不相同的输入差 3/4/8（同差的三列会让「丢掉 i」的错版自我一致，用例变同义反复），断言每列差、每列绝对值 -d-ln(1+e^-d) 与 sum 的梯度 1-2·softmax；gelu backward 在 x=1.0/-1.5 用 h=1e-3 的中心差分对齐（仓库 core.DType 无 F64、from_data 默认 F32，h=1e-5 时 f32 量化噪声被 2h 放大到 0.17% 与缺陷 0.37% 同量级，实测 1.08480 vs 真值 1.08296；h=1e-3 噪声降到 ~6e-5 才把两者分开），容差 2e-4·(1+|numeric|)。定向破坏四处：:206 :213 :245 都是负下标崩溃并点名新用例（只证明 i>0 这条路被走到），:62 是断言红；另做一次不崩溃的破坏 :213 的 + i → + 0（三列都读第 0 列）红在「第 1 列的差」，证明断言本身在钉数值。还原后 sha256(ops/activation.mbt) 与破坏前一致。修后同 seed 429 全采 53：53 killed / MS 1.0。库代码零改动，ops 266->268，全仓 1390->1392，门禁 37/37（bump 前、提交后各一次一次通过）。"
+    },
+    {
+      "round": 166,
+      "task_id": "S226",
+      "version": "0.1.379",
+      "title": "算子进过 gradcheck 不等于它的参数梯度被验过：batch_norm 的 beta 从未非零（0.1.379）",
+      "found": 3,
+      "closed": 3,
+      "tests": 1394,
+      "gates": 37,
+      "note": "扫两块没进过扫描的判据面，共 74 个候选：ops/norm.mbt 41（38 killed / 3 survived / MS 0.9268）、ops/loss.mbt 33（33 killed / MS 1.0，记录而非运气——cross_entropy/nll_loss/mse_loss 的空批次与 target 长度那两轮已磨过）。norm 的三个 survivor 全在 batch_norm，且都不是守卫问题：:116 前向 xhat*gamma + beta 的 + → -；:146 gg[ch] += dy*xhat 与 :147 gb[ch] += dy 的 + → -。根因两条：(1) 仓库里每一份 batch_norm 用例的 beta 都是 [0,0]（einsum_norm_guard_sprint53_wbtest.mbt:135、batch_norm_empty_batch_sprint151_wbtest.mbt:14），+0 与 -0 同值；(2) gradcheck 的 row_vjp 只对输入 x 做中心差分（check_vjp(f,x,cotangent) 的签名里没有参数张量），而 y 对 gamma/beta 是仿射的——仿射系数错号只改变 dL/dgamma、dL/dbeta，不改 dL/dx，所以 gg/gb 的错号在 x 的差分里完全看不到。对照 layer_norm 的 gamma/beta 走原语组合（mul/add），错不进手写累加器；batch_norm 手写 gg/gb 却没有一条用例读过它们。写用例时踩到两个会让用例自我失效的几何事实，都记进证据：xhat 的和天然为 0（中心化的定义），dy 全 1 时 sum(dy*xhat) 恒为 0；[1,C,1,1] 单像素时 xhat 恒为 0，gg 同样退化。新增 ops/batch_norm_affine_and_param_grad_sprint226_wbtest.mbt 两条：输入 [1,2,3,1]（通道 0 [1,2,6]、通道 1 [0,-4,-2]），eps=0（默认 1e-5 会让 inv 变 0.499999…，手算值对不上）；前向 gamma=[2,-0.5]/beta=[0.5,1.25] 逐元素对六个手算值；参数梯度用非均匀 cotangent w=[1,-2,0.5|3,0.25,-1]，断言 gamma.grad=[0.6943651,3.3680484]、beta.grad=[-0.5,2.25]。定向破坏三处全部是断言红并点名新用例（:116 红在 :20，:146/:147 各自红在 :45），与上一轮『三处崩溃 + 一处断言』相反——这一轮判据真在钉数值；还原后 sha256(ops/norm.mbt) 一致。修后同 seed 517 全采 41：41 killed / MS 1.0。库代码零改动，ops 268->270，全仓 1392->1394，门禁 37/37（bump 前、提交后各一次一次通过）。"
     }
   ],
   "retrospective": {
