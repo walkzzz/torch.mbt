@@ -3904,6 +3904,17 @@
       "tests": 1365,
       "gates": 37,
       "note": "三条互相依赖的判断（语句为单位 / 剥字符串数括号 / diff 带上下文）缺一条洞就还在；自检加三条探针 + 真文件负向验证（--since=v0.1.363 从 checked=0 到 1，删文档行即红）。"
+    },
+    {
+      "round": 151,
+      "task_id": "S211",
+      "version": "0.1.366",
+      "title": "numel 上限判据的边界没被钉住：把 <= 改成 < 全套 1368 条仍绿（0.1.366）",
+      "found": 1,
+      "closed": 1,
+      "tests": 1368,
+      "gates": 37,
+      "note": "变异.py 首跑 MS 0.875，唯一 survivor 是 core/shape.mbt:69 的 <= -> <；人工判定为漏测而非等价（[2147483647, 2] 会返回合法样的 2147483647）。新增 3 例（上限本身合法/部分积恰落上限后必须再乘/0 轴优先），定向破坏后新用例红 rc=2、还原 SHA256 一致，同 seed 复跑 8/8 killed MS 1.0；库代码零改动，docs/limits 与 roadmap Phase 18 记下这条边界。"
     }
   ],
   "retrospective": {
@@ -3912,7 +3923,7 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 15,
+      "minor": 16,
       "nit": 6
     }
   },

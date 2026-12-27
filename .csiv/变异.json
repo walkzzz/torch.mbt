@@ -1,0 +1,67 @@
+{
+  "at": "2026-12-27T02:24:28Z",
+  "project": "D:\\forMoonbit\\torch.mbt",
+  "pattern": "core/shape.mbt",
+  "cmd": "moon test --target native -p walkzzz/torch/core",
+  "syntaxCmd": "moon check --target native",
+  "candidates": 27,
+  "sampled": 8,
+  "killed": 8,
+  "survived": 0,
+  "invalid": 0,
+  "valid": 8,
+  "MS": 1.0,
+  "threshold": 0.6,
+  "survivors": [],
+  "results": [
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "line": 69,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "line": 110,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "line": 90,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "line": 120,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "line": 109,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "line": 121,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "line": 203,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "line": 200,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    }
+  ],
+  "status": "ok"
+}
