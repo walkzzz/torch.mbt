@@ -31,7 +31,7 @@
 
 | 版本 | 线 | 内容 |
 |---|---|---|
-| 0.1.376 | 2026-12-27 | src | conv2d 多通道 / batch backward 与 max_pool2d NaN 兜底取址的判据补全（S223，87/91 killed，MS 0.956） |
+| 0.1.376 | 2026-12-27 | S223：ops/conv 首扫 91 个候选 12 个存活，全落在「通道/样本/窗口行列 = 1」的角；补 conv2d 多通道与 batch backward、max_pool2d NaN 兜底取址判据（87/91 killed，MS 0.956） |
 | 0.1.375 | 2026-12-27 | S222：optim 包首扫；sgd 的 norm + 1e-6 亚 eps 区间反向放大（20/20 killed），scheduler 两条判等价 |
 | 0.1.374 | 2026-12-27 | S221：ir/shape_infer.mbt 四条守卫边界（stack 轴插入 / gather 非轴越界 / conv2d numel 连乘 / dim_of 轴上界），68 候选 67 killed，MS 0.9853 |
 | 0.1.373 | src | \scatter_add\ 的索引守卫 \idx >= last\ 只被「远远越界」试过（测的是 5 而 last=3）：改成 \>\ 后全套仍绿，而 \idx == last\ 会把更新写进下一行首元素——静默串行。新增三侧钉住的用例（\idx==last\ 被拒并点名 \[0,last)\、\idx==-1\ 被拒且输入未变、\idx==last-1\ 合法并落在每行最后一列）；三处定向破坏全红、还原 SHA256 一致、\MS 0.875 → 1.0\；ops 261→263、全仓 1379/1379 |
