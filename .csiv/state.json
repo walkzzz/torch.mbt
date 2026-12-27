@@ -1,5 +1,5 @@
 {
-  "task_id": "S226",
+  "task_id": "S227",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "RELEASE (0.1.377 已提交并发 tag；本地门禁 37/37；S224 入库：扫 view/reduce/elementwise/create 共 80 个候选，唯一 survivor 是 transpose 的 a0==rank 格子，补三条越界组合后 view 35/35 MS 1.0，另三块 45/45)",
@@ -4079,6 +4079,17 @@
       "tests": 1394,
       "gates": 37,
       "note": "扫两块没进过扫描的判据面，共 74 个候选：ops/norm.mbt 41（38 killed / 3 survived / MS 0.9268）、ops/loss.mbt 33（33 killed / MS 1.0，记录而非运气——cross_entropy/nll_loss/mse_loss 的空批次与 target 长度那两轮已磨过）。norm 的三个 survivor 全在 batch_norm，且都不是守卫问题：:116 前向 xhat*gamma + beta 的 + → -；:146 gg[ch] += dy*xhat 与 :147 gb[ch] += dy 的 + → -。根因两条：(1) 仓库里每一份 batch_norm 用例的 beta 都是 [0,0]（einsum_norm_guard_sprint53_wbtest.mbt:135、batch_norm_empty_batch_sprint151_wbtest.mbt:14），+0 与 -0 同值；(2) gradcheck 的 row_vjp 只对输入 x 做中心差分（check_vjp(f,x,cotangent) 的签名里没有参数张量），而 y 对 gamma/beta 是仿射的——仿射系数错号只改变 dL/dgamma、dL/dbeta，不改 dL/dx，所以 gg/gb 的错号在 x 的差分里完全看不到。对照 layer_norm 的 gamma/beta 走原语组合（mul/add），错不进手写累加器；batch_norm 手写 gg/gb 却没有一条用例读过它们。写用例时踩到两个会让用例自我失效的几何事实，都记进证据：xhat 的和天然为 0（中心化的定义），dy 全 1 时 sum(dy*xhat) 恒为 0；[1,C,1,1] 单像素时 xhat 恒为 0，gg 同样退化。新增 ops/batch_norm_affine_and_param_grad_sprint226_wbtest.mbt 两条：输入 [1,2,3,1]（通道 0 [1,2,6]、通道 1 [0,-4,-2]），eps=0（默认 1e-5 会让 inv 变 0.499999…，手算值对不上）；前向 gamma=[2,-0.5]/beta=[0.5,1.25] 逐元素对六个手算值；参数梯度用非均匀 cotangent w=[1,-2,0.5|3,0.25,-1]，断言 gamma.grad=[0.6943651,3.3680484]、beta.grad=[-0.5,2.25]。定向破坏三处全部是断言红并点名新用例（:116 红在 :20，:146/:147 各自红在 :45），与上一轮『三处崩溃 + 一处断言』相反——这一轮判据真在钉数值；还原后 sha256(ops/norm.mbt) 一致。修后同 seed 517 全采 41：41 killed / MS 1.0。库代码零改动，ops 268->270，全仓 1392->1394，门禁 37/37（bump 前、提交后各一次一次通过）。"
+    },
+    {
+      "round": 167,
+      "task_id": "S227",
+      "version": "0.1.380",
+      "title": "同一个公式写两遍，一份用例只杀得掉一份：topk 的行基址（0.1.380）",
+      "found": 2,
+      "closed": 2,
+      "tests": 1396,
+      "gates": 37,
+      "note": "扫四块从未进过变异扫描的判据面，共 79 个候选：ops/pool.mbt 26（25 killed / 1 survived，MS 0.9615）、ops/gather.mbt 9/9、ops/bce.mbt 14/14、ops/topk.mbt 30（28 killed / 2 survived，MS 0.9333）。pool.mbt:17 的 s<=0 → s<0 判等价：s = if stride == 0 { kernel } else { stride } 且前面已查 kernel > 0，s==0 只有 stride==0 才可能，那条路 s 就是 kernel>0；与 S223 的 conv.mbt:226 是同一个『stride 0 表示用 kernel』约定的两处，revisit_if 写『若 stride 0 改成不移动则变除零缺口』。topk 的两个 survivor 是 :65（前向）与 :129（反向），逐字相同的五行坐标反解：coord = if size == 0 { 0 } else { rest % size }；rest = rest / (if size == 0 { 1 } else { size })；base = base + coord * in_strides[d]。变异把 size == 0 改成 size != 0，等于除法永远除以 1、rest 不递减、base 不再是这一行起点。它在 rank 2 上完全不可见：只剩一次除法，而 o < shape[0] 恒成立，rest / size 永远是 0；仓库唯一的多行用例 topk_edges_sprint13_wbtest.mbt:52 正好是 rank 2（[2,3] 转置成 [3,2]），所以两处同时存活。新增 ops/topk_rank3_line_base_sprint227_wbtest.mbt 两条，都用 [2,3,3]（outer=6 > shape[0]=2）：前向六条线的 argmax 位置互不相同（1,2,0,1,0,1）且值不同（9,7,8,2.5,7,9），largest=false 的 12 个值逐元素钉住；反向 sum(values).backward() 后梯度只落在六条线各自被选中的槽位（扁平 1,5,6,10,12,16）。写时两处笔误都被测试当场抓住并记入证据：largest=false 一开始只写了三条线的期望值（6 元素 vs 实际 12），最后一条线槽位写成 17（实际 16）。定向破坏：:65 让两条新用例同时红（值+梯度），:129 只让梯度那条红——印证两份反解各管一段；还原后 sha256(ops/topk.mbt) 一致。修后同 seed 733 全采 30：30 killed / MS 1.0。库代码零改动，ops 270->272，全仓 1394->1396，门禁 37/37（bump 前、提交后各一次一次通过）。push 首次 128 权限错，第二次同命令成功（1ce43a0..525bb23，tag v0.1.380），注册表 0.1.380 success / 372 个版本。"
     }
   ],
   "retrospective": {
