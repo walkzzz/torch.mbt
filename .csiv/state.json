@@ -2,7 +2,7 @@
   "task_id": "S185",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (0.1.369 已发布并打 tag；本地门禁 37/37；S215 入库：Dropout 的 seed=0 逐位复现已钉住)",
+  "state": "RELEASE (0.1.370 已发布并打 tag；本地门禁 37/37；S216 入库：LSTM 门序 [i;f;g;o] 的切片偏移已被解析值钉住)",
   "rounds": [
     {
       "round": 1,
@@ -3959,6 +3959,17 @@
       "tests": 1372,
       "gates": 37,
       "note": "变异首跑 nn/dropout.mbt candidates 5 / killed 3 / survived 2（第 33、56 行）。第 33 行 key 选择 seed >= 0 是真漏测：改成 > 后 seed=0 掉进派生支，191 条 nn 用例全绿（既有种子用例只用 3/4/9）。新增 nn/dropout_seed_zero_sprint215_wbtest.mbt 两条（seed=0 两次逐位复现 + 与无种子十次里至少九次不同），定向破坏 rc=2 且消息点名 seed=0，还原 SHA256 一致，同 seed 复跑 MS 0.6 -> 0.8。第 56 行（draw >= p）判等价变异体：只在 draw 恰等于 p 时分岔，外部拨不到。另记操作缺陷：关闭问题.py 的 --match 是全文子串匹配且写完才打印命中，seed=0 一次关掉两条，Embedding 那条已改正处置说明并写清误标原因。库代码零改动。"
+    },
+    {
+      "round": 156,
+      "task_id": "S216",
+      "version": "0.1.370",
+      "title": "门序是一条契约，而它没有数值判据：LSTM 的 2*hidden / 3*hidden 切片（0.1.370）",
+      "found": 4,
+      "closed": 4,
+      "tests": 1374,
+      "gates": 37,
+      "note": "变异首跑 nn/lstm.mbt candidates 8 / killed 4 / survived 4 / MS 0.5，survivor 全在 103/104/109/110 的切片偏移（2*hidden、3*hidden -> /）。既有 LSTM 用例只断言形状、c 会动、h' 的 tanh 上界与梯度存在，门摆错时四条一起通过。新增 nn/lstm_gate_layout_sprint216_wbtest.mbt：权重清零后单行放 100（g 常数）与 200（探针），借 sigmoid(200)==1、tanh(100)==1 让四个门的 (c,h) 两两可分，prev_c=2 拉开分支；第一版只走输入通路复跑 0.75（gh 的 104/110 因 prev_h=0、h_proj 全零而存活），补 h_proj + prev_h=1 的第二条用例后 8/8 killed。四次定向破坏逐个变红、还原 SHA256 一致；全仓 1374/1374。库代码零改动。另：关闭问题本轮改用显式 id（上轮 --match 误标的教训）。"
     }
   ],
   "retrospective": {

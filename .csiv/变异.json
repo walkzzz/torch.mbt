@@ -1,54 +1,65 @@
 {
-  "at": "2026-12-27T05:17:15Z",
+  "at": "2026-12-27T05:38:33Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "nn/dropout.mbt",
+  "pattern": "nn/lstm.mbt",
   "cmd": "moon test --target native -p walkzzz/torch/nn",
   "syntaxCmd": "moon check --target native",
-  "candidates": 5,
-  "sampled": 5,
-  "killed": 4,
-  "survived": 1,
+  "candidates": 8,
+  "sampled": 8,
+  "killed": 8,
+  "survived": 0,
   "invalid": 0,
-  "valid": 5,
-  "MS": 0.8,
+  "valid": 8,
+  "MS": 1.0,
   "threshold": 0.6,
-  "survivors": [
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
-      "line": 56,
-      "mutation": ">=→>",
-      "verdict": "survived"
-    }
-  ],
+  "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
-      "line": 56,
-      "mutation": ">=→>",
-      "verdict": "survived"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
-      "line": 51,
-      "mutation": "==→!=",
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
+      "line": 43,
+      "mutation": " * → / ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
-      "line": 27,
-      "mutation": ">=→>",
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
+      "line": 48,
+      "mutation": " * → / ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
-      "line": 57,
-      "mutation": " - → + ",
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
+      "line": 104,
+      "mutation": " * → / ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
-      "line": 33,
-      "mutation": ">=→>",
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
+      "line": 69,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
+      "line": 109,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
+      "line": 103,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
+      "line": 110,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
+      "line": 80,
+      "mutation": "!=→==",
       "verdict": "killed"
     }
   ],
