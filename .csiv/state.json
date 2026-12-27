@@ -2,7 +2,7 @@
   "task_id": "S185",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (0.1.368 已发布并打 tag；本地门禁 37/37；S213 入库：日程器 lr(0) 逐位等于 base 已钉住)",
+  "state": "HARDEN (S214：变异趋势已能落盘（.csiv/变异.jsonl，skill 1.50.0）；训练层 accum/regress 8/8 全杀；本轮无库改动，未发版，next=0.1.369 未消费)",
   "rounds": [
     {
       "round": 1,
@@ -3937,6 +3937,17 @@
       "tests": 1370,
       "gates": 37,
       "note": "optim/scheduler.mbt seed 31 首跑 MS 0.75：第 132 行（CosineAnnealingLR 的 epoch<=0）与第 85 行（ExponentialLR）都 survived。前者是真漏测（公式 min_lr+(base-min_lr) 在两组参数上差 1 ulp，双向都实测到），后者是等价变异体（pow(g,0)==1.0）。补 optimizer 侧 1 条用例后定向破坏打出 0.11990451093250681 != 0.1199045109325068，复跑 MS 0.875。库代码零改动。"
+    },
+    {
+      "round": 154,
+      "task_id": "S214",
+      "version": "—",
+      "title": "MS 是趋势，可工具只留了最后一个点（未发版，工具侧修在 skill 1.50.0）",
+      "found": 1,
+      "closed": 1,
+      "tests": 1370,
+      "gates": 37,
+      "note": "库侧 0 缺陷：train/accum 38 candidates、train/regress 24 candidates，各采样 8 全部 killed，MS 1.0，无可定向破坏的判据。转向工具缺陷：变异.py 的 --write 只覆盖 .csiv/变异.json，五轮实测互相冲掉，趋势永远只剩最后一点（与「MS 只作趋势」矛盾）。skill 1.50.0 改为 --write 同时追加 .csiv/变异.jsonl（一轮一行），selftest 8 条、负向「a」→「w」rc=3 还原哈希一致；torch 真跑两次 --write，变异.jsonl 两行实数据。未发版：无库代码改动，next=0.1.369 未消费。"
     }
   ],
   "retrospective": {
@@ -3945,7 +3956,7 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 16,
+      "minor": 15,
       "nit": 6
     }
   },
