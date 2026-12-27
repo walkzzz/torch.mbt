@@ -1,65 +1,29 @@
 {
-  "at": "2026-12-27T05:38:33Z",
+  "at": "2026-12-27T05:51:34Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "nn/lstm.mbt",
+  "pattern": "nn/conv.mbt",
   "cmd": "moon test --target native -p walkzzz/torch/nn",
   "syntaxCmd": "moon check --target native",
-  "candidates": 8,
-  "sampled": 8,
-  "killed": 8,
+  "candidates": 2,
+  "sampled": 2,
+  "killed": 2,
   "survived": 0,
   "invalid": 0,
-  "valid": 8,
+  "valid": 2,
   "MS": 1.0,
   "threshold": 0.6,
   "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
-      "line": 43,
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\conv.mbt",
+      "line": 45,
       "mutation": " * → / ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
-      "line": 48,
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\conv.mbt",
+      "line": 44,
       "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
-      "line": 104,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
-      "line": 69,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
-      "line": 109,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
-      "line": 103,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
-      "line": 110,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\lstm.mbt",
-      "line": 80,
-      "mutation": "!=→==",
       "verdict": "killed"
     }
   ],
@@ -73,5 +37,7 @@
     "restricted": true,
     "hint": "--cmd 只跑 walkzzz/torch/nn 自己的用例，但 walkzzz/torch/nn 还被 examples、gradcheck、train 引用：这些包里的断言看不见本次变异，survivor 可能只是口径产物，MS 也只是这个口径的 MS。要结论就换最宽的口径复跑（整仓用例），并在报告里写清跑了谁。"
   },
+  "smallSample": true,
+  "note": "有效变异只有 2 个（<5）：MS=1.00 仅作趋势，不能当定律 3 的达标证据；加大 --files 覆盖面或换更强的用例集",
   "status": "ok"
 }

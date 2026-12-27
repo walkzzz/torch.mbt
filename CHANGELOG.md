@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.371] - 2026-12-27
+
+**`Conv2d::new` 交给初始化策略的 `fan_out = out_channels * k * k` 被改成整数除，
+没有任何用例变红——因为默认初始化的界只读 `fan_in`，而 Conv2d 的用例从来没传过
+`init~`。**
+
+`nn/conv.mbt:44-45` 把两个扇出数算出来递给 `init.tensor(...)`：
+
+```
+fan_in  = in_channels  * kernel_size * kernel_size     ← 变异即红（默认初始化读它）
+fan_out = out_channels * kernel_size * kernel_size     ← 变异全绿
+```
+
+`Init::default()` 的 `uniform_bound` 是 `1/√fan_in`，`fan_out` 在那条路径上根本
+不参与；只有 `xavier_uniform` / `xavier_normal` 的界是 `√(6/(fan_in+fan_out))`。
+所以这一处的判据藏在「非默认初始化」这条没人走过的路上。
+
+新增用例不复刻分布统计（`max/min` 只是逼近边界，会抖），而是把「层传进去的两个数」
+直接钉住：同一个种子、同一个形状，一条用 `Init::xavier_uniform()` 建层，另一条用
+`Init::xavier_uniform().tensor([out, in, k, k], fan_in=in*k*k, fan_out=out*k*k, seed=同)`
+显式构造——两份权重必须**逐位相同**。再加一条非零对照：`fan_out=0` 的那份必须
+不同，否则说明 `fan_out` 压根没进界。
+
+定向破坏：`fan_out` 换成 `/` 后新用例红并点名；`fan_in` 换成 `/` 后红（`init_wbtest`
+的默认界用例也一起红）。两次还原 `SHA256` 一致，`MS 0.5 → 1.0`（本轮该文件只有
+2 个有效变异，`smallSample: true`，只作趋势）。库代码零改动。
+
+同批扫过 `nn/transformer.mbt`（2 个有效变异，`MS 1.0`，`smallSample`）与
+`nn/attention.mbt`（6/6 killed，`MS 1.0`）。
+
 ## [0.1.370] - 2026-12-27
 
 **`LSTMCell` 的四个门按 `[i; f; g; o]` 摞在同一个投影里，切片偏移是 `2 * hidden`
