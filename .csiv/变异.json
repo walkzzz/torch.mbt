@@ -1,41 +1,66 @@
 {
-  "at": "2026-12-27T03:23:11Z",
+  "at": "2026-12-27T05:17:15Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "train/accum.mbt",
-  "cmd": "moon test --target native -p walkzzz/torch/train",
+  "pattern": "nn/dropout.mbt",
+  "cmd": "moon test --target native -p walkzzz/torch/nn",
   "syntaxCmd": "moon check --target native",
-  "candidates": 38,
-  "sampled": 2,
-  "killed": 2,
-  "survived": 0,
+  "candidates": 5,
+  "sampled": 5,
+  "killed": 4,
+  "survived": 1,
   "invalid": 0,
-  "valid": 2,
-  "MS": 1.0,
+  "valid": 5,
+  "MS": 0.8,
   "threshold": 0.6,
-  "survivors": [],
+  "survivors": [
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
+      "line": 56,
+      "mutation": ">=→>",
+      "verdict": "survived"
+    }
+  ],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\accum.mbt",
-      "line": 199,
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
+      "line": 56,
+      "mutation": ">=→>",
+      "verdict": "survived"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
+      "line": 51,
       "mutation": "==→!=",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\accum.mbt",
-      "line": 490,
-      "mutation": " + → - ",
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
+      "line": 27,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
+      "line": 57,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\nn\\dropout.mbt",
+      "line": 33,
+      "mutation": ">=→>",
       "verdict": "killed"
     }
   ],
   "scope": {
-    "package": "walkzzz/torch/train",
+    "package": "walkzzz/torch/nn",
     "consumers": [
-      "examples"
+      "examples",
+      "gradcheck",
+      "train"
     ],
     "restricted": true,
-    "hint": "--cmd 只跑 walkzzz/torch/train 自己的用例，但 walkzzz/torch/train 还被 examples 引用：这些包里的断言看不见本次变异，survivor 可能只是口径产物，MS 也只是这个口径的 MS。要结论就换最宽的口径复跑（整仓用例），并在报告里写清跑了谁。"
+    "hint": "--cmd 只跑 walkzzz/torch/nn 自己的用例，但 walkzzz/torch/nn 还被 examples、gradcheck、train 引用：这些包里的断言看不见本次变异，survivor 可能只是口径产物，MS 也只是这个口径的 MS。要结论就换最宽的口径复跑（整仓用例），并在报告里写清跑了谁。"
   },
-  "smallSample": true,
-  "note": "有效变异只有 2 个（<5）：MS=1.00 仅作趋势，不能当定律 3 的达标证据；加大 --files 覆盖面或换更强的用例集",
   "status": "ok"
 }

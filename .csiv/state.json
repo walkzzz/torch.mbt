@@ -2,7 +2,7 @@
   "task_id": "S185",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "HARDEN (S214：变异趋势已能落盘（.csiv/变异.jsonl，skill 1.50.0）；训练层 accum/regress 8/8 全杀；本轮无库改动，未发版，next=0.1.369 未消费)",
+  "state": "RELEASE (0.1.369 已发布并打 tag；本地门禁 37/37；S215 入库：Dropout 的 seed=0 逐位复现已钉住)",
   "rounds": [
     {
       "round": 1,
@@ -3948,6 +3948,17 @@
       "tests": 1370,
       "gates": 37,
       "note": "库侧 0 缺陷：train/accum 38 candidates、train/regress 24 candidates，各采样 8 全部 killed，MS 1.0，无可定向破坏的判据。转向工具缺陷：变异.py 的 --write 只覆盖 .csiv/变异.json，五轮实测互相冲掉，趋势永远只剩最后一点（与「MS 只作趋势」矛盾）。skill 1.50.0 改为 --write 同时追加 .csiv/变异.jsonl（一轮一行），selftest 8 条、负向「a」→「w」rc=3 还原哈希一致；torch 真跑两次 --write，变异.jsonl 两行实数据。未发版：无库代码改动，next=0.1.369 未消费。"
+    },
+    {
+      "round": 155,
+      "task_id": "S215",
+      "version": "0.1.369",
+      "title": "判据落在闭区间的下界上：Dropout 的 seed=0 没有断言（0.1.369）",
+      "found": 1,
+      "closed": 1,
+      "tests": 1372,
+      "gates": 37,
+      "note": "变异首跑 nn/dropout.mbt candidates 5 / killed 3 / survived 2（第 33、56 行）。第 33 行 key 选择 seed >= 0 是真漏测：改成 > 后 seed=0 掉进派生支，191 条 nn 用例全绿（既有种子用例只用 3/4/9）。新增 nn/dropout_seed_zero_sprint215_wbtest.mbt 两条（seed=0 两次逐位复现 + 与无种子十次里至少九次不同），定向破坏 rc=2 且消息点名 seed=0，还原 SHA256 一致，同 seed 复跑 MS 0.6 -> 0.8。第 56 行（draw >= p）判等价变异体：只在 draw 恰等于 p 时分岔，外部拨不到。另记操作缺陷：关闭问题.py 的 --match 是全文子串匹配且写完才打印命中，seed=0 一次关掉两条，Embedding 那条已改正处置说明并写清误标原因。库代码零改动。"
     }
   ],
   "retrospective": {
@@ -3956,7 +3967,7 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 15,
+      "minor": 14,
       "nit": 6
     }
   },
