@@ -1,43 +1,75 @@
 {
-  "at": "2026-12-27T05:51:34Z",
+  "at": "2026-12-27T06:08:13Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "nn/conv.mbt",
-  "cmd": "moon test --target native -p walkzzz/torch/nn",
+  "pattern": "train/topk.mbt",
+  "cmd": "moon test --target native -p walkzzz/torch/train",
   "syntaxCmd": "moon check --target native",
-  "candidates": 2,
-  "sampled": 2,
-  "killed": 2,
+  "candidates": 9,
+  "sampled": 8,
+  "killed": 8,
   "survived": 0,
   "invalid": 0,
-  "valid": 2,
+  "valid": 8,
   "MS": 1.0,
   "threshold": 0.6,
   "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\conv.mbt",
-      "line": 45,
-      "mutation": " * → / ",
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
+      "line": 66,
+      "mutation": "!=→==",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\nn\\conv.mbt",
-      "line": 44,
-      "mutation": " * → / ",
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
+      "line": 37,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
+      "line": 93,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
+      "line": 55,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
+      "line": 98,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
+      "line": 62,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
+      "line": 104,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\topk.mbt",
+      "line": 65,
+      "mutation": "==→!=",
       "verdict": "killed"
     }
   ],
   "scope": {
-    "package": "walkzzz/torch/nn",
+    "package": "walkzzz/torch/train",
     "consumers": [
-      "examples",
-      "gradcheck",
-      "train"
+      "examples"
     ],
     "restricted": true,
-    "hint": "--cmd 只跑 walkzzz/torch/nn 自己的用例，但 walkzzz/torch/nn 还被 examples、gradcheck、train 引用：这些包里的断言看不见本次变异，survivor 可能只是口径产物，MS 也只是这个口径的 MS。要结论就换最宽的口径复跑（整仓用例），并在报告里写清跑了谁。"
+    "hint": "--cmd 只跑 walkzzz/torch/train 自己的用例，但 walkzzz/torch/train 还被 examples 引用：这些包里的断言看不见本次变异，survivor 可能只是口径产物，MS 也只是这个口径的 MS。要结论就换最宽的口径复跑（整仓用例），并在报告里写清跑了谁。"
   },
-  "smallSample": true,
-  "note": "有效变异只有 2 个（<5）：MS=1.00 仅作趋势，不能当定律 3 的达标证据；加大 --files 覆盖面或换更强的用例集",
   "status": "ok"
 }
