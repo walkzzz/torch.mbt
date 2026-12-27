@@ -27,7 +27,10 @@ fn s222_param(values : Array[Double]) -> @tensor.Tensor raise @core.TorchError {
 }
 
 ///|
-fn s222_set_grad(p : @tensor.Tensor, value : Double) -> Unit raise @core.TorchError {
+fn s222_set_grad(
+  p : @tensor.Tensor,
+  value : Double,
+) -> Unit raise @core.TorchError {
   match p.grad {
     Some(g) => g[0] = value
     None => raise @core.InvalidArgument("gradient missing")
