@@ -2,7 +2,7 @@
   "task_id": "S185",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (0.1.366 已发布并打 tag；本地门禁 37/37；S211 入库：numel 上限边界已由 3 例钉住)",
+  "state": "RELEASE (0.1.367 已发布并打 tag；本地门禁 37/37；S212 入库：变异口径随结论上报，技能侧 1.49.0)",
   "rounds": [
     {
       "round": 1,
@@ -3915,6 +3915,17 @@
       "tests": 1368,
       "gates": 37,
       "note": "变异.py 首跑 MS 0.875，唯一 survivor 是 core/shape.mbt:69 的 <= -> <；人工判定为漏测而非等价（[2147483647, 2] 会返回合法样的 2147483647）。新增 3 例（上限本身合法/部分积恰落上限后必须再乘/0 轴优先），定向破坏后新用例红 rc=2、还原 SHA256 一致，同 seed 复跑 8/8 killed MS 1.0；库代码零改动，docs/limits 与 roadmap Phase 18 记下这条边界。"
+    },
+    {
+      "round": 152,
+      "task_id": "S212",
+      "version": "0.1.367",
+      "title": "变异得分的口径决定结论：同一个变异两个 MS（0.1.367）",
+      "found": 1,
+      "closed": 1,
+      "tests": 1369,
+      "gates": 37,
+      "note": "view.mbt:277 在 -p tensor 下 MS 0.875 survivor、-p ops 下 killed（MS 0.625）；断言一直在 ops 包里，缺的是报告里的口径。torch 只补行数不等的块，口径修在 skill 1.49.0（scope 段 + 规则 12 ⑥ + --selftest 五条）。库代码零改动。"
     }
   ],
   "retrospective": {
@@ -3923,8 +3934,8 @@
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 16,
-      "nit": 6
+      "minor": 15,
+      "nit": 7
     }
   },
   "dispositions": {
