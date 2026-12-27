@@ -1,8 +1,8 @@
 {
-  "task_id": "S222",
+  "task_id": "S223",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (0.1.375 已提交并发 tag；本地门禁 37/37；S222 入库：optim 首扫，裁剪 eps 亚 eps 区间钉住，sgd 20/20 MS 1.0，scheduler 两条记等价)",
+  "state": "RELEASE (0.1.376 已提交并发 tag；本地门禁 37/37；S223 入库：ops/conv 首扫 91 候选 12 survivor，补多通道 / batch backward 与 max_pool2d NaN 兜底取址三条用例，修后 87/91 MS 0.956，剩 4 个记等价)",
   "rounds": [
     {
       "round": 1,
@@ -4035,6 +4035,17 @@
       "tests": 1386,
       "gates": 37,
       "note": "optim 包第一次进扫描：scheduler 19 候选采 14（12 killed，MS 0.8571）、sgd 20 候选全采（18 killed，MS 0.9）。两类 survivor 必须分开：scheduler 第 51/85 行 if epoch <= 0 改 < 是数值等价（epoch==0 走 pow(gamma,0)，IEEE 下恒为 1.0；负数 epoch 的 Int32 除法向零截断也得 0，任何输入都区分不出），按纪律不补用例、写进证据并留 revisit_if（lr 改连续插值就变真缺口）；sgd 第 163/224 行 norm + 1.0e-6 改减号是真缺口：max_norm < norm < 1e-6 时 scale 变负，梯度方向反了还被放大（越接近 1e-6 放大越多），norm == 1e-6 时除以 0 整条变 inf——既有用例全在 norm >> 1e-6 的区域，差别淹没在容差里。新增 optim/clip_epsilon_sprint222_wbtest.mbt 三条，判据写在契约层（方向不变 / 结果有限 / 幅度不超预算 / 逐参数记账不虚报），不钉 max_norm/(norm+eps) 算式（换成 norm.max(1e-6) 这类等价重构应仍通过）；只钉零点会漏掉「变负」那一整片。定向破坏两处：:163 红两条（:55 方向、:67 零点有限，163->161）、:224 红一条（:82），还原 SHA256 一致。修后 sgd 20/20 killed MS 1.0；optim 160->163，全仓 1386/1386，门禁 37/37（提交后复跑；首次 36/37 因 moon fmt --check，moon fmt 后转绿）。库代码零改动。"
+    },
+    {
+      "round": 163,
+      "task_id": "S223",
+      "version": "0.1.376",
+      "title": "12 个 survivor 只钉住一个坐标：ops/conv 首扫与多通道 / batch backward（0.1.376）",
+      "found": 1,
+      "closed": 1,
+      "tests": 1389,
+      "gates": 37,
+      "note": "ops/conv.mbt 第一次进扫描：91 个候选，先采 20 个报 3 survivor（MS 0.85），补全 91 个后是 12 个（killed 79，MS 0.8681）——又一次验证「截断藏住 survivor」。12 个 survivor 的共同形状是「只在一个坐标取 0 时才与正确值重合」：输入通道数 c、输出通道数 o、样本数 n、窗口行 oh、窗口列 ow。既有 conv 梯度用例全是 [1,1,4,4] 对 [1,1,3,3]（c==1,o==1），examples/cnn_train 是 1->4 通道（仍 c==1），所以三类错都不会被发现：(1) weight 梯度写进相邻通道段（:141 oo * c * kh * kw 改 /）；(2) 用了别的输入通道的权重（:156 in_n + cc*h*w、:157 w_o + cc*kh*kw 改减号）；(3) 样本 1 的输入梯度写进样本 0（:137 in_n = nn * c * h * w 改 /，需 n>=2 且 c>=2 才可见）；(4) max_pool2d 的 NaN 兜底扫描（:293 行原点、:296 列原点）在单窗口用例上两个乘数恒为 0，偏移反向时会去看隔壁窗口，看不见 NaN 就把含 NaN 的窗口池化成有限极大值——与 S61/S62 修掉的 -1e308 哨兵同属「NaN 被当成实数」，只是从值换成了地址。新增 ops/conv_channel_bookkeeping_sprint223_wbtest.mbt 三条：c=2/o=3 用 1x1 核把通道轴与窗口几何分开，判据是精确整数 dL/dx[c]=Σ_o w[o][c] 与 dL/dw[o][c]=Σ_pos x[c]（不钉 oo*c*kh*kw 算式）；n=2/c=2 让 batch 段与通道段同时大于 1；4x4+核2+stride2 把 NaN 放进偏移之后才够得着的 idx 14 / idx 7，并钉住兜底路径的梯度落点（四窗口各 1 分，落 5/7/13/14）。定向破坏七处：:141 红 :26、:137 红 :47、:296 红 :60，其余五处（:133 :134 :156 :157 :293）是索引越界崩溃——按纪律算 killed，但证据里写明「崩溃」不等于「数值被钉住」。还原 SHA256 F5EB0622937D16B6… 一致（第一次脚本把原文写回备份而不是目标，:296 残留在工作区，SHA 校验当场抓住，git checkout 还原；还原必须写目标文件）。修后同 seed 全采 91：87 killed / 4 survived / MS 0.956。4 个 survivors 逐条论证为等价并写 revisit_if：:226 s<=0→<（s==0 不可达，kernel>0 且 stride==0 时 s=kernel）、:267 nan_acc = best-best → best+best（触发条件实际由窗口内是否有 NaN 的 v-v 决定，结果逐位相同）、:279 nan_acc+(v-v)→-（±NaN 仍是 NaN，±0 不变）、:305 found>=0→>（found==0 只可能当 first==0，best 初值已是 NaN，跳过赋值结果相同）。库代码零改动：8 个真缺口全是判据缺口。ops 263->266，全仓 1386->1389，门禁 37/37（提交后复跑；首次 35/37 因 check_eol 的 issues.jsonl 混合换行 + release-tags RT-4 四列格式，两条都修完后转绿）。"
     }
   ],
   "retrospective": {
@@ -4108,5 +4119,5 @@
     "coverage": "round25: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round26: 82.23%，库 7089/7244 = 97.86%，check_coverage rc=0; round27: 82.24%，库 7091/7246 = 97.86%，check_coverage rc=0; round28: 82.24%，库 7093/7248 = 97.86%，check_coverage rc=0; round29: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0; round30: 82.25%，库 7097/7252 = 97.86%，check_coverage rc=0（与上一轮同值：只改了两行判据，没有增删可执行行）; round36: 470 uncovered line(s) in 58 file(s)（moon clean 后单目标 wasm --enable-coverage；上一轮 504/60 是未 clean 的口径，两者不可比）",
     "perf": "round20: ci 每批 rc=0；reference 连跑 7 批全红，每批点名不同项（wasm/Linear 1.40–1.43× 三批、native/tanh、wasm/prune、native/plan DP、wasm/add 1.56×、wasm/max_pool2d 1.68×、native/max_pool2d），比值 1.38–1.68×、重复性 1.35–1.51×；31 条度量中位比值 1.08×/1.11×；v0.1.228 worktree 同机 A/B（各 3 份、最小-of-3）中位 0.997、wasm/Linear 0.98×、wasm/add 0.72× → 判环境漂移；基线未重录（噪声未受控），按 G5 接受。PC-1 add 4.39/4.32、matmul 6.36/9.10、softmax 4.17/3.88；PC-2 最差 randn 2.34×；PC-4 13.18 MiB（图构建 7.63 MiB）；PC-5 31+31; round21: ci 每批 rc=0；reference 首批即 62 项全绿（0 项需放宽），与上一轮 A/B 判环境漂移一致；PC-1 add 4.28/4.13、matmul 7.29/7.79、softmax 4.16/4.04；PC-2 最差 randn 2.60×；PC-4 13.86 MiB（图构建 8.31 MiB）；PC-5 31+31; round22: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.68/4.23、matmul 7.07/7.46、softmax 4.46/4.37；PC-2 最差 randn 2.85×；PC-4 13.32 MiB（图构建 8.19 MiB）；PC-5 31+31; round23: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 3.83/4.10、matmul 8.39/7.35、softmax 4.43/4.04；PC-2 最差 randn 2.80×；PC-4 13.8 MiB（图构建 8.25 MiB）；PC-5 31+31; round24: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.21/4.27、matmul 7.45/7.68、softmax 4.30/4.02；PC-2 最差 randn 2.61×（14 项参与）；PC-4 13.4 MiB（图构建 8.26 MiB）；PC-5 31+31; round25: ci 每批 rc=0；reference 首批 62 项全绿；PC-1 add 4.38/4.09、matmul 7.33/7.71、softmax 4.79/4.28；PC-2 最差 randn 1.85×（14 项参与）；PC-4 13.77 MiB（图构建 8.22 MiB）；PC-5 31+31; round26: PC-1 add 4.1/3.9、matmul 6.94/8.14、softmax 4.74/4.1；PC-2 15 项最差 `Linear 32x784 -> 128 (fwd)` 1.91×；PC-3 首批 62 项全绿；PC-4 13.78 MiB（图构建 8.23 MiB）；PC-5 31+31; round27: PC-1 add 5.18/4.41、matmul 6.61/7.36、softmax 4.81/4.04；PC-2 15 项最差 conv2d 2.09×；PC-3 第二批 62 项全绿；PC-4 13.38 MiB（图构建 8.25 MiB）；PC-5 31+31; round28: PC-1 add 4.41/4.18、matmul 7.23/7.74、softmax 4.99/4.3；PC-2 14 项最差 randn 1.94×；PC-3 第二批 62 项全绿；PC-4 13.39 MiB（图构建 8.25 MiB）；PC-5 31+31; round29: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽，本机负载 30%–42%）；PC-1 add 4.25/4.32、matmul 7.28/7.68、softmax 5.63/3.99；PC-2 14 项最差 randn 1.88×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round30: ci rc=0；reference 第一批即 62 项全绿（0 项需放宽；先测到负载 70%–100%、等到 20%–32% 才开跑）；PC-1 add 4.36/4.19、matmul 7.71/7.86、softmax 4.22/4.04；PC-2 15 项参与、最差 randn 1.96×；PC-4 13.39 MiB（图构建 8.25 MiB，+4 KiB）; round36: PC-1 add 4.17/3.99、matmul 7.26/7.96、softmax 5.55/4.24；PC-2 清单 15 项、判定 14 项、最差 randn 1.89×、16 项未入清单；PC-3 62 项全绿（本机指纹与基线一致）；PC-4 13.93 MiB；PC-5 31+31；gate_rc=0 ok=true profile=reference"
   },
-  "window_note": "S222 / round 162 / published（0.1.375；加减 epsilon 的差别藏在用例后面）"
+  "window_note": "下一版 0.1.377；未进过扫描的源码剩 tensor/*、ops/{activation,elementwise,einsum 其余}、ir/{exec,serialize,planner,op}、train/*、optim/state.mbt"
 }
