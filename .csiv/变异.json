@@ -1,86 +1,83 @@
 {
-  "at": "2026-12-27T02:39:44Z",
+  "at": "2026-12-27T03:13:25Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "tensor/view.mbt",
-  "cmd": "moon test --target native -p walkzzz/torch/ops",
+  "pattern": "optim/scheduler.mbt",
+  "cmd": "moon test --target native -p walkzzz/torch/optim",
   "syntaxCmd": "moon check --target native",
-  "candidates": 35,
+  "candidates": 19,
   "sampled": 8,
-  "killed": 5,
-  "survived": 3,
+  "killed": 7,
+  "survived": 1,
   "invalid": 0,
   "valid": 8,
-  "MS": 0.625,
+  "MS": 0.875,
   "threshold": 0.6,
   "survivors": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 156,
-      "mutation": "!=→==",
-      "verdict": "survived"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 187,
-      "mutation": "!=→==",
-      "verdict": "survived"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 82,
-      "mutation": " + → - ",
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\scheduler.mbt",
+      "line": 85,
+      "mutation": "<=→<",
       "verdict": "survived"
     }
   ],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 156,
-      "mutation": "!=→==",
-      "verdict": "survived"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 116,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 45,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 277,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 230,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 187,
-      "mutation": "!=→==",
-      "verdict": "survived"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
-      "line": 82,
-      "mutation": " + → - ",
-      "verdict": "survived"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\view.mbt",
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\scheduler.mbt",
       "line": 119,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\scheduler.mbt",
+      "line": 132,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\scheduler.mbt",
+      "line": 137,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\scheduler.mbt",
+      "line": 85,
+      "mutation": "<=→<",
+      "verdict": "survived"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\scheduler.mbt",
+      "line": 236,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\scheduler.mbt",
+      "line": 88,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\scheduler.mbt",
+      "line": 216,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\scheduler.mbt",
+      "line": 177,
       "mutation": " + → - ",
       "verdict": "killed"
     }
   ],
+  "scope": {
+    "package": "walkzzz/torch/optim",
+    "consumers": [
+      "examples",
+      "train"
+    ],
+    "restricted": true,
+    "hint": "--cmd 只跑 walkzzz/torch/optim 自己的用例，但 walkzzz/torch/optim 还被 examples、train 引用：这些包里的断言看不见本次变异，survivor 可能只是口径产物，MS 也只是这个口径的 MS。要结论就换最宽的口径复跑（整仓用例），并在报告里写清跑了谁。"
+  },
   "status": "ok"
 }
