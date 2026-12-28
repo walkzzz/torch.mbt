@@ -43,6 +43,7 @@ pub fn TorchError::to_str(Self) -> String
 #derive(Eq)
 pub(all) enum DType {
   F32
+  F64
   F16
   BF16
   I32

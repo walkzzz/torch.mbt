@@ -5,6 +5,9 @@
 #derive(Eq)
 pub(all) enum DType {
   F32
+  /// Full double precision: `cast_value` is the identity, so a value written
+  /// into an `F64` tensor keeps every bit it arrived with.
+  F64
   F16
   BF16
   I32
@@ -16,6 +19,7 @@ pub(all) enum DType {
 pub fn DType::size_bytes(self : DType) -> Int32 {
   match self {
     DType::F32 => 4
+    DType::F64 => 8
     DType::F16 => 2
     DType::BF16 => 2
     DType::I32 => 4
@@ -27,7 +31,7 @@ pub fn DType::size_bytes(self : DType) -> Int32 {
 ///|
 pub fn DType::is_float(self : DType) -> Bool {
   match self {
-    DType::F32 | DType::F16 | DType::BF16 => true
+    DType::F32 | DType::F64 | DType::F16 | DType::BF16 => true
     _ => false
   }
 }
@@ -36,6 +40,7 @@ pub fn DType::is_float(self : DType) -> Bool {
 pub fn DType::to_str(self : DType) -> String {
   match self {
     DType::F32 => "f32"
+    DType::F64 => "f64"
     DType::F16 => "f16"
     DType::BF16 => "bf16"
     DType::I32 => "i32"
@@ -50,6 +55,9 @@ pub fn DType::to_str(self : DType) -> String {
 pub fn DType::cast_value(self : DType, value : Double) -> Double {
   match self {
     DType::F32 => Float::from_double(value).to_double()
+    // The identity, deliberately: `F64` exists so a caller can opt out of the
+    // f32 round trip that caps every other float dtype at ~6e-8 relative error.
+    DType::F64 => value
     DType::F16 => round_to_bits(value, 10)
     DType::BF16 => round_to_bits(value, 7)
     DType::I32 => value.to_int().to_double()

@@ -34,6 +34,9 @@ pub fn Tolerance::atol(self : Tolerance) -> Double {
 pub fn DType::tolerance(self : DType) -> Tolerance {
   match self {
     DType::F32 => Tolerance::new(1.0e-4, 1.0e-5)
+    // Only the transcendental kernels are inexact at this width; storage keeps
+    // every bit, so the band is set by the series truncations (`fast_ln` 3e-12).
+    DType::F64 => Tolerance::new(1.0e-11, 1.0e-12)
     DType::F16 => Tolerance::new(1.0e-2, 1.0e-3)
     DType::BF16 => Tolerance::new(5.0e-2, 5.0e-3)
     DType::I32 | DType::I64 | DType::BOOL => Tolerance::new(0.0, 0.0)
