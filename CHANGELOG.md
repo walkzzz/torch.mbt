@@ -14,6 +14,44 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.383] - 2026-12-28
+
+**图层的三条上界守卫，喂过的都是「远远越界」的 id —— 边界本身从未被构造。**
+
+扫十三块共 143 个候选（`optim/state.mbt` 12/12、`tensor/compare.mbt` 9/9、
+`ops/take_rows.mbt` 9/9、`ir/exec.mbt` 10/10、`ops/pad.mbt` 17/17、`ops/select.mbt` 5/5、
+`ops/embed.mbt` 6/6、`ops/util.mbt` 11/11、`ir/exec_plan.mbt` 19/19 一次全杀；
+`ir/op.mbt` 零候选判 `insufficient-data`），三个真 survivor 全在 `ir/graph.mbt`：
+
+```text
+:51   if offset < 0 || offset >= self.nodes.length()   "graph node {id} does not exist"
+:80   if idx < 0 || idx >= limit                       "node input {idx} is not yet defined"
+:112  if idx < 0 || idx >= limit                       "graph output {idx} is not defined"
+```
+
+三处的 `>=` 改成 `>` 后同时存活。既有用例分别喂的是输出 `99`
+（`ir/graph_refusals_sprint182_wbtest.mbt:39`）、输入 `9`（`ir/shape_refusals_sprint185:66`）、
+`node(0)`（`ir/serialize_wbtest.mbt:135` 的负号那一侧）—— 也就是**远远越界**与
+**负号**，差的那一格恰好是 `idx == limit`，也就是唯一能把 `>=` 与 `>` 区分开的输入。
+
+新增 `ir/graph_boundary_sprint230_wbtest.mbt` 三条，每条都钉守卫的**两侧**：
+`limit` 被拒（`node(3)`、`add_node` 输入 `3`、`set_outputs(3)` 各自点名文案），
+`limit - 1` 被接受（`node(2)` 读出 id 2、`add_node` 用上一个节点当输入、`set_outputs(2)` 成功）。
+只压拒绝面不够：那样把守卫放宽成 `idx > limit` 仍无人看守。
+
+定向破坏：`:51` 触发 `PanicError`（越界取数组），点名 `sprint230:48`；`:80` 与 `:112`
+各点名 `sprint230:60` / `sprint230:75`（212 中 211 过）。修后复扫 `ir/graph.mbt`
+10 个有效候选 10 killed（另 2 个是 `:152`/`:154` 字符串拼接的无效变异体），MS 1.0。
+
+同批两处判**等价**，都带 `revisit_if`：
+
+- `tensor/autograd.mbt:166` `while i >= 0` → `i > 0`：`collect_order` 的后序里 `order[0]`
+  是「没有父节点」的那个节点，而任何带 `grad_fn` 的节点都至少有一个父节点 ——
+  跳过下标 0 恒为无操作。
+- `ir/planner.mbt:148` `prior >= 1.0e30` → `>`：哨兵只在 `prior == 1.0e30` 时有差别，
+  此时 `moved ∈ {1e30, 1e30 + switch}` 永远不满足严格的 `moved < picked_cost`
+  （初值就是 `1e30`），两条路径的结果同值。
+
 ## [0.1.382] - 2026-12-28
 
 **Adam 的 `beta` 守卫守着半开区间 `[0, 1)`，上端压过、下端的合法端点从没被构造过。**

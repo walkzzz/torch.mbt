@@ -1,121 +1,98 @@
 {
-  "at": "2026-12-28T00:47:32Z",
+  "at": "2026-12-28T01:23:04Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "optim/adam.mbt",
+  "pattern": "ir/graph.mbt",
   "cmd": "moon test --target native",
   "syntaxCmd": "moon check --target native",
-  "candidates": 16,
-  "sampled": 16,
-  "killed": 16,
+  "candidates": 12,
+  "sampled": 12,
+  "killed": 10,
   "survived": 0,
-  "invalid": 0,
-  "valid": 16,
+  "invalid": 2,
+  "valid": 10,
   "MS": 1.0,
   "threshold": 0.6,
   "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 149,
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 93,
       "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 151,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 145,
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 152,
       "mutation": " + → - ",
-      "verdict": "killed"
+      "verdict": "invalid",
+      "note": "语法/类型检查不通过（moon check --target native exit=1），不计入分母"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 134,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 74,
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 51,
       "mutation": ">=→>",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 73,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 154,
+      "mutation": " + → - ",
+      "verdict": "invalid",
+      "note": "语法/类型检查不通过（moon check --target native exit=1），不计入分母"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 78,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 50,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 24,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 137,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 110,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
       "line": 80,
       "mutation": ">=→>",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 146,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 157,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 131,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 36,
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\graph.mbt",
+      "line": 112,
       "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 42,
-      "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 150,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 133,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 160,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 142,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
-      "line": 154,
-      "mutation": " + → - ",
       "verdict": "killed"
     }
   ],
   "scope": {
-    "package": "walkzzz/torch/optim",
+    "package": "walkzzz/torch/ir",
     "consumers": [
-      "examples",
-      "train"
+      "examples"
     ],
     "restricted": false,
     "hint": null
