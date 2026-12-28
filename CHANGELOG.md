@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.391] - 2026-12-28
+
+**折角的对称点、`eps` 的符号，以及一个从没有用例的包。**
+
+扫十六块面（`core/mode`、三个 `numerics` 特殊函数、`numerics/fastmath`、`ops/embed`、
+`optim` 的 `decay`/`groups`/`plateau_state`/`rmsprop`、`sysinfo`、`train` 的
+`best_weights`/`fit`/`metrics`）落账 16 行：`core/mode` 1/1、`numerics/exp` 27/27、
+`numerics/pow` 4/4、`numerics/tanh` 6/6、`ops/embed` 6/6、`optim/decay` 1/1、
+`optim/groups` 4/4、`optim/plateau_state` 3/3、`train/best_weights` 7/7、`train/fit` 1/1、
+`train/metrics` 10/10 一次全杀；`optim/stateful`、`optim/stepper` 零候选判
+`insufficient-data`。六个 survivor 里四处是真缺口：
+
+`optim/rmsprop.mbt:42` 的 `alpha >= 0.0` 改成 `>` 后存活：`alpha = 0` 是这个字段的
+**合法下界**，既有用例用的是 `0.99` 与 `0.5` —— 中间值，两个端点都没碰过。
+`rmsprop.mbt:121` 的 `sqrt(avg) + eps` 改成 `-` 也存活，原因不同：既有断言问的是
+「第一步的步长与梯度尺度无关」「稳定后每步走 `lr`」，`g` 在 `g / (|g| ± eps)` 里约掉，
+`eps = 1e-8` 的符号对这两条只算噪声。把 `eps` 调到与 `sqrt(avg)` 可比才有分辨力：
+`alpha = 0`、`eps = 0.5`、`g = 1` 时加法版本给 `1 - 1/1.5`，减法版本给 `-1`。
+
+`sysinfo/sysinfo.mbt:33` `:34` 是另一个形状的缺口：这个包只支持 native，
+**此前一个用例都没有**，整面 MS = 0。`:33` 的 `1024.0 * 1024.0` 改成 `/` 让 1 字节
+报 `1048576 MiB`，`:34` 的 `mib >= 1.0` 改成 `>` 让恰好 1 MiB 掉进 KiB 分支报
+`1024 KiB`。`format_bytes` 的全部输出就是它的契约，判据只能是闭式字符串。
+
+`numerics/fastmath.mbt:113` `:142` 的 `residual >= 0.5` 判等价：这一格不是没构造到 ——
+既有 `i/400` 密扫里的 `t = 0.0625` 给 `turns = 0.5`、`octant = 0`、`residual = 0.5`
+精确命中；它存活是因为八分圆方案的折角是 `sin` 的对称点，折与不折是同一个角的两种展开，
+差异只落在两个截断多项式各自的 `~1e-12` 尾部，而既有容差是 `1e-9`。
+
+新增两个文件三条用例：`optim/rmsprop_boundary_sprint238_wbtest.mbt`（`alpha = 0` 合法 +
+`1` / `-0.1` 被拒；`eps` 加法项的闭式，并显式对照减法版本的去向）、
+`sysinfo/format_bytes_boundary_sprint238_wbtest.mbt`（1 MiB 等号两侧 + 倍数 + 小数 +
+零 + 负数）。四处定向破坏被四条用例分别点名，`finally` 还原后 SHA256 一致。
+复扫 `numerics/fastmath` 38/40（两格等价）、`optim/rmsprop` 13/13、`sysinfo` 2/2。
+库代码零改动，`optim` 165 → 167、`sysinfo` 0 → 1，全仓 1427 → 1430（native；另三个 target 1429，sysinfo 仅 native）。
+
 ## [0.1.390] - 2026-12-28
 
 **字母表的两端、零维标签，以及「关系对了、式错了」。**

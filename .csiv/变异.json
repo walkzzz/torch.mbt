@@ -1,165 +1,39 @@
 {
-  "at": "2026-12-28T12:40:51Z",
+  "at": "2026-12-28T13:33:54Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "ir/einsum.mbt",
+  "pattern": "sysinfo/sysinfo.mbt",
   "cmd": "moon test --target native",
   "syntaxCmd": "moon check --target native",
-  "candidates": 23,
-  "sampled": 23,
-  "killed": 23,
+  "candidates": 2,
+  "sampled": 2,
+  "killed": 2,
   "survived": 0,
   "invalid": 0,
-  "valid": 23,
+  "valid": 2,
   "MS": 1.0,
   "threshold": 0.6,
   "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 140,
-      "mutation": " + → - ",
+      "file": "D:\\forMoonbit\\torch.mbt\\sysinfo\\sysinfo.mbt",
+      "line": 33,
+      "mutation": " * → / ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 205,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 193,
-      "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 147,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 71,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 228,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 58,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 242,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 133,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 218,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 149,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 92,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 129,
-      "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 81,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 65,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 86,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 64,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 183,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 79,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 246,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 39,
-      "mutation": "<=→<",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 199,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
-      "line": 212,
+      "file": "D:\\forMoonbit\\torch.mbt\\sysinfo\\sysinfo.mbt",
+      "line": 34,
       "mutation": ">=→>",
       "verdict": "killed"
     }
   ],
   "scope": {
-    "package": "walkzzz/torch/ir",
-    "consumers": [
-      "examples"
-    ],
+    "package": "walkzzz/torch/sysinfo",
+    "consumers": [],
     "restricted": false,
     "hint": null
   },
+  "smallSample": true,
+  "note": "有效变异只有 2 个（<5）：MS=1.00 仅作趋势，不能当定律 3 的达标证据；加大 --files 覆盖面或换更强的用例集",
   "status": "ok"
 }
