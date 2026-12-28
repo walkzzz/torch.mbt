@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.391
+版本：0.1.392
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1833,6 +1833,33 @@ RNG 不可定位也不可查表 —— 差异只存在于测度为零的事件�
 | 版本 | 这一版的设计判断 |
 |---|---|
 | 0.1.391 | 两个新文件三条用例：`optim/rmsprop_boundary_sprint238_wbtest.mbt`（`alpha = 0` 合法下界 + `alpha = 1` / `-0.1` 被拒；`eps` 加法项闭式，`g = 1` 与 `g = 2` 两组，并显式对照减法版本到 `-1`）、`sysinfo/format_bytes_boundary_sprint238_wbtest.mbt`（1 MiB 等号两侧、倍数、小数、零、负数）。四处定向破坏全 killed 并点名；`fastmath:113` `:142` 判等价（对称点、差在截断误差内）。复扫 `numerics/fastmath` 38/40、`optim/rmsprop` 13/13、`sysinfo` 2/2。两面零候选记 `insufficient-data`。库代码零改动，`optim` 165 → 167、`sysinfo` 0 → 1，全仓 1427 → 1430（native；另三个 target 1429，sysinfo 仅 native）。 |
+
+## Phase 44：没人调用的函数、预算的等号、合成量的观察方式（0.1.392）
+
+十二块面 70 个候选，五处真缺口分成三种形状，第三种是本轮最贵的一条：
+
+- **没人调用的函数**：`format_latency` 在同包用例里一次都没出现，于是它内部三个
+  变异全活。这与 S238 的「整包零用例」是同一个病的两种规模：那里是包没有测试目标，
+  这里是**文件在包有测试的情况下被漏掉了**。新面入册时要看的是「这一面有没有被执行
+  到」，不是「这个包有没有用例」。
+- **预算的等号那一侧**：`worst_abs <= atol + rtol`，既有用例全在两侧远处。这一格
+  现在用**自校准**构造：先用 `atol = 0` 测量，再把测量值当预算 —— 同一次计算、
+  同一组位，等号精确成立。比「猜一个数让差恰好等于预算」可靠得多。
+- **合成量的观察方式**：`seed=base + index` 是驱动合成出来喂给下一层的量，没有任何
+  断言读它的去向（S233 因此判 `insufficient-observation`）。本轮改的不是判据强度而是
+  **观察点**：把驱动拆开手动重跑一遍，用输出层的 loss 等式把这个合成量钉住。
+  一条此前「观察不到」的 survivor，可以在不引入新接口的前提下变得可观察。
+
+守则（本轮新增两条）：
+
+1. **「有测试的包」不等于「有测试的文件」。** 扫面之前先确认这一面的符号被调用过；
+   调用计数为零时，任何变异都会活。
+2. **观察不到的量，先找观察点，再判 `insufficient-observation`。** 拆开驱动重跑、
+   用输出等式对齐，是比注入探针更便宜的观察方式；真找不到时再记 `insufficient`。
+
+| 版本 | 这一版的设计判断 |
+|---|---|
+| 0.1.392 | 三个新文件四条用例：`cmd/bench/metrics_format_sprint239_wbtest.mbt`（两条分支的量级与位数、1 ms 等值点见证、0）、`gradcheck/tolerance_endpoint_sprint239_wbtest.mbt`（`check` 自校准等号 + 预算减半对照；`compare_gradients` 绝对与相对两支）、`train/fit_plateau_seed_sprint239_wbtest.mbt`（驱动 vs 手动三轮逐轮 loss 相等 + 末态参数零差）。五处定向破坏全 killed 并点名；`cmd/bench/metrics:108` `:111` `:120` 判等价。复扫 `cmd/bench/metrics` 16/19、`gradcheck` 8/8 valid 与 6/6、`fit_plateau_accum` 2/2。`optim/schedule_trait` 零候选记 `insufficient-data`。库代码零改动，全仓 1430 → 1434（native；另三个 target 1433）。 |
 
 ## 附录 A：版本索引（0.1.149–0.1.307 的 73 个版本）
 

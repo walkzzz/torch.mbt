@@ -14,6 +14,46 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.392] - 2026-12-28
+
+**没人调用过的格式化函数、容差预算的等号那一侧，以及驱动里合成出来的种子。**
+
+十二块面 70 个候选（`train` 的 `epoch_run`/`history_json`/`sweep`/`sweep_accum`/
+`training_state`/`fit_early_accum`、三个 `gradcheck` 文件、`cmd/bench/metrics`、
+`optim/schedule_trait`）：`train/epoch_run` 14/14、`train/history_json` 4/4、
+`train/sweep` 8/8、`train/sweep_accum` 2/2、`train/training_state` 2/2、
+`train/fit_early_accum` 2/2、`gradcheck/ops_check` 2/2 一次全杀；
+`optim/schedule_trait` 零候选判 `insufficient-data`。八个 survivor 里五处是真缺口：
+
+`cmd/bench/metrics.mbt:121` / `:123` 的 `ms * 100.0` 与 `ms * 10000.0` 改成 `/` 都存活：
+`format_latency` **一次都没被调用过** —— 同一个包的 `metrics_wbtest.mbt` 只测
+`percentile` / `summarize` / `plan_iterations`。`*` 改成 `/` 之后 `2.5 ms` 格式化出
+`0.03`、`0.1234 ms` 格式化出 `0`，量级整个丢了。
+
+`gradcheck/gradcheck.mbt:108` 与 `gradcheck/module_check.mbt:47` 的
+`worst_abs <= atol + rtol * 1.0` 改成 `<` 后存活：既有用例都是「差远小于预算」或
+「差明显超出」，**恰好等于**预算的那一格没构造过。这一格现在用自校准构造：
+先用 `atol = 0` 跑一次取 `max_abs_error`，再把这个数本身当第二次的 `atol`，
+等号两边精确相等；预算减半作对照，证明落在边界而不是「随便都过」。
+
+`train/fit_plateau_accum.mbt:61` 的 `seed=base + index` 改成 `-` 后存活：既有两条用例
+都不传 `seed`，`seed?` 分支整段没执行过。S233 遇到同一族问题时判
+`insufficient-observation`；这次换成「把驱动拆开重跑」——第 `i` 轮的 loss 必须等于
+单独跑 `train_epoch_accum(seed=base + i, epoch=i)` 的 loss，等式只看输出。
+
+三格判等价（`cmd/bench/metrics.mbt:108` `:111` `:120`）：前两格在 `want` 恰好等于
+钳位值时不进守卫，落到 `to_int()` 得到同一个数；第三格 `ms == 1.0` 时两条分支都
+精确算出 `1.0`，打印同一个 `"1"` —— 新用例里 `format_latency(1.0) == "1"` 就是
+这一格的观测见证。
+
+新增三个文件四条用例：`cmd/bench/metrics_format_sprint239_wbtest.mbt`、
+`gradcheck/tolerance_endpoint_sprint239_wbtest.mbt`（`check` 与 `compare_gradients`
+两条支路）、`train/fit_plateau_seed_sprint239_wbtest.mbt`。五处定向破坏全部 killed
+并点名，`finally` 还原后 SHA256 一致。复扫 `cmd/bench/metrics` 16/19、
+`gradcheck/gradcheck` 8/8 valid、`gradcheck/module_check` 6/6、
+`train/fit_plateau_accum` 2/2。库代码零改动，全仓 1430 → 1434（native；另三个
+target 1433）。
+
 ## [0.1.391] - 2026-12-28
 
 **折角的对称点、`eps` 的符号，以及一个从没有用例的包。**

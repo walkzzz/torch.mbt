@@ -1,7 +1,7 @@
 {
-  "at": "2026-12-28T13:33:54Z",
+  "at": "2026-12-28T14:07:02Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "sysinfo/sysinfo.mbt",
+  "pattern": "train/fit_plateau_accum.mbt",
   "cmd": "moon test --target native",
   "syntaxCmd": "moon check --target native",
   "candidates": 2,
@@ -15,21 +15,23 @@
   "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\sysinfo\\sysinfo.mbt",
-      "line": 33,
-      "mutation": " * → / ",
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\fit_plateau_accum.mbt",
+      "line": 61,
+      "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\sysinfo\\sysinfo.mbt",
-      "line": 34,
-      "mutation": ">=→>",
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\fit_plateau_accum.mbt",
+      "line": 82,
+      "mutation": " + → - ",
       "verdict": "killed"
     }
   ],
   "scope": {
-    "package": "walkzzz/torch/sysinfo",
-    "consumers": [],
+    "package": "walkzzz/torch/train",
+    "consumers": [
+      "examples"
+    ],
     "restricted": false,
     "hint": null
   },
