@@ -14,6 +14,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.385] - 2026-12-28
+
+**四道守卫，边界那一格又漏了 —— 其中一条被绕过之后不崩，而是安静地读到邻居。**
+
+扫七块 119 个候选：`train/accum.mbt` 38/38、`train/regress.mbt` 24/24、`train/history.mbt` 12/12、
+`train/sweep.mbt` 8/8、`train/training_state.mbt` 2/2 一次全杀（后者 12.6 KB 里绝大多数是
+文档字段键名与文案拼装，2/2 是分母小不是干净）。四个真 survivor：
+
+`train/confusion.mbt` 的三处 `>=`（`:27` `count` 的行、`:30` `count` 的列、`:202` 目标类）
+同时存活 —— 既有用例喂的是 `count(-1,0)`、`count(0,5)`、目标类 `5` 与 `-1`，
+和 S230 同一个形状：远远越界与负号都试过，`== classes` 那一格没有。其中 `:30` 更贵：
+`truth=0, predicted=classes` 时 `truth*classes + predicted` 恰好等于 `classes`，
+也就是**第 1 行第 0 列**，守卫被绕过后返回的是另一格里的数字（那张表里是 `2`），
+不是崩溃 —— 只看「不崩」的用例抓不到这类。
+
+`train/validate.mbt:139` 的 `every <= 1` → `every < 1` 存活：`every = 1` 从未被构造过，
+它会走后面的分裂守卫以「split left 0 training」拒绝（说的是数据，不是参数）；
+`every = 0` 更险，被绕过之后 `i % every` 直接除零。同句在 `train/accum_validated.mbt:38`
+**有**判据（`accum_validated_guard_sprint45:74`）—— 两个入口、一句话，一处有判据一处没有。
+
+新增 `train/boundary_sprint232_wbtest.mbt` 三条：`count` 两轴边界（并先压住最后一格合法值
+`count(1,0)==2`，否则三条 `==0` 只是在压「什么都返回 0」）；`confusion_matrix` 目标类
+`== classes` 报 `target class 2 outside [0, 2)`，再补 `3` 证明措辞不受越界值来源影响；
+`fit_validated` 的 `every=1`/`every=0` 都必须给**参数诊断**文案而不是分裂守卫文案。
+
+定向破坏四条：`confusion:27` 与 `:202` 以越界取址 `PanicError` 被杀并点名 `sprint232:42`/`:61`，
+`:30` 与 `validate:139` 各 267 中 266 过 1 红并点名 `:42`/`:88`；还原后四处 SHA256 一致。
+修后复扫 `confusion.mbt` 28/28、`validate.mbt` 7/7、MS 均 1.0。
+
 ## [0.1.384] - 2026-12-28
 
 **洗牌只被验过「同种子同结果」，从没被验过「这个种子给哪个结果」。**

@@ -1,77 +1,59 @@
 {
-  "at": "2026-12-28T01:43:35Z",
+  "at": "2026-12-28T03:16:37Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "train/batching.mbt",
+  "pattern": "train/validate.mbt",
   "cmd": "moon test --target native",
   "syntaxCmd": "moon check --target native",
-  "candidates": 10,
-  "sampled": 10,
-  "killed": 10,
+  "candidates": 7,
+  "sampled": 7,
+  "killed": 7,
   "survived": 0,
   "invalid": 0,
-  "valid": 10,
+  "valid": 7,
   "MS": 1.0,
   "threshold": 0.6,
   "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 70,
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
+      "line": 150,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
+      "line": 218,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
+      "line": 139,
       "mutation": "<=→<",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 47,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 97,
-      "mutation": "<=→<",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 23,
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
+      "line": 164,
       "mutation": "==→!=",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 17,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 108,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 78,
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
+      "line": 158,
       "mutation": "==→!=",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 51,
-      "mutation": " - → + ",
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
+      "line": 31,
+      "mutation": ">=→>",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 77,
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
+      "line": 193,
       "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\batching.mbt",
-      "line": 44,
-      "mutation": " - → + ",
       "verdict": "killed"
     }
   ],
