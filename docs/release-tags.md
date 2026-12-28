@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.387 |
-| line | src |
-| at | 2026-12-28T06:28:42Z |
-| next | 0.1.387 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.388 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.387 | 2026-12-28 | 容差预算的等值点：Tolerance::allows 的 diff == atol + rtol*|expected| 首次被构造（两侧 + 越界一格 + 预算按 expected 算）；ops/exp_kernel 零候选判 insufficient-data |
 | 0.1.386 | 2026-12-28 | 参数守卫的层与 split 方向：evaluate 三句文案首钉、regress_validated 的 every 与 split 方向，五条破坏全点名；seed 派生判 insufficient-observation |
 | 0.1.385 | 2026-12-28 | Confusion 两轴边界（列越界静默读邻居）+ fit_validated 的 every：confusion 25/28 → 28/28、validate 6/7 → 7/7 |
 | 0.1.384 | 2026-12-28 | 洗牌 golden：LCG 常数从未被取值断言过（batching 9/10 → 10/10，MS 1.0） |
