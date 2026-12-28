@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.388] - 2026-12-28
+
+**GRU 的前向从来没被「算对」过，只被「动过了」。**
+
+扫十七块 244 个候选：`ops/einsum.mbt` 33/33、`ops/index.mbt` 31/31、`ops/reduce.mbt` 16/16、
+`ops/elementwise.mbt` 18/18、`nn/norm.mbt` 19/19、`nn/attention.mbt` 6/6、`nn/transformer.mbt` 2/2、
+`nn/conv.mbt` 2/2、`nn/batchnorm1d.mbt` 3/3、`nn/groupnorm.mbt` 5/5、`nn/pool.mbt` 2/2、
+`nn/module_list.mbt` 2/2、`nn/compare.mbt` 2/2、`core/dtype.mbt` 6/6 一次全杀；
+`nn/sequential.mbt` 射程内只有转发，0 候选判 `insufficient-data`。两个真 survivor 加四个重判的等价：
+
+`nn/rnn.mbt:89` 与 `:90` 的 `2 * hidden` 改成 `2 / hidden` 都存活。`hidden = 4` 时门切片偏移
+从 `8` 变成 `0`，候选门就吃到了 z 门那一片投影。既有用例
+（`nn/nn_wbtest.mbt:468`）问的是形状 `[2,4]`、输出没有塌回初始状态、`state=None` 与全零等价、
+四个参数张量都有梯度、`name()` 的字符串 —— **一条也没有读具体数值**。这是
+「让被测符号消失」这一族的第六个变体，但方向不同：不是某个输入让符号恒等，
+而是**断言根本没落到数值上**。只要断言只问「动过没有 / 形状对不对 / 梯度有没有」，
+门切片挪到哪一片都能满足。
+
+判据不写成 golden 数值（四个 target 浮点末位不敢保证一致），而写成**参考实现**：
+新增 `nn/gru_reference_sprint235_wbtest.mbt`，从 `(cell : &Module).parameters()` 取四个张量，
+按文件头文档里的公式手写 `z = σ(xz + hz)`、`r = σ(xr + hr)`、`n = tanh(xn + r * hn)`、
+`h' = (1 - z) * n + z * h`，逐元素比（漂移上限 `1e-6`，失败时打印 `worst`）；第二条用例
+直接钉「三个门是三条不同的切片」，并断言 z 片与 n 片不逐位相同。破坏 `:89` 与 `:90`
+各一点红并点名 `:22`，还原后 SHA256 与改前一致；复扫 `nn/rnn.mbt` 6/6。
+
+`ops/conv.mbt` 的四个 survivor（`:226` `s <= 0`、`:267` `best - best`、`:279` `nan_acc + (v - v)`、
+`:305` `found >= 0`）换 seed 重扫又浮上来，于是把早前的「不可达」三个字重写成可复核的论证：
+`s == 0` 构造不出来（`stride = 0` 映射到正 `kernel`）；累加器的有限值从不被读、只被问 NaN 性，
+`inf - inf` 与 `inf + inf` 的差别只影响「进不进冷路径」而冷路径无 NaN 时是空操作；
+`found == 0` 只可能是窗口首元素、那里 `best` 初始化时已是同一个 NaN 与下标。四条判等价，
+`revisit_if`：一旦有人开始读累加器的数值，`:267`/`:279` 立刻变成可区分的真缺陷。
+
+`nn` 包 194 → **196**，全仓 `moon test --target all` **1418/1418**（四个 target 全绿）。
+
 ## [0.1.387] - 2026-12-28
 
 **容差的边界不是一格，是一条等值线 —— 恰好等于预算的漂移从来没被构造过。**

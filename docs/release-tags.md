@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.388 |
-| line | src |
-| at | 2026-12-28T08:12:17Z |
-| next | 0.1.388 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.389 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.388 | 2026-12-28 | GRU 前向首次被「算对」：手写参考实现逐元素对（nn 194→196）；ops/conv 四条 survivor 的等价论证从「不可达」重写为可复核理由 |
 | 0.1.387 | 2026-12-28 | 容差预算的等值点：Tolerance::allows 的 diff == atol + rtol*|expected| 首次被构造（两侧 + 越界一格 + 预算按 expected 算）；ops/exp_kernel 零候选判 insufficient-data |
 | 0.1.386 | 2026-12-28 | 参数守卫的层与 split 方向：evaluate 三句文案首钉、regress_validated 的 every 与 split 方向，五条破坏全点名；seed 派生判 insufficient-observation |
 | 0.1.385 | 2026-12-28 | Confusion 两轴边界（列越界静默读邻居）+ fit_validated 的 every：confusion 25/28 → 28/28、validate 6/7 → 7/7 |

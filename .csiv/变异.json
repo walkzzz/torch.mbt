@@ -1,192 +1,599 @@
 {
-  "at": "2026-12-28T06:59:48Z",
+  "at": "2026-12-28T09:38:52Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "core/shape.mbt",
+  "pattern": "ops/conv.mbt",
   "cmd": "moon test --target native",
   "syntaxCmd": "moon check --target native",
-  "candidates": 27,
-  "sampled": 27,
-  "killed": 27,
-  "survived": 0,
+  "candidates": 91,
+  "sampled": 91,
+  "killed": 87,
+  "survived": 4,
   "invalid": 0,
-  "valid": 27,
-  "MS": 1.0,
+  "valid": 91,
+  "MS": 0.956,
   "threshold": 0.6,
-  "survivors": [],
+  "survivors": [
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 226,
+      "mutation": "<=→<",
+      "verdict": "survived"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 279,
+      "mutation": " + → - ",
+      "verdict": "survived"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 305,
+      "mutation": ">=→>",
+      "verdict": "survived"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 267,
+      "mutation": " - → + ",
+      "verdict": "survived"
+    }
+  ],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 69,
-      "mutation": "<=→<",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 152,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 240,
       "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 93,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 85,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 75,
       "mutation": " * → / ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 91,
-      "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 70,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 120,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 40,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 198,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 191,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 121,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 154,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 177,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 110,
-      "mutation": "<=→<",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 185,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 92,
       "mutation": " - → + ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 203,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 111,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 35,
       "mutation": "!=→==",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 94,
-      "mutation": " - → + ",
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 157,
+      "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 219,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 241,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 317,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
       "line": 153,
       "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 200,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 124,
       "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 109,
-      "mutation": "<=→<",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 165,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 199,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 90,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 164,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 242,
       "mutation": " * → / ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 108,
-      "mutation": "<=→<",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
-      "line": 202,
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 310,
       "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\core\\shape.mbt",
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 84,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 160,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 301,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 122,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 184,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 204,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 167,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 270,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 163,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 32,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 57,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 113,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 162,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 280,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 156,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 284,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 226,
+      "mutation": "<=→<",
+      "verdict": "survived"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 173,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 99,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 315,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 138,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 168,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 137,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 151,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 182,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 180,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 145,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 142,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 279,
+      "mutation": " + → - ",
+      "verdict": "survived"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 89,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 141,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 120,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 46,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 256,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 133,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 175,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 245,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 100,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 95,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 170,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 104,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 328,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 80,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 115,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 161,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 110,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 222,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 305,
+      "mutation": ">=→>",
+      "verdict": "survived"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 11,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 118,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 313,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 273,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 14,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 103,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 88,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 150,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 105,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 47,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 146,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
       "line": 66,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 293,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 169,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 303,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 178,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 109,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 149,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 298,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 282,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 134,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 81,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 166,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 106,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 267,
+      "mutation": " - → + ",
+      "verdict": "survived"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 117,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 296,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 239,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 56,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ops\\conv.mbt",
+      "line": 225,
       "mutation": "==→!=",
       "verdict": "killed"
     }
   ],
   "scope": {
-    "package": "walkzzz/torch/core",
+    "package": "walkzzz/torch/ops",
     "consumers": [
       "examples",
       "gradcheck",
       "ir",
       "nn",
-      "ops",
       "optim",
-      "tensor",
       "train"
     ],
     "restricted": false,
