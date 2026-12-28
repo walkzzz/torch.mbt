@@ -1,174 +1,155 @@
 {
-  "at": "2026-12-28T11:47:17Z",
+  "at": "2026-12-28T12:40:51Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "ir/prune.mbt",
+  "pattern": "ir/einsum.mbt",
   "cmd": "moon test --target native",
   "syntaxCmd": "moon check --target native",
-  "candidates": 24,
-  "sampled": 24,
-  "killed": 22,
-  "survived": 2,
+  "candidates": 23,
+  "sampled": 23,
+  "killed": 23,
+  "survived": 0,
   "invalid": 0,
-  "valid": 24,
-  "MS": 0.9167,
+  "valid": 23,
+  "MS": 1.0,
   "threshold": 0.6,
-  "survivors": [
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 78,
-      "mutation": ">=→>",
-      "verdict": "survived"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 60,
-      "mutation": ">=→>",
-      "verdict": "survived"
-    }
-  ],
+  "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 118,
-      "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 119,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 127,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 105,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 61,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 120,
-      "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 116,
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 140,
       "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 104,
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 205,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 193,
       "mutation": ">=→>",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 31,
-      "mutation": ">=→>",
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 147,
+      "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 78,
-      "mutation": ">=→>",
-      "verdict": "survived"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 24,
-      "mutation": " - → + ",
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 71,
+      "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 22,
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 228,
       "mutation": "==→!=",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 58,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 242,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 133,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 218,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 149,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 92,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 129,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 81,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 65,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 86,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 64,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 183,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
       "line": 79,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 43,
-      "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 60,
-      "mutation": ">=→>",
-      "verdict": "survived"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 106,
-      "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 29,
-      "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 30,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 25,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 97,
       "mutation": "==→!=",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 41,
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 246,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 39,
+      "mutation": "<=→<",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 199,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\ir\\einsum.mbt",
+      "line": 212,
       "mutation": ">=→>",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 99,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 42,
-      "mutation": " - → + ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\ir\\prune.mbt",
-      "line": 100,
-      "mutation": " - → + ",
       "verdict": "killed"
     }
   ],

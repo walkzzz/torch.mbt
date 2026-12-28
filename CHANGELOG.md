@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.390] - 2026-12-28
+
+**字母表的两端、零维标签，以及「关系对了、式错了」。**
+
+扫十五块此前未进过扫描的面 71 个候选：`ir/backend.mbt` 3/3、`ir/exec.mbt` 10/10、
+`ir/exec_plan.mbt` 19/19、`nn/checkpoint.mbt` 4/4、`nn/embedding.mbt` 2/2、
+`nn/freeze.mbt` 1/1、`nn/module.mbt` 1/1 一次全杀；`tensor/grad_flag.mbt`、`ir/op.mbt`、
+`ir/retarget.mbt`、`nn/activation.mbt`、`nn/identity.mbt` 零候选判 `insufficient-data`。
+五个 survivor 里四个是真缺口：
+
+`ir/einsum.mbt:39` 的 `code >= 65` 改成 `>` 后存活：`'A'`（65）从字母变成非字母。
+既有 spec 全用小写、字母都在中间，四个端点（`A` `Z` `a` `z`）一个没出现过。
+`ir/einsum.mbt:193` / `:212` 的 `>= 0` 改成 `> 0` 也存活：`dims` 的未绑定哨兵是 `-1`、
+合法值域从 `0` 起步，于是 `>= 0` 与 `> 0` 之间隔着**一个合法值** —— 维度为 0 的标签
+被判成「没绑过」，同一操作数里的重复标签（对角形）被静默接受。这不是越界，是那一格。
+
+`nn/seed.mbt:61` 的 `anchor + offset` 改成 `-` 存活：既有用例只问「两个默认实例权重不同」
+「显式 seed 可复现」「`Int32::max` 不回绕」，一个减法同样满足 —— **关系对了，式错了**。
+判据只能写成闭式：`(10,5) -> 15`、`(2147483640,10) -> 3`、`(2147483647,1) -> 1`。
+
+新增两个文件三条用例：`ir/einsum_labels_sprint237_wbtest.mbt`（`"AZ,ZA->AZ"` 与
+`"az,za->az"` 往返 + 推断形状，`"a_,_a->a"` 作对照；两条零维标签的对角形拒绝 + 一条
+零维合法收缩的对照）、`nn/sub_layer_seed_sprint237_wbtest.mbt`（闭式五点 + 区间扫描）。
+定向破坏四处全部 killed 并点名，`finally` 还原后 SHA256 一致。
+
+`nn/dropout.mbt:56`（`rand >= p` → `>`）判等价：`p` 被构造器限在 `[0,1)`、`p = 0` 早退、
+流是 chacha8 的 53 位格点，两式只在 `rand == p` 恰好相等时分叉，而 RNG 既不可定位也不能
+查表。`revisit_if`：RNG 可注入固定序列、或 `Dropout` 接受显式 mask。库代码零改动，
+全仓 1424 → 1427，四 target 全绿。
+
 ## [0.1.389] - 2026-12-28
 
 **「恰好一格」的第六次出现：第一个节点、权重槽上界、节点 id 上界。**
