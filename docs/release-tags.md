@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.395 |
-| line | src |
-| at | 2026-12-28T15:49:05Z |
-| next | 0.1.395 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.396 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.395 | 2026-12-28 | autograd: 非标量 backward() 拒绝静默播种 ones（G-38），新增 backward_with(seed) 明示任意输出的 VJP（吸收 G-12） |
 | 0.1.394 | 2026-12-28 | 新增 F64 dtype（cast_value 恒等），G-37 |
 | 0.1.393 | src | `ir/prune` 与 `dead_node_count` 的重复 DFS 抽成 `live_nodes`；新增两函数一致性用例（2 条）；全仓 1436（native），库包 98.92% |
 | 0.1.392 | 2026-12-28 | format_latency 首次被调用、容差预算的等号（自校准构造）、plateau 驱动的 seed 合成量；三格判等价；全仓 1434（native） |
