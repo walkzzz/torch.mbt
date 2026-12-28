@@ -1,59 +1,66 @@
 {
-  "at": "2026-12-28T03:16:37Z",
+  "at": "2026-12-28T06:12:57Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "train/validate.mbt",
+  "pattern": "train/regress_validated.mbt",
   "cmd": "moon test --target native",
   "syntaxCmd": "moon check --target native",
   "candidates": 7,
   "sampled": 7,
-  "killed": 7,
-  "survived": 0,
+  "killed": 6,
+  "survived": 1,
   "invalid": 0,
   "valid": 7,
-  "MS": 1.0,
+  "MS": 0.8571,
   "threshold": 0.6,
-  "survivors": [],
+  "survivors": [
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\regress_validated.mbt",
+      "line": 222,
+      "mutation": " + → - ",
+      "verdict": "survived"
+    }
+  ],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
-      "line": 150,
-      "mutation": "!=→==",
-      "verdict": "killed"
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\regress_validated.mbt",
+      "line": 222,
+      "mutation": " + → - ",
+      "verdict": "survived"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
-      "line": 218,
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\regress_validated.mbt",
+      "line": 247,
       "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
-      "line": 139,
-      "mutation": "<=→<",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
-      "line": 164,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
-      "line": 158,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
-      "line": 31,
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\regress_validated.mbt",
+      "line": 99,
       "mutation": ">=→>",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\train\\validate.mbt",
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\regress_validated.mbt",
+      "line": 179,
+      "mutation": "!=→==",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\regress_validated.mbt",
       "line": 193,
-      "mutation": " + → - ",
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\regress_validated.mbt",
+      "line": 187,
+      "mutation": "==→!=",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\train\\regress_validated.mbt",
+      "line": 168,
+      "mutation": "<=→<",
       "verdict": "killed"
     }
   ],

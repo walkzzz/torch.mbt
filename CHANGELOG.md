@@ -14,6 +14,50 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.386] - 2026-12-28
+
+**三句「只出现在源码里」的参数文案，一个会互换训练/验证集的符号，一次诚实承认判不了。**
+
+扫十块 50 个候选：`train/fit.mbt` 1/1、`train/epoch_run.mbt` 14/14、`train/best_weights.mbt` 7/7、
+`train/fit_early.mbt` 2/2 一次全杀；`train/nonfinite.mbt` 与 `train/fit_accum.mbt` 射程内没有算符落点，
+0 候选、判 `insufficient-data`（与 `ir/op.mbt` 同型，不记 MS 1.0）。三个真 survivor：
+
+`train/evaluate.mbt` 的 `:65` `batch_size <= 0` 弱化成 `<` 后存活。原因不是没人测，而是
+**这三句话在仓库里只出现在源码里**：`git grep "evaluate batch_size must be positive"` 唯一的匹配是
+`:67` 自己。`batch_size = 0` 被绕过之后拒绝仍然发生，但报的是下一层的
+`"epoch_batches: batch_size must be positive"` —— 拒绝发生了、参数指错了层。
+同句守卫在 `confusion_matrix`（`confusion_guard_sprint44:78/:87` 压 `0` 与 `-2`）、
+`accum.mbt`（`accum_batch_size_sprint169:30`）、`accum_validated.mbt`（`accum_validated_batch_sprint190:42`）
+都有判据，四个入口同一句话，独独 `evaluate` 空着。
+
+`train/regress_validated.mbt:168` 的 `every <= 1` 弱化成 `<` 后存活，症状与上一行完全相同：
+`every = 1` 落进 `:193` 的 `"split left 0 training and 8 validation rows"`，说的是数据不是参数。
+
+`:187` 的 `i % every == 0` 改成 `!=` 会把**训练集与验证集整体互换**。既有用例都是 `every=4`、48 行，
+互换后两边仍然非空（36/12）、曲线仍然下降、best 仍然恢复，所以它活了下来 —— 这是纯语义翻转，
+连文案都不经过，只有「不训练也能看的两条 MSE」照得住：`epochs = 0` 时一步都不走，
+收尾的 `train_mse`/`val_mse` 纯粹是「按哪个 split 量的」。把偶数行目标取成模型自己的输出、
+奇数行加 10，正确实现是 `val_mse = 0` / `train_mse = 100`，翻转后恰好互换。
+
+两处**判等价**：`train/accum_validated.mbt:52` 的 `micro_batch` 弱化后由 `train/accum.mbt:170`
+接住，两处文案逐字相同（`"micro_batch must be positive, got {micro_batch}"`），公开接口行为不可区分，
+不是假待办。
+
+一处**判不了**（记 issue 保持 open）：`train/regress_validated.mbt:222`（以及 `fit_plateau.mbt:139`）
+的 `seed = base + index` 改成 `base - index` 只换每个 epoch 的洗牌种子。要钉它，需要
+「第 0 个 epoch 不动权重」的对照，而这条最便宜的路在本仓库被封死两次：`SGD::new(params, 0.0)` 被
+`optim/sgd.mbt:32` 的 `judge_learning_rate`（`0.0 < lr`）拒绝，`SGD::new([], lr)` 同样拒绝空参数表。
+两次都实测确认后删掉探针，改记 `insufficient-observation`，重开条件写在 issue 里。
+
+新增 `train/evaluate_guards_sprint233_wbtest.mbt`（3 条：rank=1、目标数不匹配、`batch_size=0/-4`，
+每条都带正面对照，避免「这个函数什么都拒绝」也能过）与
+`train/regress_split_and_seed_sprint233_wbtest.mbt`（2 条：split 方向的 `epochs=0` 探针 + `every=1/0` 文案）。
+定向破坏五条（`evaluate.mbt:54/:60/:65`、`regress_validated.mbt:168/:187`）全部点名到文件与行号，
+还原后两个文件的 SHA256 与改前一致。复扫：`evaluate.mbt` 7/7、`regress_validated.mbt` 6/7
+（只剩 `:222`）、`accum_validated` 7/8、`fit_plateau` 2/3。
+
+`train` 包 267 → **272**、全仓 `moon test --target all` **1413/1413**（四个 target 全绿）。
+
 ## [0.1.385] - 2026-12-28
 
 **四道守卫，边界那一格又漏了 —— 其中一条被绕过之后不崩，而是安静地读到邻居。**

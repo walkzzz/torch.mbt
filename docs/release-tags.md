@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.386 |
-| line | src |
-| at | 2026-12-28T05:54:58Z |
-| next | 0.1.386 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.387 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.386 | 2026-12-28 | 参数守卫的层与 split 方向：evaluate 三句文案首钉、regress_validated 的 every 与 split 方向，五条破坏全点名；seed 派生判 insufficient-observation |
 | 0.1.385 | 2026-12-28 | Confusion 两轴边界（列越界静默读邻居）+ fit_validated 的 every：confusion 25/28 → 28/28、validate 6/7 → 7/7 |
 | 0.1.384 | 2026-12-28 | 洗牌 golden：LCG 常数从未被取值断言过（batching 9/10 → 10/10，MS 1.0） |
 | 0.1.383 | 2026-12-28 | 图层的三条上界守卫：边界 idx==limit 从未被构造（graph 7/12 → 10/10 valid，MS 1.0） |
