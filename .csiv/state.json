@@ -1,5 +1,5 @@
 {
-  "task_id": "S227",
+  "task_id": "S228",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
   "state": "RELEASE (0.1.377 已提交并发 tag；本地门禁 37/37；S224 入库：扫 view/reduce/elementwise/create 共 80 个候选，唯一 survivor 是 transpose 的 a0==rank 格子，补三条越界组合后 view 35/35 MS 1.0，另三块 45/45)",
@@ -4090,6 +4090,17 @@
       "tests": 1396,
       "gates": 37,
       "note": "扫四块从未进过变异扫描的判据面，共 79 个候选：ops/pool.mbt 26（25 killed / 1 survived，MS 0.9615）、ops/gather.mbt 9/9、ops/bce.mbt 14/14、ops/topk.mbt 30（28 killed / 2 survived，MS 0.9333）。pool.mbt:17 的 s<=0 → s<0 判等价：s = if stride == 0 { kernel } else { stride } 且前面已查 kernel > 0，s==0 只有 stride==0 才可能，那条路 s 就是 kernel>0；与 S223 的 conv.mbt:226 是同一个『stride 0 表示用 kernel』约定的两处，revisit_if 写『若 stride 0 改成不移动则变除零缺口』。topk 的两个 survivor 是 :65（前向）与 :129（反向），逐字相同的五行坐标反解：coord = if size == 0 { 0 } else { rest % size }；rest = rest / (if size == 0 { 1 } else { size })；base = base + coord * in_strides[d]。变异把 size == 0 改成 size != 0，等于除法永远除以 1、rest 不递减、base 不再是这一行起点。它在 rank 2 上完全不可见：只剩一次除法，而 o < shape[0] 恒成立，rest / size 永远是 0；仓库唯一的多行用例 topk_edges_sprint13_wbtest.mbt:52 正好是 rank 2（[2,3] 转置成 [3,2]），所以两处同时存活。新增 ops/topk_rank3_line_base_sprint227_wbtest.mbt 两条，都用 [2,3,3]（outer=6 > shape[0]=2）：前向六条线的 argmax 位置互不相同（1,2,0,1,0,1）且值不同（9,7,8,2.5,7,9），largest=false 的 12 个值逐元素钉住；反向 sum(values).backward() 后梯度只落在六条线各自被选中的槽位（扁平 1,5,6,10,12,16）。写时两处笔误都被测试当场抓住并记入证据：largest=false 一开始只写了三条线的期望值（6 元素 vs 实际 12），最后一条线槽位写成 17（实际 16）。定向破坏：:65 让两条新用例同时红（值+梯度），:129 只让梯度那条红——印证两份反解各管一段；还原后 sha256(ops/topk.mbt) 一致。修后同 seed 733 全采 30：30 killed / MS 1.0。库代码零改动，ops 270->272，全仓 1394->1396，门禁 37/37（bump 前、提交后各一次一次通过）。push 首次 128 权限错，第二次同命令成功（1ce43a0..525bb23，tag v0.1.380），注册表 0.1.380 success / 372 个版本。"
+    },
+    {
+      "round": 168,
+      "task_id": "S228",
+      "version": "0.1.381",
+      "title": "让被测符号消失的输入：l2_distance 的减号（0.1.381）",
+      "found": 1,
+      "closed": 1,
+      "tests": 1397,
+      "gates": 37,
+      "note": "扫四块从未进过扫描的面，共 35 个候选：ops/bmm.mbt 4/4、ops/attention.mbt 7/7、ops/scatter.mbt 8/8 一次全杀（bmm 是『切 batch 复用 matmul』、attention 复用 softmax、scatter 是窗口累加，变异射程内的算符本来就少，分母只有 4/7/8，1.0 写进记录不当结论）；tensor/tensor.mbt 16 个候选 15 killed / 1 survived（MS 0.9375），唯一 survivor 是 :261 的 let d = self.data[i] - other.data[i] 的 - → +。根因：全仓库唯一的值断言 tensor/device_move_sprint36_wbtest.mbt:98 是 a=[0,0] 对 b=[3,4] 期望 5.0，零向量的 0-3 与 0+3 平方后一样；b.l2_distance(a) 只是同一式子的另一个方向，不是第二条判据。这是『用例的输入让被测符号消失』的第三例（S225 log_softmax 的 + i 因 inner==1 时 i 恒 0、S226 batch_norm 的 + beta 因 beta 恒 [0,0]、本轮 l2_distance 的 - 因一边是零向量）。新增 tensor/l2_distance_nonzero_sprint228_wbtest.mbt 一条四断言：a=[1,2,3] 对 b=[3,6,3] 差 (-2,-4,0) 期望 sqrt(20)、对称方向同值、a 对自身为 0（若差写成和会变 2·||a||=2·sqrt(14)）、[1,2,3] 对 [1,2,4] 距离恰为 1 且两方向都对。定向破坏 :261 的 - → + 断言红并点名 sprint228:16（msg 打出 7.2111… vs want 4.4721…），还原后 sha256(tensor/tensor.mbt) 一致；修后同 seed 911 全采 16：16 killed / MS 1.0。环境事故（本轮实际发生）：首轮扫 tensor/tensor.mbt 时本机离线约 50 分钟、进程被硬杀；恢复后先核工作区——git diff tensor/tensor.mbt 为空、.csiv/变异.jsonl 无半行、.csiv/变异.json 是合法的单次运行摘要（runs 键本来不存在，它是最近一次指针），确认后才重扫。教训：扫描与门禁不能并发（都读写同一批源文件）。库代码零改动，tensor 122->123，全仓 1396->1397，门禁 37/37（bump 前、提交后各一次一次通过），CI/Release 双绿，注册表 0.1.381 success / 373 个版本。"
     }
   ],
   "retrospective": {
