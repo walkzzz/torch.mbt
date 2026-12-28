@@ -1,9 +1,9 @@
 {
-  "task_id": "S239",
+  "task_id": "S240",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (0.1.390 已提交、tag 已推、CI/Release 双绿、注册表 latest=0.1.390 build=success；全门禁 42/42（bump 前）与 37/37（提交后）；S237：扫十五个新面 71 候选，四个真缺口（einsum 字母端点 39、零维标签 193/212、子层种子闭式 61）全部杀掉并点名，dropout:56 判等价（测度为零）；五面零候选 insufficient-data；全仓 1424 → 1427，四 target 全绿)",
-  "rounds": 179,
+  "state": "RELEASE (0.1.394 已提交、tag v0.1.394 已推、CI 绿；全门禁 42/42（bump 前）；S240：G-37 落地——DType 增第七个变体 F64，cast_value 恒等，判据是 0.1 经 [1,1]@[1,1] 逐位往返且 F32 必须不等；core 46/46、ops 336/336；门禁两度因 mbti drift 41/42，结论是该门要求 .mbti 已入库)",
+  "rounds": 180,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
