@@ -1,7 +1,7 @@
 {
-  "at": "2026-12-28T00:30:50Z",
+  "at": "2026-12-28T00:47:32Z",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "pattern": "tensor/tensor.mbt",
+  "pattern": "optim/adam.mbt",
   "cmd": "moon test --target native",
   "syntaxCmd": "moon check --target native",
   "candidates": 16,
@@ -15,111 +15,106 @@
   "survivors": [],
   "results": [
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 255,
-      "mutation": "!=→==",
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 149,
+      "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 230,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 130,
-      "mutation": "==→!=",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 215,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 34,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 74,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
       "line": 151,
       "mutation": "!=→==",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 165,
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 145,
       "mutation": " + → - ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 118,
-      "mutation": " * → / ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 166,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 261,
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 134,
       "mutation": " - → + ",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 96,
-      "mutation": "!=→==",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 263,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 244,
-      "mutation": " + → - ",
-      "verdict": "killed"
-    },
-    {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 160,
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 74,
       "mutation": ">=→>",
       "verdict": "killed"
     },
     {
-      "file": "D:\\forMoonbit\\torch.mbt\\tensor\\tensor.mbt",
-      "line": 262,
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 80,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 146,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 157,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 131,
+      "mutation": " + → - ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 36,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 42,
+      "mutation": ">=→>",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 150,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 133,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 160,
+      "mutation": " - → + ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 142,
+      "mutation": " * → / ",
+      "verdict": "killed"
+    },
+    {
+      "file": "D:\\forMoonbit\\torch.mbt\\optim\\adam.mbt",
+      "line": 154,
       "mutation": " + → - ",
       "verdict": "killed"
     }
   ],
   "scope": {
-    "package": "walkzzz/torch/tensor",
+    "package": "walkzzz/torch/optim",
     "consumers": [
       "examples",
-      "gradcheck",
-      "ir",
-      "nn",
-      "ops",
-      "optim",
       "train"
     ],
     "restricted": false,
