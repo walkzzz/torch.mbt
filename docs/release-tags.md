@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.393 |
-| line | src |
-| at | 2026-12-28 |
-| next | 0.1.393 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.394 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.393 | src | `ir/prune` 与 `dead_node_count` 的重复 DFS 抽成 `live_nodes`；新增两函数一致性用例（2 条）；全仓 1436（native），库包 98.92% |
 | 0.1.392 | 2026-12-28 | format_latency 首次被调用、容差预算的等号（自校准构造）、plateau 驱动的 seed 合成量；三格判等价；全仓 1434（native） |
 | 0.1.391 | 2026-12-28 | 折角的对称点（fastmath 判等价）、rmsprop 的 alpha 下界与 eps 符号、sysinfo 整包首条用例；全仓 1430（native） |
 | 0.1.390 | 2026-12-28 | einsum 字母端点与零维标签、子层种子闭式判据；dropout:56 判等价；全仓 1427 |

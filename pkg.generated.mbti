@@ -1,8 +1,8 @@
-// Generated file, DON'T EDIT IT
+// Generated using `moon info`, DON'T EDIT IT
 package "walkzzz/torch"
 
 // Values
-pub const VERSION : String = "0.1.392"
+pub const VERSION : String = "0.1.393"
 
 pub fn operator_groups() -> Array[String]
 

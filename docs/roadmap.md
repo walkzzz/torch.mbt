@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.392
+版本：0.1.393
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1860,6 +1860,24 @@ RNG 不可定位也不可查表 —— 差异只存在于测度为零的事件�
 | 版本 | 这一版的设计判断 |
 |---|---|
 | 0.1.392 | 三个新文件四条用例：`cmd/bench/metrics_format_sprint239_wbtest.mbt`（两条分支的量级与位数、1 ms 等值点见证、0）、`gradcheck/tolerance_endpoint_sprint239_wbtest.mbt`（`check` 自校准等号 + 预算减半对照；`compare_gradients` 绝对与相对两支）、`train/fit_plateau_seed_sprint239_wbtest.mbt`（驱动 vs 手动三轮逐轮 loss 相等 + 末态参数零差）。五处定向破坏全 killed 并点名；`cmd/bench/metrics:108` `:111` `:120` 判等价。复扫 `cmd/bench/metrics` 16/19、`gradcheck` 8/8 valid 与 6/6、`fit_plateau_accum` 2/2。`optim/schedule_trait` 零候选记 `insufficient-data`。库代码零改动，全仓 1430 → 1434（native；另三个 target 1433）。 |
+
+## Phase 45：两份逐字重复的 DFS，与「两个函数必须给出同一个答案」（0.1.393）
+
+`ir/prune.mbt` 里 `prune` 与 `dead_node_count` 是两份逐字重复的可达性遍历（28 行，只差后者多数了一个
+`live`）。S236 的扫描里六个 survivor 全部成对出现，根子就是这条重复：**改一处必须双写**。本轮做两件事：
+把遍历抽成一份，并把两个函数钉在同一条等式上。
+
+- 库侧：抽出私有 `Graph::live_nodes` —— 根标记 + 栈遍历只有一份；`prune` 拿它做重编号，
+  `dead_node_count` 拿它数 `true`。语义逐字不变，库包行数 7403 → 7389。
+- 判据侧：新增 `ir/prune_dead_count_agrees_sprint240_wbtest.mbt`（2 条），断言
+  `dead_node_count() == size() - prune().size()`、修剪后 `dead_node_count() == 0`、二次修剪 size 不变。
+  六种形状：空图、未设 outputs（末节点是输出）、outputs 只点名输入（全死）、重复 outputs、菱形全活、
+  菱形只留一臂。
+- 为什么等式本身就是增量：两份实现没有交叉判据。只改一处（或只在一处加守卫）时，两个对外函数会在
+  同一张图上给出互相矛盾的答案，而既有用例各自只看自己那一半。**「A 与 B 一致」是需要单独一条用例的命题，
+  它不属于 A 的用例，也不属于 B 的用例。**
+- 退出：`ir` 220 → 222；全仓 1434 → 1436（native）；覆盖率全仓 83.45%（7369/8830）、库包 98.92%（7309/7389）；
+  `prune`/`dead_node_count` 旧用例全绿，`ir/prune.mbt` 无未覆盖行。
 
 ## 附录 A：版本索引（0.1.149–0.1.307 的 73 个版本）
 

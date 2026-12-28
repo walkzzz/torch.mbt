@@ -1,23 +1,15 @@
 ///|
-/// Drops every node that no graph output depends on.
+/// Marks the nodes a prune would keep: the ones reachable from the outputs.
 ///
-/// A graph accumulates nodes for anything the builder evaluated, and a caller
-/// that only wants an intermediate value (`set_outputs` on a hidden activation,
-/// or inference done from a graph that also carries a loss branch) leaves the
-/// rest dead. Those nodes still occupy a plan slot, still get dispatched, and
-/// still make the planner consider backends for work nobody reads. `prune`
-/// returns a graph with the same `input_count` holding only the nodes reachable
-/// from the outputs, renumbered so ids stay contiguous from `input_count` on.
-///
-/// The original graph is left untouched, so a builder can keep the full graph
-/// and prune a view for planning. An empty `outputs` list means "last node is
-/// the output", matching how `execute` reads it; if every node is live the
-/// result is an equivalent graph, not necessarily the same allocation.
-pub fn Graph::prune(self : Graph) -> Graph raise @core.TorchError {
+/// Roots are the value ids the outputs name; an empty `outputs` list means the
+/// last node is the output, matching how `execute` reads it. `prune` and
+/// `dead_node_count` both walk from the same roots, so the walk lives in one
+/// place: two copies of this loop drifted silently once already, and every
+/// change had to be written twice.
+fn Graph::live_nodes(self : Graph) -> Array[Bool] {
   let n = self.nodes.length()
   let input_count = self.input_count
   let keep : Array[Bool] = Array::make(n, false)
-  // Roots are the value ids the outputs name; an empty list means the last node.
   let stack : Array[Int32] = []
   if self.outputs.length() == 0 {
     if n > 0 {
@@ -47,6 +39,28 @@ pub fn Graph::prune(self : Graph) -> Graph raise @core.TorchError {
       }
     }
   }
+  keep
+}
+
+///|
+/// Drops every node that no graph output depends on.
+///
+/// A graph accumulates nodes for anything the builder evaluated, and a caller
+/// that only wants an intermediate value (`set_outputs` on a hidden activation,
+/// or inference done from a graph that also carries a loss branch) leaves the
+/// rest dead. Those nodes still occupy a plan slot, still get dispatched, and
+/// still make the planner consider backends for work nobody reads. `prune`
+/// returns a graph with the same `input_count` holding only the nodes reachable
+/// from the outputs, renumbered so ids stay contiguous from `input_count` on.
+///
+/// The original graph is left untouched, so a builder can keep the full graph
+/// and prune a view for planning. An empty `outputs` list means "last node is
+/// the output", matching how `execute` reads it; if every node is live the
+/// result is an equivalent graph, not necessarily the same allocation.
+pub fn Graph::prune(self : Graph) -> Graph raise @core.TorchError {
+  let n = self.nodes.length()
+  let input_count = self.input_count
+  let keep = self.live_nodes()
   // Positions are in definition order, so one ascending pass keeps the result
   // topologically sorted and fills the remap table before any node reads it.
   let remap : Array[Int32] = Array::make(n, -1)
@@ -90,39 +104,12 @@ pub fn Graph::prune(self : Graph) -> Graph raise @core.TorchError {
 /// Number of nodes a prune would drop, i.e. `size() - prune().size()`. Counted
 /// without building the new graph, so callers can decide cheaply.
 pub fn Graph::dead_node_count(self : Graph) -> Int32 {
-  let n = self.nodes.length()
-  let input_count = self.input_count
-  let keep : Array[Bool] = Array::make(n, false)
-  let stack : Array[Int32] = []
-  if self.outputs.length() == 0 {
-    if n > 0 {
-      keep[n - 1] = true
-      stack.push(n - 1)
-    }
-  } else {
-    for id in self.outputs {
-      if id >= input_count {
-        let pos = (id - input_count).to_int()
-        if pos >= 0 && pos < n && !keep[pos] {
-          keep[pos] = true
-          stack.push(pos)
-        }
-      }
-    }
-  }
+  let keep = self.live_nodes()
   let mut live = 0
-  while stack.length() > 0 {
-    let pos = stack.pop().unwrap()
-    live = live + 1
-    for src in self.nodes[pos].inputs {
-      if src >= input_count {
-        let parent = (src - input_count).to_int()
-        if parent >= 0 && parent < n && !keep[parent] {
-          keep[parent] = true
-          stack.push(parent)
-        }
-      }
+  for kept in keep {
+    if kept {
+      live = live + 1
     }
   }
-  n - live
+  self.nodes.length() - live
 }
