@@ -1,9 +1,9 @@
 {
-  "task_id": "S234",
+  "task_id": "S235",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (0.1.387 已提交并发 tag；全门禁 42/42（bump 前）；S234：扫 six 面 59 候选，core/tolerance.mbt:81 的容差预算闭区间从未构造等值点，补三条用例后 9/9；ops/exp_kernel.mbt 零候选判 insufficient-data)",
-  "rounds": 174,
+  "state": "RELEASE (0.1.388 已提交并发 tag；全门禁 42/42（bump 前）；S235：扫十七面 244 候选，GRU 的 2*hidden 门切片无判据（既有用例只问形状/动过/梯度），补手写参考实现两条后 nn/rnn 6/6；ops/conv 四条 survivor 的不可达改写为可复核等价论证；nn/sequential 零候选 insufficient-data)",
+  "rounds": 175,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
