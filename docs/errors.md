@@ -26,6 +26,8 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 
 | 触发时的消息 | 触发条件 | 处理 | 实现位置 |
 |---|---|---|---|
+| `backward() needs a scalar output or an explicit seed: got shape` | 对一个非标量输出调用 `backward()`，且没有给上游梯度。完整文案形如 `backward() needs a scalar output or an explicit seed: got shape [2], which would be seeded with ones` | 要么先 `sum()` 成标量，要么用 `backward_with(seed)` 明说「我要的是 `seed · y` 的 VJP」。0.1.395 之前这里静默播 `ones`，于是 `mul(x, x).backward()` 给出的是 `d(sum)/dx`：训练照跑、loss 照降、梯度是另一个函数的梯度 | `tensor/autograd.mbt` |
+| `backward seed of shape` | `backward_with(seed)` 的 seed 元素数或秩与输出不同；完整文案形如 `backward seed of shape {s} does not fit output of shape {y}`（`{s}` / `{y}` 是两边形状） | 让 seed 的形状等于输出形状（`ones(y.shape)` / `zeros(y.shape)`）；形状对不上时不会做隐式广播，因为广播后的 VJP 等于悄悄换了求和权重 | `tensor/autograd.mbt` |
 | `matmul expects two rank-2 inputs` | IR 形状推断收到 rank ≠ 2 的 `matmul` | 高维批量乘法先用 `Reshape` 摊平，或改用 `Linear` | `ir/shape_infer.mbt` |
 | `linear expects [..., in] and [in, out]` | `Linear` 权重不是 2 秩或末维不匹配 | 权重形状写 `[in, out]`；模块内部会转置 | `ir/shape_infer.mbt` |
 | `conv2d expects NCHW input and OIHW weight` | 卷积输入或核布局不是 NCHW / OIHW | 输入 `[N,C,H,W]`，核 `[O,I,kH,kW]` | `ir/shape_infer.mbt` |
