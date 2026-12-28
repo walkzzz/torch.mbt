@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.389 |
-| line | src |
-| at | 2026-12-28T11:25:34Z |
-| next | 0.1.389 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.390 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.389 | 2026-12-28 | 「恰好一格」第六次：prune 首节点 / model 权重槽上界 / audit 节点 id 上界，六个新用例；prune:60 :78 判等价；全仓 1424 |
 | 0.1.388 | 2026-12-28 | GRU 前向首次被「算对」：手写参考实现逐元素对（nn 194→196）；ops/conv 四条 survivor 的等价论证从「不可达」重写为可复核理由 |
 | 0.1.387 | 2026-12-28 | 容差预算的等值点：Tolerance::allows 的 diff == atol + rtol*|expected| 首次被构造（两侧 + 越界一格 + 预算按 expected 算）；ops/exp_kernel 零候选判 insufficient-data |
 | 0.1.386 | 2026-12-28 | 参数守卫的层与 split 方向：evaluate 三句文案首钉、regress_validated 的 every 与 split 方向，五条破坏全点名；seed 派生判 insufficient-observation |
