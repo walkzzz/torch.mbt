@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.395] - 2026-12-28
+
+**非标量 `backward()` 不再静默播种 `ones`，而是拒绝；要任意输出的 VJP 请写 `backward_with(seed)`。**
+
+此前对形状 `[2]` 的输出调用 `backward()`，梯度按「对 `sum(y)` 求导」计算，不报错。
+`mul(x, x).backward()` 因此给出 `2x·ones` 而不是「`y` 对自己的 VJP」——训练照跑、loss 照降、
+梯度是另一个函数的梯度。PyTorch 在这里直接报错，MTorch 现在也一样。
+
+### 新增
+
+- `Tensor::backward_with(seed)`：显式给上游梯度，算 `seed · y` 的 VJP。对应 PyTorch 的
+  `torch.autograd.grad(y, x, grad_outputs=seed)`。
+- `tensor/backward_seed_sprint241_wbtest.mbt`：三条断言（拒绝并逐字比对消息、`ones` 与
+  `zeros` 两种 seed 得出不同梯度、形状不符时 `ShapeMismatch`）。
+
+### 变更
+
+- `Tensor::backward()` 现在要求输出 `numel == 1`，否则 `InvalidArgument`：
+  `backward() needs a scalar output or an explicit seed: got shape …`。
+- `backward_with(seed)` 要求 seed 与输出同形，否则
+  `ShapeMismatch: backward seed of shape … does not fit output of shape …`；不做隐式广播，
+  因为广播后的 VJP 等于悄悄换了求和权重。
+- 仓内 12 处「向量 loss 靠隐式 ones」的既有用例改成显式种子（`nn/dropout_wbtest.mbt`、
+  `optim/clip_nonfinite_sprint73_wbtest.mbt`、`optim/optim_wbtest.mbt`、
+  `tensor/reshape_wbtest.mbt`、`tensor/autograd_sprint39_wbtest.mbt`）。
+
+### 兼容性
+
+对非标量输出调用 `backward()` 的代码从「算错但不报」变成「报错」。这是行为收紧，
+调用方要么先 `sum()`，要么换成 `backward_with(seed)`。`backward()` 本就 `raise`，
+不引入新的错误类型。
+
 ## [0.1.394] - 2026-12-28
 
 **`F64` 加入：一个 `Double` 穿过核子函数后逐位不变。**
