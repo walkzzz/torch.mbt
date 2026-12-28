@@ -60,6 +60,7 @@ pub struct Tensor {
 pub fn Tensor::allclose(Self, Self, atol? : Double, rtol? : Double) -> Bool raise @core.TorchError
 pub fn Tensor::at(Self, Array[Int32]) -> Double raise @core.TorchError
 pub fn Tensor::backward(Self) -> Unit raise @core.TorchError
+pub fn Tensor::backward_with(Self, Self) -> Unit raise @core.TorchError
 pub fn Tensor::contiguous(Self) -> Self raise @core.TorchError
 pub fn Tensor::copy(Self) -> Self raise @core.TorchError
 pub fn Tensor::describe(Self) -> String

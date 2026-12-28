@@ -152,16 +152,81 @@ fn collect_order(
 ///|
 /// Reverse-mode automatic differentiation. The receiver is treated as the
 /// scalar loss; its gradient is seeded with ones.
+/// Seeds for the reverse pass: either the implicit `ones` of a scalar loss, or an
+/// explicit `seed` whose shape must equal this tensor's.
+///
+/// A non-scalar output with no seed is refused instead of silently seeded with
+/// ones. Before this guard `mul(x, x).backward()` answered `2x` -- the VJP of
+/// `sum(output)` -- without saying so, which is the worst failure shape available:
+/// training runs, the loss falls, and every gradient is the gradient of a
+/// different function. `torch.autograd` raises here for the same reason.
+fn backward_seed(
+  self : Tensor,
+  seed : Tensor?,
+) -> Array[Double] raise @core.TorchError {
+  match seed {
+    None => {
+      if self.numel() != 1 {
+        raise @core.InvalidArgument(
+          "backward() needs a scalar output or an explicit seed: got shape \{@core.shape_to_str(self.shape)}, which would be seeded with ones",
+        )
+      }
+      [1.0]
+    }
+    Some(s) => {
+      if s.numel() != self.numel() || s.rank() != self.rank() {
+        raise @core.ShapeMismatch(
+          "backward seed of shape \{@core.shape_to_str(s.shape)} does not fit output of shape \{@core.shape_to_str(self.shape)}",
+        )
+      }
+      let out = Array::make(s.numel(), 0.0)
+      for i in 0..<s.numel() {
+        out[i] = self.dtype.cast_value(s.data[i])
+      }
+      out
+    }
+  }
+}
+
+///|
+/// Reverse-mode gradient of a **scalar** output (implicit seed `ones`).
+///
+/// A non-scalar output is refused rather than seeded with ones; call
+/// `backward_with(seed)` when `ones` is what you actually want, so the intent is
+/// on the page instead of implicit.
 pub fn Tensor::backward(self : Tensor) -> Unit raise @core.TorchError {
+  self.backward_impl(None)
+}
+
+///|
+/// Reverse-mode gradient of `seed . this`, i.e. the VJP of this tensor under an
+/// arbitrary upstream gradient. `seed` must have the same shape as this tensor.
+///
+/// This is the entry that makes non-scalar outputs differentiable at all: before
+/// it existed, `mul(x, x).backward()` silently answered the VJP of
+/// `sum(mul(x, x))`.
+pub fn Tensor::backward_with(
+  self : Tensor,
+  seed : Tensor,
+) -> Unit raise @core.TorchError {
+  self.backward_impl(Some(seed))
+}
+
+///|
+fn Tensor::backward_impl(
+  self : Tensor,
+  seed : Tensor?,
+) -> Unit raise @core.TorchError {
   if !self.requires_grad {
     raise @core.InvalidArgument(
       "backward() called on a tensor that does not require grad",
     )
   }
+  let initial = backward_seed(self, seed)
   let order : Array[Tensor] = []
   let visited : Array[Int32] = []
   collect_order(self, visited, order)
-  self.grad = Some(Array::make(self.numel(), 1.0))
+  self.grad = Some(initial)
   let mut i = order.length() - 1
   while i >= 0 {
     let node = order[i]

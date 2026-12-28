@@ -20,7 +20,7 @@ fn clip_param(values : Array[Double]) -> @tensor.Tensor raise @core.TorchError {
     Some(_) => ()
     None => {
       let loss = @ops.mul(p, p)
-      loss.backward()
+      loss.backward_with(@tensor.ones(loss.shape))
     }
   }
   p

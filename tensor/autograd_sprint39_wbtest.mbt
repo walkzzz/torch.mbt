@@ -82,7 +82,7 @@ test "is_leaf separates created tensors from op outputs, and a copy keeps the ta
   assert_true(copied.requires_grad)
   assert_false(copied.is_leaf())
   let loss = times_three(copied)
-  loss.backward()
+  loss.backward_with(ones(loss.shape))
   assert_eq(x.grad.unwrap()[0], 3.0)
   assert_eq(copied.grad.unwrap()[0], 3.0)
 }
@@ -94,7 +94,7 @@ test "grad_tensor is None before backward, then a detached snapshot" {
   // difference as "no step is defined".
   assert_true(x.grad_tensor() is None)
   let loss = times_three(x)
-  loss.backward()
+  loss.backward_with(ones(loss.shape))
   let snapshot = x.grad_tensor().unwrap()
   assert_eq(snapshot.shape[0], 3)
   for i in 0..<3 {
@@ -150,12 +150,12 @@ test "an inactive branch leaves its parent unset, and the walk skips it" {
   let out = straight_through(hidden)
   assert_true(out.requires_grad)
   assert_eq(out.graph_size(), 3)
-  out.backward()
+  out.backward_with(ones(out.shape))
   assert_true(hidden.grad is None)
   assert_true(x.grad is None)
   // A live branch through the same node still works: the skip is local.
   let live = times_three(hidden)
-  live.backward()
+  live.backward_with(ones(live.shape))
   assert_eq(hidden.grad.unwrap()[0], 3.0)
   assert_eq(x.grad.unwrap()[0], 9.0)
 }

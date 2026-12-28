@@ -66,7 +66,7 @@ test "zero_grad clears gradients" {
 test "clip_grad_norm scales gradients" {
   let w = @tensor.Tensor::from_data([1.0, 2.0], [2], requires_grad=true)
   let loss = @ops.mul(w, w)
-  loss.backward()
+  loss.backward_with(@tensor.ones(loss.shape))
   let norm = clip_grad_norm([w], 1.0)
   assert_true(norm > 1.0)
   match w.grad {
@@ -102,7 +102,7 @@ test "per-parameter clipping caps each tensor separately" {
     @ops.mul(a, a),
     @ops.mul(@ops.mul(b, b), @tensor.scalar(2.0)),
   )
-  loss.backward()
+  loss.backward_with(@tensor.ones(loss.shape))
   let before = grad_norms([a, b])
   assert_true((before[0] - 2.8284271247461903).abs() < 1.0e-5)
   assert_true((before[1] - 5.656854249492381).abs() < 1.0e-5)
@@ -118,7 +118,7 @@ test "per-parameter clipping caps each tensor separately" {
 test "per-parameter clipping leaves small gradients untouched" {
   let x = @tensor.Tensor::from_data([0.3, 0.4], [2], requires_grad=true)
   let loss = @ops.mul(x, x)
-  loss.backward()
+  loss.backward_with(@tensor.ones(loss.shape))
   let before = x.grad.unwrap()
   let copy = before.copy()
   let reported = clip_grad_norm_per_param([x], 10.0)

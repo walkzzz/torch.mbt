@@ -97,7 +97,7 @@ test "gradients follow the mask and sum to the unscaled total" {
   let d = Dropout::new(0.5)
   let x = @tensor.ones([256], requires_grad=true)
   let out = d.apply(x)
-  out.backward()
+  out.backward_with(@tensor.ones(out.shape))
   let grad : Array[Double] = match x.grad {
     Some(g) => g.copy()
     None => fail("dropout left no gradient")

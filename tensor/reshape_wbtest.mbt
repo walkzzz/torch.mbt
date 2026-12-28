@@ -91,7 +91,7 @@ test "a reshape passes the gradient straight through" {
     requires_grad=true,
   )
   let view = x.reshape([3, 2])
-  view.backward()
+  view.backward_with(ones(view.shape))
   match x.grad {
     None => fail("the reshape cut the gradient")
     Some(g) => {
