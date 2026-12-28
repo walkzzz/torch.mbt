@@ -1,9 +1,9 @@
 {
-  "task_id": "S233",
+  "task_id": "S234",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (0.1.386 已提交并发 tag；全门禁 42/42（bump 前）；S233：扫 train 十块 50 候选，evaluate 三道参数守卫的文案在仓库里只出现在源码、regress_validated 的 every 与 split 方向共三处真缺口，补五条用例后 evaluate 7/7、regress_validated 6/7；accum_validated:52 判等价、seed=base+index 判 insufficient-observation 并保持 open)",
-  "rounds": 173,
+  "state": "RELEASE (0.1.387 已提交并发 tag；全门禁 42/42（bump 前）；S234：扫 six 面 59 候选，core/tolerance.mbt:81 的容差预算闭区间从未构造等值点，补三条用例后 9/9；ops/exp_kernel.mbt 零候选判 insufficient-data)",
+  "rounds": 174,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
