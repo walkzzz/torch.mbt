@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.418 |
-| line | perf/gate |
-| at | 2026-12-29T16:15:51Z |
-| next | 0.1.418 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.419 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.418 | perf/gate | 嵌套模块 testing/ 进版本与门禁：`bump_version.mjs` 第五处目标（`testing/moon.mod` 的 `walkzzz/torch@x.y.z` 钉，mtest 钉不动；自检 `allFive`/`testingOk`）；`check_release_ready.mjs` 新增 `testingPinProblem()` + `facts.testingPin`（钉过期报 `钉的 walkzzz/torch@0.1.416 与 moon.mod 0.1.417 不一致`、缺钉报缺少、无 testing/ 的发布包记 present:false 跳过；自检三态）；`check_probe_tests.mjs` DIRS 加 `testing`（481 文件 / 1545 条 test / problems []）；ci.yml 的 mtest 作业加 `testing/` 下 `moon fmt --check`；docs/ci.md、docs/mtest.md 同步；bump 前 quality-only 37/37；主模块源码零改动；S264 |
 | 0.1.417 | src | `ir.OpKind::IndexSelect`（拼写 `index_select`、arity 2、attr 0 = 轴）进图：形状规则把被选轴替换成索引长度（`[2,3]` 轴 1 配长度 4 → `[2,4]`）、负轴走 `dim_of` 既有口径、rank-0 数据与 rank-2 索引各拒一句、索引**值**只在执行时判（`IndexOutOfBounds: index_select index 5 outside [0, 2) on axis 1`）；执行侧直接调 `ops.index_select`，图上与 eager 逐位相同；`Nonzero` 仍留 eager（输出宽度由数据决定，节点形状必须在前进前声明）；`ir` 226 -> 232、全仓 1617（`ops` 362 不变）；图词汇表 58 -> 59、wasm 声明 49 -> 50、排除仍 9；11 处定向破坏 9 杀 + 1 编译期拒 + 1 判为等价变异（`index.length() - 1 == 0`，因为秩≠1 已在上句被拒）；G12 第五切片，S263 |
 | 0.1.416 | perf/gate | 接入 walkzzz/mtest@0.1.90 为外部测试套件：`testing/` 独立模块 `walkzzz/torch.testing`（28 条表驱动用例 + manifest 指纹），`tools/mtest.mjs` 经临时 `moon.work` 联本地主模块并在 `testing/` 跑 native（跑完必删，`.gitignore` 兜底）；`run_registry` 失败不抛异常，`summary.total==28` 与 `summary.failed==0` 双断言映射成红；`ci.yml` 新增 `mtest` 作业（needs: quality），`docs/mtest.md` + README/docs/ci.md/roadmap/CHANGELOG 同步；主模块 `moon.mod` 零改动、四目标口径不变；根 `moon test --target native` 1612/1612；S262 |
 | 0.1.415 | src | `ops` 新增 `nonzero`（`[count, rank]` 的 I32 坐标，NaN 计为非零、`-0.0` 计为零）、`argwhere`（同一判据的第二个名字，用例逐位钉住）、`nonzero_indices`（1-D 或 `[n, 1]` 单列）、`index_select(t, dim, indices)`（任意轴、负下标、重复下标在反向累加）；`ops` 353 -> 362、全仓 1602 -> 1611；图词汇表 58 与 wasm 49/58 不变；14 处定向破坏 13 杀 + 1 判为等价变异（本仓 permute/narrow/expand 全部物化，strides 恒连续）；N-G9（0 长度因果掩码由调用方短路）与 N-G10（eager sort 一次给两样、IR 是 Sort/Argsort 两节点）写进 docs/limits.md；N-G6，S261 |
