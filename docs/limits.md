@@ -106,6 +106,7 @@
 
 | 边界 | 行为 | 证据 |
 |---|---|---|
+| 非 host 设备的语义 | `to(CUDA(i))` / `to(NPU(i))` 抛 `BackendUnsupported`：只有 `cpu` 与 `wasm` 有内核。`from_data(device=CUDA(0))` 仍能造出带标签的张量（标签是元数据：设备不匹配的检查、序列化都用它），但**算术仍在 host 上执行**——不要把它当作"在 GPU 上算" | `tensor/device_and_dtype_sprint245_wbtest.mbt` |
 | 权重方向 | `nn.Linear` 存 `[out, in]`，导出到 IR 必须转置；`nn.Conv2d` 存 `[out, in, k, k]`，与 `ops.conv2d` 同序，**不转置** | `examples/conv_bundle.mbt` |
 | 池化算子 | `max_pool2d` 与 `avg_pool2d` 形状相同但结果不同，每个模型文档各自声明 `OpKind` | `examples/conv_bundle_wbtest.mbt` |
 | wasm 后端子集 | 40 个算子中声明 33 个，排除 7 个（`argmax` / `conv2d` / 两个池化 / `batch_norm` / `cross_entropy` / `einsum`），5 条理由；重计算算子的成本 wasm 高于 `cpu-ref`（`matmul` 为 `384` vs `256`） | `ir/backend_contract_sprint15_wbtest.mbt` |

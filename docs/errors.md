@@ -146,6 +146,9 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `); -1 means no padding row` | `Embedding::new(padding_idx=…)` 或 `embedding_gather(…, padding_idx=…)` 收到 `padding_idx < -1` 或 `>= 行数`（0.1.398 起）。消息形如 `Embedding padding_idx {i} outside [-1, {n}); -1 means no padding row` | `-1` 是「没有 padding 行」的哨兵值；`-2` 这类值不会等于任何索引，前向查表与反向散射都永远不命中——即一个**看起来装好了、永远不会触发**的保护。越界的正数同样不可能由索引产生，属于调用方笔误。判据放在构造点，`apply` 与 `embedding_gather` 两侧共用同一份语义 | `nn/embedding.mbt` |
 | `embedding padding_idx` | `@ops.embedding_gather` 自己收到非法 `padding_idx`（同上一条判据，`nn` 之外的直调用路径，0.1.398 起） | `nn.Embedding` 是推荐入口，但 IR 的 `Embedding` 节点与 `gradcheck` 都直调这一步；只在模块层判会让绕过模块的调用把哨兵值原样传下去 | `ops/embed.mbt` |
 
+| `has no backend: only cpu and wasm execute; the label is metadata, not a kernel` | `Tensor::to(device)` 的目标是 `CUDA(i)` / `NPU(i)`（0.1.399 起）。消息形如 `device cuda:0 has no backend: only cpu and wasm execute; the label is metadata, not a kernel` | 这条本来就该抛：`Device::CUDA` 从 0.1.x 起就有变体，`TorchError::BackendUnsupported` 也一直存在，但 `to` 从不检查——`to(CUDA(0))` 成功、`describe()` 显示 `cuda:0`、随后每个算子仍在 CPU 上算。用户以为在用 GPU，拿到更慢的 CPU 数字，没有任何提示。`from_data(device=...)` 仍接受标签：它是元数据（设备不匹配的检查、序列化都用它），被拦的是"用户要求的一次搬运" | `tensor/tensor.mbt` |
+| `unknown device '` | `@tensor.deserialize` 的 `device` 字段既不是 `cpu` / `wasm`，也不匹配 `cuda:<非负整数>` / `npu:<非负整数>`（0.1.399 起解析上两个；`+`、`-`、空格、尾随字符、超出 `Int32` 的序数都仍然拒） | 写侧一直写 `Device::to_str` 的输出，读侧却只认 `cpu` / `wasm`：`.to(CUDA(0))` 过的张量存得下、读不回（改前 `probe6 #70` 写成功、`probe3 #44` 读失败）。同一份文件在写它的一侧合法、在读它的一侧损坏，报错却像"文件坏了"。序数按写侧能产出的取值精确认（前导零、正号都算不匹配），因为"接受比写侧更宽"会让手改的文档装成一个库永远不会写出的设备 | `tensor/format.mbt` |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。

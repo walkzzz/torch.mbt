@@ -63,6 +63,7 @@ pub fn Tensor::serialize(self : Tensor) -> String {
 ///|
 fn dtype_from_str(s : String) -> @core.DType raise @core.TorchError {
   match s {
+    "f64" => @core.F64
     "f32" => @core.F32
     "f16" => @core.F16
     "bf16" => @core.BF16
@@ -74,11 +75,59 @@ fn dtype_from_str(s : String) -> @core.DType raise @core.TorchError {
 }
 
 ///|
+/// Device ordinal after the colon, or `None` when the tail is not a plain
+/// non-negative decimal that fits `Int32`.
+///
+/// `Device::to_str` writes the ordinal as `to_string()` of an `Int32`, so the
+/// inverse has to accept exactly what that produces -- digits, no sign, no
+/// padding, no whitespace. Accepting more than the writer emits would let a
+/// hand-edited `"cuda: 0"` or `"cuda:+0"` load as something the library would
+/// never have written.
+fn ordinal_after_colon(rest : String) -> Int32? {
+  if rest.length() == 0 || rest.length() > 10 {
+    return None
+  }
+  let mut acc = 0
+  for c in rest {
+    if c < '0' || c > '9' {
+      return None
+    }
+    let digit = c.to_int() - 48
+    // `2147483647` is the largest ordinal. The bound is checked *before* the
+    // multiply: `4294967296` wraps to exactly `0`, so a post-hoc `acc < 0` test
+    // would accept it as device 0 -- a file naming one device loading as another.
+    if acc > 214748364 || (acc == 214748364 && digit > 7) {
+      return None
+    }
+    acc = acc * 10 + digit
+  }
+  Some(acc)
+}
+
+///|
 fn device_from_str(s : String) -> @core.Device raise @core.TorchError {
   match s {
     "cpu" => @core.CPU
     "wasm" => @core.WASM
-    _ => raise @core.InvalidArgument("unknown device '\{s}'")
+    _ =>
+      // `serialize` writes whatever `Device::to_str` says, and that includes the
+      // ordinals `cuda:<i>` / `npu:<i>`. Before this the writer and the reader
+      // disagreed: a tensor that had been `.to(CUDA(0))` saved fine and refused
+      // to load, so the same file was valid or corrupt depending on which side
+      // read it. Both directions now go through the same string.
+      if s.has_prefix("cuda:") {
+        match ordinal_after_colon(s[5:].to_owned()) {
+          Some(i) => @core.CUDA(i)
+          None => raise @core.InvalidArgument("unknown device '\{s}'")
+        }
+      } else if s.has_prefix("npu:") {
+        match ordinal_after_colon(s[4:].to_owned()) {
+          Some(i) => @core.NPU(i)
+          None => raise @core.InvalidArgument("unknown device '\{s}'")
+        }
+      } else {
+        raise @core.InvalidArgument("unknown device '\{s}'")
+      }
   }
 }
 

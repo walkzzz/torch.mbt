@@ -306,10 +306,26 @@ pub fn Tensor::detach(self : Tensor) -> Tensor {
 
 ///|
 /// Copy a tensor to another device, preserving values and autograd linkage.
+///
+/// Only the two host devices have kernels: `CPU` and `WASM` both run in this
+/// process. `CUDA(i)` and `NPU(i)` are carried as labels for the IR and the
+/// roadmap, and every arithmetic op would still execute on the host while the
+/// tensor claimed `cuda:0` -- a caller who moved a model to "the GPU" would get
+/// slower CPU numbers and no hint. `BackendUnsupported` names that instead of
+/// letting the label win.
+///
+/// Tensors built with `device=@core.CUDA(0)` directly are still legal: the label
+/// is metadata (it is what the device-mismatch checks compare), and the
+/// serialiser round-trips it. This guard is about the move a user asks for.
 pub fn Tensor::to(
   self : Tensor,
   device : @core.Device,
 ) -> Tensor raise @core.TorchError {
+  if !device.is_host() {
+    raise @core.BackendUnsupported(
+      "device \{device.to_str()} has no backend: only cpu and wasm execute; the label is metadata, not a kernel",
+    )
+  }
   let out = Tensor::from_data(
     self.data.copy(),
     self.shape,
@@ -326,6 +342,39 @@ pub fn Tensor::to(
     out.parent_versions = [self.version]
     out.grad_fn = Some(fn(g) { acc_grad(self, g) })
   }
+  out
+}
+
+///|
+/// Cast to another dtype, staying on the autograd tape.
+///
+/// `to` moves between devices and keeps the dtype; this moves between dtypes and
+/// keeps the device. Both were missing their other half: a caller with an `f64`
+/// tensor and an `f32` layer had no expression for "drop the extra bits", so
+/// every mixed-precision path had to materialise through `Array[Double]` by
+/// hand, outside the tape.
+///
+/// The gradient of a cast is a cast: every element is its own derivative, so the
+/// backward pass accumulates the upstream gradient into the source unchanged
+/// (no rounding on the way back -- a gradient is not stored at the *target*
+/// precision, it is stored at the source's).
+pub fn Tensor::to_dtype(
+  self : Tensor,
+  dtype : @core.DType,
+) -> Tensor raise @core.TorchError {
+  let out = Tensor::from_data(
+    self.data.copy(),
+    self.shape,
+    dtype~,
+    device=self.device,
+    requires_grad=self.requires_grad && @core.is_grad_enabled(),
+  )
+  if out.requires_grad {
+    out.parents = [self]
+    out.parent_versions = [self.version]
+    out.grad_fn = Some(fn(g) { acc_grad(self, g) })
+  }
+  out.name = self.name
   out
 }
 

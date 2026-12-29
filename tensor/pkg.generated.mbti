@@ -98,6 +98,7 @@ pub fn Tensor::squeeze(Self) -> Self raise @core.TorchError
 pub fn Tensor::sum_all(Self) -> Double
 pub fn Tensor::t(Self) -> Self raise @core.TorchError
 pub fn Tensor::to(Self, @core.Device) -> Self raise @core.TorchError
+pub fn Tensor::to_dtype(Self, @core.DType) -> Self raise @core.TorchError
 pub fn Tensor::to_json(Self) -> @json.Json
 pub fn Tensor::to_string(Self) -> String
 pub fn Tensor::transpose(Self, Int32, Int32) -> Self raise @core.TorchError
