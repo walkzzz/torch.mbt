@@ -1,9 +1,9 @@
 {
-  "task_id": "S246",
+  "task_id": "S247",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (0.1.400 已 tag v0.1.400、CI 52456485611 success、Release 52456486179 success、GitHub release 2026-12-29T05:26:50Z；S246：外部复核 mtorch-缺口总清单-0.1.397.md §10 的第 3、4 项落地——① G08 收尾：五个损失（cross_entropy / nll_loss / bce_loss / bce_with_logits_loss / mse_loss）共用 reduce_loss 支持 reduction=mean/sum/none；none 返回未归约张量（分类损失 [N]、ignore_index 位置 0.0、反向逐项按 g[i] 缩放），拼错取值抛 InvalidArgument；② G30：manual_seed / seed_state / set_seed_state / clear_seed / is_seeded，seed=-1 且已种时全局流每次前进一格，键为两个 16 字节字段（单射），未种时保留 0.1.399 的固定流语义。全仓 1507/1507（+17）；定向破坏六处杀 5/3/4/7/1/1，C3 首轮 0 杀（只断言前向形状与 sum），补 BCE 反向逐项用例后杀 1；check_errors 反向锚点新增 4 行后转绿（bce 三条是 reduction 参数与旧文案相邻被门判为改动语句，文案本身未变）；quality_gate -QualityOnly 37/37)",
-  "rounds": 184,
+  "state": "RELEASE (0.1.401 已 tag v0.1.401、CI 52457941626 success、Release 52457942241 success、GitHub release 2026-12-29T05:37:59Z、注册表 latest=0.1.401 build=success；S247：外部复核 mtorch-缺口总清单-0.1.397.md §10 第 5 项（G11 前半）落地——新增 where_ / zeros_like / ones_like / full_like / masked_select / sort / argsort（通用轴、稳定、NaN 当最大、反向按记录下标散射）/ chunk（上取整不丢尾巴）/ split（尺寸和必须等于该轴）；chunk/split 复用既有 narrow（初版手写撞名后改为组合）；掩码 dtype 放宽到 BOOL（S62 的 ops/mask_dtype_wbtest.mbt 连测试一起改写，I32 掩码配 F32 仍拒），理由：attention 自 0.1.396 起已吃 BOOL 掩码、乘 -1e30 的绕法在 scores>1e30 时失效。全仓 1522/1522（+15）；定向破坏四处杀 1/1/1/5（D2/D4 首轮脚本路径错位未命中，改路径后重跑）；check_errors 新锚点 1 条登记后转绿；quality_gate -QualityOnly 37/37（首轮 35/37 是 bump 未提交与已用行未登记的次序问题）)",
+  "rounds": 185,
   "retrospective": {
     "status": "blocked",
     "issues_path": ".csiv/issues.json",
