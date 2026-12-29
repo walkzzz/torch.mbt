@@ -67,11 +67,6 @@ fn pow_kernel_nonneg(x : Double, p : Double) -> Double {
 }
 
 ///|
-/// Width of one full turn in radians: the `numerics` trigonometric kernels take
-/// turns (`1.0` = one revolution) while the torch-facing operators take radians.
-let two_pi : Double = 2.0 * @math.PI
-
-///|
 /// `sin` for targets with a fast platform implementation: `libm`. Same reasoning
 /// as `tanh` -- the platform call is the reference the numerics tests compare
 /// against, and on native it is a hardware-adjacent intrinsic.
@@ -81,11 +76,14 @@ fn sin_kernel(x : Double) -> Double {
 }
 
 ///|
-/// `sin` for targets without a fast platform implementation; radians are turned
-/// into revolutions before the kernel sees them.
+/// `sin` for targets without a fast platform implementation; the `numerics`
+/// kernels count in turns (`1.0` = one revolution), so radians are divided by
+/// `2π` first. The literal is spelled at both call sites instead of in a shared
+/// `let`: on native this whole branch is compiled out, and a top-level constant
+/// used only here is an `unused_value` under `--deny-warn`.
 #cfg(not(target="native"))
 fn sin_kernel(x : Double) -> Double {
-  @numerics.fast_sin_turns(x / two_pi)
+  @numerics.fast_sin_turns(x / (2.0 * @math.PI))
 }
 
 ///|
@@ -99,7 +97,7 @@ fn cos_kernel(x : Double) -> Double {
 /// `cos` for targets without a fast platform implementation.
 #cfg(not(target="native"))
 fn cos_kernel(x : Double) -> Double {
-  @numerics.fast_cos_turns(x / two_pi)
+  @numerics.fast_cos_turns(x / (2.0 * @math.PI))
 }
 
 ///|
