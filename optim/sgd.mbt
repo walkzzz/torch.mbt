@@ -115,6 +115,7 @@ pub fn SGD::step(self : SGD) -> Unit {
           }
           p.data[i] = p.dtype.cast_value(p.data[i] - lr * grad)
         }
+        p.mark_modified()
       }
     }
   }

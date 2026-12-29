@@ -126,6 +126,7 @@ pub fn RMSprop::step(self : RMSprop) -> Unit {
             p.data[i] = p.dtype.cast_value(p.data[i] - lr * update)
           }
         }
+        p.mark_modified()
       }
     }
   }

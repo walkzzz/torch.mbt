@@ -142,6 +142,10 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `gradcheck failed for \{row.name()}: \{detail}` | `@gradcheck.assert_op_checks` / `assert_ops_check` 里某一行 `OpCheck` 不 ok（0.1.347 起 `assert_op_checks` 可单独调用并接受任意行表） | `detail` 有两种：该 op 产出了数值但误差超阈值时报 `max_abs=…, max_rel=…`；该 op 直接 raise 时报它自己的消息（此时 report 里的误差是 `empty_report` 的占位 0，打印它会把注意力引到错误的地方）。此消息此前从未被产出过——`assert_ops_check` 是唯一入口而真实表全过，两条 `detail` 分支都是零覆盖 | `gradcheck/ops_check.mbt` |
 | `equal_mask could not materialise \{n} output values: \{e.to_str()}` | 走不到：`equal_mask` 交给 `tracked_output` 的 `data` 长度就是 `numel_of(out_shape)`，且没有父节点，长度校验不会失败。留着是为了在 `tracked_output` 的约定变化时能就地读出问题形态 | 把它当缺陷上报（附上元素数与内层原因）；这条本不该出现 | `ops/elementwise.mbt` |
 
+| `one of the tensors needed for gradient computation was modified in place after the graph was built (tensor #` | `Tensor::backward` / `backward_with` 在一张已经建好的图上调用，而图里某个父张量的缓冲区在**建图之后**被写过（0.1.398 起）：走 `set_at`、优化器 `step`、`mark_modified` 都算 | 改之前 `x.set_at([0], 10)` 之后 `backward` 照新值算、照旧图汇报：`grad[0]=20` 是「新缓冲区的导数」，却当作前向读到的那个值的梯度交给优化器。**比缺功能坏**——训练照跑、loss 照降、梯度是错的。计数器只覆盖库自己的写入口：`data[i] = v` 是对可变数组的直接写，MoonBit 没有写屏障，那条路必须由调用方补 `mark_modified()`（`limits.md` §1） | `tensor/autograd.mbt` |
+| `); -1 means no padding row` | `Embedding::new(padding_idx=…)` 或 `embedding_gather(…, padding_idx=…)` 收到 `padding_idx < -1` 或 `>= 行数`（0.1.398 起）。消息形如 `Embedding padding_idx {i} outside [-1, {n}); -1 means no padding row` | `-1` 是「没有 padding 行」的哨兵值；`-2` 这类值不会等于任何索引，前向查表与反向散射都永远不命中——即一个**看起来装好了、永远不会触发**的保护。越界的正数同样不可能由索引产生，属于调用方笔误。判据放在构造点，`apply` 与 `embedding_gather` 两侧共用同一份语义 | `nn/embedding.mbt` |
+| `embedding padding_idx` | `@ops.embedding_gather` 自己收到非法 `padding_idx`（同上一条判据，`nn` 之外的直调用路径，0.1.398 起） | `nn.Embedding` 是推荐入口，但 IR 的 `Embedding` 节点与 `gradcheck` 都直调这一步；只在模块层判会让绕过模块的调用把哨兵值原样传下去 | `ops/embed.mbt` |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。

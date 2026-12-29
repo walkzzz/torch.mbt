@@ -14,6 +14,43 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.398] - 2026-12-29
+
+**原地写保护：图建好之后被改过的权重，反向不再静默按新值算；`Embedding` 有
+`padding_idx` 了。**
+
+两条来自外部复核清单（G02 / G09）。G02 是清单里唯一被标 P0 的：训练照跑、loss 照降、
+梯度是另一个函数的梯度。G09 是 pad 行被当成真词训练。
+
+### 修复
+
+- **`backward` 拒绝被原地改写过的图**（G02）。每个张量加了一个写计数器 `version`，
+  每个图节点在建图时把父节点的计数器快照进 `parent_versions`；`backward` 走图前逐边
+  比对，不一致就抛 `InvalidArgument: one of the tensors needed for gradient computation
+  was modified in place after the graph was built (tensor #N, shape …, version 0 -> 1)`。
+  核对发生在任何缓冲区被写之前，所以**被拒的调用不改动已累积的梯度**。
+  计数器的写入口：`set_at`、`SGD` / `Adam` / `RMSprop` 的 `step`、`Embedding::load_table`、
+  检查点装载，以及给直接写 `data[i]` 的调用方准备的 `mark_modified()`。
+  实测（`probe5` #65 的形状）：`x = [1, 2]`, `y = sum(x*x)`, `x.set_at([0], 10)`,
+  `y.backward()` 改前给 `grad[0] = 20`（新值的导数），改后 `InvalidArgument`。
+  证据：`tensor/inplace_guard_sprint244_wbtest.mbt` 6 条、
+  `optim/version_guard_sprint244_wbtest.mbt` 3 条，含"forward → backward → step →
+  forward → backward 的循环照常工作"（每步都会移动计数器，靠下一次前向重新快照）。
+- **`Embedding` / `embedding_gather` 支持 `padding_idx`**（G09）。
+  `Embedding::new(n, d, padding_idx~ = -1)` 把该行初始化为 0（PyTorch 同口径），
+  `apply` 把它传给 `embedding_gather`；gather 在反向散射里跳过该行，所以 pad 位置
+  拉不动那一行。`padding_idx < -1` 或 `>= 行数` 在构造点就抛 `IndexOutOfBounds`——
+  `-2` 永远不会等于任何索引，属于"装好了但永不触发"的假保护。
+  证据：`nn/embedding_padding_sprint244_wbtest.mbt` 6 条（零初值、pad 行零梯度、
+  不传时行为不变、越界拒绝、ops 直调、三步训练后仍为 0）。
+
+### 说明
+
+- **`x.data[i] = v` 观察不到**：`data` 是对可变数组的公开字段，MoonBit 没有写屏障。
+  这条边界写进 `docs/limits.md` §1，并给出 `mark_modified()` 作为显式声明。`detach()`
+  共享同一块缓冲区，经 detach 的写同样不计入原张量的计数器。
+- 计数器只在**建图**与**走图**两个时刻被读，前向/反向的数值路径没有新增一次乘法。
+
 ## [0.1.397] - 2026-12-29
 
 **三处「静默错值 / 静默丢信息」：同一张图重复 backward 的梯度放大、错误 payload

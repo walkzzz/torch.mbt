@@ -13,6 +13,7 @@ pub struct Embedding {
   weight : @tensor.Tensor
   num_embeddings : Int32
   dim : Int32
+  padding_idx : Int32
 }
 
 ///|
@@ -20,24 +21,42 @@ pub fn Embedding::new(
   num_embeddings : Int32,
   dim : Int32,
   seed~ : Int32 = -1,
+  padding_idx~ : Int32 = -1,
 ) -> Embedding raise @core.TorchError {
   if num_embeddings < 1 || dim < 1 {
     raise @core.InvalidArgument(
       "Embedding needs positive sizes, got \{num_embeddings} rows and dim \{dim}",
     )
   }
-  let bound = 1.0 / dim.to_double().sqrt()
-  {
-    weight: @tensor.uniform(
-      [num_embeddings, dim],
-      -bound,
-      bound,
-      requires_grad=true,
-      seed~,
-    ),
-    num_embeddings,
-    dim,
+  if padding_idx < -1 || padding_idx >= num_embeddings {
+    raise @core.IndexOutOfBounds(
+      "Embedding padding_idx \{padding_idx} outside [-1, \{num_embeddings}); -1 means no padding row",
+    )
   }
+  let bound = 1.0 / dim.to_double().sqrt()
+  let weight = @tensor.uniform(
+    [num_embeddings, dim],
+    -bound,
+    bound,
+    requires_grad=true,
+    seed~,
+  )
+  // The pad row starts at zero, as in PyTorch, so a position that is not a word
+  // contributes nothing to a sum over the sequence. It is also the only row the
+  // gradient never reaches (see `embedding_gather`), so it stays where this line
+  // puts it.
+  if padding_idx >= 0 {
+    for d in 0..<dim {
+      weight.set_at([padding_idx, d], 0.0)
+    }
+  }
+  { weight, num_embeddings, dim, padding_idx, }
+}
+
+///|
+/// The placeholder row this table reserves, or `-1` when every row is a word.
+pub fn Embedding::padding(self : Embedding) -> Int32 {
+  self.padding_idx
 }
 
 ///|
@@ -80,6 +99,7 @@ pub fn Embedding::load_table(
   for i in 0..<self.weight.numel() {
     self.weight.data[i] = table.data[i]
   }
+  self.weight.mark_modified()
 }
 
 ///|
@@ -90,7 +110,7 @@ pub fn Embedding::apply(
   if indices.numel() == 0 {
     raise @core.InvalidArgument("Embedding needs at least one index")
   }
-  @ops.embedding_gather(self.weight, indices)
+  @ops.embedding_gather(self.weight, indices, padding_idx=self.padding_idx)
 }
 
 ///|

@@ -65,6 +65,7 @@
 
 | 边界 | 行为 | 证据 |
 |---|---|---|
+| 原地写的可观察范围 | `backward` 会拒绝「图建好之后父张量被写过」的图，但只认库自己的写入口：`set_at`、优化器 `step`、`mark_modified`。**`x.data[i] = v` 观察不到**——`data` 是对可变数组的公开字段，MoonBit 没有写屏障，那条路必须由调用方补一句 `x.mark_modified()`。`detach()` 共享同一块缓冲区，经 detach 的写同样不计入原张量的计数器 | `tensor/inplace_guard_sprint244_wbtest.mbt`、`optim/version_guard_sprint244_wbtest.mbt` |
 | 梯度累积与切片 | `Linear` / 逐元素层逐位等价（差 `0.0`）；训练态 `BatchNorm2d` 最大差 `0.758`，训练态 `Dropout` 元素差恒 `0`/`2.0`，二者**不等价** | `train/slice_equivalence_sprint5_wbtest.mbt` |
 | 断点续训 | SGD(+Nesterov) / RMSprop / AdamW / 双参数 Adam / `ReduceLROnPlateau`+SGD 中断续跑均逐位相等（`.abs() == 0.0`） | `optim/resume_sprint4_wbtest.mbt` |
 | 归一化的两条路径 | 训练态折叠批统计进 running buffers（`momentum` 加权），推理态只读 buffers；`rv=0` 时靠 `eps` 得到 `0` 而非 `NaN`；`LayerNorm` 常值行归零 | `nn/norm_eval_sprint14_wbtest.mbt` |

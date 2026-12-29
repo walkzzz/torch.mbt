@@ -97,6 +97,7 @@ pub fn load_parameters(
     for j in 0..<target.numel() {
       target.data[j] = target.dtype.cast_value(tensor.data[j])
     }
+    target.mark_modified()
     restored = restored + 1
   }
   restored

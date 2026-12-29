@@ -55,6 +55,8 @@ pub struct Tensor {
   mut grad : Array[Double]?
   mut grad_fn : ((Array[Double]) -> Unit)?
   mut parents : Array[Tensor]
+  mut parent_versions : Array[Int32]
+  mut version : Int32
   mut name : String
 }
 pub fn Tensor::allclose(Self, Self, atol? : Double, rtol? : Double) -> Bool raise @core.TorchError
@@ -78,6 +80,7 @@ pub fn Tensor::graph_size(Self) -> Int32
 pub fn Tensor::is_contiguous(Self) -> Bool
 pub fn Tensor::is_leaf(Self) -> Bool
 pub fn Tensor::l2_distance(Self, Self) -> Double raise @core.TorchError
+pub fn Tensor::mark_modified(Self) -> Unit
 pub fn Tensor::max_abs_diff(Self, Self) -> Double raise @core.TorchError
 pub fn Tensor::max_value(Self) -> Double
 pub fn Tensor::min_value(Self) -> Double
@@ -99,6 +102,7 @@ pub fn Tensor::to_json(Self) -> @json.Json
 pub fn Tensor::to_string(Self) -> String
 pub fn Tensor::transpose(Self, Int32, Int32) -> Self raise @core.TorchError
 pub fn Tensor::unsqueeze(Self, Int32) -> Self raise @core.TorchError
+pub fn Tensor::version_count(Self) -> Int32
 pub fn Tensor::zero_grad(Self) -> Unit
 pub fn Tensor::zero_grad_values(Self) -> Unit
 

@@ -31,6 +31,11 @@ pub fn tracked_output(
   )
   if needs_grad {
     out.parents = parents
+    // Snapshot each parent's write counter at graph-build time. A later write
+    // that goes through `set_at` / an optimizer step / `mark_modified` moves the
+    // parent's counter, and `backward` refuses to differentiate a graph whose
+    // inputs no longer hold the values the forward pass read.
+    out.parent_versions = parents.map(fn(p) { p.version })
     out.grad_fn = Some(grad_fn)
   }
   out
@@ -150,6 +155,57 @@ fn collect_order(
 }
 
 ///|
+/// Number of in-place writes this tensor has seen through the library's own
+/// write paths (`set_at`, optimizer steps, `mark_modified`).
+///
+/// Every graph node snapshots the counters of its parents when the node is
+/// created; `backward` compares them again before differentiating. A raw
+/// `t.data[i] = v` cannot be seen by this counter -- `data` is a mutable array
+/// and MoonBit has no write barrier on it -- so code that writes the buffer
+/// directly must call `mark_modified` afterwards.
+pub fn Tensor::version_count(self : Tensor) -> Int32 {
+  self.version
+}
+
+///|
+/// Announce that the buffer was written through `data[i] = v` rather than
+/// `set_at`, so graphs built before the write are refused instead of
+/// differentiated against stale values.
+pub fn Tensor::mark_modified(self : Tensor) -> Unit {
+  self.version = self.version + 1
+}
+
+///|
+/// Refuse to differentiate a graph whose inputs moved under it: compare every
+/// node's recorded parent versions against the counters as they stand now.
+///
+/// Without this check a caller that rewrote a weight mid-graph got a gradient
+/// for the value the forward pass read out of a buffer that no longer holds it,
+/// with no error and no hint -- the optimizer then applies that gradient to the
+/// new numbers. PyTorch raises "one of the variables needed for gradient
+/// computation has been modified by an inplace operation"; this raises the same
+/// class of error, scoped to writes the library can actually observe.
+fn check_versions(order : Array[Tensor]) -> Unit raise @core.TorchError {
+  for node in order {
+    match node.grad_fn {
+      Some(_) => {
+        let mut i = 0
+        while i < node.parents.length() && i < node.parent_versions.length() {
+          let p = node.parents[i]
+          if p.version != node.parent_versions[i] {
+            raise @core.InvalidArgument(
+              "one of the tensors needed for gradient computation was modified in place after the graph was built (tensor #\{p.id}, shape \{@core.shape_to_str(p.shape)}, version \{node.parent_versions[i]} -> \{p.version}); rebuild the graph after the write, or detach the destination",
+            )
+          }
+          i = i + 1
+        }
+      }
+      None => ()
+    }
+  }
+}
+
+///|
 /// Reverse-mode automatic differentiation. The receiver is treated as the
 /// scalar loss; its gradient is seeded with ones.
 /// Seeds for the reverse pass: either the implicit `ones` of a scalar loss, or an
@@ -226,6 +282,9 @@ fn Tensor::backward_impl(
   let order : Array[Tensor] = []
   let visited : Array[Int32] = []
   collect_order(self, visited, order)
+  // Refuse stale graphs before touching any buffer, so a refused call leaves the
+  // accumulated gradients exactly as it found them.
+  check_versions(order)
   // Reset every non-leaf buffer in the walk before seeding, then seed the output.
   //
   // A second `backward` on the same graph used to push each intermediate node's

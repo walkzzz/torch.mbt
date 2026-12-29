@@ -159,6 +159,9 @@ pub fn Adam::step(self : Adam) -> Unit {
           }
           p.data[i] = p.dtype.cast_value(p.data[i] - update)
         }
+        // The buffer moved, so any graph built against the old weights must be
+        // refused rather than differentiated against numbers it never read.
+        p.mark_modified()
       }
     }
   }

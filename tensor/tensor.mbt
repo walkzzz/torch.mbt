@@ -19,6 +19,8 @@ pub struct Tensor {
   mut grad : Array[Double]?
   mut grad_fn : ((Array[Double]) -> Unit)?
   mut parents : Array[Tensor]
+  mut parent_versions : Array[Int32]
+  mut version : Int32
   mut name : String
 }
 
@@ -51,6 +53,8 @@ pub fn Tensor::from_data(
     grad: None,
     grad_fn: None,
     parents: [],
+    parent_versions: [],
+    version: 0,
     name: "",
   }
 }
@@ -107,6 +111,8 @@ pub fn Tensor::from_buffer(
     grad: None,
     grad_fn: None,
     parents: [],
+    parent_versions: [],
+    version: 0,
     name: "",
   }
 }
@@ -184,6 +190,7 @@ pub fn Tensor::set_at(
 ) -> Unit raise @core.TorchError {
   let offset = self.flat_index(index)
   self.data[offset] = self.dtype.cast_value(value)
+  self.version = self.version + 1
 }
 
 ///|
@@ -291,6 +298,8 @@ pub fn Tensor::detach(self : Tensor) -> Tensor {
     grad: None,
     grad_fn: None,
     parents: [],
+    parent_versions: [],
+    version: 0,
     name: self.name,
   }
 }
@@ -314,6 +323,7 @@ pub fn Tensor::to(
   // pair of fields, and a retained reference for the lifetime of the copy.
   if out.requires_grad {
     out.parents = [self]
+    out.parent_versions = [self.version]
     out.grad_fn = Some(fn(g) { acc_grad(self, g) })
   }
   out
@@ -340,6 +350,7 @@ pub fn Tensor::copy(self : Tensor) -> Tensor raise @core.TorchError {
   )
   if out.requires_grad {
     out.parents = [self]
+    out.parent_versions = [self.version]
     out.grad_fn = Some(fn(g) { acc_grad(self, g) })
   }
   out.name = self.name
