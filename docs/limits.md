@@ -106,6 +106,10 @@
 | 没有 `manual_seed` 时没有"随机" | `seed=-1` 而不调 `manual_seed` 走的是不带 key 的 `chacha8()` —— 一条**固定流**，两次调用、两个进程都一样。这不是缺陷而是保留下来的 0.1.399 契约（改它就会搬动每个已有调用方的数字）；想要每次不同，必须自己传 `seed=` 或用 `manual_seed` | `tensor/seed_alias_wbtest.mbt`、`tensor/seed_sprint246_wbtest.mbt` |
 | `reduction="none"` 的形状 | 分类损失（`cross_entropy` / `nll_loss`）返回 `[N]`，逐元素损失（`bce` / `bce_with_logits` / `mse`）与输入同形；`ignore_index` 的位置是 `0.0` 而不是 `NaN`，反向对每一项用**它自己的**上游值缩放。`"mean"` 仍是默认值，不传参数的调用逐字节不变 | `ops/loss_reduction_sprint246_wbtest.mbt` |
 
+| 掩码的 dtype | `select` / `where_` / `masked_fill` / `masked_select` 接受 `BOOL` 掩码，或与数据**同 dtype** 的掩码；其余（例如 `I32` 掩码配 `F32` 数据）抛 `DTypeMismatch`。这条在 0.1.401 之前是"必须同 dtype"，改动理由见 `ops/mask_dtype_wbtest.mbt` 的注释：`@ops.attention` 从 0.1.396 起已经吃 `BOOL` 掩码，两个掩码入口不能对同一个参数各说一套 | `ops/mask_dtype_wbtest.mbt` |
+| `chunk` / `split` / `narrow` 是拷贝不是视图 | 切出来的每片都是独立缓冲区：往片里写不会影响原张量，原张量之后的原地写也不会让片变旧。代价是每片一次分配；换来的是不需要让"原地写保护"（§3）覆盖切片，否则片与父张量共享缓冲区却各带一份版本号 | `ops/g11_subset_sprint247_wbtest.mbt` |
+| `sort` 的 NaN 位置 | `NaN` 当作**最大**值：`descending=false` 排到最后、`true` 排到最前，多个 `NaN` 之间保持原相对顺序。与 `topk` / `max` / `argmax` 的判断一致；用裸比较写的排序会把 `NaN` 推进中间并让它随比较顺序漂移 | `ops/g11_subset_sprint247_wbtest.mbt` |
+
 ## 4. 部署与后端
 
 | 边界 | 行为 | 证据 |

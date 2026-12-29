@@ -1,33 +1,45 @@
 ///|
-/// S62: the mask a `select` takes is a number, and the dtype rules say so.
+/// S247: the mask a `select` takes may be `BOOL` or the data's own dtype.
 ///
-/// `select` / `masked_fill` run the mask through the same `check_compatible` as
-/// the arithmetic operators, so the mask, `a` and `b` must all share a dtype. That
-/// is what makes `equal_mask` -- which produces `F32` `1.0`/`0.0` -- the natural
-/// mask source, and it is why a `BOOL` tensor cannot be handed to `select` even
-/// though the library can store one. The refusal is the useful half of the
-/// contract: a silently-misread mask applies the wrong branch of every element at
-/// once, and nothing downstream can tell that the mask was the wrong dtype.
+/// S62 pinned the opposite (a `BOOL` mask was refused, and the message named both
+/// dtypes). That boundary moved because `@ops.attention` has taken a `BOOL` mask
+/// since 0.1.396 — the two masking entry points must not disagree about the same
+/// argument — and because the workaround for a bool mask (multiplying it by
+/// `-1e30`) stops working once the scores pass `1e30`.
 ///
-/// Pinned here because the boundary is easy to break in either direction: widening
-/// `check_compatible` for a "mask" exception would let `BOOL` through, and pinning
-/// it too tightly would stop `F32` masks from broadcasting over the data.
+/// What S62 was actually guarding is still guarded: an `I32` mask against `F32`
+/// data is refused, because "read arbitrary integers as booleans" is where a mask
+/// quietly turns into a mis-scaled multiply. Both halves are pinned here so the
+/// boundary cannot drift in either direction unnoticed.
 
 ///|
-test "a BOOL mask is refused by select and the message names both dtypes" {
+test "a BOOL mask is accepted by select and masked_fill" {
   let data = @tensor.Tensor::from_data([1.0, 2.0, 3.0], [3])
   let boolean = @tensor.Tensor::from_data(
     [1.0, 0.0, 1.0],
     [3],
     dtype=@core.DType::BOOL,
   )
-  assert_eq(
-    ops_guard_message(() => ignore(select(boolean, data, data))),
-    "DTypeMismatch: operands have different dtypes: bool vs f32",
+  // select takes the `a` branch where the mask is non-zero.
+  assert_eq(select(boolean, data, @tensor.zeros([3])).data, [1.0, 0.0, 3.0])
+  assert_eq(masked_fill(data, boolean, value=-1.0).data, [-1.0, 2.0, -1.0])
+}
+
+///|
+test "a non-BOOL mask of a different dtype is still refused, naming both" {
+  let data = @tensor.Tensor::from_data([1.0, 2.0, 3.0], [3])
+  let integers = @tensor.Tensor::from_data(
+    [1.0, 0.0, 1.0],
+    [3],
+    dtype=@core.I32,
   )
   assert_eq(
-    ops_guard_message(() => ignore(masked_fill(data, boolean))),
-    "DTypeMismatch: operands have different dtypes: f32 vs bool",
+    ops_guard_message(() => ignore(select(integers, data, data))),
+    "DTypeMismatch: operands have different dtypes: f32 vs i32",
+  )
+  assert_eq(
+    ops_guard_message(() => ignore(masked_fill(data, integers))),
+    "DTypeMismatch: operands have different dtypes: f32 vs i32",
   )
 }
 

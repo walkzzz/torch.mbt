@@ -13,12 +13,13 @@ pub fn select(
   a : @tensor.Tensor,
   b : @tensor.Tensor,
 ) -> @tensor.Tensor raise @core.TorchError {
-  // `check_compatible` already rejects a dtype or device mismatch on every pair,
-  // so `a` and `b` agreeing with each other is implied by the line below rather
-  // than a second condition to test for.
-  check_compatible(condition, a)
-  check_compatible(condition, b)
+  // `a` and `b` must share dtype and device (the output has one of each), but the
+  // condition is only ever read as "zero or not" -- a BOOL or I32 mask is the
+  // normal case, and requiring it to match `a`'s dtype is what made
+  // `select(scores > 0, x, y)` raise `operands have different dtypes: f32 vs
+  // bool`. Only its device has to agree.
   check_compatible(a, b)
+  check_mask_device(a, condition)
   let out_shape = @core.broadcast_shape(
     @core.broadcast_shape(condition.shape, a.shape),
     b.shape,
@@ -62,7 +63,7 @@ pub fn masked_fill(
   mask : @tensor.Tensor,
   value~ : Double = 0.0,
 ) -> @tensor.Tensor raise @core.TorchError {
-  check_compatible(t, mask)
+  check_mask_device(t, mask)
   let out_shape = @core.broadcast_shape(t.shape, mask.shape)
   let n = numel_of(out_shape)
   let ti = broadcast_index_map(out_shape, t.shape)

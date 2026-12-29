@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.401] - 2026-12-29
+
+**移植脚本时最常撞上的那几个算子，以及"掩码必须同 dtype"这条旧边界。**
+
+来自外部复核 `mtorch-缺口总清单-0.1.397.md` §10 的第 5 项（G11 高频子集）。
+
+### 新增
+
+- **`where_`**：`select` 的同义入口。`where` 是 MoonBit 的保留字，`pub fn where`
+  无法解析，所以用尾部下划线；查脚本时 `git grep where_` 不会把 `where` 子句一起捞出来。
+- **`zeros_like` / `ones_like` / `full_like`**：继承 `t` 的形状、dtype、device，
+  **不**继承梯度历史（常量不该在图上留一条值为零的分支）。
+- **`masked_select(t, mask)`**：按行主序取掩码为真的元素，返回 1-D；反向只回到被选中的
+  位置，其余恰为 0。
+- **`sort(t, dim=-1, descending=false)` / `argsort(...)`**：任意轴（负轴允许），稳定排序，
+  `values` 可导、`indices` 不可导（`argsort` 返回 `I32`）。`NaN` 当作最大值，与
+  `topk` / `max` / `argmax` 同一判断；反向按**记录下来的位置**散射，而不是重新排一次。
+- **`chunk(t, n, dim=0)` / `split(t, sizes, dim=0)`**：由既有 `narrow` 组合，不丢尾巴
+  （`chunk` 用上取整宽度）；`split` 的尺寸之和必须等于该轴，短一截直接拒绝。
+  `narrow` 的名称此前已存在于 `ops/index.mbt`，这里直接复用而不是再写一份索引算术。
+
+### 变更
+
+- **掩码 dtype 放宽**：`select` / `masked_fill` / `masked_select` / `where_` 接受 `BOOL`
+  掩码，或与数据同 dtype 的掩码；其余仍抛 `DTypeMismatch`。此前一律要求同 dtype，
+  `masked_fill(scores, scores > 0)` 会以 `f32 vs bool` 失败，绕法（乘 `-1e30`）在 scores
+  超过 `1e30` 时失效。S62 当时把"拒绝"当作契约写进了 `ops/mask_dtype_wbtest.mbt`，
+  这次连测试一起改写并在注释里写明理由：`@ops.attention` 从 0.1.396 起已吃 `BOOL`
+  掩码，两个掩码入口对同一参数各说一套是更坏的状态。
+
+### 文档
+
+- `docs/errors.md` 增 1 行（掩码跨设备）。
+- `docs/limits.md` §3 增 3 行：掩码 dtype 边界、切片是拷贝不是视图、`sort` 的 NaN 位置。
+- `docs/usage.md` §8.7 新增一节示例。
+
 ## [0.1.400] - 2026-12-29
 
 **损失的三种汇总方式，以及一个进程级的随机种子。**

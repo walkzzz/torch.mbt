@@ -281,6 +281,31 @@ let (base, offset) = @tensor.seed_state()      // (1234, 2)
 - 不调 `manual_seed` 时，`seed=-1` 走的是一条**固定流**（`chacha8()` 不带 key 的结果）：
   两次调用、两个进程都一样。这是从 0.1.x 起就有的行为，不是"随机"；`clear_seed()` 退回这条。
 
+## 8.7 选择、排序与切分
+
+```
+let scores = @tensor.randn([4, 3], seed=3, requires_grad=true)
+let mask = @ops.equal_mask(scores, @tensor.zeros([4, 3]))    // F32 的 1.0 / 0.0
+@ops.where_(mask, scores, @ops.full_like(scores, fill_value=-1.0))  // 逐元素
+
+let sorted = @ops.sort(scores, dim=1, descending=true)       // .values / .indices
+let order = @ops.argsort(scores, dim=1)                      // I32 下标
+
+let picked = @ops.masked_select(scores, mask)                // 1-D，只含被选中的元素
+let pieces = @ops.chunk(scores, 3, dim=0)                     // 2+1+1，不丢尾巴
+let cols = @ops.split(scores, [1, 2], dim=1)                  // 尺寸之和必须等于该轴
+@ops.zeros_like(scores)                                       // 同 shape/dtype/device，无历史
+```
+
+- `where_` 的尾部下划线是因为 `where` 是保留字。掩码可以是 `BOOL`（`a > b` 的结果）或与
+  数据同 dtype；`I32` 掩码配 `F32` 数据会被拒绝。
+- `sort` / `argsort` 是稳定排序，`NaN` 当作最大值；`sort` 的 `values` 可导，反向落在
+  **记录下来的位置**上，所以 `values` 之后被改写也不会让梯度跟着漂。
+- `chunk` 的宽度上取整：`chunk(5, 2)` 得到 `3 + 2`，`chunk(5, 3)` 得到 `2 + 2 + 1`。
+  空轴返回请求数量的空片，不返回零个。
+- `chunk` / `split` / `narrow` 都是**拷贝**：往片里写不会改变原张量，原张量之后的原地写
+  也不会让片变旧。
+
 ## 9. 常见错误
 
 | 现象 | 原因 |

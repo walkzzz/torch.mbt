@@ -154,6 +154,8 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `bce_with_logits_loss expects one target per logit, got` | 同上，`bce_with_logits_loss` 侧的对应判据（0.1.400 起 `reduction` 参数与这句相邻，文案本身未变） | 与概率形式保持同一份契约：两个入口的元素数判据不能一个严一个宽，否则同一个批数据换一种形式就静默错配 | `ops/bce.mbt` |
 | `bce_with_logits_loss needs at least one element` | `bce_with_logits_loss` 收到空张量（0.1.400 起与 `reduction` 相邻，文案本身未变） | `mean` 的零项均值是 `0.0/0.0` = `NaN`，会顺着 backward 污染每个参数且不报错；空集在求均值之前就拒掉 | `ops/bce.mbt` |
 
+| `mask lives on a different device: ` | `select` / `where_` / `masked_fill` / `masked_select` 的掩码与数据不在同一设备上（0.1.401 起）。消息形如 `mask lives on a different device: cpu vs wasm` | 掩码的 dtype 放宽到 `BOOL`（S247）之后，设备成了唯一还需要一致的东西：缓冲区的读取是按扁平下标做的，跨设备的两个缓冲区在本仓没有搬运层，放过去就是读错内存。单独一句话而不是复用 `operands live on different devices`，因为前者说的是"掩码"，读报错的人不必先知道这里有一个掩码例外 | `ops/where_like.mbt` |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。
