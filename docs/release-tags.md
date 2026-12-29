@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.412 |
-| line | src |
-| at | 2026-12-29T10:35:38Z |
-| next | 0.1.412 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.413 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.412 | src | `ops` 新增四个比较内核 `less` / `greater` / `less_equal` / `greater_equal`（与 `equal_mask` 共用一次广播遍历 `cmp_mask`，输出仍 F32 的 0/1、不带梯度）；`ir.OpKind` 54 -> 58，arity 2 + 逐元素 + 广播形状；wasm 声明 49/58、排除仍 9；判据钉住「`<=`/`>=` 不是取反」与「NaN 四向归零」（`!greater_equal` 与 `<` 在 NaN 上分道）；`ir` 226、全仓 1592（`ops` 343）；10 处定向破坏 10 杀；G12 第四切片，S258 |
 | 0.1.411 | src | `ir.OpKind` 51 -> 54：`Sort` / `Argsort` / `EqualMask` 进词汇表（`ops.sort` 的 values 半边与 indices 半边拆成两个节点——图节点只有一个输出槽；轴走属性 0 默认 -1、`descending` 走属性 1；`equal_mask` 取广播形状且保持 F32）；wasm 声明 45/54、排除 7 -> 9（`sort`/`argsort` 缺一趟稳定比较扫描，共用一句理由）；`ir` 225、全仓 1587；G12 第三切片，S257 |
 | 0.1.410 | src | `ir.OpKind` 46 -> 51：`Gelu` / `LeakyRelu` / `LogSoftmax` / `Tril` / `IndexAdd` 进词汇表（斜率 / 轴 / `diagonal` 走属性，`IndexAdd` 吃三操作数且形状规则与 eager 逐字一致——只有被散射那一轴允许不同）；wasm 声明 44/51、排除仍 7；`ir` 224、全仓 1586；10 处定向破坏 9 杀 + 1 处证为等价（推断侧默认轴的 fallback 只在范围检查里出现，两个取值都在合法区间内）；G12 第二切片，S256 |
 | 0.1.409 | src | `ir.OpKind` 40 -> 46：`Exp` / `Log` / `Abs` / `Sqrt` / `MaskedFill` / `Repeat` 进词汇表（`to_str` / `parse` / `arity` / `is_elementwise` / `is_compute_heavy` 五个投影 + 三张穷举清单同步），`Repeat` 计数右对齐且短/负/超限三条具名拒绝、`MaskedFill` 填充值走 attr 0 且掩码按广播形状；wasm 声明 39/46、排除仍 7；`ir` 223、全仓 1585；9 处定向破坏 9 杀（G12 第一切片，S255，下游解码图） |
