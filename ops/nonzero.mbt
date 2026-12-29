@@ -1,0 +1,186 @@
+///|
+/// `nonzero(t)`: the coordinates of every non-zero entry, as an `I32` tensor of
+/// shape `[count, rank]`, in row-major order.
+///
+/// The shape follows `torch.nonzero`: a 1-D mask of `n` entries gives
+/// `[count, 1]`, not `[count]`. That extra column is what makes the result
+/// composable — the same call answers "which rows" for a vector and "which
+/// (row, col) pairs" for a matrix, and a caller that only wants row ids reads
+/// column `0` or uses `nonzero_indices` below.
+///
+/// `count` is discovered, so the output width on axis 0 is data-dependent. That
+/// is why this operator has no graph node: a node's output shape has to be known
+/// before the forward pass runs, and here it is not. The downstream that needs
+/// per-expert row lists calls this eagerly, once per expert, before building its
+/// step graph — the scan it replaces was eager too.
+///
+/// `NaN` counts as non-zero (`NaN != 0.0` is true) and `-0.0` does not
+/// (`-0.0 == 0.0`), which is exactly `torch.nonzero`'s rule: the test is
+/// "is this a zero", not "is this bit pattern clean".
+pub fn nonzero(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  let rank = t.rank()
+  if rank == 0 {
+    // A scalar has no coordinate to report. Returning `[]` would be a valid
+    // answer to a question nobody can act on, so the call is refused instead.
+    raise @core.InvalidArgument("nonzero needs at least one axis")
+  }
+  let logical = @core.contiguous_strides(t.shape)
+  let in_strides = t.strides
+  let n = t.numel()
+  // Two passes, one rule: the first counts, the second places. Both read
+  // `t.data` through `in_strides`, so a permuted view reports logical
+  // coordinates of the element it actually holds -- not the flat position of
+  // whatever happens to sit at that index of the backing array.
+  let mut count = 0
+  for flat in 0..<n {
+    let mut src = 0
+    for k in 0..<rank {
+      src = src + flat / logical[k] % t.shape[k] * in_strides[k]
+    }
+    if t.data[src] != 0.0 {
+      count = count + 1
+    }
+  }
+  let out_shape : Array[Int32] = [count, rank]
+  let data = Array::make(count * rank, 0.0)
+  let mut row = 0
+  for flat in 0..<n {
+    let mut src = 0
+    for k in 0..<rank {
+      src = src + flat / logical[k] % t.shape[k] * in_strides[k]
+    }
+    if t.data[src] != 0.0 {
+      for k in 0..<rank {
+        data[row * rank + k] = (flat / logical[k] % t.shape[k]).to_double()
+      }
+      row = row + 1
+    }
+  }
+  @tensor.Tensor::from_owned(data, out_shape, dtype=@core.I32, device=t.device)
+}
+
+///|
+/// `argwhere(t)`: the same coordinates as `nonzero`, spelled the way the
+/// downstream review list asked for them (`ops.argwhere`).
+///
+/// Kept as its own name rather than only a doc alias because the two names carry
+/// different reading: `nonzero` answers "which entries are non-zero", `argwhere`
+/// answers "where do the non-zeros live". They return the identical tensor --
+/// asserting that in the test suite is the point, not a formality: two spellings
+/// of one rule that drift is the failure mode this repository has hit before.
+pub fn argwhere(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
+  nonzero(t)
+}
+
+///|
+/// `nonzero_indices(t)`: for a 1-D tensor, the positions of the non-zero entries
+/// as a plain `Array[Int32]`, ascending.
+///
+/// This is the shape a caller wants when the answer is immediately fed to
+/// `take_rows` / `index_select`: those take `Array[Int32]`, not a tensor, so
+/// `nonzero` would have to be unpacked one element at a time. Doing the unpack
+/// here keeps the `[count, 1]` tensor as the general form and this as the 1-D
+/// shortcut, rather than making every caller unroll the general form.
+///
+/// Rank is checked instead of inferred: a caller that passes a `[n, e]` mask by
+/// mistake gets a message naming the rank it got, not a silently flattened index
+/// that happens to point somewhere in the mask.
+///
+/// A `[n, 1]` column is accepted as well as a vector, because that is exactly
+/// what `narrow(mask, 1, j, 1)` returns — the natural way to ask "which rows
+/// have expert `j`" — and its non-zeros are the row numbers themselves. Anything
+/// wider stays refused: this library has no `squeeze`, so refusing the column
+/// would leave the caller with no way to state the question at all.
+pub fn nonzero_indices(
+  t : @tensor.Tensor,
+) -> Array[Int32] raise @core.TorchError {
+  let rank = t.rank()
+  if rank == 0 {
+    raise @core.InvalidArgument("nonzero_indices needs at least one axis")
+  }
+  if rank > 2 || (rank == 2 && t.shape[1] != 1) {
+    raise @core.InvalidArgument(
+      "nonzero_indices needs a 1-D tensor or a [n, 1] column, got rank \{rank} with last axis \{t.shape[rank - 1]}",
+    )
+  }
+  let out : Array[Int32] = []
+  let stride = t.strides[0]
+  for i in 0..<t.shape[0] {
+    if t.data[i * stride] != 0.0 {
+      out.push(i)
+    }
+  }
+  out
+}
+
+///|
+/// `index_select(t, dim, indices)`: takes `indices.length()` slices along `dim`,
+/// in the order given, and keeps every other axis whole.
+///
+/// This is `take_rows` generalized off the leading axis. `take_rows` exists
+/// because `gather` needs an index tensor as wide as the data; `index_select`
+/// exists for the same reason one axis over — a MoE router wants the columns of
+/// an `[n, e]` expert mask, and building a `[n, e]` index tensor to `gather` a
+/// single column is more index than data.
+///
+/// Negative indices are resolved against the axis length (`-1` is the last
+/// slice), which `take_rows` does not do. Repeated indices are legal and the
+/// backward pass scatter-adds, so a slice drawn twice receives twice the
+/// gradient — the same contract `gather` and `take_rows` already state.
+///
+/// `indices` is `Array[Int32]` for the reason `take_rows` states: the caller
+/// almost always has the list already (`nonzero_indices` produces exactly this
+/// type), and a tensor would only be converted back to a list inside this loop.
+pub fn index_select(
+  t : @tensor.Tensor,
+  dim : Int32,
+  indices : Array[Int32],
+) -> @tensor.Tensor raise @core.TorchError {
+  let rank = t.rank()
+  if rank == 0 {
+    raise @core.InvalidArgument("index_select needs at least one axis")
+  }
+  let d = resolve_dim(dim, rank)
+  let limit = t.shape[d]
+  let m = indices.length()
+  let out_shape = t.shape.copy()
+  out_shape[d] = m
+  let n = numel_of(out_shape)
+  let out_strides = @core.contiguous_strides(out_shape)
+  let in_strides = t.strides
+  let data = Array::make(n, 0.0)
+  // Resolve every source offset once, for the reason `gather` states: the
+  // backward pass reads the same list, and two independent derivations is how
+  // the two directions come to disagree about what the forward pass saw.
+  let offsets = Array::make(n, 0)
+  for flat in 0..<n {
+    let mut src = 0
+    for k in 0..<rank {
+      let coord = flat / out_strides[k] % out_shape[k]
+      if k == d {
+        let raw = indices[coord]
+        let idx = if raw < 0 { raw + limit } else { raw }
+        if idx < 0 || idx >= limit {
+          // Quote the caller's number, not the resolved one: `-3` on a
+          // length-2 axis is the thing they typed, and reporting `-1` here
+          // would send them looking for a `-1` they never wrote.
+          raise @core.IndexOutOfBounds(
+            "index_select index \{raw} outside [0, \{limit}) on axis \{d}",
+          )
+        }
+        src = src + idx * in_strides[k]
+      } else {
+        src = src + coord * in_strides[k]
+      }
+    }
+    offsets[flat] = src
+    data[flat] = t.data[src]
+  }
+  @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
+    let gt = Array::make(t.numel(), 0.0)
+    for flat in 0..<n {
+      gt[offsets[flat]] = gt[offsets[flat]] + g[flat]
+    }
+    @tensor.acc_grad(t, gt)
+  })
+}

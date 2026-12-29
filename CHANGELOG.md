@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 58 个原语；wasm 后端声明 49 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.415] - 2026-12-29
+
+Sprint 261（缺口 N-G6）：`nonzero` / `argwhere` / `index_select`。下游清单里这是唯一还
+悬着的性能硬阻塞——MoE 路由一直是 O(n·e) 手扫，因为「哪些行属于专家 j」在这套算子集合
+里拼不出来：`argsort` 的顺序对，但要先数一遍 1 的个数，而且只能一列一列排。
+
+### 新增
+
+- `ops.nonzero(t)` → `I32` 张量 `[count, rank]`，行主序坐标。`NaN` 计为非零（`NaN != 0.0`）、
+  `-0.0` 计为零，与 `torch.nonzero` 同一条判据。输出宽度依赖数据本身，所以不进 IR：
+  节点形状必须在前进之前已知。非连续视图按 `strides` 读底层、报逻辑坐标。
+- `ops.argwhere(t)`：同一判据的第二个名字，用例逐位断言两者相同。
+- `ops.nonzero_indices(t)` → `Array[Int32]`：1-D 向量，或 `[n, 1]` 单列（`narrow(mask, 1, j, 1)`
+  的真实形状）。更宽的形状仍拒：本仓没有 `squeeze`，拒掉单列等于让调用方无路可走。
+- `ops.index_select(t, dim, indices : Array[Int32])`：任意轴取片，负下标按轴长解析，
+  重复下标在反向累加；`dim = 0` 与 `take_rows` 逐位一致。
+
+### 修正
+
+- 下游 0.1.414 清单的 N-G9 / N-G10 落到 `docs/limits.md`：零长度因果掩码由调用方短路；
+  eager 的 `sort` 一次给 `values + indices`，IR 里是 `Sort` / `Argsort` 两个节点。
+
 ## [0.1.414] - 2026-12-29
 
 Sprint 260（缺口 G11 剩余）：四个「下游每天都在手写」的算子补齐。它们的难点都不是算得

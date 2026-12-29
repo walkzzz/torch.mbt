@@ -214,6 +214,12 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `one_hot needs a positive num_classes, got \{num_classes}` | `ops.one_hot` 的 `num_classes` 小于 1（0.1.414 起） | `num_classes = 0` 会产出一条宽度为 0 的类别轴：形状合法、元素为空，下游的 `argmax` 在这条轴上没有候选却不报错。零宽的类别轴没有意义，在入口拒 | `ops/one_hot.mbt` |
 | `one_hot index \{raw} outside [0, \{num_classes})` | `ops.one_hot` 的下标值小于 0 或不小于 `num_classes`（0.1.414 起） | 越界必须在转换**之前**判：`to_int` 是饱和而不是陷阱，先转再判等于在测饱和器，报出的数字也不是调用方写的那个（`inf` 会被报成一个巨大的整数）。同一口径见 `gather` / `embedding` | `ops/one_hot.mbt` |
 
+| `nonzero needs at least one axis` | `ops.nonzero` 收到 rank-0 张量（0.1.415 起） | 标量没有坐标可报：返回 `[]` 是「一个没人能据此行动的问题的合法答案」，形状上却与 `[0, 0]` 混淆。坐标算子在入口拒，与 `index_select` / `index_add` 的 `needs at least one axis` 同一条判据 | `ops/nonzero.mbt` |
+| `nonzero_indices needs at least one axis` | `ops.nonzero_indices` 收到 rank-0 张量（0.1.415 起） | 同 `nonzero`：下标列表为空与「没有轴」是两件事，先拒再谈取值 | `ops/nonzero.mbt` |
+| `nonzero_indices needs a 1-D tensor or a [n, 1] column, got rank \{rank} with last axis \{t.shape[rank - 1]}` | `ops.nonzero_indices` 收到比单列更宽的张量（0.1.415 起） | 接受 `[n, 1]` 是因为 `narrow(mask, 1, j, 1)` 的真实形状如此，而非零正好是行号；`[n, e]` 若也接受就只能在「扁平下标」与「行号」之间猜一个，猜错的值仍然指向某个真实位置，读起来完全像对的。消息报 rank 与末轴长，而不是打印形状：数组 `Show` 在本仓是 deprecated 项 | `ops/nonzero.mbt` |
+| `index_select needs at least one axis` | `ops.index_select` 收到 rank-0 张量（0.1.415 起） | 沿轴取片需要一根轴；标量上「取第 0 片」只有约定能定义，而约定会静默决定结果是标量还是长度 1 的向量 | `ops/nonzero.mbt` |
+| `index_select index \{raw} outside [0, \{limit}) on axis \{d}` | `ops.index_select` 的下标解析负号后仍越界（0.1.415 起） | 负下标先按轴长解析（`-1` 是最后一片），再判范围；消息引用调用方写的值，`-3` 越界时报 `-3` 而非解析后的 `-1`——否则读者会去找一个自己没写过的数。判据在写入之前，坏下标不会变成越界写 | `ops/nonzero.mbt` |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。
