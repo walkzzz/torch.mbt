@@ -13,15 +13,21 @@ pub fn arange(Double, Double, step? : Double, dtype? : @core.DType, device? : @c
 
 pub fn cat(Array[Tensor]) -> Tensor raise @core.TorchError
 
+pub fn clear_seed() -> Unit
+
 pub fn deserialize(String) -> Tensor raise @core.TorchError
 
 pub fn eye(Int32, dtype? : @core.DType, device? : @core.Device) -> Tensor raise @core.TorchError
 
 pub fn full(Array[Int32], Double, dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Tensor raise @core.TorchError
 
+pub fn is_seeded() -> Bool
+
 pub fn json_double(@json.Json) -> Double?
 
 pub fn load_tensor(String) -> Tensor raise @core.TorchError
+
+pub fn manual_seed(Int32) -> Unit
 
 pub fn ones(Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Tensor raise @core.TorchError
 
@@ -32,6 +38,10 @@ pub fn randn(Array[Int32], dtype? : @core.DType, device? : @core.Device, require
 pub fn scalar(Double, dtype? : @core.DType, requires_grad? : Bool) -> Tensor raise @core.TorchError
 
 pub fn seed_bytes(Int32) -> Bytes
+
+pub fn seed_state() -> (Int32, Int32)
+
+pub fn set_seed_state(Int32, Int32) -> Unit
 
 pub fn tracked_output(Array[Double], Array[Int32], @core.DType, @core.Device, Array[Tensor], (Array[Double]) -> Unit) -> Tensor raise @core.TorchError
 

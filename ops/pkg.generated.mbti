@@ -19,9 +19,9 @@ pub fn avg_pool2d(@tensor.Tensor, Int32, stride? : Int32) -> @tensor.Tensor rais
 
 pub fn batch_norm(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
 
-pub fn bce_loss(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn bce_loss(@tensor.Tensor, @tensor.Tensor, reduction? : String) -> @tensor.Tensor raise @core.TorchError
 
-pub fn bce_with_logits_loss(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn bce_with_logits_loss(@tensor.Tensor, @tensor.Tensor, reduction? : String) -> @tensor.Tensor raise @core.TorchError
 
 pub fn bmm(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
@@ -35,7 +35,7 @@ pub fn conv2d(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?, stride? : Int32, 
 
 pub fn coords_of(Int32, Array[Int32], Array[Int32]) -> Array[Int32]
 
-pub fn cross_entropy(@tensor.Tensor, @tensor.Tensor, ignore_index? : Int32) -> @tensor.Tensor raise @core.TorchError
+pub fn cross_entropy(@tensor.Tensor, @tensor.Tensor, ignore_index? : Int32, reduction? : String) -> @tensor.Tensor raise @core.TorchError
 
 pub fn div(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
@@ -77,7 +77,7 @@ pub fn mean_dim(@tensor.Tensor, Int32, keepdim? : Bool) -> @tensor.Tensor raise 
 
 pub fn min(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
-pub fn mse_loss(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn mse_loss(@tensor.Tensor, @tensor.Tensor, reduction? : String) -> @tensor.Tensor raise @core.TorchError
 
 pub fn mul(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
@@ -87,7 +87,7 @@ pub fn narrow(@tensor.Tensor, Int32, Int32, Int32) -> @tensor.Tensor raise @core
 
 pub fn neg(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
-pub fn nll_loss(@tensor.Tensor, @tensor.Tensor, ignore_index? : Int32) -> @tensor.Tensor raise @core.TorchError
+pub fn nll_loss(@tensor.Tensor, @tensor.Tensor, ignore_index? : Int32, reduction? : String) -> @tensor.Tensor raise @core.TorchError
 
 pub fn numel_of(Array[Int32]) -> Int32 raise @core.TorchError
 

@@ -102,6 +102,10 @@
 | 单类输出没有分类信号 | `cross_entropy` 在 `C == 1` 时 softmax 恒为 1，loss 恒 0、梯度恒 0，于是 `fit` 一个参数都不动而 `loss` 一直报 0。0.1.344 踩到：写 `Linear(2, 1)` + 全 0 目标的 fixture 想验证「自定义优化器确实被驱动」，`steps == 2`、`seen == 4`（四次都拿到了梯度），但参数分毫未变——换 `@optim.SGD` 做对照组同样不动，实测 `grad0 == 0`。**不加判据**：`C == 1` 在合法用法里存在（二分类用单 logit + sigmoid），把它当错误会误伤。真正的教训在 fixture：验证「step 被调用」不能只看步数，要断言参数变化；且验证训练链路时输出类别数必须 > 1 | `train/custom_optimizer_sprint188_wbtest.mbt` |
 | `fit(seed=)` 管批序，不管模型 | `seed` 只决定每个 epoch 的批序（`base + row`），不进模型：随机层各自持有自己的流。`Dropout::new(p)` 每个实例从全局计数器派生一条新流，因此「同一个 `fit(seed=42)` 跑两次得到同一组权重」在模型含无种子 dropout 时**不成立**（实测两次权重分叉）。S193 之前这条边界被掩盖：当时所有 `Dropout` 共享同一条固定流，两次运行碰巧一致——可复现是碰撞的副产品。要重放就给层也带上种子（`Dropout::new(p, seed=…)`，与 `Linear::new` 同约定），此时权重逐位相同。没有在 `Module` trait 上加 `reseed`，因为「重置某层随机流」不是模型属性，且会给所有外部 impl 增加一个语义可疑的方法 | `train/dropout_repro_sprint194_wbtest.mbt` |
 
+| 全局随机状态的范围 | `manual_seed` 影响的是**进程级**的一条流，不是每个张量各一条：`rand` / `randn` / `uniform` 之间共享同一个 `offset`，所以"先抽样 A 再抽样 B"与"先 B 再 A"给出不同的数（这与 PyTorch 一致，但和"每个调用点各自独立"的直觉不同）。要彼此独立的流，就显式传 `seed=`：显式种子与全局位置无关 | `tensor/seed_sprint246_wbtest.mbt` |
+| 没有 `manual_seed` 时没有"随机" | `seed=-1` 而不调 `manual_seed` 走的是不带 key 的 `chacha8()` —— 一条**固定流**，两次调用、两个进程都一样。这不是缺陷而是保留下来的 0.1.399 契约（改它就会搬动每个已有调用方的数字）；想要每次不同，必须自己传 `seed=` 或用 `manual_seed` | `tensor/seed_alias_wbtest.mbt`、`tensor/seed_sprint246_wbtest.mbt` |
+| `reduction="none"` 的形状 | 分类损失（`cross_entropy` / `nll_loss`）返回 `[N]`，逐元素损失（`bce` / `bce_with_logits` / `mse`）与输入同形；`ignore_index` 的位置是 `0.0` 而不是 `NaN`，反向对每一项用**它自己的**上游值缩放。`"mean"` 仍是默认值，不传参数的调用逐字节不变 | `ops/loss_reduction_sprint246_wbtest.mbt` |
+
 ## 4. 部署与后端
 
 | 边界 | 行为 | 证据 |

@@ -155,11 +155,112 @@ pub fn seed_bytes(seed : Int32) -> Bytes {
 }
 
 ///|
+/// Global generator state, mirroring `torch.manual_seed`.
+///
+/// Before 0.1.400 there was no global stream at all. `seed=-1` (the default on
+/// `rand`/`randn`/`uniform`) went through `new_rand`'s `seed < 0` branch, which
+/// called `@random.Rand::chacha8()` with no key -- and that is **not entropy**: it
+/// is one fixed stream, so every unseeded draw in every process returned the same
+/// numbers (this is why `seed_alias_wbtest` could pin "two negative-seed calls
+/// agree exactly"). Weight init, `Dropout` and any shuffling therefore saw one
+/// stream each and could not be varied at all, let alone reproduced per run: the
+/// only way to get a second stream was to thread an explicit `seed` into every
+/// call site.
+///
+/// `seeded = false` keeps that old branch byte for byte -- a caller that never
+/// calls `manual_seed` sees exactly the numbers it saw in 0.1.399. Once
+/// `manual_seed` has been called, each draw advances `offset`, so call #1 and
+/// call #2 are reproducible *as a sequence* instead of being the same batch twice.
+/// S246: the key is built from two 16-byte fields (base, offset) so the mapping
+/// is injective. Folding the pair into one `Int32` first would collide (two
+/// different states, one key, one stream) and that failure is invisible -- the
+/// run looks random, it is just not the stream the caller asked for.
+priv struct SeedSlot {
+  mut base : Int32
+  mut offset : Int32
+  mut seeded : Bool
+}
+
+///|
+let seed_slot : SeedSlot = { base: 0, offset: 0, seeded: false, }
+
+///|
+/// Seed the global generator and reset its draw counter, like
+/// `torch.manual_seed`. Every `rand`/`randn`/`uniform` call that does not pass
+/// its own `seed` draws from the global stream from here on.
+pub fn manual_seed(seed : Int32) -> Unit {
+  seed_slot.base = seed
+  seed_slot.offset = 0
+  seed_slot.seeded = true
+}
+
+///|
+/// Forget the manual seed and return to the pre-0.1.400 behaviour: every draw
+/// with `seed=-1` is the one fixed `chacha8()` stream again. The inverse of
+/// `manual_seed`, for tests that must not leave the process seeded for whoever
+/// runs next.
+pub fn clear_seed() -> Unit {
+  seed_slot.base = 0
+  seed_slot.offset = 0
+  seed_slot.seeded = false
+}
+
+///|
+/// Whether `manual_seed` (or `set_seed_state`) is in effect.
+pub fn is_seeded() -> Bool {
+  seed_slot.seeded
+}
+
+///|
+/// The current `(base, offset)` pair, so a checkpoint can restore the stream
+/// position instead of only the seed: reseeding to the same base but offset 0
+/// replays draws the run has already consumed, which silently reuses the same
+/// "random" batch in every resumed epoch.
+pub fn seed_state() -> (Int32, Int32) {
+  (seed_slot.base, seed_slot.offset)
+}
+
+///|
+/// Restore a `(base, offset)` pair captured by `seed_state`.
+pub fn set_seed_state(base : Int32, offset : Int32) -> Unit {
+  seed_slot.base = base
+  seed_slot.offset = offset
+  seed_slot.seeded = true
+}
+
+///|
+/// Writes one `Int32` into a 16-byte field: digits first, `.` padding after.
+///
+/// 16 bytes is enough for the widest `Int32` (11 characters with the sign), and
+/// padding on the right rather than the left keeps `7` and `70` distinct only
+/// because the length differs -- which it does, so the pair stays injective.
+fn seed_field(value : Int32, buf : StringBuilder) -> Unit {
+  let digits = value.to_string()
+  buf.write_string(digits)
+  for _ in 0..<(16 - digits.length()) {
+    buf.write_string(".")
+  }
+}
+
+///|
+/// A 32-byte ChaCha8 key for `(base, offset)`: two 16-byte fields, no folding.
+fn stream_bytes(base : Int32, offset : Int32) -> Bytes {
+  let buf = StringBuilder()
+  seed_field(base, buf)
+  seed_field(offset, buf)
+  @utf8.encode(buf.to_string())
+}
+
+///|
 fn new_rand(seed : Int32) -> @random.Rand {
-  if seed < 0 {
-    @random.Rand::chacha8()
-  } else {
+  if seed >= 0 {
     @random.Rand::chacha8(seed=seed_bytes(seed))
+  } else if seed_slot.seeded {
+    let key = stream_bytes(seed_slot.base, seed_slot.offset)
+    seed_slot.offset = seed_slot.offset + 1
+    @random.Rand::chacha8(seed=key)
+  } else {
+    @random.Rand::chacha8()
   }
 }
 

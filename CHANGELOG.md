@@ -14,6 +14,51 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.400] - 2026-12-29
+
+**损失的三种汇总方式，以及一个进程级的随机种子。**
+
+两条都来自外部复核的 `mtorch-缺口总清单-0.1.397.md` §10：G08 的收尾（`reduction`）与 G30
+（`manual_seed` / `seed_state`）。
+
+### 新增
+
+- **`reduction` 参数**（G08 收尾）。`cross_entropy` / `nll_loss` / `bce_loss` /
+  `bce_with_logits_loss` / `mse_loss` 现在都接受 `reduction~ : String = "mean"`，
+  取值 `"mean"` / `"sum"` / `"none"`。此前只有标量均值一个出口：批内想给样本加权、
+  想拿逐样本损失做难例挖掘、想按 token 数自己归一，都得先把 logits 拆开自己算，而
+  自己算的那一步梯度通常就断了。
+  - `"none"` 返回未归约张量：分类损失形状 `[N]`（`ignore_index` 的位置是 `0.0`，
+    不是 `NaN`），逐元素损失与输入同形；反向对**每一项**用它自己的上游值缩放，
+    这是按样本加权能成立的前提。
+  - `"sum"` 是同一个累加器不除；`"mean"` 是默认值，不传参数的老调用逐字节不变。
+  - 三种取值共用一份未归约缓冲区（`reduce_loss`），不是三条实现。
+  - 拼错的取值抛 `InvalidArgument: loss reduction must be one of mean/sum/none, got
+    '…'`，不静默按 `mean` 算。
+- **`manual_seed` / `seed_state` / `set_seed_state` / `clear_seed` / `is_seeded`**
+  （G30）。`rand` / `randn` / `uniform` 在 `seed=-1` 时走到的是**不带 key 的
+  `chacha8()`**，那不是熵而是一条固定流：同一个进程内两次调用、两个进程之间都返回
+  同一组数（`seed_alias_wbtest` 早已钉住"两次负种子调用完全一致"）。于是权重初始化、
+  `Dropout`、打乱各自只见一条流，既换不了也复现不了，想拿第二条流只能把种子手工穿进
+  每个调用点。
+  - `manual_seed(s)` 之后，未显式传 `seed` 的抽样从全局流取，且每次抽样**前进一格**，
+    所以"第 1 批 / 第 2 批"可作为一个**序列**复现，而不是同一批再来一次。
+  - `seed_state()` 返回 `(base, offset)`，`set_seed_state` 把它们一起搬走：只存种子
+    不存位置，恢复后会重放已经消费过的批次（每个 epoch 都拿同一批数据，loss 曲线
+    看着正常、模型在过拟合它）。
+  - 全局状态用两个 16 字节字段拼成 32 字节 ChaCha8 键，映射是单射；先把 `(base,
+    offset)` 折成一个 `Int32` 再取键会碰撞，而碰撞是看不见的——流看着随机，只是
+    不是调用方要的那条。
+  - 没有调用 `manual_seed` 时行为与 0.1.399 完全一致（那条固定流原样保留），显式
+    `seed=` 也不受全局位置影响。
+
+### 文档
+
+- `docs/errors.md` 增 4 行（`reduction` 判据，以及 `bce` 两句与 `reduction` 相邻的
+  旧文案）。
+- `docs/limits.md` §3 增三行：全局随机状态的范围、没有 `manual_seed` 时那条固定流、
+  `reduction="none"` 的形状与反向缩放。
+
 ## [0.1.399] - 2026-12-29
 
 **写得出、读不回：序列化名单两侧漂移；以及 `to(CUDA)` 的假搬运。**

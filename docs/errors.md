@@ -149,6 +149,11 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `has no backend: only cpu and wasm execute; the label is metadata, not a kernel` | `Tensor::to(device)` 的目标是 `CUDA(i)` / `NPU(i)`（0.1.399 起）。消息形如 `device cuda:0 has no backend: only cpu and wasm execute; the label is metadata, not a kernel` | 这条本来就该抛：`Device::CUDA` 从 0.1.x 起就有变体，`TorchError::BackendUnsupported` 也一直存在，但 `to` 从不检查——`to(CUDA(0))` 成功、`describe()` 显示 `cuda:0`、随后每个算子仍在 CPU 上算。用户以为在用 GPU，拿到更慢的 CPU 数字，没有任何提示。`from_data(device=...)` 仍接受标签：它是元数据（设备不匹配的检查、序列化都用它），被拦的是"用户要求的一次搬运" | `tensor/tensor.mbt` |
 | `unknown device '` | `@tensor.deserialize` 的 `device` 字段既不是 `cpu` / `wasm`，也不匹配 `cuda:<非负整数>` / `npu:<非负整数>`（0.1.399 起解析上两个；`+`、`-`、空格、尾随字符、超出 `Int32` 的序数都仍然拒） | 写侧一直写 `Device::to_str` 的输出，读侧却只认 `cpu` / `wasm`：`.to(CUDA(0))` 过的张量存得下、读不回（改前 `probe6 #70` 写成功、`probe3 #44` 读失败）。同一份文件在写它的一侧合法、在读它的一侧损坏，报错却像"文件坏了"。序数按写侧能产出的取值精确认（前导零、正号都算不匹配），因为"接受比写侧更宽"会让手改的文档装成一个库永远不会写出的设备 | `tensor/format.mbt` |
 
+| `loss reduction must be one of mean/sum/none, got '` | `cross_entropy` / `nll_loss` / `bce_loss` / `bce_with_logits_loss` / `mse_loss` 收到三种之外的 `reduction` 字符串（0.1.400 起）。消息形如 `loss reduction must be one of mean/sum/none, got 'average'` | 三种取值共用同一个未归约缓冲区，所以拼错一个字母不该"安静地按 mean 算"：损失的数值看着正常，而写作 `reduction="nones"` 的调用方以为拿到了逐样本损失、实际拿到标量，再按样本加权就把某一项的权重乘到了整批上。五个损失用同一句判据，调用方只需认出一次 | `ops/loss.mbt` |
+| `bce_loss expects one target per prediction, got` | `bce_loss(pred, target)` 两侧元素数不同（0.1.400 起 `reduction` 参数与这句相邻，文案本身未变）。消息形如 `bce_loss expects one target per prediction, got 4 and 3` | 逻辑上只需同形，实现按 `numel` 判：`[2,2]` 的预测配 `[4]` 的目标在广播意义下也说得通，而这条路径不广播，接受它就等于按行序偷偷错配 | `ops/bce.mbt` |
+| `bce_with_logits_loss expects one target per logit, got` | 同上，`bce_with_logits_loss` 侧的对应判据（0.1.400 起 `reduction` 参数与这句相邻，文案本身未变） | 与概率形式保持同一份契约：两个入口的元素数判据不能一个严一个宽，否则同一个批数据换一种形式就静默错配 | `ops/bce.mbt` |
+| `bce_with_logits_loss needs at least one element` | `bce_with_logits_loss` 收到空张量（0.1.400 起与 `reduction` 相邻，文案本身未变） | `mean` 的零项均值是 `0.0/0.0` = `NaN`，会顺着 backward 污染每个参数且不报错；空集在求均值之前就拒掉 | `ops/bce.mbt` |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。

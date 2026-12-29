@@ -245,7 +245,41 @@ let log_probs = @tensor.Tensor::from_data([-0.6931, -0.6931], [1, 2])
   `(softmax - onehot) / N`。
 - `nll_loss` 吃的是**对数概率**，梯度只在目标类上非零（`-1/N`），其余位置恰为 0。
   它不检查输入是否真的是对数概率，`nll_loss(softmax(x), ...)` 不会报错但数值无意义。
-- 三个损失都按元素/样本取平均，不是求和。
+- 五个损失（`cross_entropy` / `nll_loss` / `bce_loss` / `bce_with_logits_loss` /
+  `mse_loss`）默认取平均，`reduction=` 可以改：
+
+```
+let per = @ops.cross_entropy(logits, labels, reduction="none")   // [4]，逐样本
+let weighted = @ops.mul(per, @tensor.Tensor::from_data([1.0, 0.5, 2.0, 1.0], [4]))
+@ops.sum(weighted).backward()       // 每行按自己的权重缩放，不是整批乘同一个数
+
+@ops.cross_entropy(logits, labels, reduction="sum").data[0]      // 不除，用于按 token 数自己归一
+```
+
+  `"none"` 下实现给出的是**未归约值**：`ignore_index` 的位置是 `0.0`（不是 `NaN`，也不会
+  污染整批）；反向对每一项用**它自己的**上游值缩放——这正是按样本加权的意义，只取
+  `g[0]` 的梯度会让第一项之后全错。拼错的取值抛 `InvalidArgument`，不会静默按 `mean` 算。
+
+## 8.6 随机种子
+
+```
+@tensor.manual_seed(1234)
+let a = @tensor.rand([4])          // 全局流第一次抽样
+let b = @tensor.rand([4])          // 第二次：与 a 不同，但重放 1234 会按同样顺序再来
+@tensor.manual_seed(1234)
+assert_eq(@tensor.rand([4]).data, a.data)
+
+let (base, offset) = @tensor.seed_state()      // (1234, 2)
+@tensor.set_seed_state(base, offset)            // 续训时把"流的位置"一起恢复
+```
+
+- `manual_seed` 之后，未显式传 `seed` 的 `rand` / `randn` / `uniform` 都从**同一个**全局流
+  取数并前进一格，所以调用顺序会影响结果（与 PyTorch 一致）。要互不相关的流就显式传
+  `seed=`，它不受全局位置影响。
+- `seed_state` 一定要连 `offset` 一起存：只恢复种子、位置归零，会把已经消费过的批次
+  再抽一遍——每个 epoch 都是同一批数据，loss 曲线正常下降，模型在过拟合它。
+- 不调 `manual_seed` 时，`seed=-1` 走的是一条**固定流**（`chacha8()` 不带 key 的结果）：
+  两次调用、两个进程都一样。这是从 0.1.x 起就有的行为，不是"随机"；`clear_seed()` 退回这条。
 
 ## 9. 常见错误
 

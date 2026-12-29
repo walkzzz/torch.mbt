@@ -1,11 +1,68 @@
 ///|
-/// Mean squared error, reduced over all elements.
+/// Which collapse a loss applies to its per-element values.
+///
+/// `"mean"` is the default and was the only option before 0.1.400, so a caller
+/// that never passes the argument keeps the old numbers byte for byte.
+/// `"sum"` is the same accumulator without the division, and `"none"` hands back
+/// the unreduced values so a caller can weight samples itself -- the three cases
+/// are the same buffer, not three code paths.
+fn check_reduction(name : String) -> Unit raise @core.TorchError {
+  if name != "mean" && name != "sum" && name != "none" {
+    raise @core.InvalidArgument(
+      "loss reduction must be one of mean/sum/none, got '\{name}'",
+    )
+  }
+}
+
+///|
+fn sum_of(values : Array[Double]) -> Double {
+  let mut total = 0.0
+  for v in values {
+    total = total + v
+  }
+  total
+}
+
+///|
+/// Collapse `raw` according to `reduction`.
+///
+/// `count` is the number of contributions the mean divides by: for the
+/// classification losses that is the number of samples that are not
+/// `ignore_index`, for the elementwise ones it is `numel`. Returns the buffer and
+/// the shape the output tensor should carry, so `"none"` keeps the input layout
+/// and the other two produce the scalar shape `[]` the older API already had.
+fn reduce_loss(
+  raw : Array[Double],
+  shape : Array[Int32],
+  reduction : String,
+  count : Int32,
+) -> (Array[Double], Array[Int32]) {
+  match reduction {
+    "none" => (raw, shape)
+    "sum" => ([sum_of(raw)], [])
+    _ => ([sum_of(raw) / count.to_double()], [])
+  }
+}
+
+///|
+/// Mean squared error, reduced over all elements (or per element with
+/// `reduction="none"`).
 pub fn mse_loss(
   pred : @tensor.Tensor,
   target : @tensor.Tensor,
+  reduction~ : String = "mean",
 ) -> @tensor.Tensor raise @core.TorchError {
+  check_reduction(reduction)
   let diff = sub(pred, target)
-  mean(mul(diff, diff))
+  let squared = mul(diff, diff)
+  // Composed from the existing ops rather than a hand-written kernel: `mse` has
+  // no value of its own to defend, and the three reductions map onto `mean`,
+  // `sum` and the untouched product.
+  match reduction {
+    "none" => squared
+    "sum" => sum(squared)
+    _ => mean(squared)
+  }
 }
 
 ///|
@@ -50,7 +107,9 @@ pub fn cross_entropy(
   logits : @tensor.Tensor,
   target : @tensor.Tensor,
   ignore_index~ : Int32 = -100,
+  reduction~ : String = "mean",
 ) -> @tensor.Tensor raise @core.TorchError {
+  check_reduction(reduction)
   if logits.rank() != 2 {
     raise @core.InvalidArgument("cross_entropy expects [N, C] logits")
   }
@@ -69,7 +128,7 @@ pub fn cross_entropy(
   if target.numel() != n {
     raise @core.ShapeMismatch("cross_entropy expects one target per sample")
   }
-  let mut loss = 0.0
+  let raw = Array::make(n, 0.0)
   let mut ti = 0
   let probs = Array::make(n * c, 0.0)
   // Every target is read and validated once, up front: the backward closure needs
@@ -119,36 +178,46 @@ pub fn cross_entropy(
         probs[base + k2] = probs[base + k2] / sum_exp
         k2 = k2 + 1
       }
-      loss = loss +
-        (max_v + @numerics.fast_ln(sum_exp) - logits.data[base + cls])
+      raw[ti] = max_v + @numerics.fast_ln(sum_exp) - logits.data[base + cls]
     }
     ti = ti + 1
   }
   let valid_d = valid.to_double()
-  loss = loss / valid_d
-  @tensor.tracked_output([loss], [], logits.dtype, logits.device, [logits], fn(
-    g,
-  ) {
-    let gl = Array::make(n * c, 0.0)
-    let scale = g[0] / valid_d
-    let mut i = 0
-    while i < n {
-      let cls = idx[i]
-      // Dropped rows keep the zero buffer they were allocated with, so they
-      // push nothing into the logits gradient.
-      if cls >= 0 {
-        let base = i * c
-        let mut j = 0
-        while j < c {
-          let onehot = if j == cls { 1.0 } else { 0.0 }
-          gl[base + j] = (probs[base + j] - onehot) * scale
-          j = j + 1
+  let (out_data, out_shape) = reduce_loss(raw, [n], reduction, valid)
+  @tensor.tracked_output(
+    out_data,
+    out_shape,
+    logits.dtype,
+    logits.device,
+    [logits],
+    fn(g) {
+      let gl = Array::make(n * c, 0.0)
+      let mut i = 0
+      while i < n {
+        let cls = idx[i]
+        // Dropped rows keep the zero buffer they were allocated with, so they
+        // push nothing into the logits gradient. Under `"none"` each row is scaled
+        // by its own upstream value, which is what makes per-sample weighting
+        // possible; the other two read the single scalar.
+        if cls >= 0 {
+          let scale = match reduction {
+            "none" => g[i]
+            "sum" => g[0]
+            _ => g[0] / valid_d
+          }
+          let base = i * c
+          let mut j = 0
+          while j < c {
+            let onehot = if j == cls { 1.0 } else { 0.0 }
+            gl[base + j] = (probs[base + j] - onehot) * scale
+            j = j + 1
+          }
         }
+        i = i + 1
       }
-      i = i + 1
-    }
-    @tensor.acc_grad(logits, gl)
-  })
+      @tensor.acc_grad(logits, gl)
+    },
+  )
 }
 
 ///|
@@ -161,7 +230,9 @@ pub fn nll_loss(
   log_probs : @tensor.Tensor,
   target : @tensor.Tensor,
   ignore_index~ : Int32 = -100,
+  reduction~ : String = "mean",
 ) -> @tensor.Tensor raise @core.TorchError {
+  check_reduction(reduction)
   if log_probs.rank() != 2 {
     raise @core.InvalidArgument("nll_loss expects [N, C] log-probabilities")
   }
@@ -179,7 +250,7 @@ pub fn nll_loss(
   if target.numel() != n {
     raise @core.ShapeMismatch("nll_loss expects one target per sample")
   }
-  let mut loss = 0.0
+  let raw = Array::make(n, 0.0)
   let idx = Array::make(n, 0)
   let ignore = ignore_index.to_double()
   let mut valid = 0
@@ -188,7 +259,7 @@ pub fn nll_loss(
       idx[i] = -1
     } else {
       idx[i] = class_index(target.data[i], c, "nll_loss")
-      loss = loss - log_probs.data[i * c + idx[i]]
+      raw[i] = -log_probs.data[i * c + idx[i]]
       valid = valid + 1
     }
   }
@@ -198,18 +269,22 @@ pub fn nll_loss(
     )
   }
   let valid_d = valid.to_double()
-  loss = loss / valid_d
+  let (out_data, out_shape) = reduce_loss(raw, [n], reduction, valid)
   @tensor.tracked_output(
-    [loss],
-    [],
+    out_data,
+    out_shape,
     log_probs.dtype,
     log_probs.device,
     [log_probs],
     fn(g) {
       let gl = Array::make(n * c, 0.0)
-      let scale = -g[0] / valid_d
       for i in 0..<n {
         if idx[i] >= 0 {
+          let scale = match reduction {
+            "none" => -g[i]
+            "sum" => -g[0]
+            _ => -g[0] / valid_d
+          }
           gl[i * c + idx[i]] = scale
         }
       }

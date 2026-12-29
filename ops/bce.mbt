@@ -10,7 +10,9 @@
 pub fn bce_loss(
   pred : @tensor.Tensor,
   target : @tensor.Tensor,
+  reduction~ : String = "mean",
 ) -> @tensor.Tensor raise @core.TorchError {
+  check_reduction(reduction)
   if pred.numel() != target.numel() {
     raise @core.ShapeMismatch(
       "bce_loss expects one target per prediction, got \{pred.numel()} and \{target.numel()}",
@@ -22,7 +24,7 @@ pub fn bce_loss(
   }
   let eps = 0.0000001
   let clamped = Array::make(n, 0.0)
-  let mut loss = 0.0
+  let raw = Array::make(n, 0.0)
   for i in 0..<n {
     let t = target.data[i]
     // Written positively: `t < 0.0 || t > 1.0` is false on both sides for
@@ -41,16 +43,22 @@ pub fn bce_loss(
       p = 1.0 - eps
     }
     clamped[i] = p
-    loss = loss - (t * @math.ln(p) + (1.0 - t) * @math.ln(1.0 - p))
+    raw[i] = -(t * @math.ln(p) + (1.0 - t) * @math.ln(1.0 - p))
   }
-  loss = loss / n.to_double()
+  let (out_data, out_shape) = reduce_loss(raw, pred.shape, reduction, n)
   let target_data = target.data.copy()
-  @tensor.tracked_output([loss], [], pred.dtype, pred.device, [pred], fn(g) {
-    let scale = g[0] / n.to_double()
+  @tensor.tracked_output(out_data, out_shape, pred.dtype, pred.device, [pred], fn(
+    g,
+  ) {
     let gp = Array::make(n, 0.0)
     for i in 0..<n {
       let p = clamped[i]
       let t = target_data[i]
+      let scale = match reduction {
+        "none" => g[i]
+        "sum" => g[0]
+        _ => g[0] / n.to_double()
+      }
       gp[i] = (p - t) / (p * (1.0 - p)) * scale
     }
     @tensor.acc_grad(pred, gp)
@@ -67,7 +75,9 @@ pub fn bce_loss(
 pub fn bce_with_logits_loss(
   logits : @tensor.Tensor,
   target : @tensor.Tensor,
+  reduction~ : String = "mean",
 ) -> @tensor.Tensor raise @core.TorchError {
+  check_reduction(reduction)
   if logits.numel() != target.numel() {
     raise @core.ShapeMismatch(
       "bce_with_logits_loss expects one target per logit, got \{logits.numel()} and \{target.numel()}",
@@ -79,7 +89,7 @@ pub fn bce_with_logits_loss(
       "bce_with_logits_loss needs at least one element",
     )
   }
-  let mut loss = 0.0
+  let raw = Array::make(n, 0.0)
   for i in 0..<n {
     let x = logits.data[i]
     let t = target.data[i]
@@ -92,20 +102,29 @@ pub fn bce_with_logits_loss(
     }
     let positive = if x > 0.0 { x } else { 0.0 }
     let softplus = positive + @math.ln(1.0 + @math.exp(-x.abs()))
-    loss = loss + softplus - x * t
+    raw[i] = softplus - x * t
   }
-  loss = loss / n.to_double()
+  let (out_data, out_shape) = reduce_loss(raw, logits.shape, reduction, n)
   let target_data = target.data.copy()
-  @tensor.tracked_output([loss], [], logits.dtype, logits.device, [logits], fn(
-    g,
-  ) {
-    let scale = g[0] / n.to_double()
-    let gl = Array::make(n, 0.0)
-    for i in 0..<n {
-      let x = logits.data[i]
-      let sigmoid = 1.0 / (1.0 + @math.exp(-x))
-      gl[i] = (sigmoid - target_data[i]) * scale
-    }
-    @tensor.acc_grad(logits, gl)
-  })
+  @tensor.tracked_output(
+    out_data,
+    out_shape,
+    logits.dtype,
+    logits.device,
+    [logits],
+    fn(g) {
+      let gl = Array::make(n, 0.0)
+      for i in 0..<n {
+        let x = logits.data[i]
+        let sigmoid = 1.0 / (1.0 + @math.exp(-x))
+        let scale = match reduction {
+          "none" => g[i]
+          "sum" => g[0]
+          _ => g[0] / n.to_double()
+        }
+        gl[i] = (sigmoid - target_data[i]) * scale
+      }
+      @tensor.acc_grad(logits, gl)
+    },
+  )
 }
