@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.407 |
-| line | src |
-| at | 2026-12-29T08:35:18Z |
-| next | 0.1.407 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.408 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.407 | src | `ops.index_add` 行散射 + `tril_mask` / `causal_mask` 布尔因果掩码（S253，下游 ①②③ 的一部分） |
 | 0.1.406 | src | S252 G10 收口：采样——`top_k_mask` / `top_p_mask`（被排除位置为 `-inf`，`top_k` 并列不砍、`top_p` 至少留一个）+ `sample_ids`（温度 + 掩码 + Gumbel-max，绕开缺失的 `cumsum`）+ `sample_greedy`；用例只用显式 seed，不碰全局流；9 处定向破坏 7 杀 + 2 处证为等价（初始 keep 值在可达状态上不可区分、Gumbel 取号相反因差分布对称而分布相同）；全仓 1568 |
 | 0.1.405 | src | S251 G10 第三条：分组查询注意力——`new_grouped(embed_dim, heads, kv_heads, seed?)`，k/v 投影收窄到 `kv_heads*head_dim`，`expand_kv_heads` 拆轴重复得到连续映射（`@ops.repeat` 直接对 head 轴是平铺），缓存存未展开的 k/v；判据「`kv_heads==heads` 逐位不变」「逐头对拍连续映射」「GQA 下解码恒等式」，8 处定向破坏全杀；全仓 1554 |
 | 0.1.404 | src | S250 G10 后半之一：`nn.KVCache`（`[B,H,S,Dh]` 追加、形状/批次/几何守卫、空缓存拒绝读）+ `MultiheadAttention::apply_cached`（跨越缓存边界的因果对齐、`keep` 掩码跨 `past+T`）；判据是「逐 token 解码 == 整段 causal 前向」，8 处定向破坏全杀；全仓 1548 |
