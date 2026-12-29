@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.416 |
-| line | perf/gate |
-| at | 2026-12-29T15:37:57Z |
-| next | 0.1.416 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.417 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.416 | perf/gate | 接入 walkzzz/mtest@0.1.90 为外部测试套件：`testing/` 独立模块 `walkzzz/torch.testing`（28 条表驱动用例 + manifest 指纹），`tools/mtest.mjs` 经临时 `moon.work` 联本地主模块并在 `testing/` 跑 native（跑完必删，`.gitignore` 兜底）；`run_registry` 失败不抛异常，`summary.total==28` 与 `summary.failed==0` 双断言映射成红；`ci.yml` 新增 `mtest` 作业（needs: quality），`docs/mtest.md` + README/docs/ci.md/roadmap/CHANGELOG 同步；主模块 `moon.mod` 零改动、四目标口径不变；根 `moon test --target native` 1612/1612；S262 |
 | 0.1.415 | src | `ops` 新增 `nonzero`（`[count, rank]` 的 I32 坐标，NaN 计为非零、`-0.0` 计为零）、`argwhere`（同一判据的第二个名字，用例逐位钉住）、`nonzero_indices`（1-D 或 `[n, 1]` 单列）、`index_select(t, dim, indices)`（任意轴、负下标、重复下标在反向累加）；`ops` 353 -> 362、全仓 1602 -> 1611；图词汇表 58 与 wasm 49/58 不变；14 处定向破坏 13 杀 + 1 判为等价变异（本仓 permute/narrow/expand 全部物化，strides 恒连续）；N-G9（0 长度因果掩码由调用方短路）与 N-G10（eager sort 一次给两样、IR 是 Sort/Argsort 两节点）写进 docs/limits.md；N-G6，S261 |
 | 0.1.415 | src | \ops\ 新增 \
 onzero\（\[count, rank]\ 的 I32 坐标，NaN 计为非零、-0.0 计为零）、\rgwhere\（同一判据的第二个名字，用例逐位钉住）、\
