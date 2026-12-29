@@ -38,6 +38,9 @@
 | `erf` 的精度 | 包内实现（A&S 7.1.26），绝对误差 `1.5e-7`，`erf(0)` 与 `±inf` 单列取真值；`erfc` 量级（近 `1e-8` 的相对精度）不在覆盖范围 | `ops/rounding_trig_sprint264_wbtest.mbt` |
 | `round` 的 tie 规则 | 半到偶（`0.5→0`、`2.5→2`），与 `torch.round` 一致；平台的 `@math.round` 是半远离零，两者在 `x.5` 上分道 | `ops/rounding_trig_sprint264_wbtest.mbt` |
 | `sin` / `cos` 的 kernel 分派 | native 走 `libm`，wasm/js 走 `numerics` 的 turns 版（先除 `2π`）；两边的末位不同，用例阈值按 `wasm-gc` 定 | `ops/math_kernel.mbt` |
+| `norm` 的 `p` 取值域 | 只接受 `p = 1` / `2` / `+inf` / 有限 `p > 1`。`p < 1`（含 `p = 0` 与 `-inf`）拒绝：三角不等式失败，且零元素处梯度无界。`p = 0` **不**按 torch 的「非零计数」实现 —— 那是计数，不是范数 | `ops/norm_p_sprint265_wbtest.mbt` |
+| `norm` 的零元素梯度 | `p = 1` 与 `p = inf` 在 `x = 0` 处取次梯度 `0`，而 `ops.abs` 在同一点给 `+1`：`norm(p = 1)` 与 `sum(abs(x))` **只在** `x = 0` 上分道。另：有限 `p` 对空轴给 `0`，`p = inf` 对空轴拒绝；含 NaN 的行前向 NaN、梯度 `0` | `ops/norm_p_sprint265_wbtest.mbt` |
+| `norm` 的 `p = inf` 平局 | 所有 `abs(x)` 等于最大值的元素**均分** `g`（与 `maximum` 的平局规则一致），方向按各自符号。全零行所有元素都「并列」，但 `sign(0) = 0` 让梯度自然为 0 | `ops/norm_p_sprint265_wbtest.mbt` |
 
 ## 2. 形状与空输入
 

@@ -32,6 +32,9 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `attention mask shape` | 掩码既不是 `[T, S]` 也不是 `[B, H, T, S]`，或尺寸对不上。两种文案：`... must be [3, 3]` 与 `... must be [1, 2, 3, 3]` | 只给要共享的部分：全体头共享写 `[T, S]`，逐头不同写 `[B, H, T, S]`；不接受 `[1, 1, T, S]` 这种「看起来像广播」的形状 | `ops/attention.mbt` |
 | `attention mask must be [T, S] or [B, H, T, S], got rank` | 掩码 rank 是 3、1 或 0 | 同上；rank 1 的 `[S]` 掩码要自己 `reshape([1, S])` 并明确「哪一行都只是同一行」这件事 | `ops/attention.mbt` |
 | `attention mask dtype` | 掩码是 `I32`/`I64`/`F16` 等第三类 dtype。完整文案形如 `attention mask dtype i32 must be bool or the score dtype f32` | 用 `BOOL`（非零 = 保留）或与分数同 dtype 的加性偏置（`-inf` 之类）；别的数值类型既不表示「保留/屏蔽」也不表示「加多少」 | `ops/attention.mbt` |
+| `norm p must be at least 1` | `ops.norm` 收到 `p < 1`（含 `p = 0` 与 `-inf`）。完整文案形如 `norm p must be at least 1: a p-norm with p < 1 is not a norm (the triangle inequality fails) and its gradient at zero is unbounded, got 0.5` | 用 `p >= 1`：`p = 1` 是绝对值和、`p = 2` 是欧氏、`+inf` 是最大绝对值。「非零计数」（torch 的 `p = 0`）不是范数，要计数请用 `nonzero` 的长度 | `ops/norm_p.mbt` |
+| `norm p must not be NaN` | `p` 是 `NaN`：任何比较都是 false，不显式判就一路算出 `NaN` 并把它当成「p 写错了」以外的东西 | 传一个确定的 `p`；`p` 常来自配置，校验放在读配置处 | `ops/norm_p.mbt` |
+| `norm with p = inf over an empty dimension is undefined, got shape` | `p = +inf` 且归约轴长度为 0：空集没有最大值 | 有限 `p` 对空轴给 `0`（空集求和是 `0`）；要「空行是 0」就用 `p = 2`，或先判 `shape[dim] == 0` | `ops/norm_p.mbt` |
 | `causal attention with T =` | `causal` 时 `T > S`：第 `S` 行之后没有任何可见 key。完整文案形如 `causal attention with T = 3 query rows over S = 2 keys leaves row 2 with no key` | 解码时 query 长度不该超过 key 长度；分块推理请把已见 token 拼进 key/value | `ops/attention.mbt` |
 | `causal mask leaves query row` | 因果掩码把某一行屏蔽成空（库内自检，正常输入不会触发） | 报告给库维护者：这说明 `causal_block` 的边界算错了 | `ops/attention.mbt` |
 | `attention mask leaves query row` | 掩码（与 `causal` 合取后）让某一行没有任何 key。软清单靠 `masked_fill` 填 `-1e30`，全屏蔽的行 softmax 会给均匀分布——等于用「什么都不看」算出一个看着合理的数，所以这里直接拒 | 检查 pad 掩码是否把整行都标掉了（空序列）；确实存在空行时，调用方应先剔除该样本再批量 | `ops/attention.mbt` |

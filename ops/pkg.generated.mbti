@@ -135,6 +135,8 @@ pub fn nonzero(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn nonzero_indices(@tensor.Tensor) -> Array[Int32] raise @core.TorchError
 
+pub fn norm(@tensor.Tensor, dim? : Int32, p? : Double, keepdim? : Bool) -> @tensor.Tensor raise @core.TorchError
+
 pub fn numel_of(Array[Int32]) -> Int32 raise @core.TorchError
 
 pub fn one_hot(@tensor.Tensor, num_classes~ : Int32) -> @tensor.Tensor raise @core.TorchError
