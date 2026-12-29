@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.396 |
-| line | src |
-| at | 2026-12-28T16:15:14Z |
-| next | 0.1.396 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.397 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.396 | src | attention: 4-D scaled_dot_product_attention_4d（BOOL/浮点掩码 + causal + scale），合取叠加与空行守卫（G-06） |
 | 0.1.395 | 2026-12-28 | autograd: 非标量 backward() 拒绝静默播种 ones（G-38），新增 backward_with(seed) 明示任意输出的 VJP（吸收 G-12） |
 | 0.1.394 | 2026-12-28 | 新增 F64 dtype（cast_value 恒等），G-37 |
 | 0.1.393 | src | `ir/prune` 与 `dead_node_count` 的重复 DFS 抽成 `live_nodes`；新增两函数一致性用例（2 条）；全仓 1436（native），库包 98.92% |
