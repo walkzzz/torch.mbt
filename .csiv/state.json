@@ -5,14 +5,16 @@
   "state": "RELEASE (0.1.402 已 tag v0.1.402、CI 52463366505 success、Release 52463366733 success（Verify / GitHub Release / Publish / Install 四 job 全绿，Install 断言已发布包能算出数）、注册表 latest=0.1.402 build=success；S248：外部复核 mtorch-缺口总清单-0.1.397.md §10 第 5 项（G11 后半）落地——新增 repeat(t,repeats)（右对齐平铺、短计数拒绝、反向逐份累加）与 expand(t,shape)（只拉伸长度 1 的轴、-1 占位、反向沿轴求和归约）；topk 加 dim/largest 并重写为 sort+narrow（稳定次序 / NaN 判据 / 梯度落点三条规则收回 sort 一处），k 的范围校验保留并补 k=size+1 用例；sort 的输出偏移改用输出自己的连续 strides，与输入偏移分开——实测本库造不出非连续张量（Tensor::transpose 是复制），该改动如实登记为防御而非修复。全仓 1532/1532（+10，ops 313→323）；定向破坏七处杀 1/2/0/2/1/1/1（D3 的 0 杀原因是状态构造不出来，已写进证据 §4 与 limits §3；D7 首轮 0 杀是缺 k 边界用例，补后杀 1）；check_errors 新增 5 行登记后转绿；quality_gate -QualityOnly 37/37)",
   "rounds": 186,
   "retrospective": {
-    "status": "blocked",
+    "status": "ok",
     "issues_path": ".csiv/issues.json",
     "counts": {
       "blocker": 0,
-      "major": 1,
+      "major": 0,
       "minor": 18,
       "nit": 8
-    }
+    },
+    "blocking": false,
+    "note": "S248 复盘 blocking=false（历史首次）：唯一 blocker 级的 major「Release 工作流不幂等」在 0.1.402 修掉并实测重跑通过，已关闭（ISS-issuesjsonl-2cf8666b）。剩余 26 条（0 blocker / 0 major / 18 minor / 8 nit），closed 308。"
   },
   "dispositions": {
     "softmax/log_softmax 零宽维度整数除零": "closed",
