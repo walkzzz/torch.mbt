@@ -22,6 +22,22 @@ test "maximum broadcasts and splits a tie" {
     Some(g) => assert_eq(g, [0.5, 1.0, 1.5])
     None => assert_true(false)
   }
+  // 与算术同一条守卫：布尔掩码不是数，消息带调用名（`maximum` 而不是 `arithmetic`）。
+  let bool_msg = try {
+    ignore(
+      maximum(
+        @tensor.Tensor::from_data([1.0, 0.0], [2], dtype=@core.BOOL),
+        @tensor.Tensor::from_data([1.0, 0.0], [2]),
+      ),
+    )
+    "no error"
+  } catch {
+    @core.InvalidArgument(e) => e
+    _ => "wrong error kind"
+  }
+  assert_eq(
+    bool_msg, "maximum on a bool tensor is not defined: bool is a mask, not a number; convert it with to_dtype(f32) first",
+  )
 }
 
 ///|
@@ -77,6 +93,15 @@ test "one_hot lays classes on the last axis and refuses float indices" {
   assert_eq(hot.shape, [2, 3])
   assert_eq(hot.data, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0])
   assert_true(hot.dtype == @core.F32)
+  // 偏移写错的唯一可观测点：`i * num_classes + cls` 与 `i + cls * n` 在
+  // `num_classes == n` 或小下标上会撞出同一个位置（实测：`[0,2]/3` 与 `[1,0]/2`
+  // 两组都撞，M10 因此先是活的）。这一组 `[2,1]/4` 两者给出不同的位置。
+  let wide = one_hot(
+    @tensor.Tensor::from_data([2.0, 1.0], [2], dtype=@core.I32),
+    num_classes=4,
+  )
+  assert_eq(wide.shape, [2, 4])
+  assert_eq(wide.data, [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
   // rank-2 下标：类别轴追加在最后，前缀形状原样保留。
   let grid = @tensor.Tensor::from_data(
     [1.0, 0.0, 1.0, 1.0],
