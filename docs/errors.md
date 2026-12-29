@@ -126,11 +126,11 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `KVCache needs at least one head, got` | `KVCache::new` 的 `heads` < 1（0.1.404 起） | 缓存按 `[B, H, S, Dh]` 存，`H = 0` 的缓存永远装不下一次 `append` | `nn/kvcache.mbt` |
 | `KVCache needs a positive head_dim, got` | `KVCache::new` 的 `head_dim` < 1（0.1.404 起） | 同上；`Dh = 0` 让每一步的 key 都是空向量 | `nn/kvcache.mbt` |
 | `KVCache::append expects [B, H, T, Dh] tensors, got` | `append` 收到 rank ≠ 4 的 k/v（0.1.404 起） | 传进来的是投影前的 `[B, T, D]` 时，先过 `to_heads`（`apply_cached` 已经做了） | `nn/kvcache.mbt` |
-| `KVCache::append got` | 追加的 k/v 头数或头维与缓存不符（0.1.404 起）；消息里带实际形状与缓存几何 | 缓存归某一层所有；换层就要换缓存，不要指望它适应两种几何 | `nn/kvcache.mbt` |
+| `KVCache::append got` | 追加的 k/v 头数或头维与缓存不符（0.1.404 起）。完整文案形如 `KVCache::append got [2, 2, 1, 4] for a cache of 2 heads × 2` | 缓存归某一层所有；换层就要换缓存，不要指望它适应两种几何 | `nn/kvcache.mbt` |
 | `KVCache::append needs matching key/value shapes, got` | k 与 v 的 `B`/`H`/`S` 不一致（0.1.404 起） | k 和 v 来自同一段输入，行数必须相同 | `nn/kvcache.mbt` |
 | `KVCache batch` | 已缓存的批次与本次不匹配（0.1.404 起）；消息形如 `KVCache batch 1 cannot take a batch of 2` | 缓存不跨样本共享，多样本要各持一份 | `nn/kvcache.mbt` |
 | `KVCache is empty, nothing to read` | 还没 `append` 就读 `keys()` / `values()`（0.1.404 起） | 先跑一次 `apply_cached`；空缓存上没有「空注意力」这种可回退的语义 | `nn/kvcache.mbt` |
-| `cached attention mask must be` | `apply_cached` 的 `keep` 不是 `[past + T]` 的 1-D 布尔掩码（0.1.404 起）；消息里带要求长度与实际形状 | 掩码覆盖整条 key 轴；`[T, S]` 是 `apply` 的形状，不是这里的 | `nn/kvcache.mbt` |
+| `cached attention mask must be` | `apply_cached` 的 `keep` 不是 `[past + T]` 的 1-D 布尔掩码（0.1.404 起）。完整文案形如 `cached attention mask must be [4] over all keys, got [2, 3]` | 掩码覆盖整条 key 轴；`[T, S]` 是 `apply` 的形状，不是这里的 | `nn/kvcache.mbt` |
 | `cached attention leaves query row` | 掩码把某一行可见的 key 全挡掉了（0.1.404 起） | 该行无可注意力；softmax 会返回均匀分布，即「什么也没看」的平均值 | `nn/kvcache.mbt` |
 | `RMSNorm needs a positive dim, got` | `RMSNorm::new` 的 `dim` 为 0 或负数（0.1.403 起） | `weight` 是 `[dim]`，`dim = 0` 建出来的层对任何输入都只能报「最后一个轴不对」，把建错层说成喂错数据。改成在构造处点名 | `nn/rmsnorm.mbt` |
 | `RMSNorm eps must be finite and non-negative, got` | `RMSNorm::new` 的 `eps` 为负、`NaN` 或 `+inf`（0.1.403 起） | 负 `eps` 让根号下变负（`NaN`）、`+inf` 把整层压成 0；两者都在第一次 `apply` 才现形，而错的 `eps` 对这个层的整个生命周期都错，所以在构造处拒绝 | `nn/rmsnorm.mbt` |
