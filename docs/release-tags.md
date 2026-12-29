@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.409 |
-| line | src |
-| at | 2026-12-29T09:09:37Z |
-| next | 0.1.409 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.410 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.409 | src | `ir.OpKind` 40 -> 46：`Exp` / `Log` / `Abs` / `Sqrt` / `MaskedFill` / `Repeat` 进词汇表（`to_str` / `parse` / `arity` / `is_elementwise` / `is_compute_heavy` 五个投影 + 三张穷举清单同步），`Repeat` 计数右对齐且短/负/超限三条具名拒绝、`MaskedFill` 填充值走 attr 0 且掩码按广播形状；wasm 声明 39/46、排除仍 7；`ir` 223、全仓 1585；9 处定向破坏 9 杀（G12 第一切片，S255，下游解码图） |
 | 0.1.408 | src | `ops.matmul` 接受 rank>2（末两轴收缩、左边是批、rank-2 按批复用、批维按积比对）+ `ops.linear` 随之接受高维；反向逐批、广播权重 `dW` 为各批之和；`Tensor::from_data_unchecked` 去掉长度校验（签名不带 raise）；S254，下游 ②④ |
 | 0.1.407 | src | `ops.index_add` 行散射 + `tril_mask` / `causal_mask` 布尔因果掩码（S253，下游 ①②③ 的一部分） |
 | 0.1.406 | src | S252 G10 收口：采样——`top_k_mask` / `top_p_mask`（被排除位置为 `-inf`，`top_k` 并列不砍、`top_p` 至少留一个）+ `sample_ids`（温度 + 掩码 + Gumbel-max，绕开缺失的 `cumsum`）+ `sample_greedy`；用例只用显式 seed，不碰全局流；9 处定向破坏 7 杀 + 2 处证为等价（初始 keep 值在可达状态上不可区分、Gumbel 取号相反因差分布对称而分布相同）；全仓 1568 |
