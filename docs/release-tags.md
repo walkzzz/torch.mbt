@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.405 |
-| line | src |
-| at | 2026-12-29T07:44:12Z |
-| next | 0.1.405 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.406 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.405 | src | S251 G10 第三条：分组查询注意力——`new_grouped(embed_dim, heads, kv_heads, seed?)`，k/v 投影收窄到 `kv_heads*head_dim`，`expand_kv_heads` 拆轴重复得到连续映射（`@ops.repeat` 直接对 head 轴是平铺），缓存存未展开的 k/v；判据「`kv_heads==heads` 逐位不变」「逐头对拍连续映射」「GQA 下解码恒等式」，8 处定向破坏全杀；全仓 1554 |
 | 0.1.404 | src | S250 G10 后半之一：`nn.KVCache`（`[B,H,S,Dh]` 追加、形状/批次/几何守卫、空缓存拒绝读）+ `MultiheadAttention::apply_cached`（跨越缓存边界的因果对齐、`keep` 掩码跨 `past+T`）；判据是「逐 token 解码 == 整段 causal 前向」，8 处定向破坏全杀；全仓 1548 |
 | 0.1.403 | src | S249 G10 前半：`RMSNorm`（无均值减法，常值行归一化到 1）、`rope_theta`/`rope_table`/`apply_rope`（半轴分块、`offset` 续写，判据是相对位置）、`MultiheadAttention` 接受任意 `B` 并支持 `mask?`/`causal?`（掩码转 `sdpa_4d`，两者合取）；投影改 `reshape`+`permute`；两条钉旧契约的老测试反转；全仓 1543 |
 | 0.1.402 | src | S248 G11 后半：`repeat` / `expand`、按轴 `topk`、`sort` 输出偏移 |
