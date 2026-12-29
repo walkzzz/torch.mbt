@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.400 |
-| line | src |
-| at | 2026-12-29T05:24:08Z |
-| next | 0.1.400 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.401 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.400 | src | G08 收尾：五个损失支持 reduction=mean/sum/none（none 返回未归约张量、反向逐项缩放、ignore_index 位置为 0.0；拼错取值抛 InvalidArgument）；G30：manual_seed / seed_state / set_seed_state / clear_seed（全局流每次抽样前进一格，键由两个 16 字节字段拼成、单射）；全仓 1507 |
 | 0.1.399 | src | 序列化读侧补 f64 与 cuda/npu 序数（含溢界前置判定）；to() 对无后端设备抛 BackendUnsupported；新增 Tensor::to_dtype；全仓 1490 |
 | 0.1.398 | src | backward 拒绝建图后被原地改写的父张量（写计数器 + 建图快照 + mark_modified）；Embedding/embedding_gather 支持 padding_idx；全仓 1478 |
 | 0.1.397 | src | 同一张图重复 backward 不再乘性放大（只清非叶子缓冲，叶子照旧累加）；TorchError 补 Show + to_string，通用 catch 不再丢原因；cross_entropy / nll_loss 支持 ignore_index（默认 -100，均值除以存活样本）；全仓 1464 |
