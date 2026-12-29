@@ -937,7 +937,7 @@ test "the four comparisons leave the graph with the eager answer" {
 }
 
 ///|
-test "index_select joins the vocabulary (S262)" {
+test "index_select joins the vocabulary (S263)" {
   // 词汇表每加一个 `OpKind`，这里就要有一个真跑的用例：声明 arity 与 `execute`
   // 实际读的参数不一致，形状推断看不出来，只有跑起来才知道。
   let table = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
