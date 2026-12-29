@@ -14,6 +14,39 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 58 个原语；wasm 后端声明 49 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.413] - 2026-12-29
+
+Sprint 259（缺口 N-G1 / N-G2 / N-G4）：三件事都指向同一处——**布尔掩码和数值被当成了
+同一类东西**。布尔张量做算术被静默钳位成 0/1，因果掩码只有「1 = 可见」一种极性，而缩放
+只有「加一个常数」没有「减一个常数」。
+
+### 新增
+
+- `ops.sub_scalar(t, v)`：与 `add_scalar` 对称，梯度 1.0（常数项不进梯度）。
+- `ops.causal_forbid_mask(t_len, s_len, offset~=0)`：与 `causal_mask` 极性互补，
+  `mask[i][j] = j > i + offset`（1 = 屏蔽）。下游拿它去 `masked_fill` 才是「填掉未来」，
+  而不是先取反再填。
+- 布尔算术改为**具名拒绝**：`add`/`sub`/`mul`/`div`/`neg`/`add_scalar`/`sub_scalar`/
+  `mul_scalar`/`div_scalar` 九个入口在入口处就抛 `InvalidArgument`，消息逐字为
+  `\{what} on a bool tensor is not defined: bool is a mask, not a number; convert it with to_dtype(f32) first`。
+
+### 判据
+
+- 保留掩码与屏蔽掩码**逐格互补**：任何一方为 1 处另一方必为 0（这是判据，不是把上三角写两遍）。
+- 下游组合：`[2,2,3,3]` 的分数 + `[3,3]` 的屏蔽掩码 → 上三角被填 `-1e9`、下三角保原值，
+  且第二个 `[3,3]` 组同样被填（广播确实到达）。
+- 布尔算术：九个自带名字的入口逐个断言抛出**逐字消息**（前缀是调用名），另外五个数学一元核
+  （`exp` / `log` / `abs` / `sqrt` / `pow_scalar`）共用泛化名 `arithmetic`；同一用例再断言
+  `to_dtype(f32)` 之后 `add` 得 `[2,0]`——拒绝的是「当数是数」，不是「布尔不能参与计算」。
+- 被改写的旧用例：`mixed_precision` 里「bool 存储塌成标志、仍然能加」原先断言 `add(b,b)` 得
+  `[1,0]`，等于把静默错值钉成契约；本版改为断言拒绝，并把 `to_dtype(f32)` 后的 `[2,0]` 留下。
+
+### 兼容性
+
+- **行为变更**：布尔张量的算术从「静默按 0/1 参与、结果仍 BOOL」变成抛 `InvalidArgument`。
+  受影响写法只有一种：拿掩码直接做算术；改成 `to_dtype(f32)` 后语义等价且结果类型诚实。
+- 只追加名字（`sub_scalar`、`causal_forbid_mask`），图词汇表与 wasm 声明不变。
+
 ## [0.1.412] - 2026-12-29
 
 Sprint 258（缺口 G12 第四切片）：`equal_mask` 是库里唯一的比较，于是「保留大于阈值的分数」

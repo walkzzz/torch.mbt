@@ -207,6 +207,9 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `tril diagonal \{diag} outside [-\{cols}, \{rows}]` | 图里 `Tril` 的 `diagonal` 超出矩阵尺寸（0.1.410 起） | 出了 `[-cols, rows]` 掩码整体全 0 或全 1，写出 `1e9` 的人想问的不是这个；上界取 `rows`、下界取 `cols`，因为 `(r, c)` 只在这个带上才可能翻面 | `ir/shape_infer.mbt` |
 | `tril needs at least rank 2` | 图里 `Tril` 收到 rank < 2 的输入（0.1.410 起） | 三角掩码由末两轴（行、列）定义，rank 0/1 上没有「下三角」；执行侧 `ops.tril_mask` 说 `tril_mask needs at least two axes`，图侧用同一判据的短句 | `ir/shape_infer.mbt` |
 
+| `\{what} on a bool tensor is not defined: bool is a mask, not a number; convert it with to_dtype(f32) first` | 对 `BOOL` 张量调用 `add` / `sub` / `mul` / `div` / `neg` / `add_scalar` / `sub_scalar` / `mul_scalar` / `div_scalar`（0.1.413 起）；`what` 是调用名，五个数学一元核共用 `arithmetic` | 布尔存储曾经「塌成一个标志」并按 0/1 静默参与算术：`add(true, true)` 得 `1`（钳位）而不是 `2`，调用方看不出这不是数。本版改为入口拒绝并给出迁移路径——掩码要做算术先 `to_dtype(f32)`，那时结果 dtype 才说实话 | `ops/elementwise.mbt` |
+| `causal_forbid_mask needs positive lengths, got \{t_len} and \{s_len}` | `ops.causal_forbid_mask` 的 `t_len` 或 `s_len` 小于 1（0.1.413 起） | 长度为零时掩码是空张量，`masked_fill` 什么也填不到而形状仍然「合法」——下游拿到的是一个静默没生效的掩码。与 `causal_mask` 同一条守卫、同一处报错位置，两个函数各自报自己的名字 | `ops/index_add.mbt` |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。

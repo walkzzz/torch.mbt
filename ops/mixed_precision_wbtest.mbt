@@ -108,7 +108,7 @@ test "integer storage truncates towards zero before the op runs" {
 }
 
 ///|
-test "bool storage collapses to a flag and still adds" {
+test "bool storage collapses to a flag, and arithmetic on it is refused" {
   let b = @tensor.Tensor::from_data(
     [1.0, 0.0, 2.0, -3.0],
     [4],
@@ -117,8 +117,23 @@ test "bool storage collapses to a flag and still adds" {
   assert_true(b.dtype == @core.BOOL)
   assert_eq(b.get1(2), 1.0)
   assert_eq(b.get1(3), 1.0)
-  let c = add(b, b)
-  assert_eq(c.get1(0), 1.0)
+  // S259 以前这一行断言的是 `add(b, b)` 等于 `[1, 0, …]`：bool 走算术路径，
+  // 结果被输出 dtype 量化回 0/1，于是「1 + 1 = 1」没人报错。那条断言记录的是一个
+  // 静默错值，这一版连同行为一起改掉——掩码不是数，要算就先 `to_dtype(f32)`。
+  let refused = try {
+    let _ = add(b, b)
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(
+    refused, "add on a bool tensor is not defined: bool is a mask, not a number; convert it with to_dtype(f32) first",
+  )
+  // 转换之后照算，说明拒绝的是 bool 这个 dtype，不是「掩码值参与计算」这件事。
+  let as_f32 = b.to_dtype(@core.F32)
+  let c = add(as_f32, as_f32)
+  assert_eq(c.get1(0), 2.0)
   assert_eq(c.get1(1), 0.0)
 }
 

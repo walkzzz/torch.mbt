@@ -29,6 +29,8 @@ pub fn bmm(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchEr
 
 pub fn broadcast_index_map(Array[Int32], Array[Int32]) -> Array[Int32] raise @core.TorchError
 
+pub fn causal_forbid_mask(Int32, Int32, offset? : Int32) -> @tensor.Tensor raise @core.TorchError
+
 pub fn causal_mask(Int32, Int32, offset? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn chunk(@tensor.Tensor, Int32, dim? : Int32) -> Array[@tensor.Tensor] raise @core.TorchError
@@ -150,6 +152,8 @@ pub fn sqrt(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn stack(Array[@tensor.Tensor], dim? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn sub(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn sub_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
 
 pub fn sum(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 

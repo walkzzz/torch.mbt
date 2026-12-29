@@ -181,3 +181,39 @@ pub fn causal_mask(
     device=@core.CPU,
   )
 }
+
+///|
+/// `causal_forbid_mask(t_len, s_len, offset=0)`：`causal_mask` 的**极性互补**版本，
+/// `mask[i][j] = j > i + offset`（`1` = 屏蔽）。
+///
+/// 为什么需要第二个函数而不是「`1 - causal_mask`」：`masked_fill` 填的是
+/// **`mask != 0` 的位置**，而 `causal_mask` 的 `1` 是**可见**——直接把它喂给
+/// `masked_fill` 等于把可见位置填成 `-1e9`，正好反了。想取反又做不到：
+/// `BOOL` 张量的算术现在被拒绝（S259 起报 `InvalidArgument`，此前是静默钳在 0/1，
+/// 于是「全 1 掩码」这种错值没人发现）。所以极性必须由造掩码的一方给出。
+///
+/// 判据是逐格的 `cm[i][j] + fm[i][j] == 1`，而**不是**「两条实现各写一遍上三角」。
+pub fn causal_forbid_mask(
+  t_len : Int32,
+  s_len : Int32,
+  offset~ : Int32 = 0,
+) -> @tensor.Tensor raise @core.TorchError {
+  if t_len < 1 || s_len < 1 {
+    raise @core.InvalidArgument(
+      "causal_forbid_mask needs positive lengths, got \{t_len} and \{s_len}",
+    )
+  }
+  let data = Array::make(t_len * s_len, 0.0)
+  for i in 0..<t_len {
+    for j in 0..<s_len {
+      let forbid = j.to_int64() > i.to_int64() + offset.to_int64()
+      data[i * s_len + j] = if forbid { 1.0 } else { 0.0 }
+    }
+  }
+  @tensor.Tensor::from_owned(
+    data,
+    [t_len, s_len],
+    dtype=@core.BOOL,
+    device=@core.CPU,
+  )
+}

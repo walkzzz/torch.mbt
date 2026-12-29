@@ -1,4 +1,28 @@
 ///|
+/// A `BOOL` tensor is a mask, not a number.
+///
+/// Before this check, `bool` went through the arithmetic path and came back
+/// quantised to 0/1 by the output dtype: `mul_scalar(mask, -1.0)` then
+/// `add_scalar(1.0)` — the natural way to write `1 - mask` — returned all ones,
+/// because `-1` quantised to `1` and `1 + 1` quantised to `1`. Nothing raised, and
+/// the mask that came out looked like a mask. Refusing is the only cheap answer:
+/// 0/1 arithmetic has no meaning anyone asked for, and the caller who really wants
+/// numbers can say `to_dtype(f32)`.
+///
+/// `what` names the call, because "arithmetic on bool failed" leaves the reader
+/// guessing which of the five entry points they hit.
+fn require_number(
+  t : @tensor.Tensor,
+  what : String,
+) -> Unit raise @core.TorchError {
+  if t.dtype == @core.BOOL {
+    raise @core.InvalidArgument(
+      "\{what} on a bool tensor is not defined: bool is a mask, not a number; convert it with to_dtype(f32) first",
+    )
+  }
+}
+
+///|
 /// Elementwise binary operator with numpy-style broadcasting.
 fn binary_op(
   a : @tensor.Tensor,
@@ -8,7 +32,10 @@ fn binary_op(
     Double,
     Double,
   ),
+  what~ : String = "arithmetic",
 ) -> @tensor.Tensor raise @core.TorchError {
+  require_number(a, what)
+  require_number(b, what)
   check_compatible(a, b)
   let out_shape = @core.broadcast_shape(a.shape, b.shape)
   let n = numel_of(out_shape)
@@ -59,7 +86,7 @@ pub fn add(
   a : @tensor.Tensor,
   b : @tensor.Tensor,
 ) -> @tensor.Tensor raise @core.TorchError {
-  binary_op(a, b, fn(x, y) { x + y }, fn(g, _, _, _, _) { (g, g) })
+  binary_op(a, b, fn(x, y) { x + y }, fn(g, _, _, _, _) { (g, g) }, what="add")
 }
 
 ///|
@@ -67,7 +94,7 @@ pub fn sub(
   a : @tensor.Tensor,
   b : @tensor.Tensor,
 ) -> @tensor.Tensor raise @core.TorchError {
-  binary_op(a, b, fn(x, y) { x - y }, fn(g, _, _, _, _) { (g, -g) })
+  binary_op(a, b, fn(x, y) { x - y }, fn(g, _, _, _, _) { (g, -g) }, what="sub")
 }
 
 ///|
@@ -75,9 +102,13 @@ pub fn mul(
   a : @tensor.Tensor,
   b : @tensor.Tensor,
 ) -> @tensor.Tensor raise @core.TorchError {
-  binary_op(a, b, fn(x, y) { x * y }, fn(g, av, ia, bv, ib) {
-    (g * bv[ib], g * av[ia])
-  })
+  binary_op(
+    a,
+    b,
+    fn(x, y) { x * y },
+    fn(g, av, ia, bv, ib) { (g * bv[ib], g * av[ia]) },
+    what="mul",
+  )
 }
 
 ///|
@@ -85,14 +116,18 @@ pub fn div(
   a : @tensor.Tensor,
   b : @tensor.Tensor,
 ) -> @tensor.Tensor raise @core.TorchError {
-  binary_op(a, b, fn(x, y) { x / y }, fn(g, av, ia, bv, ib) {
-    (g / bv[ib], -g * av[ia] / (bv[ib] * bv[ib]))
-  })
+  binary_op(
+    a,
+    b,
+    fn(x, y) { x / y },
+    fn(g, av, ia, bv, ib) { (g / bv[ib], -g * av[ia] / (bv[ib] * bv[ib])) },
+    what="div",
+  )
 }
 
 ///|
 pub fn neg(a : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(a, fn(x) { -x }, fn(_, _) { -1.0 })
+  unary_op(a, fn(x) { -x }, fn(_, _) { -1.0 }, what="neg")
 }
 
 ///|
@@ -101,7 +136,9 @@ fn unary_op(
   a : @tensor.Tensor,
   forward : (Double) -> Double,
   backward : (Double, Double) -> Double,
+  what~ : String = "arithmetic",
 ) -> @tensor.Tensor raise @core.TorchError {
+  require_number(a, what)
   let n = a.data.length()
   let ad = a.data
   let data = Array::make(n, 0.0)
@@ -122,7 +159,18 @@ pub fn add_scalar(
   t : @tensor.Tensor,
   v : Double,
 ) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(t, fn(x) { x + v }, fn(_, _) { 1.0 })
+  unary_op(t, fn(x) { x + v }, fn(_, _) { 1.0 }, what="add_scalar")
+}
+
+///|
+/// `t - v`, elementwise. The gradient is `1`, not `-1`: the scalar is a constant, so
+/// only the tensor's side moves — the same reason `add_scalar` has no subtraction
+/// in its backward.
+pub fn sub_scalar(
+  t : @tensor.Tensor,
+  v : Double,
+) -> @tensor.Tensor raise @core.TorchError {
+  unary_op(t, fn(x) { x - v }, fn(_, _) { 1.0 }, what="sub_scalar")
 }
 
 ///|
@@ -130,7 +178,7 @@ pub fn mul_scalar(
   t : @tensor.Tensor,
   v : Double,
 ) -> @tensor.Tensor raise @core.TorchError {
-  unary_op(t, fn(x) { x * v }, fn(_, _) { v })
+  unary_op(t, fn(x) { x * v }, fn(_, _) { v }, what="mul_scalar")
 }
 
 ///|
@@ -141,7 +189,7 @@ pub fn div_scalar(
   if v == 0.0 {
     raise @core.InvalidArgument("division by zero scalar")
   }
-  unary_op(t, fn(x) { x / v }, fn(_, _) { 1.0 / v })
+  unary_op(t, fn(x) { x / v }, fn(_, _) { 1.0 / v }, what="div_scalar")
 }
 
 ///|
