@@ -55,6 +55,11 @@ pub(all) enum OpKind {
   Sqrt
   MaskedFill
   Repeat
+  Gelu
+  LeakyRelu
+  LogSoftmax
+  Tril
+  IndexAdd
 }
 
 ///|
@@ -106,6 +111,11 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Sqrt => "sqrt"
     MaskedFill => "masked_fill"
     Repeat => "repeat"
+    Gelu => "gelu"
+    LeakyRelu => "leaky_relu"
+    LogSoftmax => "log_softmax"
+    Tril => "tril"
+    IndexAdd => "index_add"
   }
 }
 
@@ -152,8 +162,12 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Log
     | Abs
     | Sqrt
-    | Repeat => 1
-    Conv2d | BatchNorm | Linear | LayerNorm | Select | Sdpa => 3
+    | Repeat
+    | Gelu
+    | LeakyRelu
+    | LogSoftmax
+    | Tril => 1
+    Conv2d | BatchNorm | Linear | LayerNorm | Select | Sdpa | IndexAdd => 3
   }
 }
 
@@ -176,6 +190,8 @@ pub fn OpKind::is_elementwise(self : OpKind) -> Bool {
     | Abs
     | Sqrt
     | MaskedFill
+    | Gelu
+    | LeakyRelu
     | Select => true
     _ => false
   }

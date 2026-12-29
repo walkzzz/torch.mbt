@@ -58,6 +58,11 @@ fn every_op() -> Array[OpKind] {
     Sqrt,
     MaskedFill,
     Repeat,
+    Gelu,
+    LeakyRelu,
+    LogSoftmax,
+    Tril,
+    IndexAdd,
   ]
 }
 
@@ -80,7 +85,7 @@ test "every operator is either claimed or carries a reason" {
     }
   }
   assert_eq(claimed + excluded, every_op().length())
-  assert_eq(claimed, 39)
+  assert_eq(claimed, 44)
   assert_eq(excluded, 7)
 }
 

@@ -205,6 +205,25 @@ fn eval_node(
       }
       @ops.repeat(args[0], repeats)
     }
+    Gelu => @ops.gelu(args[0])
+    LeakyRelu => @ops.leaky_relu(args[0], slope=attr(n.attrs, 0, 0.01))
+    LogSoftmax =>
+      @ops.log_softmax(
+        args[0],
+        dim=attr_int(n.attrs, 0, -1.0, "log_softmax dim"),
+      )
+    Tril =>
+      @ops.tril_mask(
+        args[0],
+        diagonal=attr_int(n.attrs, 0, 0.0, "tril diagonal"),
+      )
+    IndexAdd =>
+      @ops.index_add(
+        args[0],
+        attr_int(n.attrs, 0, 0.0, "index_add dim"),
+        int_values(args[1]),
+        args[2],
+      )
   }
 }
 

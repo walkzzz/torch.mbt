@@ -76,6 +76,11 @@ pub fn OpKind::parse(name : String) -> OpKind raise @core.TorchError {
     "sqrt" => Sqrt
     "masked_fill" => MaskedFill
     "repeat" => Repeat
+    "gelu" => Gelu
+    "leaky_relu" => LeakyRelu
+    "log_softmax" => LogSoftmax
+    "tril" => Tril
+    "index_add" => IndexAdd
     other => raise @core.InvalidArgument("unknown op \{other}")
   }
 }

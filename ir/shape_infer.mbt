@@ -536,6 +536,55 @@ pub fn OpKind::infer_shape(
       }
       out
     }
+    Gelu | LeakyRelu => inputs[0]
+    LogSoftmax => {
+      let shape = inputs[0]
+      // The axis is validated even though the shape does not change: a document
+      // naming axis 5 of a rank-2 tensor must be refused while the caller still
+      // knows which node it wrote.
+      ignore(dim_of(attrs, 0, -1, shape.length(), "log_softmax dim"))
+      shape
+    }
+    Tril => {
+      let shape = inputs[0]
+      if shape.length() < 2 {
+        raise @core.InvalidArgument("tril needs at least rank 2")
+      }
+      // `diagonal` shifts which band is kept; it is bounded by the matrix size
+      // because outside it the mask is all zeros or all ones, and a caller who
+      // wrote `diagonal = 1e9` meant something else.
+      let rows = shape[shape.length() - 2]
+      let cols = shape[shape.length() - 1]
+      let diag = attr_int(attrs, 0, 0.0, "tril diagonal")
+      if diag < -cols || diag > rows {
+        raise @core.InvalidArgument(
+          "tril diagonal \{diag} outside [-\{cols}, \{rows}]",
+        )
+      }
+      shape
+    }
+    IndexAdd => {
+      let shape = inputs[0]
+      let src = inputs[2]
+      // 判据与 `ops/index_add` 逐字一致：只有被散射的那一轴允许不同，且那根轴上
+      // `src` 的块数等于 index 的长度（由调用方在运行期给），**不是**等于 `t[axis]`。
+      // 第一版写成 `src[d] == shape[d]`，把「往 2 行里散射 3 块」当成非法——那正是 MoE
+      // 的常态（同一个专家被多行选中）。
+      if src.length() != shape.length() {
+        raise @core.InvalidArgument(
+          "index_add expects src to have rank \{shape.length()}, got \{src.length()}",
+        )
+      }
+      let d = dim_of(attrs, 0, 0, shape.length(), "index_add dim")
+      for k in 0..<shape.length() {
+        if k != d && src[k] != shape[k] {
+          raise @core.InvalidArgument(
+            "index_add expects src axis \{k} to be \{shape[k]}, got \{src[k]} (only axis \{d} may differ)",
+          )
+        }
+      }
+      shape
+    }
   }
 }
 

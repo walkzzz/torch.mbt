@@ -616,3 +616,187 @@ test "s255 the six new operators execute and agree with the eager kernels" {
   // "return inputs[0]".
   assert_eq(MaskedFill.infer_shape([[2, 1], [1, 3]], []), [2, 3])
 }
+
+///|
+/// G12 第二切片（0.1.410）：`gelu` / `leaky_relu` / `log_softmax` / `tril` / `index_add`
+///
+/// 缺口清单里这五个各有归属：`gelu` 与 `leaky_relu` 是 FFN 的激活（`silu` 此前已在表里），
+/// `log_softmax` 是采样前的对数概率，`tril` 是训练期造因果掩码，`index_add` 是 MoE 的能量化
+/// 那一半（0.1.407 补了 eager 侧，图里此前仍然写不出来）。
+///
+/// 判据的重心仍然是「图里算出来的数与 eager 逐位相同」，但这一组里有两条形状不变、
+/// 语义会变的通道，必须单独钉：
+///
+/// - `leaky_relu` 的斜率是**属性**，默认 0.01。丢掉属性的实现对所有正数输入完全正确。
+/// - `log_softmax` 的轴是**属性**，默认 -1。丢掉属性的实现对 `[2,2]` 这种方阵完全正确。
+test "s256 the five new operators execute and agree with the eager kernels" {
+  let x = @tensor.Tensor::from_data(
+    [-2.0, -0.5, 0.0, 0.5, 1.0, 3.0],
+    [2, 3],
+    dtype=@core.F64,
+  )
+
+  let g_d = run_single(Gelu, x, [2, 3])
+  let g_e = @ops.gelu(x)
+  for i in 0..<6 {
+    assert_eq(g_d.data[i], g_e.data[i])
+  }
+
+  // The default slope is 0.01: on a negative input the output must be 1% of it,
+  // and an implementation that forgot the attribute returns 0.0 for every
+  // negative value -- which is what `relu` does, so the two would be
+  // indistinguishable without asserting a negative slot.
+  let lr_d = run_single(LeakyRelu, x, [2, 3])
+  let lr_e = @ops.leaky_relu(x)
+  for i in 0..<6 {
+    assert_eq(lr_d.data[i], lr_e.data[i])
+  }
+  assert_true(lr_d.data[0] < -0.019 && lr_d.data[0] > -0.021)
+
+  // A non-default slope proves the attribute reaches the kernel.
+  let lr_half = run_single(LeakyRelu, x, [2, 3], attrs=[0.5])
+  assert_eq(lr_half.data[0], -1.0)
+  assert_eq(lr_half.data[1], -0.25)
+  assert_eq(lr_half.data[5], 3.0)
+
+  // log_softmax over the last axis, and over axis 0: a square input is what makes
+  // "ignored the dim attribute" survive a shape-only check.
+  let ls_last = run_single(LogSoftmax, x, [2, 3])
+  let ls_last_eager = @ops.log_softmax(x)
+  for i in 0..<6 {
+    assert_eq(ls_last.data[i], ls_last_eager.data[i])
+  }
+  let ls_axis0 = run_single(LogSoftmax, x, [2, 3], attrs=[0.0])
+  let ls_axis0_eager = @ops.log_softmax(x, dim=0)
+  for i in 0..<6 {
+    assert_eq(ls_axis0.data[i], ls_axis0_eager.data[i])
+  }
+  // Row 0 and row 1 of `x` normalize differently along axis 0 and axis 1; the
+  // two results must not be the same tensor.
+  assert_true(ls_last.data[0] != ls_axis0.data[0])
+
+  // tril: the mask itself, not a masked value. `[2,3]` with diagonal 0 keeps
+  // positions where col <= row, so row 0 keeps one column and row 1 keeps two.
+  let mask = run_single(Tril, x, [2, 3])
+  let mask_eager = @ops.tril_mask(x)
+  for i in 0..<6 {
+    assert_eq(mask.data[i], mask_eager.data[i])
+  }
+  assert_eq(mask.data[0], 1.0)
+  assert_eq(mask.data[1], 0.0)
+  assert_eq(mask.data[2], 0.0)
+  assert_eq(mask.data[3], 1.0)
+  assert_eq(mask.data[4], 1.0)
+  assert_eq(mask.data[5], 0.0)
+  // diagonal = -1 收窄一条带：第 0 行全闭、第 1 行只留第 0 列。
+  // 方向写反过一次：`diagonal = 1` 对 `[2,3]` 会把第 1 行整行打开，我原来的断言
+  // 恰好写在那条带之外，于是「符号反了」在形状与 diagonal = 0 的用例上都看不出来。
+  let mask_down = run_single(Tril, x, [2, 3], attrs=[-1.0])
+  assert_eq(mask_down.data[0], 0.0)
+  assert_eq(mask_down.data[2], 0.0)
+  assert_eq(mask_down.data[3], 1.0)
+  assert_eq(mask_down.data[4], 0.0)
+
+  // index_add: duplicate indices accumulate, which is the whole point (MoE).
+  let t = @tensor.Tensor::from_data(
+    [0.0, 0.0, 0.0, 0.0],
+    [2, 2],
+    dtype=@core.F64,
+  )
+  let idx = @tensor.Tensor::from_data([0.0, 1.0, 0.0], [3], dtype=@core.I32)
+  let src = @tensor.Tensor::from_data(
+    [1.0, 1.0, 2.0, 2.0, 3.0, 3.0],
+    [3, 2],
+    dtype=@core.F64,
+  )
+  let scattered = run_multi(IndexAdd, [t, idx, src], [2, 2], attrs=[0.0])
+  let scattered_eager = @ops.index_add(t, 0, [0, 1, 0], src)
+  for i in 0..<4 {
+    assert_eq(scattered.data[i], scattered_eager.data[i])
+  }
+  assert_eq(scattered.data[0], 4.0)
+  assert_eq(scattered.data[2], 2.0)
+
+  // 同一组数据、轴 1：散射发生在列上。没有这一条时「把轴写死成 0」是一处等价破坏
+  // （十个破坏里 M10 就是这么活下来的）——轴属性只有在这一条里才有可观察后果。
+  let t_cols = @tensor.Tensor::from_data(
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [2, 3],
+    dtype=@core.F64,
+  )
+  let src_cols = @tensor.Tensor::from_data(
+    [1.0, 2.0, 4.0, 10.0, 20.0, 40.0],
+    [2, 3],
+    dtype=@core.F64,
+  )
+  let by_cols = run_multi(IndexAdd, [t_cols, idx, src_cols], [2, 3], attrs=[1.0])
+  let by_cols_eager = @ops.index_add(t_cols, 1, [0, 1, 0], src_cols)
+  for i in 0..<6 {
+    assert_eq(by_cols.data[i], by_cols_eager.data[i])
+  }
+  // 列 0 收到第 0 块与第 2 块（第 0 行 5.0、第 1 行 50.0），列 1 只收到第 1 块，
+  // 列 2 一个下标都没有——散射只发生在被点名的列上，其它列必须保持原样。
+  assert_eq(by_cols.data[0], 5.0)
+  assert_eq(by_cols.data[1], 2.0)
+  assert_eq(by_cols.data[2], 0.0)
+  assert_eq(by_cols.data[3], 50.0)
+  assert_eq(by_cols.data[4], 20.0)
+  assert_eq(by_cols.data[5], 0.0)
+
+  // The refusals: each names the axis or the operand it is about.
+  let bad_dim = try {
+    ignore(LogSoftmax.infer_shape([[2, 3]], [5.0]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(bad_dim, "dimension 5 out of range for rank 2")
+
+  let flat = try {
+    ignore(Tril.infer_shape([[4]], []))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(flat, "tril needs at least rank 2")
+
+  let far = try {
+    ignore(Tril.infer_shape([[2, 2]], [5.0]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(far, "tril diagonal 5 outside [-2, 2]")
+
+  let rank_mismatch = try {
+    ignore(IndexAdd.infer_shape([[2, 2], [2], [3]], [0.0]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(rank_mismatch, "index_add expects src to have rank 2, got 1")
+
+  // 只有被散射的那根轴允许不同；别的轴差一格就是给出一个错结果，而不是「合法但短」。
+  let axis_mismatch = try {
+    ignore(IndexAdd.infer_shape([[2, 2], [3], [3, 3]], [0.0]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(
+    axis_mismatch, "index_add expects src axis 1 to be 2, got 3 (only axis 0 may differ)",
+  )
+
+  // 被散射轴上 `src` 与 `t` 不等是**合法**的：2 行里散射 3 块，重复下标按累加。
+  assert_eq(IndexAdd.infer_shape([[2, 2], [3], [3, 2]], [0.0]), [2, 2])
+
+  // The dtype of the produced mask is BOOL, because the mask consumers
+  // (`select` / `masked_fill` / `sdpa`) take booleans and an F32 mask would be a
+  // silently wrong dtype that only shows up at the next operator.
+  assert_true(mask.dtype == @core.BOOL)
+}

@@ -202,6 +202,10 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `repeat needs at least \{shape.length()} counts, got \{attrs.length()}` | `ir` 里 `Repeat` 节点的属性数少于输入秩（0.1.409 起） | 属性是右对齐的平铺计数，少于秩等于说「最左几轴不复制」，那是 `reshape` 不是 `repeat`；推断侧先拒，图在被接受时就报错，而不是等执行 | `ir/shape_infer.mbt` |
 | `repeat count \{r} is negative` | `Repeat` 的某个计数为负（0.1.409 起） | 负计数没有「复制几次」的含义，`shape * r` 会给出负轴长，`numel` 跟着为负，报出来的话与真实原因无关 | `ir/shape_infer.mbt` |
 | `repeat result needs \{grown} elements on axis \{i}, above the \{@core.numel_cap()} limit` | `Repeat` 某轴乘完计数后超过元素数上限（0.1.409 起） | 算术抬到 `Int64` 再比上限：`[65536,65536]` 类形状在 `Int32` 连乘会回绕成正数，超限就被读成合法轴长 | `ir/shape_infer.mbt` |
+| `index_add expects src to have rank \{shape.length()}, got \{src.length()}` | 图里 `IndexAdd` 的 `src` 秩与 `t` 不同（0.1.410 起） | 散射按轴做，秩不同就没有「同一根轴」可言；执行侧说同一句话，图侧先拒是为了让装载期报错而不是等执行 | `ir/shape_infer.mbt` |
+| `index_add expects src axis \{k} to be \{shape[k]}, got \{src[k]} (only axis \{d} may differ)` | `src` 与 `t` 在**非散射轴**上不等（0.1.410 起） | 非散射轴上 `src` 与 `t` 必须同形，否则加进去的那一块与目标每一行不同宽；被散射轴反而**允许**不同（`src` 的块数等于 index 长度，MoE 里往 2 行散 3 块是常态） | `ir/shape_infer.mbt` |
+| `tril diagonal \{diag} outside [-\{cols}, \{rows}]` | 图里 `Tril` 的 `diagonal` 超出矩阵尺寸（0.1.410 起） | 出了 `[-cols, rows]` 掩码整体全 0 或全 1，写出 `1e9` 的人想问的不是这个；上界取 `rows`、下界取 `cols`，因为 `(r, c)` 只在这个带上才可能翻面 | `ir/shape_infer.mbt` |
+| `tril needs at least rank 2` | 图里 `Tril` 收到 rank < 2 的输入（0.1.410 起） | 三角掩码由末两轴（行、列）定义，rank 0/1 上没有「下三角」；执行侧 `ops.tril_mask` 说 `tril_mask needs at least two axes`，图侧用同一判据的短句 | `ir/shape_infer.mbt` |
 
 ## 排查顺序
 
