@@ -45,6 +45,8 @@ pub fn coords_of(Int32, Array[Int32], Array[Int32]) -> Array[Int32]
 
 pub fn cross_entropy(@tensor.Tensor, @tensor.Tensor, ignore_index? : Int32, reduction? : String) -> @tensor.Tensor raise @core.TorchError
 
+pub fn cumsum(@tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
+
 pub fn div(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn div_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchError
@@ -95,11 +97,15 @@ pub fn max(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn max_pool2d(@tensor.Tensor, Int32, stride? : Int32) -> @tensor.Tensor raise @core.TorchError
 
+pub fn maximum(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
 pub fn mean(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn mean_dim(@tensor.Tensor, Int32, keepdim? : Bool) -> @tensor.Tensor raise @core.TorchError
 
 pub fn min(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn minimum(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn mse_loss(@tensor.Tensor, @tensor.Tensor, reduction? : String) -> @tensor.Tensor raise @core.TorchError
 
@@ -114,6 +120,8 @@ pub fn neg(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn nll_loss(@tensor.Tensor, @tensor.Tensor, ignore_index? : Int32, reduction? : String) -> @tensor.Tensor raise @core.TorchError
 
 pub fn numel_of(Array[Int32]) -> Int32 raise @core.TorchError
+
+pub fn one_hot(@tensor.Tensor, num_classes~ : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn ones_like(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 

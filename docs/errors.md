@@ -210,6 +210,10 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `\{what} on a bool tensor is not defined: bool is a mask, not a number; convert it with to_dtype(f32) first` | 对 `BOOL` 张量调用 `add` / `sub` / `mul` / `div` / `neg` / `add_scalar` / `sub_scalar` / `mul_scalar` / `div_scalar`（0.1.413 起）；`what` 是调用名，五个数学一元核共用 `arithmetic` | 布尔存储曾经「塌成一个标志」并按 0/1 静默参与算术：`add(true, true)` 得 `1`（钳位）而不是 `2`，调用方看不出这不是数。本版改为入口拒绝并给出迁移路径——掩码要做算术先 `to_dtype(f32)`，那时结果 dtype 才说实话 | `ops/elementwise.mbt` |
 | `causal_forbid_mask needs positive lengths, got \{t_len} and \{s_len}` | `ops.causal_forbid_mask` 的 `t_len` 或 `s_len` 小于 1（0.1.413 起） | 长度为零时掩码是空张量，`masked_fill` 什么也填不到而形状仍然「合法」——下游拿到的是一个静默没生效的掩码。与 `causal_mask` 同一条守卫、同一处报错位置，两个函数各自报自己的名字 | `ops/index_add.mbt` |
 
+| `one_hot needs an integer index tensor, got \{t.dtype.to_str()}` | `ops.one_hot` 的输入 dtype 不是 `I32` / `I64`（0.1.414 起） | 浮点下标只有靠 `to_int` 截断才能用：`1.5` 落进 1 号类、`NaN` 落进 0 号类，两者都在一张真实存在的类别上，调用方看不出下标本来不合法。整性守卫写在 `one_hot` 里不会亮（`I32` 构造期已截断），所以入口只拦浮点 dtype，这是唯一能拦的地方 | `ops/one_hot.mbt` |
+| `one_hot needs a positive num_classes, got \{num_classes}` | `ops.one_hot` 的 `num_classes` 小于 1（0.1.414 起） | `num_classes = 0` 会产出一条宽度为 0 的类别轴：形状合法、元素为空，下游的 `argmax` 在这条轴上没有候选却不报错。零宽的类别轴没有意义，在入口拒 | `ops/one_hot.mbt` |
+| `one_hot index \{raw} outside [0, \{num_classes})` | `ops.one_hot` 的下标值小于 0 或不小于 `num_classes`（0.1.414 起） | 越界必须在转换**之前**判：`to_int` 是饱和而不是陷阱，先转再判等于在测饱和器，报出的数字也不是调用方写的那个（`inf` 会被报成一个巨大的整数）。同一口径见 `gather` / `embedding` | `ops/one_hot.mbt` |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。
