@@ -52,51 +52,87 @@ pub fn MultiheadAttention::new(
 }
 
 ///|
-/// Splits `[T, D]` into `[1, T, Dh]` attention inputs, one per head.
-fn split_heads(
+/// `[B, T, D]` -> `[B, H, T, Dh]`: the layout `scaled_dot_product_attention_4d`
+/// wants, produced by reshape + one permute rather than H `narrow` + `concat`
+/// round trips. The old per-head slicing turned a batched call into `4 * H` slices
+/// and the `concat` that put them back was the same arithmetic as `permute`.
+fn to_heads(
   t : @tensor.Tensor,
   heads : Int32,
   head_dim : Int32,
-) -> Array[@tensor.Tensor] raise @core.TorchError {
-  let rows = t.shape[0]
-  let per_head = t.reshape([rows, heads, head_dim])
-  let out : Array[@tensor.Tensor] = []
-  let mut h = 0
-  while h < heads {
-    out.push(@ops.narrow(per_head, 1, h, 1).reshape([1, rows, head_dim]))
-    h = h + 1
-  }
-  out
+) -> @tensor.Tensor raise @core.TorchError {
+  let b = t.shape[0]
+  let len = t.shape[1]
+  let per = t.reshape([b, len, heads, head_dim])
+  @ops.permute(per, [0, 2, 1, 3])
 }
 
 ///|
-/// `x` is `[1, T, D]`; returns `out_proj(concat(heads))` of the same shape.
+/// `[B, H, T, Dh]` -> `[B, T, D]`.
+fn from_heads(
+  t : @tensor.Tensor,
+  heads : Int32,
+  head_dim : Int32,
+) -> @tensor.Tensor raise @core.TorchError {
+  let b = t.shape[0]
+  let len = t.shape[2]
+  let merged = @ops.permute(t, [0, 2, 1, 3])
+  merged.reshape([b, len, heads * head_dim])
+}
+
+///|
+/// `x` is `[B, T, D]`; returns `out_proj(attention)` of the same shape.
+///
+/// The audit (`mtorch-缺口总清单-0.1.397.md`, G10) recorded that batch > 1 was
+/// refused outright (`MultiheadAttention expects a [1, T, D] input`) and that
+/// there was no mask parameter at all. Both are fixed here:
+///
+///   - `B` is whatever the caller passes; `B = 1` behaves exactly as before;
+///   - `mask` is passed straight to `scaled_dot_product_attention_4d`, so a
+///     `BOOL` mask means "keep" and a float mask is added to the scores;
+///   - `causal` builds the strict lower-triangular mask, which is what a decoder
+///     needs and what every caller was writing by hand as a `[T, T]` constant.
+///
+/// `mask` and `causal` are independent: passing both conjoins them, so a padding
+/// mask plus causality works without the caller materialising the union.
 pub fn MultiheadAttention::apply(
   self : MultiheadAttention,
   x : @tensor.Tensor,
+  mask~ : @tensor.Tensor? = None,
+  causal~ : Bool = false,
 ) -> @tensor.Tensor raise @core.TorchError {
-  if x.rank() != 3 || x.shape[0] != 1 {
+  if x.rank() != 3 {
     raise @core.InvalidArgument(
-      "MultiheadAttention expects a [1, T, D] input, got \{@core.shape_to_str(x.shape)}",
+      "MultiheadAttention expects a [B, T, D] input, got \{@core.shape_to_str(x.shape)}",
     )
   }
+  let b = x.shape[0]
   let t_len = x.shape[1]
-  let flat = x.reshape([t_len, x.shape[2]])
-  let q = split_heads(self.q_proj.apply(flat), self.heads, self.head_dim)
-  let k = split_heads(self.k_proj.apply(flat), self.heads, self.head_dim)
-  let v = split_heads(self.v_proj.apply(flat), self.heads, self.head_dim)
-  let mut heads_acc = @ops.scaled_dot_product_attention(q[0], k[0], v[0])
-  let mut h = 1
-  while h < self.heads {
-    let head = @ops.scaled_dot_product_attention(q[h], k[h], v[h])
-    heads_acc = @ops.concat(heads_acc, head, dim=0)
-    h = h + 1
+  let d = x.shape[2]
+  if d != self.heads * self.head_dim {
+    raise @core.InvalidArgument(
+      "MultiheadAttention expects a last axis of \{self.heads * self.head_dim}, got \{@core.shape_to_str(x.shape)}",
+    )
   }
-  // [H, T, Dh] -> [T, H, Dh] -> [T, D]
-  let merged = @ops.permute(heads_acc, [1, 0, 2])
-  let rows = merged.shape[0]
-  let joined = merged.reshape([rows, self.heads * self.head_dim])
-  self.out_proj.apply(joined).reshape([1, t_len, self.heads * self.head_dim])
+  let flat = x.reshape([b * t_len, d])
+  let q = to_heads(
+    self.q_proj.apply(flat).reshape([b, t_len, d]),
+    self.heads,
+    self.head_dim,
+  )
+  let k = to_heads(
+    self.k_proj.apply(flat).reshape([b, t_len, d]),
+    self.heads,
+    self.head_dim,
+  )
+  let v = to_heads(
+    self.v_proj.apply(flat).reshape([b, t_len, d]),
+    self.heads,
+    self.head_dim,
+  )
+  let ctx = @ops.scaled_dot_product_attention_4d(q, k, v, mask?, causal~)
+  let joined = from_heads(ctx, self.heads, self.head_dim)
+  self.out_proj.apply(joined.reshape([b * t_len, d])).reshape([b, t_len, d])
 }
 
 ///|

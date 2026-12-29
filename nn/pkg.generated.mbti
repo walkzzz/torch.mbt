@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub fn apply_rope(@tensor.Tensor, base? : Double, offset? : Int32) -> @tensor.Tensor raise @core.TorchError
+
 pub fn count_parameters(&Module) -> Int32
 
 pub fn count_trainable_parameters(&Module) -> Int32
@@ -17,6 +19,10 @@ pub fn freeze(&Module) -> Unit
 pub fn load_parameters(&Module, String) -> Int32 raise @core.TorchError
 
 pub let relu_gain : Double
+
+pub fn rope_table(Int32, Int32, base? : Double, offset? : Int32) -> (@tensor.Tensor, @tensor.Tensor) raise @core.TorchError
+
+pub fn rope_theta(Int32, base? : Double) -> Array[Double] raise @core.TorchError
 
 pub fn same_parameters(&Module, &Module, atol? : Double, rtol? : Double) -> Bool raise @core.TorchError
 
@@ -231,9 +237,18 @@ pub struct MultiheadAttention {
   v_proj : Linear
   out_proj : Linear
 }
-pub fn MultiheadAttention::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn MultiheadAttention::apply(Self, @tensor.Tensor, mask? : @tensor.Tensor?, causal? : Bool) -> @tensor.Tensor raise @core.TorchError
 pub fn MultiheadAttention::new(Int32, Int32, seed? : Int32) -> Self raise @core.TorchError
 pub impl Module for MultiheadAttention
+
+pub struct RMSNorm {
+  dim : Int32
+  eps : Double
+  weight : @tensor.Tensor
+}
+pub fn RMSNorm::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn RMSNorm::new(Int32, eps? : Double) -> Self raise @core.TorchError
+pub impl Module for RMSNorm
 
 pub struct ReLU {
   placeholder : Unit

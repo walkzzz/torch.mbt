@@ -293,7 +293,7 @@ test "multi-head attention keeps the sequence shape and trains" {
 }
 
 ///|
-test "multi-head attention rejects invalid head splits and batches" {
+test "multi-head attention rejects invalid head splits, and now takes a batch" {
   let indivisible = try {
     ignore(MultiheadAttention::new(7, 2))
     false
@@ -311,14 +311,20 @@ test "multi-head attention rejects invalid head splits and batches" {
   }
   assert_true(zero_heads)
   let layer = MultiheadAttention::new(4, 1, seed=63)
-  let batched = try {
-    ignore(layer.apply(@tensor.ones([2, 3, 4])))
+  // 0.1.403 (G10): this used to be the "refuses a batch" assertion. The audit
+  // recorded the refusal as the gap itself (`probe3 #48`: batch=2 -> error), so
+  // the assertion inverts: a batch of 2 is now legal and keeps its shape. What
+  // is still refused is a wrong last axis, which is the mistake that actually
+  // produces a wrong-but-runnable result.
+  assert_eq(layer.apply(@tensor.ones([2, 3, 4])).shape, [2, 3, 4])
+  let wrong_width = try {
+    ignore(layer.apply(@tensor.ones([2, 3, 6])))
     false
   } catch {
     @core.InvalidArgument(_) => true
     _ => false
   }
-  assert_true(batched)
+  assert_true(wrong_width)
 }
 
 ///|

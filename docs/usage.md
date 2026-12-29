@@ -331,6 +331,29 @@ best.indices                                                   // I32，不可�
 - `topk` 的结果与 `sort(...).values` 的前 k 个逐位一致：两者共用同一套稳定次序与 `NaN`
   判据，`NaN` 当作最大值。
 
+## 8.9 Decoder 层：RMSNorm、RoPE 与带掩码的注意力
+
+```moonbit
+// RMSNorm：与 LayerNorm 只差「减不减均值」，常值行归一化到 1 而不是 0。
+let norm = @nn.RMSNorm::new(64)
+let h = norm.apply(x)                       // x 的最后一维必须是 64
+
+// RoPE：任意前导轴，位置从 offset 开始（KV 缓存续写就靠它）。
+let rotated = @nn.apply_rope(q, offset=cache_len)
+
+// 注意力：B 随便给，mask 与 causal 可以同时用。
+let ctx = mha.apply(h, causal=true)
+let padded = mha.apply(h, mask=Some(pad_mask))   // BOOL: 1 = 保留，0 = 屏蔽
+```
+
+三件里有两点容易写错，单测已经钉住：
+
+- `RoPE` 是**成对**旋转（slot `j` 与 `j + dim/2` 共用角度）。写成「前后半各转一次」
+  仍然保持每个向量的范数，看起来完全正常，只有 `dot(rope(q,m), rope(k,n))` 不再只依赖
+  `m - n` 时才会暴露——所以自查请用相对位置，不要用范数。
+- `RMSNorm` 不服从「归一化后均值为 0」。用随机输入对拍时，一个「先减均值再除 RMS」的
+  错实现也能给出接近的数字；常值行是唯一一眼看穿的输入。
+
 ## 9. 常见错误
 
 | 现象 | 原因 |

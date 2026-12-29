@@ -14,6 +14,42 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.403] - 2026-12-29
+
+Sprint 249（G10 前半）：`nn` 补上 decoder 栈缺的三件——`RMSNorm`、`RoPE`，以及让
+`MultiheadAttention` 真的能吃 batch 和掩码。外部复核 `mtorch-缺口总清单-0.1.397.md`
+的 G10 记录：这三件此前要么必须手写，要么直接被拒（`batch = 2` → 报错），移植一个
+decoder-only 模型得先写一层壳。
+
+### 新增
+
+- `nn.RMSNorm`：`x / sqrt(mean(x²) + eps) * weight`，无均值减法、无偏置，带 `Module`
+  实现。判据按「与 `LayerNorm` 只差减不减均值」写：常值行 `LayerNorm` 给 0、`RMSNorm`
+  给 1，单测直接钉这条（随机输入下写错的实现也能给出接近的数字）。
+- `nn.rope_theta` / `nn.rope_table` / `nn.apply_rope`：半轴分块约定（slot `j` 与
+  `j + dim/2` 共用角度），对齐 Llama/Qwen 权重与 `rotate_half`；`offset` 支持 KV 缓存
+  续写。单测钉的是**相对位置**：`dot(rope(q, m), rope(k, n))` 只依赖 `m - n`，以及
+  「两个位置同时平移不改变分数」。写成「前后半各转一次」的实现同样保持范数、看不出问题，
+  只有这条性质会暴露。
+- `MultiheadAttention::apply(x, mask?, causal?)`：接受任意 `B`（`[1, T, D]` 行为不变），
+  掩码直接转给 `scaled_dot_product_attention_4d`（`BOOL` = keep，浮点 = 加到分数上），
+  `causal=true` 建严格下三角。两者可同时给，等于合取。
+
+### 变更
+
+- `MultiheadAttention` 的秩守卫文案从 `expects a [1, T, D] input` 改为
+  `expects a [B, T, D] input`。**这是本次唯一一处会打到既有断言的变化**：两个老测试
+  原本钉的正是「batch = 2 被拒」，现在反过来钉「batch = 2 被接受、最后一维错被拒」。
+  拒绝的仍然是**秩**：`[T, D]` 分不清 `T` 是批次还是序列，必须写成 `[1, T, D]`。
+- 三处投影改成 `reshape` + 一次 `permute` 到 `[B, H, T, Dh]`，替掉原来逐头 `narrow`
+  再 `concat` 的写法；批量下少 `4 * H` 次切片。
+
+### 测试
+
+- 全仓 1532 → 1543（`nn` 包 214）。新增 10 条：`RMSNorm` 三条（方向、常值行、权重与
+  输入的梯度对拍有限差分）、零行与四条拒绝、`theta` 定点值、范数保持、相对位置、
+  offset 与长表行一致、批量与逐样本逐位可比、因果遮蔽、掩码只留允许的 key。
+
 ## [0.1.402] - 2026-12-29
 
 **广播的两副面孔，以及 `topk` 终于能选轴。** 外部复核

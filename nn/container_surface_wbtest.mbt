@@ -97,7 +97,7 @@ test "a module list runs one block at a time" {
 }
 
 ///|
-test "attention forwards like it applies and refuses both of its sizes" {
+test "attention forwards like it applies, and only the rank is refused" {
   let mha = MultiheadAttention::new(4, 2, seed=6500)
   let mha_module : &Module = mha
   let x = @tensor.ones([1, 3, 4])
@@ -116,10 +116,16 @@ test "attention forwards like it applies and refuses both of its sizes" {
     container_error(() => ignore(MultiheadAttention::new(6, 4))),
     "embed_dim 6 must be divisible by heads 4",
   )
+  // 0.1.403 (G10): batch > 1 is no longer refused -- S? pinned it as a contract
+  // and this test predicted the change. What stays refused is the *rank*: a
+  // `[T, D]` input is ambiguous about whether `T` is the batch, so it must be
+  // spelled as `[1, T, D]`.
   assert_eq(
     container_error(() => ignore(mha.apply(@tensor.ones([3, 4])))),
-    "MultiheadAttention expects a [1, T, D] input, got [3, 4]",
+    "MultiheadAttention expects a [B, T, D] input, got [3, 4]",
   )
+  // A legal batch is accepted and keeps its leading axis.
+  assert_eq(mha.apply(@tensor.ones([2, 3, 4])).shape, [2, 3, 4])
 }
 
 ///|
