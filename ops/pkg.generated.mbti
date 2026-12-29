@@ -53,6 +53,8 @@ pub fn equal_mask(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.
 
 pub fn exp(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
+pub fn expand(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.TorchError
+
 pub fn full_like(@tensor.Tensor, fill_value? : Double) -> @tensor.Tensor raise @core.TorchError
 
 pub fn gather(@tensor.Tensor, Int32, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
@@ -109,6 +111,8 @@ pub fn pow_scalar(@tensor.Tensor, Double) -> @tensor.Tensor raise @core.TorchErr
 
 pub fn relu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
+pub fn repeat(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.TorchError
+
 pub fn resolve_dim(Int32, Int32) -> Int32 raise @core.TorchError
 
 pub fn scaled_dot_product_attention(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
@@ -143,7 +147,7 @@ pub fn take_rows(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.Tor
 
 pub fn tanh(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
-pub fn topk(@tensor.Tensor, Int32, largest? : Bool) -> TopKResult raise @core.TorchError
+pub fn topk(@tensor.Tensor, Int32, dim? : Int32, largest? : Bool) -> TopKResult raise @core.TorchError
 
 pub fn where_(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 

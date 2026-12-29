@@ -306,6 +306,31 @@ let cols = @ops.split(scores, [1, 2], dim=1)                  // 尺寸之和必
 - `chunk` / `split` / `narrow` 都是**拷贝**：往片里写不会改变原张量，原张量之后的原地写
   也不会让片变旧。
 
+## 8.8 平铺、拉伸与按轴取 top-k
+
+```
+let mask = @ops.equal_mask(scores, @ops.zeros([1, 3]))        // [1, 3]
+let two_batch = @ops.repeat(mask, [2, 1])                     // [2, 3]，平铺
+
+let row = @tensor.ones([1, 3], requires_grad=true)
+let wide = @ops.expand(row, [4, 3])                            // [4, 3]，拉伸
+wide.sum().backward()                                          // row.grad == [4, 4, 4]
+
+let best = @ops.topk(scores, 2, dim=0)                         // 每列最大的两个
+best.values                                                    // 可导
+best.indices                                                   // I32，不可导
+```
+
+- **`repeat` 是平铺**：每个源元素被读 `repeats[k]` 次，反向**累加**每一份的梯度。
+  计数右对齐；`repeat([3]), [2, 3]` 得到 `[2, 3]` 而不是错误地"只复制一遍"。
+- **`expand` 是拉伸**：只把长度 1 的轴变宽，`2 → 3` 会被拒绝；反向把整条轴求和回那一
+  个元素。写 `-1` 表示"这个轴保持原样"。
+- 两者都不是"复制一份新数据就断开图"：`values` 保留梯度历史，写进缓冲区不会改原张量。
+- **`topk` 现在吃 `dim`**，`largest=false` 取最小的 k 个；`k` 必须落在 `[1, size]`，
+  `k = size + 1` 会被拒绝（多要一个不存在元素）。
+- `topk` 的结果与 `sort(...).values` 的前 k 个逐位一致：两者共用同一套稳定次序与 `NaN`
+  判据，`NaN` 当作最大值。
+
 ## 9. 常见错误
 
 | 现象 | 原因 |

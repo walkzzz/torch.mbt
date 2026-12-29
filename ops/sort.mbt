@@ -43,6 +43,16 @@ pub fn sort(
   for d in (axis + 1)..<rank {
     inner = inner * t.shape[d]
   }
+  // Two offsets, not one: `base_o` walks the *input* strides (where the values
+  // are read from) and `out_o` walks the output's own strides. Measured
+  // 2026-12-29: every tensor this library can currently build is contiguous --
+  // `Tensor::transpose` re-lays the buffer instead of returning a view -- so the
+  // two offsets are equal today and the split is defensive. It is kept because
+  // merging them is a silent mis-order the moment a stride-view op lands, and
+  // the targeted mutation for it cannot be killed while the state is
+  // unconstructible (see the S248 evidence file).
+  let out_strides = @core.contiguous_strides(t.shape)
+  let out_axis_stride = out_strides[axis]
   let data = Array::make(t.numel(), 0.0)
   let indices = Array::make(t.numel(), 0)
   let line = Array::make(size, 0.0)
@@ -51,6 +61,7 @@ pub fn sort(
   while o < outer {
     // Base offset of this line: decompose `o` over the leading axes.
     let mut base_o = 0
+    let mut out_o = 0
     let mut rest = o
     let mut d = axis
     while d > 0 {
@@ -59,10 +70,12 @@ pub fn sort(
       let coord = if s == 0 { 0 } else { rest % s }
       rest = rest / (if s == 0 { 1 } else { s })
       base_o = base_o + coord * strides[d]
+      out_o = out_o + coord * out_strides[d]
     }
     let mut i = 0
     while i < inner {
       let base = base_o + i
+      let out = out_o + i
       for j in 0..<size {
         line[j] = t.data[base + j * axis_stride]
         order[j] = j
@@ -104,8 +117,8 @@ pub fn sort(
         order[p] = idx
       }
       for j in 0..<size {
-        data[base + j * axis_stride] = line[j]
-        indices[base + j * axis_stride] = order[j]
+        data[out + j * out_axis_stride] = line[j]
+        indices[out + j * out_axis_stride] = order[j]
       }
       i = i + 1
     }
@@ -125,6 +138,7 @@ pub fn sort(
       let mut o2 = 0
       while o2 < outer {
         let mut base_o2 = 0
+        let mut out_o2 = 0
         let mut rest2 = o2
         let mut d2 = axis
         while d2 > 0 {
@@ -133,13 +147,16 @@ pub fn sort(
           let coord2 = if s2 == 0 { 0 } else { rest2 % s2 }
           rest2 = rest2 / (if s2 == 0 { 1 } else { s2 })
           base_o2 = base_o2 + coord2 * strides[d2]
+          out_o2 = out_o2 + coord2 * out_strides[d2]
         }
         let mut i2 = 0
         while i2 < inner {
           let base2 = base_o2 + i2
+          let out2 = out_o2 + i2
           for j2 in 0..<size {
-            let target = base2 + indices[base2 + j2 * axis_stride] * axis_stride
-            gt[target] = gt[target] + g[base2 + j2 * axis_stride]
+            let slot = out2 + j2 * out_axis_stride
+            let target = base2 + indices[slot] * axis_stride
+            gt[target] = gt[target] + g[slot]
           }
           i2 = i2 + 1
         }
