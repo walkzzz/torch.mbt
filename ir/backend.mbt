@@ -96,6 +96,8 @@ pub fn WasmBackend::unsupported_reason(
       "the fused log-softmax + nll kernel does not exist; the composition is expressible as primitives"
     Einsum =>
       "a general contraction would need the whole einsum machinery inside the backend"
+    Sort | Argsort =>
+      "a stable comparator pass along an axis is not an elementwise or contraction kernel; no lowered wasm sort yet"
     _ => ""
   }
 }

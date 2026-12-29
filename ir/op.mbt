@@ -60,6 +60,9 @@ pub(all) enum OpKind {
   LogSoftmax
   Tril
   IndexAdd
+  Sort
+  Argsort
+  EqualMask
 }
 
 ///|
@@ -116,6 +119,9 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     LogSoftmax => "log_softmax"
     Tril => "tril"
     IndexAdd => "index_add"
+    Sort => "sort"
+    Argsort => "argsort"
+    EqualMask => "equal_mask"
   }
 }
 
@@ -135,7 +141,8 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Einsum
     | Gather
     | TakeRows
-    | MaskedFill => 2
+    | MaskedFill
+    | EqualMask => 2
     Neg
     | Relu
     | Sigmoid
@@ -166,7 +173,9 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Gelu
     | LeakyRelu
     | LogSoftmax
-    | Tril => 1
+    | Tril
+    | Sort
+    | Argsort => 1
     Conv2d | BatchNorm | Linear | LayerNorm | Select | Sdpa | IndexAdd => 3
   }
 }
@@ -192,6 +201,7 @@ pub fn OpKind::is_elementwise(self : OpKind) -> Bool {
     | MaskedFill
     | Gelu
     | LeakyRelu
+    | EqualMask
     | Select => true
     _ => false
   }

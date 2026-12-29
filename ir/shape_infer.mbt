@@ -585,6 +585,20 @@ pub fn OpKind::infer_shape(
       }
       shape
     }
+    Sort | Argsort => {
+      let shape = inputs[0]
+      // `values` and `indices` keep the input shape — sorting moves elements, it
+      // does not remove them — so the only thing to check is the axis. `dim_of`
+      // runs the same slice arithmetic the kernel does, which is what makes an
+      // axis of 2 on a rank-2 tensor a build-time refusal instead of a runtime one.
+      let what = match self {
+        Sort => "sort dim"
+        _ => "argsort dim"
+      }
+      ignore(dim_of(attrs, 0, -1, shape.length(), what))
+      shape
+    }
+    EqualMask => @core.broadcast_shape(inputs[0], inputs[1])
   }
 }
 

@@ -224,6 +224,19 @@ fn eval_node(
         int_values(args[1]),
         args[2],
       )
+    Sort =>
+      @ops.sort(
+        args[0],
+        dim=attr_int(n.attrs, 0, -1.0, "sort dim"),
+        descending=attr(n.attrs, 1, 0.0) != 0.0,
+      ).values
+    Argsort =>
+      @ops.argsort(
+        args[0],
+        dim=attr_int(n.attrs, 0, -1.0, "argsort dim"),
+        descending=attr(n.attrs, 1, 0.0) != 0.0,
+      )
+    EqualMask => @ops.equal_mask(args[0], args[1])
   }
 }
 

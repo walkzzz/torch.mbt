@@ -800,3 +800,70 @@ test "s256 the five new operators execute and agree with the eager kernels" {
   // silently wrong dtype that only shows up at the next operator.
   assert_true(mask.dtype == @core.BOOL)
 }
+
+///|
+test "sort, argsort and equal_mask join the vocabulary" {
+  let x = @tensor.Tensor::from_data([3.0, 1.0, 2.0, 9.0, 7.0, 8.0], [2, 3])
+  // `sort` returns `SortResult` (values + indices) in eager, but a graph node has
+  // one output slot, so the node is the values half and `argsort` is the indices
+  // half. Two nodes is what keeps the graph's arity honest.
+  let values = run_single(Sort, x, [2, 3])
+  let eager = @ops.sort(x).values
+  for i in 0..<6 {
+    assert_eq(values.data[i], eager.data[i])
+  }
+  assert_eq(values.data, [1.0, 2.0, 3.0, 7.0, 8.0, 9.0])
+
+  // The axis has to reach the kernel: on this operand, sorting down the rows
+  // changes every column, so a `dim` that never arrives would be visible here.
+  let by_cols = @tensor.Tensor::from_data([5.0, 0.0, 4.0, 1.0, 3.0, 2.0], [2, 3])
+  let cols = run_single(Sort, by_cols, [2, 3], attrs=[0.0])
+  assert_eq(cols.data, [1.0, 0.0, 2.0, 5.0, 3.0, 4.0])
+
+  // `descending` is attr 1 as a flag, because attributes carry numbers.
+  let desc = run_single(Sort, x, [2, 3], attrs=[-1.0, 1.0])
+  assert_eq(desc.data, [3.0, 2.0, 1.0, 9.0, 8.0, 7.0])
+
+  let asc_idx = run_single(Argsort, x, [2, 3])
+  let eager_idx = @ops.argsort(x)
+  for i in 0..<6 {
+    assert_eq(asc_idx.data[i], eager_idx.data[i])
+  }
+  assert_eq(asc_idx.data, [1.0, 2.0, 0.0, 1.0, 2.0, 0.0])
+  let desc_idx = run_single(Argsort, x, [2, 3], attrs=[-1.0, 1.0])
+  assert_eq(desc_idx.data, [0.0, 2.0, 1.0, 0.0, 2.0, 1.0])
+
+  // equal_mask is the one comparison in the vocabulary, and it broadcasts like
+  // every other binary operator -- the output shape is the *broadcast* shape,
+  // not the left operand's.
+  let a = @tensor.Tensor::from_data([1.0, 2.0], [2, 1])
+  let b = @tensor.Tensor::from_data([1.0, 2.0, 3.0], [1, 3])
+  let mask = run_multi(EqualMask, [a, b], [2, 3])
+  assert_eq(mask.data, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0])
+  // Still F32, matching eager: S27 documents equal_mask as an F32 mask that the
+  // mask consumers accept, so the node must not quietly retype it.
+  assert_true(mask.dtype == @core.F32)
+
+  // Refusals name the axis and the rank, for both halves of the sort pair.
+  let bad_sort_dim = try {
+    ignore(Sort.infer_shape([[2, 3]], [3.0]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(bad_sort_dim, "dimension 3 out of range for rank 2")
+
+  let bad_argsort_dim = try {
+    ignore(Argsort.infer_shape([[2, 3]], [5.0]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(bad_argsort_dim, "dimension 5 out of range for rank 2")
+
+  // The default axis is the last one, for both.
+  assert_eq(Sort.infer_shape([[2, 3]], []), [2, 3])
+  assert_eq(Argsort.infer_shape([[4]], []), [4])
+}

@@ -81,6 +81,9 @@ pub fn OpKind::parse(name : String) -> OpKind raise @core.TorchError {
     "log_softmax" => LogSoftmax
     "tril" => Tril
     "index_add" => IndexAdd
+    "sort" => Sort
+    "argsort" => Argsort
+    "equal_mask" => EqualMask
     other => raise @core.InvalidArgument("unknown op \{other}")
   }
 }

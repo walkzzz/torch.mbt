@@ -9,7 +9,7 @@
 /// reader of `docs/limits.md` is trusting.
 
 ///|
-test "the wasm subset is 44 of 51 and the seven exclusions are named" {
+test "the wasm subset is 45 of 54 and the nine exclusions are named" {
   let wasm = WasmBackend::new()
   let mut claimed = 0
   let excluded : Array[String] = []
@@ -20,12 +20,12 @@ test "the wasm subset is 44 of 51 and the seven exclusions are named" {
       excluded.push(op.to_str())
     }
   }
-  assert_eq(every_op().length(), 51)
-  assert_eq(claimed, 44)
-  assert_eq(excluded.length(), 7)
+  assert_eq(every_op().length(), 54)
+  assert_eq(claimed, 45)
+  assert_eq(excluded.length(), 9)
   assert_eq(excluded, [
     "argmax", "conv2d", "max_pool2d", "batch_norm", "cross_entropy", "avg_pool2d",
-    "einsum",
+    "einsum", "sort", "argsort",
   ])
 }
 
@@ -42,9 +42,11 @@ test "each exclusion names the machinery a real port would need" {
       reasons.push(reason)
     }
   }
-  assert_eq(reasons.length(), 7)
-  // Seven exclusions carry five distinct reasons: the three windowed operators
-  // share one sentence on purpose, because one missing kernel covers all three.
+  assert_eq(reasons.length(), 9)
+  // Nine exclusions carry six distinct reasons: the three windowed operators
+  // share one sentence on purpose, because one missing kernel covers all three,
+  // and the two sort operators share one for the same reason one axis pass is
+  // missing for both.
   let mut distinct = 0
   for i, a in reasons {
     let mut seen = false
@@ -57,7 +59,7 @@ test "each exclusion names the machinery a real port would need" {
       distinct = distinct + 1
     }
   }
-  assert_eq(distinct, 5)
+  assert_eq(distinct, 6)
   assert_eq(wasm.unsupported_reason(Conv2d), wasm.unsupported_reason(MaxPool2d))
   assert_eq(
     wasm.unsupported_reason(MaxPool2d),
