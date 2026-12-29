@@ -1,4 +1,31 @@
 ///|
+/// Transposes the `[rows, cols]` block at `src_off` of `src` into the block at
+/// `dst_off` of `dst`, which keeps the same `cols x rows` layout.
+///
+/// The offset form exists so a batched `matmul` can transpose one batch's slice
+/// in place inside a single buffer: slicing an `Array` would copy, and the copy
+/// is exactly the allocation the batch path is trying to avoid.
+fn transpose2d_into(
+  src : Array[Double],
+  src_off : Int32,
+  rows : Int32,
+  cols : Int32,
+  dst : Array[Double],
+  dst_off : Int32,
+) -> Unit {
+  let mut r = 0
+  while r < rows {
+    let base = src_off + r * cols
+    let mut c = 0
+    while c < cols {
+      dst[dst_off + c * rows + r] = src[base + c]
+      c = c + 1
+    }
+    r = r + 1
+  }
+}
+
+///|
 /// Transposes a row-major `[rows, cols]` buffer into `[cols, rows]`.
 fn transpose2d(
   src : Array[Double],
@@ -6,16 +33,7 @@ fn transpose2d(
   cols : Int32,
 ) -> Array[Double] {
   let out = Array::make(rows * cols, 0.0)
-  let mut r = 0
-  while r < rows {
-    let base = r * cols
-    let mut c = 0
-    while c < cols {
-      out[c * rows + r] = src[base + c]
-      c = c + 1
-    }
-    r = r + 1
-  }
+  transpose2d_into(src, 0, rows, cols, out, 0)
   out
 }
 
@@ -59,28 +77,31 @@ fn dot_transposed(
 /// Tiles are walked in row-major order so both operands stay in cache across a
 /// tile row. The explicit stride lets the backward pass reuse the kernel on
 /// operands whose row length differs from the contraction length.
-fn matmul_kernel(
+fn matmul_kernel_into(
   ad : Array[Double],
+  a_off : Int32,
   m : Int32,
   k : Int32,
   btd : Array[Double],
+  b_off : Int32,
   ld : Int32,
   n : Int32,
-) -> Array[Double] {
-  let out = Array::make(m * n, 0.0)
+  out : Array[Double],
+  o_off : Int32,
+) -> Unit {
   let mut i = 0
   while i + 4 <= m {
-    let a0 = i * k
+    let a0 = a_off + i * k
     let a1 = a0 + k
     let a2 = a1 + k
     let a3 = a2 + k
-    let o0 = i * n
+    let o0 = o_off + i * n
     let o1 = o0 + n
     let o2 = o1 + n
     let o3 = o2 + n
     let mut j = 0
     while j + 4 <= n {
-      let b0 = j * ld
+      let b0 = b_off + j * ld
       let b1 = b0 + ld
       let b2 = b1 + ld
       let b3 = b2 + ld
@@ -159,54 +180,138 @@ fn matmul_kernel(
   }
   // Row remainder.
   while i < m {
-    let a_base = i * k
-    let o_base = i * n
+    let a_base = a_off + i * k
+    let o_base = o_off + i * n
     let mut j = 0
     while j < n {
-      out[o_base + j] = dot_transposed(ad, a_base, btd, j * ld, k)
+      out[o_base + j] = dot_transposed(ad, a_base, btd, b_off + j * ld, k)
       j = j + 1
     }
     i = i + 1
   }
+}
+
+///|
+/// Allocating form of `matmul_kernel_into` for the single-matrix path.
+fn matmul_kernel(
+  ad : Array[Double],
+  m : Int32,
+  k : Int32,
+  btd : Array[Double],
+  ld : Int32,
+  n : Int32,
+) -> Array[Double] {
+  let out = Array::make(m * n, 0.0)
+  matmul_kernel_into(ad, 0, m, k, btd, 0, ld, n, out, 0)
   out
 }
 
 ///|
-/// 2-D matrix multiplication `[M, K] x [K, N] -> [M, N]`.
+/// Matrix multiplication `[.., M, K] x [.., K, N] -> [.., M, N]`.
+///
+/// The contraction is always the last two axes. Everything to their left is a
+/// batch: it must agree between the operands, except that a rank-2 right
+/// operand is one matrix reused by every batch (the `x @ W` shape that
+/// `nn.Linear` and every attention projection actually need).
+///
+/// Why the batch axis matters (缺口清单 `moonmind-开发进展与上游缺口-0.1.405.md`
+/// 第 ② 条): with only rank-2 `matmul`, a caller that wants the same operation on
+/// a batch of matrices has to loop in its own language, one tensor allocation per
+/// slice; measured, equal-length batch 4 only reached 1.30x over the ragged loop.
+/// The batching here keeps one output buffer and one reused transpose scratch.
 pub fn matmul(
   a : @tensor.Tensor,
   b : @tensor.Tensor,
 ) -> @tensor.Tensor raise @core.TorchError {
   check_compatible(a, b)
-  if a.rank() != 2 || b.rank() != 2 {
+  let ar = a.rank()
+  let br = b.rank()
+  if ar < 2 || br < 2 {
     raise @core.InvalidArgument(
-      "matmul expects rank-2 tensors, got \{@core.shape_to_str(a.shape)} and \{@core.shape_to_str(b.shape)}",
+      "matmul needs at least rank 2, got \{ar} and \{br}",
     )
   }
-  let m = a.shape[0]
-  let k = a.shape[1]
-  let k2 = b.shape[0]
-  let n = b.shape[1]
+  let m = a.shape[ar - 2]
+  let k = a.shape[ar - 1]
+  let k2 = b.shape[br - 2]
+  let n = b.shape[br - 1]
   if k != k2 {
     raise @core.ShapeMismatch("matmul inner dimensions differ: \{k} vs \{k2}")
   }
   let ad = a.data
   let bd = b.data
-  // Transpose `b` so both operands are walked along contiguous rows; the
-  // tiled kernel then loads from two row-major buffers.
-  let bt = transpose2d(bd, k, n)
-  let data = matmul_kernel(ad, m, k, bt, k, n)
-  @tensor.tracked_output(data, [m, n], a.dtype, a.device, [a, b], fn(g) {
-    // dA = G @ Bᵀ : `b` is already row-major with rows of `n`, which is exactly
-    // the right operand layout the kernel expects, so it is used untransposed.
-    let ga = matmul_kernel(g, m, n, bd, n, k)
-    // dB = Aᵀ @ G : transpose both sides, then run the same kernel.
-    let at = transpose2d(ad, m, k)
-    let gt = transpose2d(g, m, n)
-    let gb = matmul_kernel(at, k, m, gt, m, n)
-    @tensor.acc_grad(a, ga)
-    @tensor.acc_grad(b, gb)
-  })
+  if ar == 2 && br == 2 {
+    // Transpose `b` so both operands are walked along contiguous rows; the
+    // tiled kernel then loads from two row-major buffers.
+    let bt = transpose2d(bd, k, n)
+    let data = matmul_kernel(ad, m, k, bt, k, n)
+    @tensor.tracked_output(data, [m, n], a.dtype, a.device, [a, b], fn(g) {
+      // dA = G @ Bᵀ : `b` is already row-major with rows of `n`, which is exactly
+      // the right operand layout the kernel expects, so it is used untransposed.
+      let ga = matmul_kernel(g, m, n, bd, n, k)
+      // dB = Aᵀ @ G : transpose both sides, then run the same kernel.
+      let at = transpose2d(ad, m, k)
+      let gt = transpose2d(g, m, n)
+      let gb = matmul_kernel(at, k, m, gt, m, n)
+      @tensor.acc_grad(a, ga)
+      @tensor.acc_grad(b, gb)
+    })
+  } else {
+    let abatch = numel_of(a.shape[0:ar - 2].to_owned())
+    let bbatch = if br == 2 {
+      1
+    } else {
+      numel_of(b.shape[0:br - 2].to_owned())
+    }
+    if br > 2 && abatch != bbatch {
+      raise @core.ShapeMismatch(
+        "matmul batch dimensions differ: \{abatch} vs \{bbatch}",
+      )
+    }
+    let mut out_shape = a.shape[0:ar - 2].to_owned()
+    out_shape = out_shape + [m, n]
+    let data = Array::make(abatch * m * n, 0.0)
+    // One scratch of `[k, n]` holding the transposed right operand of the batch
+    // being processed: `k * n` doubles, reused `abatch` times.
+    let bt = Array::make(k * n, 0.0)
+    for bi in 0..<abatch {
+      let b_off = if br == 2 { 0 } else { bi * k * n }
+      transpose2d_into(bd, b_off, k, n, bt, 0)
+      matmul_kernel_into(ad, bi * m * k, m, k, bt, 0, k, n, data, bi * m * n)
+    }
+    @tensor.tracked_output(data, out_shape, a.dtype, a.device, [a, b], fn(g) {
+      let ga = Array::make(a.numel(), 0.0)
+      let gb = Array::make(b.numel(), 0.0)
+      let at = Array::make(m * k, 0.0)
+      let gt = Array::make(n * m, 0.0)
+      // One batch's `dB` lands here first: when `b` is rank-2 the batches all
+      // contribute to the same numbers, so they must be **added** -- writing
+      // straight into `gb` at offset 0 would leave only the last batch, and every
+      // forward assertion would still pass.
+      let gb_one = if br == 2 { Array::make(k * n, 0.0) } else { gb }
+      for bi in 0..<abatch {
+        let a_off = bi * m * k
+        let b_off = if br == 2 { 0 } else { bi * k * n }
+        let o_off = bi * m * n
+        // dA_b = G_b @ B_bᵀ. `b` is already row-major with rows of `n`, which is
+        // exactly the right operand layout the kernel wants when the contraction
+        // is the `n` axis -- no transpose needed, same as the 2-D backward.
+        matmul_kernel_into(g, o_off, m, n, bd, b_off, n, k, ga, a_off)
+        // dB_b = A_bᵀ @ G_b ; a rank-2 `b` takes the sum over the batch, which is
+        // what "one matrix reused everywhere" means for its gradient.
+        transpose2d_into(ad, a_off, m, k, at, 0)
+        transpose2d_into(g, o_off, m, n, gt, 0)
+        matmul_kernel_into(at, 0, k, m, gt, 0, m, n, gb_one, b_off)
+        if br == 2 {
+          for i in 0..<(k * n) {
+            gb[i] = gb[i] + gb_one[i]
+          }
+        }
+      }
+      @tensor.acc_grad(a, ga)
+      @tensor.acc_grad(b, gb)
+    })
+  }
 }
 
 ///|

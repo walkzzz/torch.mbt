@@ -60,6 +60,56 @@ pub fn Tensor::from_data(
 }
 
 ///|
+/// `from_data` minus the length check — the one thing in it that can raise.
+///
+/// Why (缺口清单 `moonmind-开发进展与上游缺口-0.1.405.md` 第 ④ 条): `from_data`
+/// raises, so every constant a caller builds carries `raise TorchError` up the
+/// whole call chain — including reading a table of weights that is known to be
+/// the right size because it was just sliced. This entry keeps the copy and the
+/// `dtype` rounding, and drops the check.
+///
+/// 契约：调用方保证 `data.length() == @core.numel(shape)`。不满足时不做任何修补——
+/// 缓冲区短了，后续读取按 MoonBit 的数组越界**panic**处理，不是 `TorchError`。
+/// 「不校验」换来的是签名干净，不是把校验挪到看不见的地方。
+pub fn Tensor::from_data_unchecked(
+  data : Array[Double],
+  shape : Array[Int32],
+  dtype~ : @core.DType = @core.F32,
+  device~ : @core.Device = @core.CPU,
+  requires_grad~ : Bool = false,
+) -> Tensor {
+  // The element count is computed here instead of via `@core.numel`, which is
+  // the very check this entry point drops (`numel` raises on a bad shape).
+  let mut n64 = 1L
+  for d in shape {
+    n64 = n64 * d.to_int64()
+  }
+  let n = n64.to_int()
+  let buf = Array::make(n, 0.0)
+  for i, v in data {
+    if i >= n {
+      break
+    }
+    buf[i] = dtype.cast_value(v)
+  }
+  {
+    id: @core.fresh_id(),
+    shape: shape.copy(),
+    strides: @core.contiguous_strides(shape),
+    data: buf,
+    dtype,
+    device,
+    requires_grad,
+    grad: None,
+    grad_fn: None,
+    parents: [],
+    parent_versions: [],
+    version: 0,
+    name: "",
+  }
+}
+
+///|
 /// Build a tensor from a buffer the caller hands over, rounding it to `dtype`
 /// precision in place instead of copying.
 ///

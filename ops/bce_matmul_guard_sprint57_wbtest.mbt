@@ -70,18 +70,18 @@ test "the two BCE forms name the pair of sizes they were given" {
 }
 
 ///|
-test "matmul refuses a rank-3 operand and a mismatched inner dimension by shape" {
-  let cube = @tensor.zeros([2, 2, 2])
+test "matmul refuses a rank-1 operand and a mismatched inner dimension by shape" {
+  // 0.1.408 起 rank-3 是合法的（末两轴收缩、左边是批），所以这条判据下移到
+  // rank < 2：一个没有"行/列"的 1 维张量仍然无矩阵可乘。
+  let vector = @tensor.zeros([2])
   let square = @tensor.zeros([2, 2])
   let rank = try {
-    ignore(matmul(cube, square))
+    ignore(matmul(vector, square))
     ""
   } catch {
     e => e.to_str()
   }
-  assert_eq(
-    rank, "InvalidArgument: matmul expects rank-2 tensors, got [2, 2, 2] and [2, 2]",
-  )
+  assert_eq(rank, "InvalidArgument: matmul needs at least rank 2, got 1 and 2")
   // [2, 3] x [2, 2]: the inner dimensions are 3 and 2. Reported as a pair, since
   // "which one is wrong" depends on which operand the caller meant to transpose.
   let left = @tensor.zeros([2, 3])

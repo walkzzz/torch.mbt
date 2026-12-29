@@ -197,6 +197,8 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `index_add index \{index[k]} is out of range for axis \{axis} of size \{size}` | 下标解析后仍越界（0.1.407 起） | 负下标按 Python 习惯解析（`-1` 是最后一行）后再判范围，所以 `-4` 在 3 行的轴上被拒而 `-1` 通过。消息引用的是**调用方写的那个值**，不是解析后的值——否则 `-1` 越界时读者会看到 `index 3`，找不到自己写的位置。判据放在写入之前：坏下标若只表现为越界写，那就不是报错而是缓冲区越界 | `ops/index_add.mbt` |
 | `tril_mask needs at least two axes` | `@ops.tril_mask` 收到 <2 维张量（0.1.407 起） | 三角只定义在最后两维上；1 维张量没有"行/列"可言，接受它就得编一个约定（当成 1×N 还是 N×1），而这个约定会静默改变掩码的方向 | `ops/index_add.mbt` |
 | `causal_mask needs positive lengths, got \{t_len} and \{s_len}` | `@ops.causal_mask` 的任一长度 <1（0.1.407 起） | 长度为 0 时会产出一张空掩码，把它交给 `masked_fill` / `sdpa_4d` 就是"每个 key 都被遮蔽"——解码退化成空输出，而形状合法、不报错。与 `cross_entropy` 的"空批"一族同一立场：空集在进内核之前拒掉 | `ops/index_add.mbt` |
+| `matmul needs at least rank 2, got \{ar} and \{br}` | `@ops.matmul` 的任一操作数秩 < 2（0.1.408 起；此前 rank>2 也一并拒，消息是 `matmul expects rank-2 tensors`） | 0.1.408 起末两轴是收缩、左边是批，所以 3 维合法了；1 维张量仍然无矩阵可乘——它没有"行/列"，把 `[K]` 当 `[1,K]` 还是 `[K,1]` 是个约定，而这个约定会静默决定结果是行向量还是列向量 | `ops/matmul.mbt` |
+| `matmul batch dimensions differ: \{abatch} vs \{bbatch}` | 两个操作数都是 rank>2 且批轴之积不等（0.1.408 起） | 批轴不等时逐批循环会读到另一侧之外（越界）或静默少算若干批。按**积**判而不是逐轴比：`[2,3,M,K]` 与 `[6,K,N]` 的批维在广播意义下可以对齐，逐轴比会把这种合法情形拒掉。消息给两个积，读者一眼能看出是不是"差一个 2" | `ops/matmul.mbt` |
 
 ## 排查顺序
 

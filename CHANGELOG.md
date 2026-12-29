@@ -14,6 +14,26 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.408] - 2026-12-29
+
+Sprint 254（下游缺口 ②④）：`matmul` 只认 2 维，`nn.Linear` 也只能靠 reshape 绕过它，
+批量吞吐被逼到调用方去写循环；`from_data` 会 raise，把「读一段已知长度的常数」整条链都染上
+`raise`。
+
+### 新增
+
+- `ops.matmul` 接受 rank>2：末两轴收缩，左边全部是批；右操作数是 rank-2 时按批复用
+  （`x @ W` 的形状）。批维按**积**比对，不一致时报 `matmul batch dimensions differ`。
+  反向逐批计算，广播权重的 `dW` 是各批之和。
+- `ops.linear` 随之接受 rank>2 输入与 1 维 bias。
+- `Tensor::from_data_unchecked`：与 `from_data` 同样的拷贝与 `dtype` 截断，去掉长度校验，
+  签名不带 `raise`。契约是调用方保证长度；不满足时后续读取按数组越界 panic 处理。
+
+### 变更（不兼容）
+
+- `matmul` 对 rank>2 操作数不再报错。原先断言「rank-3 被拒」的用例改为「rank-1 被拒」，
+  消息由 `matmul expects rank-2 tensors` 变为 `matmul needs at least rank 2, got {ar} and {br}`。
+
 ## [0.1.407] - 2026-12-29
 
 Sprint 253（下游缺口 ①②③ 的一部分）：`moonmind` 的缺口清单指出 MoE 只能"E 个专家
