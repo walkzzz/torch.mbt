@@ -53,6 +53,8 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `cross_entropy expects [N, C] logits` | 交叉熵收到非 2 秩 logits | 先 `reshape([N, C])`，不要传 `[N, C, 1]` | `ops/loss.mbt` |
 | `cross_entropy needs at least one sample` | 空批次（`N = 0`）上没有可平均的损失 | 空验证集不要算损失；要占位就返回 0 并跳过 `backward` | `ops/loss.mbt` |
 | `cross_entropy needs at least one class` | `C = 0`：既没有 softmax 可取，也没有 `data[0]` 可读 | 检查 collate 后的类别轴；`[N, 0]` 通常意味着标签被一次过滤掉了 | `ops/loss.mbt` |
+| `cross_entropy: every target is ignore_index; nothing to train on` | 整批标签都等于 `ignore_index`（默认 `-100`） | 这是「pad-only 的批次」：跳过该步，不要把它当成 loss=0 继续反向 | `ops/loss.mbt` |
+| `nll_loss: every target is ignore_index; nothing to train on` | 同上，NLL 版本 | 同 `cross_entropy`：整批都是 padding 时没有可学的样本 | `ops/loss.mbt` |
 | `nll_loss needs at least one sample` | 空批次上算 NLL | 同 `cross_entropy`：跳过这一步，不要在空集上取平均 | `ops/loss.mbt` |
 | `nll_loss needs at least one class` | `C = 0` 的 log-probabilities | 同 `cross_entropy`：先确认类别轴非空 | `ops/loss.mbt` |
 | `nll_loss expects one target per sample` | `target` 长度与 `N` 不一致（短 target 以前会越界读） | 校验 `target.numel() == logits.shape[0]`；`[N]` 标签不要带多余轴 | `ops/loss.mbt` |

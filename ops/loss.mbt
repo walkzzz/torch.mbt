@@ -36,9 +36,20 @@ fn class_index(
 
 ///|
 /// Cross entropy between `[N, C]` logits and `[N]` integer class targets.
+///
+/// `ignore_index` drops samples whose target equals it: they contribute neither
+/// to the mean nor to the gradient (their rows of `gl` stay zero). The default
+/// `-100` is outside `[0, C)`, so it can only ever match the pad label every
+/// padding scheme uses, and a caller that never passes the argument keeps the
+/// old behaviour byte for byte.
+///
+/// This is what `train.fit`/`minimind`-style loops need: without it, padded
+/// positions must be masked by hand, and a loop that forgets to does not fail --
+/// it trains on pad tokens and the loss still falls.
 pub fn cross_entropy(
   logits : @tensor.Tensor,
   target : @tensor.Tensor,
+  ignore_index~ : Int32 = -100,
 ) -> @tensor.Tensor raise @core.TorchError {
   if logits.rank() != 2 {
     raise @core.InvalidArgument("cross_entropy expects [N, C] logits")
@@ -65,53 +76,74 @@ pub fn cross_entropy(
   // the same class numbers, and validating twice would let a caller who rewrites
   // the target buffer between forward and backward disagree with itself.
   let idx = Array::make(n, 0)
+  let ignore = ignore_index.to_double()
+  let mut valid = 0
   while ti < n {
-    idx[ti] = class_index(target.data[ti], c, "cross_entropy")
+    if target.data[ti] == ignore {
+      // -1 marks "dropped"; a real class can never be negative.
+      idx[ti] = -1
+    } else {
+      idx[ti] = class_index(target.data[ti], c, "cross_entropy")
+      valid = valid + 1
+    }
     ti = ti + 1
+  }
+  if valid == 0 {
+    raise @core.InvalidArgument(
+      "cross_entropy: every target is ignore_index; nothing to train on",
+    )
   }
   ti = 0
   while ti < n {
     let cls = idx[ti]
-    let base = ti * c
-    let mut max_v = logits.data[base]
-    let mut j = 1
-    while j < c {
-      if logits.data[base + j] > max_v {
-        max_v = logits.data[base + j]
+    if cls >= 0 {
+      let base = ti * c
+      let mut max_v = logits.data[base]
+      let mut j = 1
+      while j < c {
+        if logits.data[base + j] > max_v {
+          max_v = logits.data[base + j]
+        }
+        j = j + 1
       }
-      j = j + 1
+      let mut sum_exp = 0.0
+      let mut k = 0
+      while k < c {
+        let e = exp_kernel(logits.data[base + k] - max_v)
+        probs[base + k] = e
+        sum_exp = sum_exp + e
+        k = k + 1
+      }
+      let mut k2 = 0
+      while k2 < c {
+        probs[base + k2] = probs[base + k2] / sum_exp
+        k2 = k2 + 1
+      }
+      loss = loss +
+        (max_v + @numerics.fast_ln(sum_exp) - logits.data[base + cls])
     }
-    let mut sum_exp = 0.0
-    let mut k = 0
-    while k < c {
-      let e = exp_kernel(logits.data[base + k] - max_v)
-      probs[base + k] = e
-      sum_exp = sum_exp + e
-      k = k + 1
-    }
-    let mut k2 = 0
-    while k2 < c {
-      probs[base + k2] = probs[base + k2] / sum_exp
-      k2 = k2 + 1
-    }
-    loss = loss + (max_v + @numerics.fast_ln(sum_exp) - logits.data[base + cls])
     ti = ti + 1
   }
-  loss = loss / n.to_double()
+  let valid_d = valid.to_double()
+  loss = loss / valid_d
   @tensor.tracked_output([loss], [], logits.dtype, logits.device, [logits], fn(
     g,
   ) {
     let gl = Array::make(n * c, 0.0)
-    let scale = g[0] / n.to_double()
+    let scale = g[0] / valid_d
     let mut i = 0
     while i < n {
       let cls = idx[i]
-      let base = i * c
-      let mut j = 0
-      while j < c {
-        let onehot = if j == cls { 1.0 } else { 0.0 }
-        gl[base + j] = (probs[base + j] - onehot) * scale
-        j = j + 1
+      // Dropped rows keep the zero buffer they were allocated with, so they
+      // push nothing into the logits gradient.
+      if cls >= 0 {
+        let base = i * c
+        let mut j = 0
+        while j < c {
+          let onehot = if j == cls { 1.0 } else { 0.0 }
+          gl[base + j] = (probs[base + j] - onehot) * scale
+          j = j + 1
+        }
       }
       i = i + 1
     }
@@ -121,9 +153,14 @@ pub fn cross_entropy(
 
 ///|
 /// Negative log likelihood on `[N, C]` log-probabilities.
+///
+/// `ignore_index` has the same meaning as in `cross_entropy`: those samples are
+/// dropped from the mean and their rows of the gradient stay zero. The default
+/// `-100` is outside `[0, C)`, so it can only match a pad label.
 pub fn nll_loss(
   log_probs : @tensor.Tensor,
   target : @tensor.Tensor,
+  ignore_index~ : Int32 = -100,
 ) -> @tensor.Tensor raise @core.TorchError {
   if log_probs.rank() != 2 {
     raise @core.InvalidArgument("nll_loss expects [N, C] log-probabilities")
@@ -144,11 +181,24 @@ pub fn nll_loss(
   }
   let mut loss = 0.0
   let idx = Array::make(n, 0)
+  let ignore = ignore_index.to_double()
+  let mut valid = 0
   for i in 0..<n {
-    idx[i] = class_index(target.data[i], c, "nll_loss")
-    loss = loss - log_probs.data[i * c + idx[i]]
+    if target.data[i] == ignore {
+      idx[i] = -1
+    } else {
+      idx[i] = class_index(target.data[i], c, "nll_loss")
+      loss = loss - log_probs.data[i * c + idx[i]]
+      valid = valid + 1
+    }
   }
-  loss = loss / n.to_double()
+  if valid == 0 {
+    raise @core.InvalidArgument(
+      "nll_loss: every target is ignore_index; nothing to train on",
+    )
+  }
+  let valid_d = valid.to_double()
+  loss = loss / valid_d
   @tensor.tracked_output(
     [loss],
     [],
@@ -157,9 +207,11 @@ pub fn nll_loss(
     [log_probs],
     fn(g) {
       let gl = Array::make(n * c, 0.0)
-      let scale = -g[0] / n.to_double()
+      let scale = -g[0] / valid_d
       for i in 0..<n {
-        gl[i * c + idx[i]] = scale
+        if idx[i] >= 0 {
+          gl[i * c + idx[i]] = scale
+        }
       }
       @tensor.acc_grad(log_probs, gl)
     },

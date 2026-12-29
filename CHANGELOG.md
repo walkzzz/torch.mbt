@@ -14,6 +14,50 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.397] - 2026-12-29
+
+**三处「静默错值 / 静默丢信息」：同一张图重复 backward 的梯度放大、错误 payload
+在通用 catch 里丢失、损失函数没有 `ignore_index`。**
+
+这三条来自外部对 0.1.396 的独立复核（`mtorch-缺口总清单-0.1.396.md` 的 G01 / G14 /
+G08），都属"训练照跑、loss 照降、结果不对"或"日志里只剩变体名"的形状，而且都不需要
+新数据结构就能堵上，所以放在同一个版本里。
+
+### 修复
+
+- **同一张图重复 `backward` 不再乘性放大梯度**（G01）。`acc_grad` 对父节点是累加，
+  而中间节点（`grad_fn` 不是 `None`）的 `grad` 缓冲在两次反向之间从不清理：第二遍
+  走图时，中间节点把上一遍的梯度**再加一次**给父节点。实测 `y = round(square(square(x)))`
+  在 `x = 2` 连续反向 4 次得到 `[32, 96, 192, 320]`，而每遍重建图得到
+  `[32, 64, 96, 128]`；`zero_grad()` 只清叶子（`grad = None`），所以"清一下再反向"
+  也是错的。修法：`backward_impl` 在播种前把 `order` 里所有 `grad_fn != None` 的节点
+  的 `grad` 置 `None`，叶子照旧累加（`optim` 依赖的语义不变）。副作用是复用图不再
+  持有上一遍的中间缓冲（G26 的一半）。
+  证据：`tensor/backward_repeat_sprint243_wbtest.mbt` 5 条，其中"深度图"一条在去掉
+  清理后由 `64` 变 `96`，即定向破坏可复现。
+- **`TorchError` 的 payload 能进日志了**（G14）。`to_str` 一直带着那句原因，但
+  `catch { e => e.to_string() }` 拿到的是 `walkzzz/torch/core.TorchError.InvalidArgument`
+  —— 变体名、没有原因，`docs/errors.md` 那张"写给人看"的表在日志里等于不存在。
+  新增 `impl Show for TorchError`（转调 `to_str`）与固有方法 `TorchError::to_string`
+  （`impl` 未 promote 时不能当方法调，MoonBit 的报错原文就这么写），文案仍只有
+  `to_str` 一个主人。
+  证据：`core/torch_error_show_sprint243_wbtest.mbt` 3 条（六个变体逐个前缀、空原因、
+  通用 catch）。
+- **`cross_entropy` / `nll_loss` 支持 `ignore_index`**（G08）。签名各加
+  `ignore_index? : Int32 = -100`：命中该值的样本既不计入均值、也不产出梯度（整行
+  保持零缓冲），均值除以**存活样本数**而不是 `N`；全部命中时抛
+  `InvalidArgument` 而不是回一个 `NaN`。默认 `-100` 落在 `[0, C)` 之外，从不匹配合法
+  类别，所以不传参数的老调用逐字节不变。
+  证据：`ops/loss_ignore_index_sprint243_wbtest.mbt` 6 条，含"均值除以存活数"与
+  "`ignore_index` 可以点名一个真实类别"。
+
+### 说明
+
+- 没有改 `reduction` / `label_smoothing`：这两项要动返回值语义（标量 → 张量），
+  单独一个版本做，避免把"少一个参数"和"返回值换了形状"混在同一次变更里。
+- 需要在反向里"保留图"的写法（`grad of grad` 的 GAN 交替）现在语义等于 PyTorch 的
+  `retain_graph=True`：再走一遍得到的是**新增**的一份梯度，而不是上一遍的两倍。
+
 ## [0.1.396] - 2026-12-29
 
 **4-D 注意力：`[B, H, T, Dh]` + 掩码 + 因果，掩码按 PyTorch 的极性读。**

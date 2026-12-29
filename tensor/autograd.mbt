@@ -226,6 +226,24 @@ fn Tensor::backward_impl(
   let order : Array[Tensor] = []
   let visited : Array[Int32] = []
   collect_order(self, visited, order)
+  // Reset every non-leaf buffer in the walk before seeding, then seed the output.
+  //
+  // A second `backward` on the same graph used to push each intermediate node's
+  // leftover gradient to its parents *again*, because `acc_grad` adds into
+  // whatever the node already holds: `y = sum(x*x)` at `x = 2` answered
+  // 4 -> 12 -> 24 -> 40 while rebuilding the graph answered 4 -> 8 -> 12 -> 16.
+  // `zero_grad` clears leaves only, so clearing between passes did not help.
+  //
+  // Leaves keep their accumulation -- one `backward` per micro-batch across
+  // several graphs is the documented contract, and `optim` reads it. Only the
+  // non-leaf tape nodes are cleared here, which also drops the buffers of the
+  // previous pass so a reused graph does not hold them forever.
+  for node in order {
+    match node.grad_fn {
+      Some(_) => node.grad = None
+      None => ()
+    }
+  }
   self.grad = Some(initial)
   let mut i = order.length() - 1
   while i >= 0 {

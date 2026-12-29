@@ -38,6 +38,7 @@ pub(all) suberror TorchError {
   IoError(String)
 }
 pub fn TorchError::to_str(Self) -> String
+pub fn TorchError::to_string(Self) -> String
 
 // Types and methods
 #derive(Eq)
