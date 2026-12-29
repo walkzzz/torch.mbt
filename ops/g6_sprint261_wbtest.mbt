@@ -39,15 +39,34 @@ test "nonzero counts NaN as non-zero and -0.0 as zero" {
 }
 
 ///|
-test "nonzero reads logical coordinates out of a permuted view" {
-  // 本仓的 permute 走 strides，`t.data` 仍是底层顺序。若按扁平位置报告坐标，
-  // 转置后的掩码会给出「行」和「列」互换的答案 —— 数对了，位置全错。
+test "nonzero reads logical coordinates out of a view" {
+  // 视图这条不是「防某一行写错」，而是钉住「坐标是逻辑位置」，并且顺手记录一条
+  // 实测结论：本仓的 `permute` / `narrow` / `expand` 全部**物化**（复制出新缓冲区、
+  // strides 依旧连续），所以下面三条在「按扁平位置数数」的变异下**同样通过** ——
+  // M1 存活两轮就是这个原因，它是等价变异，不是判据太弱。要说清这一点，否则下一个人
+  // 会以为已经有断言保护 strides 读法。
   let base = @tensor.Tensor::from_data([1.0, 0.0, 0.0, 1.0], [2, 2])
   let flipped = permute(base, [1, 0])
   let coords = nonzero(flipped)
   // 单位阵转置仍是单位阵：非零落在 (0,0) 与 (1,1)。
   assert_eq(coords.shape, [2, 2])
   assert_eq(coords.data, [0.0, 0.0, 1.0, 1.0])
+  // 行切片：视图只有第 1、2 行，非零只剩原 (1,1)，逻辑坐标是 (0,1)。
+  let base3 = @tensor.Tensor::from_data(
+    [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+    [3, 3],
+  )
+  let slice = narrow(base3, 0, 1, 2)
+  assert_eq(slice.shape, [2, 3])
+  let inner = nonzero(slice)
+  assert_eq(inner.shape, [1, 2])
+  assert_eq(inner.data, [0.0, 1.0])
+  // 广播出来的两行：坐标按行各自报，不是「把源的那一行报两遍」。
+  let row = @tensor.Tensor::from_data([1.0, 0.0, 1.0], [1, 3])
+  let wide = expand(row, [2, 3])
+  let wc = nonzero(wide)
+  assert_eq(wc.shape, [4, 2])
+  assert_eq(wc.data, [0.0, 0.0, 0.0, 2.0, 1.0, 0.0, 1.0, 2.0])
 }
 
 ///|
@@ -76,6 +95,15 @@ test "nonzero_indices returns the ascending positions a 1-D mask holds" {
   )
   assert_eq(column.shape, [3, 1])
   assert_eq(nonzero_indices(column), [0, 1])
+  // rank-0 是另一条守卫：它没有轴，也没有「第几行」可言。
+  let msg0 = try {
+    ignore(nonzero_indices(@tensor.Tensor::from_data([1.0], [])))
+    ""
+  } catch {
+    @core.InvalidArgument(e) => e
+    _ => "unexpected"
+  }
+  assert_eq(msg0, "nonzero_indices needs at least one axis")
 }
 
 ///|
@@ -154,6 +182,16 @@ test "index_select quotes the index the caller wrote, not the resolved one" {
     _ => "unexpected"
   }
   assert_eq(msg3, "dimension 3 out of range for rank 2")
+  // 标量上有「轴 0」吗？没有 —— 这条守卫与 `resolve_dim` 是两件事：后者管越界，
+  // 前者管「根本没有轴」。先判轴存在，再谈轴号范围。
+  let msg4 = try {
+    ignore(index_select(@tensor.Tensor::from_data([1.0], []), 0, [0]))
+    ""
+  } catch {
+    @core.InvalidArgument(e) => e
+    _ => "unexpected"
+  }
+  assert_eq(msg4, "index_select needs at least one axis")
 }
 
 ///|

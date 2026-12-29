@@ -28,9 +28,16 @@ pub fn nonzero(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
   let in_strides = t.strides
   let n = t.numel()
   // Two passes, one rule: the first counts, the second places. Both read
-  // `t.data` through `in_strides`, so a permuted view reports logical
-  // coordinates of the element it actually holds -- not the flat position of
-  // whatever happens to sit at that index of the backing array.
+  // `t.data` through `in_strides`.
+  //
+  // Read that caveat honestly: in this library every op materializes, so
+  // `strides` is always contiguous and `t.data[flat]` gives the same multiset
+  // as the strided read — measured 2026-12-29, the mutation "count on flat
+  // positions" survives the whole suite (M1), because a permutation is a
+  // bijection and every other view op copies. The strided read is not dead
+  // weight kept on a hunch: it is the form that stays correct the day a padded
+  // view appears, and it costs one multiply per axis. What is *not* defensible
+  // is claiming the test suite proves it.
   let mut count = 0
   for flat in 0..<n {
     let mut src = 0
