@@ -508,6 +508,34 @@ pub fn OpKind::infer_shape(
       out[shape.length() - 1] = k
       out
     }
+    Exp | Log | Abs | Sqrt => inputs[0]
+    MaskedFill => @core.broadcast_shape(inputs[0], inputs[1])
+    Repeat => {
+      let shape = inputs[0]
+      if attrs.length() < shape.length() {
+        raise @core.InvalidArgument(
+          "repeat needs at least \{shape.length()} counts, got \{attrs.length()}",
+        )
+      }
+      // Aligned from the right, like the kernel: a shorter list would mean "drop
+      // axes", which is `reshape`.
+      let shift = attrs.length() - shape.length()
+      let out = shape.copy()
+      for i in 0..<shape.length() {
+        let r = int_attr_value(attrs[i + shift], "repeat count")
+        if r < 0 {
+          raise @core.InvalidArgument("repeat count \{r} is negative")
+        }
+        let grown = shape[i].to_int64() * r.to_int64()
+        if grown > @core.numel_cap() {
+          raise @core.InvalidArgument(
+            "repeat result needs \{grown} elements on axis \{i}, above the \{@core.numel_cap()} limit",
+          )
+        }
+        out[i] = grown.to_int()
+      }
+      out
+    }
   }
 }
 

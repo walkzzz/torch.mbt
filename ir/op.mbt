@@ -49,6 +49,12 @@ pub(all) enum OpKind {
   Einsum
   Gather
   TakeRows
+  Exp
+  Log
+  Abs
+  Sqrt
+  MaskedFill
+  Repeat
 }
 
 ///|
@@ -94,6 +100,12 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Einsum => "einsum"
     Gather => "gather"
     TakeRows => "take_rows"
+    Exp => "exp"
+    Log => "log"
+    Abs => "abs"
+    Sqrt => "sqrt"
+    MaskedFill => "masked_fill"
+    Repeat => "repeat"
   }
 }
 
@@ -112,7 +124,8 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Concat
     | Einsum
     | Gather
-    | TakeRows => 2
+    | TakeRows
+    | MaskedFill => 2
     Neg
     | Relu
     | Sigmoid
@@ -134,7 +147,12 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Silu
     | Pad
     | TopK
-    | TopKIndex => 1
+    | TopKIndex
+    | Exp
+    | Log
+    | Abs
+    | Sqrt
+    | Repeat => 1
     Conv2d | BatchNorm | Linear | LayerNorm | Select | Sdpa => 3
   }
 }
@@ -153,6 +171,11 @@ pub fn OpKind::is_elementwise(self : OpKind) -> Bool {
     | Tanh
     | Clamp
     | Silu
+    | Exp
+    | Log
+    | Abs
+    | Sqrt
+    | MaskedFill
     | Select => true
     _ => false
   }

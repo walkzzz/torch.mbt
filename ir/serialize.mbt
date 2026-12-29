@@ -70,6 +70,12 @@ pub fn OpKind::parse(name : String) -> OpKind raise @core.TorchError {
     "einsum" => Einsum
     "gather" => Gather
     "take_rows" => TakeRows
+    "exp" => Exp
+    "log" => Log
+    "abs" => Abs
+    "sqrt" => Sqrt
+    "masked_fill" => MaskedFill
+    "repeat" => Repeat
     other => raise @core.InvalidArgument("unknown op \{other}")
   }
 }

@@ -192,6 +192,19 @@ fn eval_node(
       }
       @tensor.Tensor::from_data(data, picked.values.shape, dtype=@core.I32)
     }
+    Exp => @ops.exp(args[0])
+    Log => @ops.log(args[0])
+    Abs => @ops.abs(args[0])
+    Sqrt => @ops.sqrt(args[0])
+    MaskedFill =>
+      @ops.masked_fill(args[0], args[1], value=attr(n.attrs, 0, 0.0))
+    Repeat => {
+      let repeats : Array[Int32] = []
+      for a in n.attrs {
+        repeats.push(int_attr_value(a, "repeat count"))
+      }
+      @ops.repeat(args[0], repeats)
+    }
   }
 }
 

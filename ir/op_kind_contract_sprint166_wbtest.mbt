@@ -58,6 +58,12 @@ test "s166 op kind tables agree with each other" {
     Einsum,
     Gather,
     TakeRows,
+    Exp,
+    Log,
+    Abs,
+    Sqrt,
+    MaskedFill,
+    Repeat,
   ]
   // 判据 1：parse ∘ to_str 是恒等。用字符串比而不是值比，避免给枚举加 derive。
   for op in all {

@@ -499,3 +499,120 @@ test "ir topk indices agree with the eager kernel and keep their dtype" {
   }
   assert_true(rejected)
 }
+
+///|
+/// G12（0.1.409）：`exp` / `log` / `abs` / `sqrt` / `masked_fill` / `repeat` 进 IR
+///
+/// 缺口清单 G12 的判据是「`OpKind` 40 < ops 62，每个新表示要配一条可执行用例 +
+/// `ir/op_coverage_wbtest.mbt` 一条」。这里一次补六个——都是 decoder 图里躲不开的：
+/// RoPE 要逐元素乘加、采样要 `log`、几何守卫要 `sqrt`，padding 要 `masked_fill`，
+/// GQA 的 KV 扩头与 `repeat_interleave` 的平铺语义要 `repeat`。
+///
+/// 判据的重心是**图里算出来的数与 eager 逐位相同**：形状对、dtype 对、但换了内核
+/// 的实现能通过 `agree()`，通不过这里的逐元素比。`repeat` 另有一条最容易错的东西——
+/// 它是右对齐的平铺（`[a,b]` × `[2,1]` 得 `[a,b,a,b]`），不是 `interleave`。
+test "s255 the six new operators execute and agree with the eager kernels" {
+  // Positive input so `log` / `sqrt` stay finite; the negative slot is for `abs`.
+  let x = @tensor.Tensor::from_data(
+    [1.0, 4.0, 9.0, 0.25],
+    [2, 2],
+    dtype=@core.F64,
+  )
+  let signed = @tensor.Tensor::from_data(
+    [-1.0, 4.0, -9.0, 0.25],
+    [2, 2],
+    dtype=@core.F64,
+  )
+
+  let expd = run_single(Exp, x, [2, 2])
+  let exp_eager = @ops.exp(x)
+  for i in 0..<4 {
+    assert_eq(expd.data[i], exp_eager.data[i])
+  }
+
+  let logd = run_single(Log, x, [2, 2])
+  let log_eager = @ops.log(x)
+  for i in 0..<4 {
+    assert_eq(logd.data[i], log_eager.data[i])
+  }
+
+  let sqrtd = run_single(Sqrt, x, [2, 2])
+  let sqrt_eager = @ops.sqrt(x)
+  for i in 0..<4 {
+    assert_eq(sqrtd.data[i], sqrt_eager.data[i])
+  }
+
+  let absd = run_single(Abs, signed, [2, 2])
+  let abs_eager = @ops.abs(signed)
+  assert_eq(absd.data[0], 1.0)
+  assert_eq(absd.data[2], 9.0)
+  for i in 0..<4 {
+    assert_eq(absd.data[i], abs_eager.data[i])
+  }
+
+  // masked_fill: the fill value travels as attr 0, the mask as operand 1.
+  let mask = @tensor.Tensor::from_data(
+    [0.0, 1.0, 0.0, 1.0],
+    [2, 2],
+    dtype=@core.BOOL,
+  )
+  let filled = run_multi(MaskedFill, [x, mask], [2, 2], attrs=[-7.0])
+  let fill_eager = @ops.masked_fill(x, mask, value=-7.0)
+  for i in 0..<4 {
+    assert_eq(filled.data[i], fill_eager.data[i])
+  }
+  assert_eq(filled.data[1], -7.0)
+  assert_eq(filled.data[3], -7.0)
+
+  // repeat: row-major tiling. `[2,2]` x `[2,1]` is `[a,b,a,b]`, and the eager
+  // kernel must agree element by element -- an interleave-shaped implementation
+  // gives the right shape and the wrong order.
+  let tiled = run_single(Repeat, x, [4, 2], attrs=[2.0, 1.0])
+  let tiled_eager = @ops.repeat(x, [2, 1])
+  assert_eq(tiled.shape, [4, 2])
+  for i in 0..<8 {
+    assert_eq(tiled.data[i], tiled_eager.data[i])
+  }
+  assert_eq(tiled.data[0], 1.0)
+  assert_eq(tiled.data[4], 1.0)
+  assert_eq(tiled.data[5], 4.0)
+
+  // The shape rules that must refuse rather than produce a wrong-sized buffer.
+  let short = try {
+    ignore(Repeat.infer_shape([[2, 2]], [2.0]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(short, "repeat needs at least 2 counts, got 1")
+  let negative = try {
+    ignore(Repeat.infer_shape([[2, 2]], [2.0, -1.0]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(negative, "repeat count -1 is negative")
+  // The third refusal: the product must be computed in Int64 before it is
+  // written back, otherwise 65536 * 65536 wraps to 0 in Int32 and the axis
+  // limit is read as a legal axis length.
+  let overflow = try {
+    ignore(Repeat.infer_shape([[65536, 65536]], [65536.0, 65536.0]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  let cap = @core.numel_cap()
+  assert_eq(
+    overflow,
+    "repeat result needs \{(65536).to_int64() * (65536).to_int64()} elements on axis 0, above the \{cap} limit",
+  )
+
+  // masked_fill broadcasts its mask, and the inferred shape says so: with a
+  // `[2,1]` data operand and a `[1,3]` mask the answer is `[2,3]`, not the data
+  // operand's own shape -- that is the difference between broadcasting and
+  // "return inputs[0]".
+  assert_eq(MaskedFill.infer_shape([[2, 1], [1, 3]], []), [2, 3])
+}

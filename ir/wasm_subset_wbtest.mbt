@@ -52,6 +52,12 @@ fn every_op() -> Array[OpKind] {
     Einsum,
     Gather,
     TakeRows,
+    Exp,
+    Log,
+    Abs,
+    Sqrt,
+    MaskedFill,
+    Repeat,
   ]
 }
 
@@ -74,7 +80,7 @@ test "every operator is either claimed or carries a reason" {
     }
   }
   assert_eq(claimed + excluded, every_op().length())
-  assert_eq(claimed, 33)
+  assert_eq(claimed, 39)
   assert_eq(excluded, 7)
 }
 

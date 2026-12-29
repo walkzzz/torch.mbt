@@ -199,6 +199,9 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `causal_mask needs positive lengths, got \{t_len} and \{s_len}` | `@ops.causal_mask` 的任一长度 <1（0.1.407 起） | 长度为 0 时会产出一张空掩码，把它交给 `masked_fill` / `sdpa_4d` 就是"每个 key 都被遮蔽"——解码退化成空输出，而形状合法、不报错。与 `cross_entropy` 的"空批"一族同一立场：空集在进内核之前拒掉 | `ops/index_add.mbt` |
 | `matmul needs at least rank 2, got \{ar} and \{br}` | `@ops.matmul` 的任一操作数秩 < 2（0.1.408 起；此前 rank>2 也一并拒，消息是 `matmul expects rank-2 tensors`） | 0.1.408 起末两轴是收缩、左边是批，所以 3 维合法了；1 维张量仍然无矩阵可乘——它没有"行/列"，把 `[K]` 当 `[1,K]` 还是 `[K,1]` 是个约定，而这个约定会静默决定结果是行向量还是列向量 | `ops/matmul.mbt` |
 | `matmul batch dimensions differ: \{abatch} vs \{bbatch}` | 两个操作数都是 rank>2 且批轴之积不等（0.1.408 起） | 批轴不等时逐批循环会读到另一侧之外（越界）或静默少算若干批。按**积**判而不是逐轴比：`[2,3,M,K]` 与 `[6,K,N]` 的批维在广播意义下可以对齐，逐轴比会把这种合法情形拒掉。消息给两个积，读者一眼能看出是不是"差一个 2" | `ops/matmul.mbt` |
+| `repeat needs at least \{shape.length()} counts, got \{attrs.length()}` | `ir` 里 `Repeat` 节点的属性数少于输入秩（0.1.409 起） | 属性是右对齐的平铺计数，少于秩等于说「最左几轴不复制」，那是 `reshape` 不是 `repeat`；推断侧先拒，图在被接受时就报错，而不是等执行 | `ir/shape_infer.mbt` |
+| `repeat count \{r} is negative` | `Repeat` 的某个计数为负（0.1.409 起） | 负计数没有「复制几次」的含义，`shape * r` 会给出负轴长，`numel` 跟着为负，报出来的话与真实原因无关 | `ir/shape_infer.mbt` |
+| `repeat result needs \{grown} elements on axis \{i}, above the \{@core.numel_cap()} limit` | `Repeat` 某轴乘完计数后超过元素数上限（0.1.409 起） | 算术抬到 `Int64` 再比上限：`[65536,65536]` 类形状在 `Int32` 连乘会回绕成正数，超限就被读成合法轴长 | `ir/shape_infer.mbt` |
 
 ## 排查顺序
 

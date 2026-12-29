@@ -22,7 +22,7 @@
 | # | 验收项 | 落地位置 | 验证方式 | 状态 |
 | --- | --- | --- | --- | --- |
 | 1 | Tensor 抽象（shape / dtype / strides / device / requires_grad） | `tensor/tensor.mbt`、`core/shape.mbt`、`core/dtype.mbt`、`core/device.mbt` | 字段直读 + `is_contiguous`/`contiguous_strides` 一致性测试 | 通过 |
-| 2 | 25 个 MVP 算子 | `ops/*.mbt`（60 个公开函数，含扩展算子 `take_rows`/`gather`/`scatter_add`/`einsum`）、`nn/attention.mbt`（`MultiheadAttention`）、`ir/op.mbt`（40 个 `OpKind`） | `ir/op_coverage_wbtest.mbt` 逐个 `OpKind` 执行；`ops/loss_wbtest.mbt` 10 项（`nll_loss` 前向/梯度/三类拒绝、`cross_entropy` 的 log-sum-exp 稳定形式与三类拒绝） | 通过 |
+| 2 | 25 个 MVP 算子 | `ops/*.mbt`（60 个公开函数，含扩展算子 `take_rows`/`gather`/`scatter_add`/`einsum`）、`nn/attention.mbt`（`MultiheadAttention`）、`ir/op.mbt`（46 个 `OpKind`） | `ir/op_coverage_wbtest.mbt` 逐个 `OpKind` 执行；`ops/loss_wbtest.mbt` 10 项（`nll_loss` 前向/梯度/三类拒绝、`cross_entropy` 的 log-sum-exp 稳定形式与三类拒绝） | 通过 |
 | 3 | 反向自动微分（前向记录 / backward / 梯度累加 / no_grad） | `tensor/autograd.mbt`、`core/mode.mbt` | 有限差分对拍 + 梯度累加测试 | 通过 |
 | 4 | nn 模块（Linear / Conv2d / ReLU / Softmax / BatchNorm2d / BatchNorm1d / LayerNorm / Sequential） | `nn/*.mbt` | `nn/nn_wbtest.mbt` 12 项 + `nn/batchnorm1d_wbtest.mbt` 7 项 + `nn/activation_wbtest.mbt` 14 项（含 5 项包装层委托：`ReLU`/`Sigmoid`/`Tanh` 逐位相等、`SoftmaxLayer` 的 `dim` 落到核上、`Flatten` 的 `start_dim`） | 通过 |
 | 5 | 优化器 SGD / Adam / AdamW / RMSprop | `optim/sgd.mbt`、`optim/adam.mbt`、`optim/rmsprop.mbt` | `optim/*_wbtest.mbt` 35 项 | 通过 |
@@ -405,7 +405,7 @@ assert 方程而非「不 panic」）：
 | 成本：元数据 | `reshape` / `transpose` / `permute` 在两个后端都是 `0` |
 | 成本：逐元素 | `[8,8]` 上 `relu` 为 cpu `64`、wasm `32` |
 | 成本：重计算 | 同形状 `matmul` 为 cpu `256`、wasm `384`——wasm 唯一更贵的地方 |
-| 参考后端 | 40 个算子全部声明支持，名字为 `cpu-ref` |
+| 参考后端 | 46 个算子全部声明支持，名字为 `cpu-ref` |
 | 降级程序 | 首行 `# lowered for <backend>: 2 nodes`，随后按图序一行一节点 |
 
 成本表里 `matmul` 的 `384 > 256` 是有意的：它解释了为什么调度器会把重计算节点留在
@@ -711,7 +711,7 @@ spec 被编码成节点属性的三组标签，读图的人与写图的人必须
 
 | 用例 | 断言 |
 |---|---|
-| 全表往返 | 40 个变体逐一 `to_str` → `parse` → `to_str` 相同；长度断言 40，漏加变体即失败 |
+| 全表往返 | 46 个变体逐一 `to_str` → `parse` → `to_str` 相同；长度断言 46，漏加变体即失败 |
 | 非 snake_case 的四条 | `DimMean→reduce_mean`、`DimSum→reduce_sum_dim`、`Sdpa→scaled_dot_product_attention`、`TopKIndex→topk_indices`，另加 `TakeRows→take_rows`、`Sum→reduce_sum`、`ArgMax→argmax` |
 | 拼写唯一 | 40×40 两两比较，任两条相同即失败（重名会让文档歧义） |
 | 拼写形状 | 只含 `a-z`/`0-9`/`_`，非空，首尾不下划线 |
