@@ -598,7 +598,8 @@ pub fn OpKind::infer_shape(
       ignore(dim_of(attrs, 0, -1, shape.length(), what))
       shape
     }
-    EqualMask => @core.broadcast_shape(inputs[0], inputs[1])
+    EqualMask | Less | Greater | LessEqual | GreaterEqual =>
+      @core.broadcast_shape(inputs[0], inputs[1])
   }
 }
 

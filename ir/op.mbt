@@ -63,6 +63,10 @@ pub(all) enum OpKind {
   Sort
   Argsort
   EqualMask
+  Less
+  Greater
+  LessEqual
+  GreaterEqual
 }
 
 ///|
@@ -122,6 +126,10 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Sort => "sort"
     Argsort => "argsort"
     EqualMask => "equal_mask"
+    Less => "less"
+    Greater => "greater"
+    LessEqual => "less_equal"
+    GreaterEqual => "greater_equal"
   }
 }
 
@@ -142,7 +150,11 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Gather
     | TakeRows
     | MaskedFill
-    | EqualMask => 2
+    | EqualMask
+    | Less
+    | Greater
+    | LessEqual
+    | GreaterEqual => 2
     Neg
     | Relu
     | Sigmoid
@@ -202,6 +214,10 @@ pub fn OpKind::is_elementwise(self : OpKind) -> Bool {
     | Gelu
     | LeakyRelu
     | EqualMask
+    | Less
+    | Greater
+    | LessEqual
+    | GreaterEqual
     | Select => true
     _ => false
   }

@@ -66,6 +66,10 @@ fn every_op() -> Array[OpKind] {
     Sort,
     Argsort,
     EqualMask,
+    Less,
+    Greater,
+    LessEqual,
+    GreaterEqual,
   ]
 }
 
@@ -88,7 +92,7 @@ test "every operator is either claimed or carries a reason" {
     }
   }
   assert_eq(claimed + excluded, every_op().length())
-  assert_eq(claimed, 45)
+  assert_eq(claimed, 49)
   assert_eq(excluded, 9)
 }
 

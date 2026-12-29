@@ -63,11 +63,19 @@ pub fn gather(@tensor.Tensor, Int32, @tensor.Tensor) -> @tensor.Tensor raise @co
 
 pub fn gelu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
+pub fn greater(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn greater_equal(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
 pub fn index_add(@tensor.Tensor, Int32, Array[Int32], @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn layer_norm(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
 
 pub fn leaky_relu(@tensor.Tensor, slope? : Double) -> @tensor.Tensor raise @core.TorchError
+
+pub fn less(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn less_equal(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn linear(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?) -> @tensor.Tensor raise @core.TorchError
 

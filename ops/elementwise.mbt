@@ -200,10 +200,23 @@ pub fn sqrt(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
 }
 
 ///|
-/// Elementwise equality mask; returns 1.0/0.0 and does not track gradients.
-pub fn equal_mask(
+/// The one comparison pass behind every mask producer.
+///
+/// All five comparisons (`equal` / `less` / `greater` / `less_equal` /
+/// `greater_equal`) differ only in the predicate, so the broadcast, the index
+/// maps and the materialisation message live here once. Five copies of this loop
+/// would be five places for the broadcast to drift, and the drift would show up
+/// as a mask that is the wrong *shape* for exactly one comparison -- the kind of
+/// difference no numerical test notices, because the numbers it does produce are
+/// correct.
+///
+/// `what` is the operator name in the materialisation message; the message has to
+/// name the call the caller made, not the helper it went through.
+fn cmp_mask(
   a : @tensor.Tensor,
   b : @tensor.Tensor,
+  tap : (Double, Double) -> Bool,
+  what : String,
 ) -> @tensor.Tensor raise @core.TorchError {
   check_compatible(a, b)
   let out_shape = @core.broadcast_shape(a.shape, b.shape)
@@ -212,17 +225,80 @@ pub fn equal_mask(
   let bi = broadcast_index_map(out_shape, b.shape)
   let data = Array::make(n, 0.0)
   for k in 0..<n {
-    data[k] = if a.data[ai[k]] == b.data[bi[k]] { 1.0 } else { 0.0 }
+    data[k] = if tap(a.data[ai[k]], b.data[bi[k]]) { 1.0 } else { 0.0 }
   }
-  // 这一支走不到：`data` 的长度就是 `numel_of(out_shape)`，且没有父节点，
-  // `tracked_output` 的长度校验不会失败。但「走不到」不等于「崩了就没关系」——
-  // 原来的消息是 `"unreachable"`，它一句里有三个空缺：哪个函数、多少元素、原始原因。
-  // 哪天 `tracked_output` 的约定变了，拿到这句话的人只能去读源码。
-  // S196: 换成能就地看出问题形态的一句话。
-  @tensor.tracked_output(data, out_shape, @core.F32, a.device, [], fn(_) { () }) catch {
+  materialise_cmp(data, out_shape, n, a.device, what)
+}
+
+///|
+/// Elementwise equality mask; returns 1.0/0.0 and does not track gradients.
+pub fn equal_mask(
+  a : @tensor.Tensor,
+  b : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  cmp_mask(a, b, fn(x, y) { x == y }, "equal_mask")
+}
+
+///|
+/// Elementwise `<` mask: 1.0 where `a < b`, 0.0 elsewhere.
+///
+/// A comparison with `NaN` is false on every side, `<=` and `>=` included: that
+/// is what makes `less(x, y) == !greater_equal(x, y)` hold for ordinary values
+/// and *not* hold for `NaN` — the pair that catches a `<` written as `!>=`.
+pub fn less(
+  a : @tensor.Tensor,
+  b : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  cmp_mask(a, b, fn(x, y) { x < y }, "less")
+}
+
+///|
+/// Elementwise `>` mask: 1.0 where `a > b`, 0.0 elsewhere.
+pub fn greater(
+  a : @tensor.Tensor,
+  b : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  cmp_mask(a, b, fn(x, y) { x > y }, "greater")
+}
+
+///|
+/// Elementwise `<=` mask. Distinct from `greater` negated at `NaN`, which is the
+/// reason this is a kernel and not a caller-side negation.
+pub fn less_equal(
+  a : @tensor.Tensor,
+  b : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  cmp_mask(a, b, fn(x, y) { x <= y }, "less_equal")
+}
+
+///|
+/// Elementwise `>=` mask. Distinct from `less` negated at `NaN`.
+pub fn greater_equal(
+  a : @tensor.Tensor,
+  b : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  cmp_mask(a, b, fn(x, y) { x >= y }, "greater_equal")
+}
+
+///|
+/// Materialises the mask buffer, keeping S196's message shape for every caller.
+///
+/// This branch is unreachable — `data` is `numel_of(out_shape)` long and the
+/// output has no parents — but "unreachable" is not "harmless": the message names
+/// which comparison failed, how many values it wanted, and the original reason,
+/// so the day the `tracked_output` contract changes the reader does not have to
+/// open the source.
+fn materialise_cmp(
+  data : Array[Double],
+  out_shape : Array[Int32],
+  n : Int32,
+  device : @core.Device,
+  what : String,
+) -> @tensor.Tensor raise @core.TorchError {
+  @tensor.tracked_output(data, out_shape, @core.F32, device, [], fn(_) { () }) catch {
     e =>
       raise @core.InvalidArgument(
-        "equal_mask could not materialise \{n} output values: \{e.to_str()}",
+        "\{what} could not materialise \{n} output values: \{e.to_str()}",
       )
   }
 }

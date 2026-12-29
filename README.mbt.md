@@ -196,7 +196,7 @@ pub(open) trait Backend {
 
 `plan(graph, backends)` 做贪心分配：每个节点选择“支持该算子且代价最低”的后端，
 连续同后端节点合并成 segment，后端切换处计入 `boundary_copies`（未来的跨设备拷贝）。
-`CpuRefBackend` 声称支持全部算子作为正确性基准；`WasmBackend` 声明 45 个算子的子集
+`CpuRefBackend` 声称支持全部算子作为正确性基准；`WasmBackend` 声明 49 个算子的子集
 （逐元素、矩阵乘、归约，以及 `transpose`/`narrow`/`concat`/`stack`/`embedding`/`softmax`
 这类无需新 kernel 的算子，`layer_norm` 是均值/方差/rsqrt/affine 的逐行组合），其余 9 个连同理由一起登记在 `unsupported_reason` 里，
 因此含 `conv2d`、`batch_norm` 的图仍会被切开，用来验证 fallback 与切段逻辑。

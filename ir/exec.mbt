@@ -237,6 +237,10 @@ fn eval_node(
         descending=attr(n.attrs, 1, 0.0) != 0.0,
       )
     EqualMask => @ops.equal_mask(args[0], args[1])
+    Less => @ops.less(args[0], args[1])
+    Greater => @ops.greater(args[0], args[1])
+    LessEqual => @ops.less_equal(args[0], args[1])
+    GreaterEqual => @ops.greater_equal(args[0], args[1])
   }
 }
 

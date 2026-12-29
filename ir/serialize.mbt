@@ -84,6 +84,10 @@ pub fn OpKind::parse(name : String) -> OpKind raise @core.TorchError {
     "sort" => Sort
     "argsort" => Argsort
     "equal_mask" => EqualMask
+    "less" => Less
+    "greater" => Greater
+    "less_equal" => LessEqual
+    "greater_equal" => GreaterEqual
     other => raise @core.InvalidArgument("unknown op \{other}")
   }
 }

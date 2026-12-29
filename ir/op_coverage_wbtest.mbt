@@ -898,3 +898,40 @@ test "sort, argsort and equal_mask join the vocabulary" {
   assert_eq(Sort.arity(), 1)
   assert_eq(Argsort.arity(), 1)
 }
+
+///|
+test "the four comparisons leave the graph with the eager answer" {
+  // A mask built in the graph and a mask built eagerly must be the same tensor:
+  // the comparison kernels are pure, so any difference is the IR passing the
+  // wrong operands rather than a numerical tolerance.
+  let col = @tensor.Tensor::from_data([1.0, 4.0], [2, 1])
+  let row = @tensor.Tensor::from_data([2.0, 4.0, 6.0], [1, 3])
+  for
+    pair in [
+      (Less, @ops.less(col, row)),
+      (Greater, @ops.greater(col, row)),
+      (LessEqual, @ops.less_equal(col, row)),
+      (GreaterEqual, @ops.greater_equal(col, row)),
+    ] {
+    let (op, eager) = pair
+    let out = run_multi(op, [col, row], [2, 3])
+    assert_eq(out.shape, eager.shape)
+    for i in 0..<6 {
+      assert_eq(out.data[i], eager.data[i])
+    }
+    // Same broadcast rule as every binary operator: the output is the broadcast
+    // shape, never the left operand's `[2,1]`.
+    assert_eq(op.infer_shape([[2, 1], [1, 3]], []), [2, 3])
+    assert_eq(op.arity(), 2)
+    assert_true(op.is_elementwise())
+  }
+  // At NaN every predicate is false, including the two that are "greater than or
+  // equal" shaped: `!>=` is 1.0 there while `<` is 0.0, which is why the
+  // vocabulary carries four operators instead of one plus negation.
+  let nan = @tensor.Tensor::from_data([0.0 / 0.0], [1])
+  let one = @tensor.Tensor::from_data([1.0], [1])
+  assert_eq(run_multi(Less, [nan, one], [1]).data, [0.0])
+  assert_eq(run_multi(GreaterEqual, [nan, one], [1]).data, [0.0])
+  assert_eq(run_multi(LessEqual, [nan, one], [1]).data, [0.0])
+  assert_eq(run_multi(Greater, [nan, one], [1]).data, [0.0])
+}
