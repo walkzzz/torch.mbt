@@ -2,7 +2,7 @@
 package "walkzzz/torch"
 
 // Values
-pub const VERSION : String = "0.1.403"
+pub const VERSION : String = "0.1.404"
 
 pub fn operator_groups() -> Array[String]
 
