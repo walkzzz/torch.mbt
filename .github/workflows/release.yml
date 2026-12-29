@@ -97,14 +97,28 @@ jobs:
         run: node scripts/check_release_evidence.mjs bench-wasm.txt bench-native.txt memcheck.txt
 
       # 基准与内存快照作为发布证据一起归档；--generate-notes 自动汇总提交与 PR。
+      #
+      # 这一步必须**幂等**：`gh release create` 对已存在的 tag 返回 409，job 变红，
+      # 而 `publish` 是 `needs: release` —— 于是「tag 被移动后重跑」或「同一提交上
+      # 重打 tag」会让一次本该成功的发布停在归档，注册表落后一个版本，看起来像
+      # 发布失败。实测 2026-12-29：`gh release create` 在 v0.1.4xx 重跑时 409，
+      # publish/install 全被 skip。
+      #
+      # 已存在就 `upload --clobber` 覆盖三份证据（重跑的意义是把当前提交的基准
+      # 与内存快照换上去，不是留着上一次的），不存在才 create。
       - name: Create release with evidence
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" \
-            --title "MTorch $TAG" \
-            --generate-notes \
-            bench-wasm.txt bench-native.txt memcheck.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" bench-wasm.txt bench-native.txt memcheck.txt --clobber
+            gh release edit "$TAG" --title "MTorch $TAG"
+          else
+            gh release create "$TAG" \
+              --title "MTorch $TAG" \
+              --generate-notes \
+              bench-wasm.txt bench-native.txt memcheck.txt
+          fi
 
   publish:
     name: Publish to mooncakes.io
