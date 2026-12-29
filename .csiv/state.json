@@ -1,9 +1,9 @@
 {
-  "task_id": "S245",
+  "task_id": "S246",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE (0.1.397 已 tag v0.1.397、CI 52438993929 success、Release 52439002571 见台账；S243：外部复核 mtorch-缺口总清单-0.1.396.md 的 G01/G14/G08 落地——① backward_impl 播种前清全部非叶子节点 grad，同图重复反向不再乘性放大（两层 square 由 [32,96,192,320] 回到 [32,64,96,128]），叶子仍累加；② impl Show for TorchError + 固有 to_string，通用 catch 不再只剩变体名；③ cross_entropy/nll_loss 加 ignore_index? =-100，命中样本不进均值不产梯度、均值除以存活数、全命中抛 InvalidArgument。tensor 131/131、core 49/49、ops 351/351，全仓 1464/1464（native/js 一致）；quality_gate 41/42 首轮红在 check_roadmap_versions 与 check_errors 锚点，修正后 -QualityOnly 37/37；CI 首轮红在 README 镜像漂移（bump 改了 README.mbt.md 未 --fix README.md），amend + 移 tag 后 CI 绿)",
-  "rounds": 183,
+  "state": "RELEASE (0.1.400 已 tag v0.1.400、CI 52456485611 success、Release 52456486179 success、GitHub release 2026-12-29T05:26:50Z；S246：外部复核 mtorch-缺口总清单-0.1.397.md §10 的第 3、4 项落地——① G08 收尾：五个损失（cross_entropy / nll_loss / bce_loss / bce_with_logits_loss / mse_loss）共用 reduce_loss 支持 reduction=mean/sum/none；none 返回未归约张量（分类损失 [N]、ignore_index 位置 0.0、反向逐项按 g[i] 缩放），拼错取值抛 InvalidArgument；② G30：manual_seed / seed_state / set_seed_state / clear_seed / is_seeded，seed=-1 且已种时全局流每次前进一格，键为两个 16 字节字段（单射），未种时保留 0.1.399 的固定流语义。全仓 1507/1507（+17）；定向破坏六处杀 5/3/4/7/1/1，C3 首轮 0 杀（只断言前向形状与 sum），补 BCE 反向逐项用例后杀 1；check_errors 反向锚点新增 4 行后转绿（bce 三条是 reduction 参数与旧文案相邻被门判为改动语句，文案本身未变）；quality_gate -QualityOnly 37/37)",
+  "rounds": 184,
   "retrospective": {
     "status": "blocked",
     "issues_path": ".csiv/issues.json",
