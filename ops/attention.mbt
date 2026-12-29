@@ -68,3 +68,265 @@ pub fn scaled_dot_product_attention(
   }
   acc
 }
+
+///|
+/// Scaled dot-product attention over `[B, H, T, Dh]` — the 4-D layout a decoder
+/// actually calls (batch × heads × time × head-dim), with the mask and causal
+/// switches the 3-D entry point above does not have.
+///
+/// `B * H` is peeled the same way the 3-D version peels `B`, so the per-slice
+/// body — and its gradient — is the one already exercised there, not a second
+/// kernel kept in sync by hand.
+///
+/// `mask` takes two shapes and two dtypes, and the combination is the point:
+///
+///   - `[T, S]` shared by every head, or `[B, H, T, S]` per head;
+///   - `BOOL`, where a non-zero entry means **attend** and a zero excludes that
+///     key (PyTorch's polarity, and the opposite of `masked_fill`'s "non-zero
+///     means replace" — the two are bridged below rather than left to the
+///     caller to get backwards);
+///   - or the score dtype, where the mask is an **additive bias** (`-inf` for a
+///     padding mask, a learned relative-position table, `log(0.5)` for a
+///     randomised one).
+///
+/// `causal` blocks key `j` for query `i` when `j > i`. It composes with `mask`
+/// by conjunction, and the block is applied *after* scaling, so `scale` cannot
+/// push a masked score back into the visible range.
+///
+/// A query row that ends up with **no key at all** is refused instead of
+/// answered. Softmax over an all-blocked row returns the uniform distribution:
+/// the mean of the values under a mask that said "attend to nothing" — a
+/// plausible-looking number with no meaning, and one that trains silently wrong.
+/// `T > S` with `causal` is refused for exactly that reason, named as such.
+/// The refusal is computed from the block structure actually applied, so causal
+/// and a `BOOL` mask that each leave a key but together leave none still raise.
+/// A float bias mask is *not* checked: `-inf` and `-1e30` are indistinguishable
+/// from "a very unlikely key" without guessing a threshold, so that case stays
+/// the caller's to keep well-formed.
+///
+/// `dropout` is deliberately absent. This layer has no training flag, so an
+/// argument named `dropout` would either always fire (eval numbers that move
+/// every call, no seed to reproduce them) or never fire (a silently ignored
+/// argument, which is the failure mode this file's sibling guards exist to
+/// avoid). Put `nn.Dropout` on the attention weights in the caller instead.
+pub fn scaled_dot_product_attention_4d(
+  query : @tensor.Tensor,
+  key : @tensor.Tensor,
+  value : @tensor.Tensor,
+  mask? : @tensor.Tensor,
+  causal~ : Bool = false,
+  scale? : Double,
+) -> @tensor.Tensor raise @core.TorchError {
+  if query.rank() != 4 || key.rank() != 4 || value.rank() != 4 {
+    raise @core.InvalidArgument(
+      "scaled_dot_product_attention_4d expects [B, H, T, D] tensors, got \{@core.shape_to_str(query.shape)}, \{@core.shape_to_str(key.shape)}, \{@core.shape_to_str(value.shape)}",
+    )
+  }
+  check_compatible(query, key)
+  check_compatible(query, value)
+  let b = query.shape[0]
+  let heads = query.shape[1]
+  let t = query.shape[2]
+  let dh = query.shape[3]
+  let s = key.shape[2]
+  let dv = value.shape[3]
+  if key.shape[0] != b || key.shape[1] != heads || key.shape[3] != dh {
+    raise @core.ShapeMismatch(
+      "attention key shape \{@core.shape_to_str(key.shape)} must be [\{b}, \{heads}, S, \{dh}]",
+    )
+  }
+  if value.shape[0] != b || value.shape[1] != heads || value.shape[2] != s {
+    raise @core.ShapeMismatch(
+      "attention value shape \{@core.shape_to_str(value.shape)} must be [\{b}, \{heads}, \{s}, Dv]",
+    )
+  }
+  let sc = match scale {
+    Some(v) => v
+    None => 1.0 / dh.to_double().sqrt()
+  }
+  // The mask is judged before any of it is used, so a wrong rank or dtype is
+  // named once instead of surfacing as a shape error from inside a head loop.
+  let per_head_mask = match mask {
+    None => false
+    Some(m) =>
+      if m.rank() == 2 {
+        if m.shape[0] != t || m.shape[1] != s {
+          raise @core.ShapeMismatch(
+            "attention mask shape \{@core.shape_to_str(m.shape)} must be [\{t}, \{s}]",
+          )
+        }
+        false
+      } else if m.rank() == 4 {
+        if m.shape[0] != b ||
+          m.shape[1] != heads ||
+          m.shape[2] != t ||
+          m.shape[3] != s {
+          raise @core.ShapeMismatch(
+            "attention mask shape \{@core.shape_to_str(m.shape)} must be [\{b}, \{heads}, \{t}, \{s}]",
+          )
+        }
+        true
+      } else {
+        raise @core.InvalidArgument(
+          "attention mask must be [T, S] or [B, H, T, S], got rank \{m.rank()}",
+        )
+      }
+  }
+  let bool_mask = match mask {
+    None => false
+    Some(m) => m.dtype == @core.BOOL
+  }
+  if !bool_mask {
+    match mask {
+      None => ()
+      Some(m) =>
+        if m.dtype != query.dtype {
+          raise @core.DTypeMismatch(
+            "attention mask dtype \{m.dtype.to_str()} must be bool or the score dtype \{query.dtype.to_str()}",
+          )
+        }
+    }
+  }
+  // An empty batch × head is a legitimate input (a drained loader, a filtered
+  // eval set), and every other operator answers `N = 0` with an empty tensor of
+  // the declared shape rather than reaching into `slices[0]`.
+  if b * heads == 0 {
+    return @tensor.zeros(
+      [b, heads, t, dv],
+      dtype=query.dtype,
+      device=query.device,
+    )
+  }
+  if causal && t > s {
+    raise @core.InvalidArgument(
+      "causal attention with T = \{t} query rows over S = \{s} keys leaves row \{s} with no key",
+    )
+  }
+  let qf = query.reshape([b * heads, t, dh])
+  let kf = key.reshape([b * heads, s, dh])
+  let vf = value.reshape([b * heads, s, dv])
+  // A block shared by every head is built once: causal-only and `[T, S]` masks
+  // are the two common cases, and rebuilding them per head is `B * H` copies of
+  // the same `T * S` loop.
+  let shared_block = match mask {
+    None => if causal { Some(causal_block(t, s)) } else { None }
+    Some(m) =>
+      if m.rank() == 2 {
+        Some(combined_block(m, causal, t, s))
+      } else {
+        None
+      }
+  }
+  let slices : Array[@tensor.Tensor] = []
+  let mut i = 0
+  while i < b * heads {
+    let q = narrow(qf, 0, i, 1).reshape([t, dh])
+    let k = narrow(kf, 0, i, 1).reshape([s, dh])
+    let v = narrow(vf, 0, i, 1).reshape([s, dv])
+    let mut scores = mul_scalar(matmul(q, k.transpose(0, 1)), sc)
+    let block : @tensor.Tensor? = match shared_block {
+      Some(blk) => Some(blk)
+      None =>
+        match mask {
+          None => None
+          Some(m) =>
+            if per_head_mask {
+              let mh = narrow(narrow(m, 0, i / heads, 1), 1, i % heads, 1).reshape([
+                  t, s,
+                ],
+              )
+              if bool_mask {
+                Some(combined_block(mh, causal, t, s))
+              } else {
+                scores = add(scores, mh)
+                None
+              }
+            } else {
+              None
+            }
+        }
+    }
+    match block {
+      Some(blk) => scores = masked_fill(scores, blk, value=-1.0e30)
+      None => ()
+    }
+    let probs = softmax(scores, dim=-1)
+    slices.push(matmul(probs, v).reshape([1, t, dv]))
+    i = i + 1
+  }
+  let mut acc = slices[0]
+  let mut j = 1
+  while j < b * heads {
+    acc = concat(acc, slices[j], dim=0)
+    j = j + 1
+  }
+  acc.reshape([b, heads, t, dv])
+}
+
+///|
+/// `[T, S]` blocker for a causal mask: entry `1.0` where key `j > i`.
+///
+/// Refuses a row that keeps nothing, because that row's softmax would be uniform.
+fn causal_block(t : Int32, s : Int32) -> @tensor.Tensor raise @core.TorchError {
+  let data = Array::make(t * s, 0.0)
+  let mut row = 0
+  while row < t {
+    let mut kept = 0
+    let mut col = 0
+    while col < s {
+      if col > row {
+        data[row * s + col] = 1.0
+      } else {
+        kept = kept + 1
+      }
+      col = col + 1
+    }
+    if kept == 0 {
+      raise @core.InvalidArgument(
+        "causal mask leaves query row \{row} with no key",
+      )
+    }
+    row = row + 1
+  }
+  @tensor.Tensor::from_data(data, [t, s], dtype=@core.F32)
+}
+
+///|
+/// `[T, S]` blocker for a `BOOL` mask, optionally conjoined with causal:
+/// entry `1.0` where the key is excluded.
+///
+/// The polarity conversion lives here: `masked_fill` replaces where its mask is
+/// **non-zero**, while a boolean attention mask *keeps* where it is non-zero, so
+/// feeding the user's mask straight in would invert the meaning of every bit.
+/// The conjunction is also where "each mask alone leaves a key, together they
+/// leave none" is caught.
+fn combined_block(
+  mask : @tensor.Tensor,
+  causal : Bool,
+  t : Int32,
+  s : Int32,
+) -> @tensor.Tensor raise @core.TorchError {
+  let data = Array::make(t * s, 0.0)
+  let mut row = 0
+  while row < t {
+    let mut kept = 0
+    let mut col = 0
+    while col < s {
+      let causal_block = causal && col > row
+      let mask_block = mask.data[row * s + col] == 0.0
+      if causal_block || mask_block {
+        data[row * s + col] = 1.0
+      } else {
+        kept = kept + 1
+      }
+      col = col + 1
+    }
+    if kept == 0 {
+      raise @core.InvalidArgument(
+        "attention mask leaves query row \{row} with no key",
+      )
+    }
+    row = row + 1
+  }
+  @tensor.Tensor::from_data(data, [t, s], dtype=@core.F32)
+}

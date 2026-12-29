@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.396] - 2026-12-29
+
+**4-D 注意力：`[B, H, T, Dh]` + 掩码 + 因果，掩码按 PyTorch 的极性读。**
+
+`scaled_dot_product_attention` 只吃 `[B, T, D]`：解码器要的 `[B, H, T, Dh]` 得先摊成
+`B*H` 个 3-D 样本再自己拼回去，掩码与因果更是完全没有入口。新增
+`scaled_dot_product_attention_4d(query, key, value, mask?, causal?, scale?)`。
+
+### 新增
+
+- `ops/scaled_dot_product_attention_4d`：`[B, H, T, Dh]` × `[B, H, S, Dh]` × `[B, H, S, Dv]`，
+  `B * H` 沿既有 3-D 路径逐片计算并 `concat` 回去，反向仍由 autograd 图给出。
+- `mask` 收两种形状（`[T, S]` 全体头共享、`[B, H, T, S]` 逐头不同）与两种 dtype：
+  `BOOL`（**非零 = 保留**，与 `masked_fill` 的「非零 = 替换」相反，极性在实现里换一次）
+  或与分数同 dtype 的加性偏置。
+- `causal~`：键 `j > i` 的分数在缩放**之后**被屏蔽，与 `mask` 按合取叠加。
+- `scale?`：不给时用 `1/sqrt(Dh)`；给了就是给的，`0.0` 也是一个合法缩放。
+- `ops/attention_4d_sprint242_wbtest.mbt`：7 条断言（手算掩码 softmax 对拍、因果确实改变
+  结果、BOOL 极性、逐头/共享掩码一致、空行拒绝、rank/dtype 拒绝、梯度在屏蔽键上为零）。
+
+### 行为边界（明确不做的事）
+
+- 掩码把某一行屏蔽成空时**拒绝**，不给均匀分布。softmax 对「全 `-1e30` 的行」返回均匀
+  分布，那是用「什么都不看」算出一个看着合理的数，属于静默错值。
+- `causal` 且 `T > S` 直接拒绝并点名行号，理由同上。
+- **没有** `dropout` 参数：ops 层没有训练态，这个参数要么一直在开（eval 数字每次不同、
+  无法复现），要么一直没开（参数被静默忽略）。`nn.Dropout` 放在调用方。
+- **没有**做浮点偏置掩码的「全屏蔽行」检查：`-inf` 与 `-1e30` 与「很小的权重」在没有阈值
+  的情况下不可区分，这一侧面留给调用方。
+
+### 兼容性
+
+纯新增，3-D 入口与既有 `nn.MultiheadAttention` 不变。
+
 ## [0.1.395] - 2026-12-28
 
 **非标量 `backward()` 不再静默播种 `ones`，而是拒绝；要任意输出的 VJP 请写 `backward_with(seed)`。**

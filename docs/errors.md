@@ -26,6 +26,15 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 
 | 触发时的消息 | 触发条件 | 处理 | 实现位置 |
 |---|---|---|---|
+| `scaled_dot_product_attention_4d expects [B, H, T, D] tensors, got` | 4-D 注意力收到任何 rank ≠ 4 的输入；消息里带三个实际形状 | 把 `[B, T, D]` 升到 `[B, H, T, D]`（单头就是 `[B, 1, T, D]`），或用 3-D 的 `scaled_dot_product_attention` | `ops/attention.mbt` |
+| `attention key shape` | key 不是 `[B, H, S, Dh]`（批次、头数或头维与 query 不符）。完整文案形如 `attention key shape [1, 2, 3, 4] must be [1, 2, S, 2]` | 先按 query 的 `[B, H, Dh]` 摆 key，只让 `S` 变；跨头维求注意力要先 `permute` | `ops/attention.mbt` |
+| `attention value shape` | value 不是 `[B, H, S, Dv]`：`S` 必须与 key 相同，`Dv` 可以不同于 `Dh` | 值宽度自由，行数必须与 key 一致（每行一个 key） | `ops/attention.mbt` |
+| `attention mask shape` | 掩码既不是 `[T, S]` 也不是 `[B, H, T, S]`，或尺寸对不上。两种文案：`... must be [3, 3]` 与 `... must be [1, 2, 3, 3]` | 只给要共享的部分：全体头共享写 `[T, S]`，逐头不同写 `[B, H, T, S]`；不接受 `[1, 1, T, S]` 这种「看起来像广播」的形状 | `ops/attention.mbt` |
+| `attention mask must be [T, S] or [B, H, T, S], got rank` | 掩码 rank 是 3、1 或 0 | 同上；rank 1 的 `[S]` 掩码要自己 `reshape([1, S])` 并明确「哪一行都只是同一行」这件事 | `ops/attention.mbt` |
+| `attention mask dtype` | 掩码是 `I32`/`I64`/`F16` 等第三类 dtype。完整文案形如 `attention mask dtype i32 must be bool or the score dtype f32` | 用 `BOOL`（非零 = 保留）或与分数同 dtype 的加性偏置（`-inf` 之类）；别的数值类型既不表示「保留/屏蔽」也不表示「加多少」 | `ops/attention.mbt` |
+| `causal attention with T =` | `causal` 时 `T > S`：第 `S` 行之后没有任何可见 key。完整文案形如 `causal attention with T = 3 query rows over S = 2 keys leaves row 2 with no key` | 解码时 query 长度不该超过 key 长度；分块推理请把已见 token 拼进 key/value | `ops/attention.mbt` |
+| `causal mask leaves query row` | 因果掩码把某一行屏蔽成空（库内自检，正常输入不会触发） | 报告给库维护者：这说明 `causal_block` 的边界算错了 | `ops/attention.mbt` |
+| `attention mask leaves query row` | 掩码（与 `causal` 合取后）让某一行没有任何 key。软清单靠 `masked_fill` 填 `-1e30`，全屏蔽的行 softmax 会给均匀分布——等于用「什么都不看」算出一个看着合理的数，所以这里直接拒 | 检查 pad 掩码是否把整行都标掉了（空序列）；确实存在空行时，调用方应先剔除该样本再批量 | `ops/attention.mbt` |
 | `backward() needs a scalar output or an explicit seed: got shape` | 对一个非标量输出调用 `backward()`，且没有给上游梯度。完整文案形如 `backward() needs a scalar output or an explicit seed: got shape [2], which would be seeded with ones` | 要么先 `sum()` 成标量，要么用 `backward_with(seed)` 明说「我要的是 `seed · y` 的 VJP」。0.1.395 之前这里静默播 `ones`，于是 `mul(x, x).backward()` 给出的是 `d(sum)/dx`：训练照跑、loss 照降、梯度是另一个函数的梯度 | `tensor/autograd.mbt` |
 | `backward seed of shape` | `backward_with(seed)` 的 seed 元素数或秩与输出不同；完整文案形如 `backward seed of shape {s} does not fit output of shape {y}`（`{s}` / `{y}` 是两边形状） | 让 seed 的形状等于输出形状（`ones(y.shape)` / `zeros(y.shape)`）；形状对不上时不会做隐式广播，因为广播后的 VJP 等于悄悄换了求和权重 | `tensor/autograd.mbt` |
 | `matmul expects two rank-2 inputs` | IR 形状推断收到 rank ≠ 2 的 `matmul` | 高维批量乘法先用 `Reshape` 摊平，或改用 `Linear` | `ir/shape_infer.mbt` |
