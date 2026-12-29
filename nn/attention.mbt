@@ -8,6 +8,10 @@
 /// pass runs through the same autograd graph as everything else.
 pub struct MultiheadAttention {
   heads : Int32
+  /// Number of `key`/`value` heads. Equal to `heads` for plain multi-head
+  /// attention; smaller is grouped-query attention (GQA), which is what every
+  /// Llama/Qwen checkpoint from 2 onwards ships.
+  kv_heads : Int32
   head_dim : Int32
   q_proj : Linear
   k_proj : Linear
@@ -16,10 +20,48 @@ pub struct MultiheadAttention {
 }
 
 ///|
+/// Plain multi-head attention: `kv_heads == heads`.
 pub fn MultiheadAttention::new(
   embed_dim : Int32,
   heads : Int32,
   seed~ : Int32 = -1,
+) -> MultiheadAttention raise @core.TorchError {
+  build_attention(embed_dim, heads, heads, seed)
+}
+
+///|
+/// Grouped-query attention: `heads` query heads share `kv_heads` key/value heads,
+/// `heads / kv_heads` queries per key.
+///
+/// Why a second constructor rather than a `kv_heads?` argument on `new`: the two
+/// calls mean different things (one is the default shape every test already pins,
+/// the other is a checkpoint-compatibility shape), and an optional argument with a
+/// sentinel default puts "which one did I mean" at every call site.
+pub fn MultiheadAttention::new_grouped(
+  embed_dim : Int32,
+  heads : Int32,
+  kv_heads : Int32,
+  seed~ : Int32 = -1,
+) -> MultiheadAttention raise @core.TorchError {
+  if kv_heads < 1 {
+    raise @core.InvalidArgument(
+      "MultiheadAttention kv_heads must be positive, got \{kv_heads}",
+    )
+  }
+  if heads % kv_heads != 0 {
+    raise @core.InvalidArgument(
+      "heads \{heads} must be divisible by kv_heads \{kv_heads}",
+    )
+  }
+  build_attention(embed_dim, heads, kv_heads, seed)
+}
+
+///|
+fn build_attention(
+  embed_dim : Int32,
+  heads : Int32,
+  kv_heads : Int32,
+  seed : Int32,
 ) -> MultiheadAttention raise @core.TorchError {
   // `embed_dim = 0` slipped through the divisibility test below — `0 % heads`
   // is 0, so "divisible" was true — and then reached `Linear::new(0, 0)`. Named
@@ -41,14 +83,52 @@ pub fn MultiheadAttention::new(
   // 它让默认构造的 `MultiheadAttention` 永远同一初始化（两层堆叠会逐位相同），
   // 也让 `seed = 211` 成了默认值的隐藏别名。派生的规则收进 `nn/seed.mbt`。
   let anchor = sub_layer_anchor(seed)
+  let head_dim = embed_dim / heads
+  let kv_width = kv_heads * head_dim
   {
     heads,
-    head_dim: embed_dim / heads,
+    kv_heads,
+    head_dim,
     q_proj: Linear::new(embed_dim, embed_dim, seed=sub_layer_seed(anchor, 0L)),
-    k_proj: Linear::new(embed_dim, embed_dim, seed=sub_layer_seed(anchor, 2L)),
-    v_proj: Linear::new(embed_dim, embed_dim, seed=sub_layer_seed(anchor, 4L)),
+    // The `k` / `v` projections shrink to `kv_heads * head_dim`. That width, not
+    // the head arithmetic, is what makes GQA cheaper: the cache stores these
+    // rows, and there are `heads / kv_heads` fewer of them.
+    k_proj: Linear::new(embed_dim, kv_width, seed=sub_layer_seed(anchor, 2L)),
+    v_proj: Linear::new(embed_dim, kv_width, seed=sub_layer_seed(anchor, 4L)),
     out_proj: Linear::new(embed_dim, embed_dim, seed=sub_layer_seed(anchor, 6L)),
   }
+}
+
+///|
+/// `[B, KvH, T, Dh]` -> `[B, H, T, Dh]` by repeating each key/value head
+/// `heads / kv_heads` times **consecutively**, so query head `h` reads key head
+/// `h / group`.
+///
+/// Consecutive, not tiled: `[k0, k0, k1, k1]` for `group = 2`, which is the
+/// mapping published checkpoints were trained with. A tiled layout
+/// (`[k0, k1, k0, k1]`) has the same shape and the same parameter count, and only
+/// a per-head comparison can tell them apart.
+///
+/// `repeat` counts tile the axis it is given -- `repeat` on the head axis
+/// `[k0, k1]` with count 2 yields `[k0, k1, k0, k1]`, the tiled layout. So the
+/// head axis is first split into `(kv_heads, 1)`, the size-1 axis is the one
+/// repeated, and the pair is merged again: what comes out is consecutive.
+fn expand_kv_heads(
+  t : @tensor.Tensor,
+  heads : Int32,
+  kv_heads : Int32,
+) -> @tensor.Tensor raise @core.TorchError {
+  if kv_heads == heads {
+    return t
+  }
+  let group = heads / kv_heads
+  let b = t.shape[0]
+  let len = t.shape[2]
+  let dh = t.shape[3]
+  let widened = @ops.repeat(t.reshape([b, kv_heads, 1, len, dh]), [
+    1, 1, group, 1, 1,
+  ])
+  widened.reshape([b, heads, len, dh])
 }
 
 ///|
@@ -120,15 +200,24 @@ pub fn MultiheadAttention::apply(
     self.heads,
     self.head_dim,
   )
-  let k = to_heads(
-    self.k_proj.apply(flat).reshape([b, t_len, d]),
+  let kv_width = self.kv_heads * self.head_dim
+  let k = expand_kv_heads(
+    to_heads(
+      self.k_proj.apply(flat).reshape([b, t_len, kv_width]),
+      self.kv_heads,
+      self.head_dim,
+    ),
     self.heads,
-    self.head_dim,
+    self.kv_heads,
   )
-  let v = to_heads(
-    self.v_proj.apply(flat).reshape([b, t_len, d]),
+  let v = expand_kv_heads(
+    to_heads(
+      self.v_proj.apply(flat).reshape([b, t_len, kv_width]),
+      self.kv_heads,
+      self.head_dim,
+    ),
     self.heads,
-    self.head_dim,
+    self.kv_heads,
   )
   let ctx = @ops.scaled_dot_product_attention_4d(q, k, v, mask?, causal~)
   let joined = from_heads(ctx, self.heads, self.head_dim)
@@ -175,14 +264,18 @@ pub fn MultiheadAttention::apply_cached(
     self.heads,
     self.head_dim,
   )
+  let kv_width = self.kv_heads * self.head_dim
+  // The cache stores `[B, kv_heads, S, Dh]`, i.e. the *unexpanded* keys: GQA's
+  // saving is in these rows, and expanding before appending would throw it away
+  // exactly where it matters (long sequences, many steps).
   let k_new = to_heads(
-    self.k_proj.apply(flat).reshape([b, t_len, d]),
-    self.heads,
+    self.k_proj.apply(flat).reshape([b, t_len, kv_width]),
+    self.kv_heads,
     self.head_dim,
   )
   let v_new = to_heads(
-    self.v_proj.apply(flat).reshape([b, t_len, d]),
-    self.heads,
+    self.v_proj.apply(flat).reshape([b, t_len, kv_width]),
+    self.kv_heads,
     self.head_dim,
   )
   cache.append(k_new, v_new)
@@ -190,8 +283,8 @@ pub fn MultiheadAttention::apply_cached(
   let align = alignment_mask(t_len, past, total, keep)
   let ctx = @ops.scaled_dot_product_attention_4d(
     q,
-    cache.keys(),
-    cache.values(),
+    expand_kv_heads(cache.keys(), self.heads, self.kv_heads),
+    expand_kv_heads(cache.values(), self.heads, self.kv_heads),
     mask=align,
     causal=false,
   )

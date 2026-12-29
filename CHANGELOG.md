@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.405] - 2026-12-29
+
+Sprint 251（G10 第三条）：分组查询注意力。0.1.404 的缓存让解码能写出来了，但它按
+`kv_heads == heads` 写死；Llama-2 70B 之后的公开权重基本都是 `kv_heads < heads`，
+而缓存省下的那部分内存正好落在 `kv_heads` 这几行上——不接 GQA，缓存省的是别人的数。
+
+### 新增
+
+- `nn.MultiheadAttention::new_grouped(embed_dim, heads, kv_heads, seed?)`：`heads` 个
+  query 头共用 `kv_heads` 组 k/v。`k_proj`/`v_proj` 的输出宽度收窄到
+  `kv_heads * head_dim`，`q_proj`/`out_proj` 不变。
+- `apply` / `apply_cached` 都走分组路径；`kv_heads == heads` 时 `expand_kv_heads`
+  原样返回，因此 **`new` 的行为逐位不变**（这是本次的第一条判据）。
+- `apply_cached` 的缓存存**未展开**的 k/v（`[B, kv_heads, S, Dh]`），读取时才展开。
+  顺序反过来——先展开再 append——形状照样合法，省内存的点会正好被抹掉。
+
+### 映射是连续的
+
+`heads = 4, kv_heads = 2`：query 头 `{0,1}` 读 key 头 `0`，`{2,3}` 读 `1`。
+平铺（`{0,2}` 读 `0`、`{1,3}` 读 `1`）的形状、参数量、可读性全都一样，只有逐头对拍
+分得开——所以测试里把每个 query 头对应的那组 k 单独拿出来，与「切片 + `concat`」
+这条不同路径得到的参考值比。
+
+`@ops.repeat` 对给定轴是**平铺**语义（`[k0,k1]` 重复两次得 `[k0,k1,k0,k1]`），因此
+`expand_kv_heads` 先把 head 轴拆成 `(kv_heads, 1)`，重复那个大小为 1 的轴，再合并。
+
+### 退出
+
+`nn` 219 → 225；全仓 1548 → 1554（`moon test` 全绿）。新增两条错误消息已登记
+`docs/errors.md`：`MultiheadAttention kv_heads must be positive, got 0`、
+`heads 6 must be divisible by kv_heads 4`。
+
 ## [0.1.404] - 2026-12-29
 
 Sprint 250（G10 后半之一）：`nn.KVCache` + `MultiheadAttention::apply_cached`。0.1.403

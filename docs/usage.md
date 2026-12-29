@@ -374,6 +374,33 @@ cache.len()                                             // 已缓存的位置数
 - `apply_rope` 的位置参数用 `cache.len()`，它就是下一个 token 的绝对位置；已经转过的
   前缀不要再转一遍。
 
+## 8.11 分组查询注意力（GQA）
+
+```moonbit
+// heads 个 query 头共用 kv_heads 组 key/value；Llama-2 70B 之后的主流权重
+// 都是这种形状（70B 是 64/8，Llama-3 8B 是 32/8）
+let mha = @nn.MultiheadAttention::new_grouped(4096, 32, 8, seed=7)
+let out = mha.apply(x, causal=true)          // 与 32/32 的层同一套掩码规则
+
+let cache = @nn.KVCache::new(8, 128)         // 注意：kv_heads × head_dim
+let step  = mha.apply_cached(one_token, cache)
+```
+
+三条自查判据，按顺序比：
+
+- **`kv_heads == heads` 时必须与 `new` 逐位相同**。展开路径一旦在 `group = 1` 上走偏，
+  每一个既有模型都会被静默改动一次；这条比对的成本是一次前向，收益是「没动」。
+- **映射是连续的，不是平铺的**。`heads = 4, kv_heads = 2` 时 query 头 `{0,1}` 读 key 头
+  `0`、`{2,3}` 读 `1`（PyTorch `enable_gqa` / `repeat_interleave` 的语义）。平铺成
+  `{0,2}` 与 `{1,3}` 的形状、参数量、可读性全都一样，只有逐头对拍分得开。
+- **缓存存未展开的 kv**。`KVCache::new` 要按 `kv_heads` 建，不是 `heads`——
+  「GQA 省内存」省的就是这些行，展开之后再存等于没省。用 `heads` 建缓存会被
+  `apply_cached` 以 `for a cache of ...` 拒掉。
+
+`expand_kv_heads` 用「把 head 轴拆成 `(kv_heads, 1)`、重复那个 1、再合并」的写法，因为
+`@ops.repeat` 对给定轴是**平铺**（`[k0,k1]` 重复两次得 `[k0,k1,k0,k1]`），直接对 head 轴
+重复得到的是平铺布局，正是上面第二条要排除的那个错法。
+
 ## 9. 常见错误
 
 | 现象 | 原因 |
