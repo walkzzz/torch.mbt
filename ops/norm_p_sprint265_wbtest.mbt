@@ -149,6 +149,9 @@ test "norm reduces exactly one axis and keepdim keeps the slot" {
   // 负轴与正轴是同一个轴，不是「倒数第 1 个」的第二套语义。
   assert_eq(norm(t, dim=-1).data, norm(t, dim=1).data)
   assert_eq(norm(t, dim=1, keepdim=true).shape, [2, 1])
+  // 形状对不代表值对：`keepdim` 分支的坐标映射与不保槽那条是两段代码
+  // （`od == d` 时坐标取 0），只断言形状会让「映射写错但形状仍对」活下来。
+  assert_eq(norm(t, dim=1, keepdim=true).data, [3.0, 5.0])
   assert_eq(norm(t, dim=0).shape, [3])
   // 列：|1,3| = sqrt(10)、|2,0| = 2、|2,4| = sqrt(20)。
   let cols = norm(t, dim=0).data
