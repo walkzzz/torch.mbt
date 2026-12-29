@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.398 |
-| line | src |
-| at | 2026-12-29T04:34:11Z |
-| next | 0.1.398 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.399 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.398 | src | backward 拒绝建图后被原地改写的父张量（写计数器 + 建图快照 + mark_modified）；Embedding/embedding_gather 支持 padding_idx；全仓 1478 |
 | 0.1.397 | src | 同一张图重复 backward 不再乘性放大（只清非叶子缓冲，叶子照旧累加）；TorchError 补 Show + to_string，通用 catch 不再丢原因；cross_entropy / nll_loss 支持 ignore_index（默认 -100，均值除以存活样本）；全仓 1464 |
 | 0.1.396 | src | attention: 4-D scaled_dot_product_attention_4d（BOOL/浮点掩码 + causal + scale），合取叠加与空行守卫（G-06） |
 | 0.1.395 | 2026-12-28 | autograd: 非标量 backward() 拒绝静默播种 ones（G-38），新增 backward_with(seed) 明示任意输出的 VJP（吸收 G-12） |
