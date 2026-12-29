@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.402 |
-| line | src |
-| at | 2026-12-29T06:14:56Z |
-| next | 0.1.402 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.403 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.402 | src | S248 G11 后半：`repeat` / `expand`、按轴 `topk`、`sort` 输出偏移 |
 | 0.1.401 | src | G11 前半：where_（select 同义，where 是保留字）/ zeros_like / ones_like / full_like / masked_select / sort / argsort（通用轴、稳定、NaN 当最大、反向按记录下标）/ chunk（上取整，不丢尾巴）/ split；掩码 dtype 放宽到 BOOL（I32 掩码仍拒）；全仓 1522 |
 | 0.1.400 | src | G08 收尾：五个损失支持 reduction=mean/sum/none（none 返回未归约张量、反向逐项缩放、ignore_index 位置为 0.0；拼错取值抛 InvalidArgument）；G30：manual_seed / seed_state / set_seed_state / clear_seed（全局流每次抽样前进一格，键由两个 16 字节字段拼成、单射）；全仓 1507 |
 | 0.1.399 | src | 序列化读侧补 f64 与 cuda/npu 序数（含溢界前置判定）；to() 对无后端设备抛 BackendUnsupported；新增 Tensor::to_dtype；全仓 1490 |
