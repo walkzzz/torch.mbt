@@ -14,6 +14,26 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.407] - 2026-12-29
+
+Sprint 253（下游缺口 ①②③ 的一部分）：`moonmind` 的缺口清单指出 MoE 只能"E 个专家
+全算 + 权重置零"，以及每个 LLM 都要手工造因果掩码。两条都补上。
+
+### 新增
+
+- `ops.index_add(t, dim, index, src)`：把 `src` 的第 `k` 块沿 `dim` 加到 `t` 的
+  第 `index[k]` 行，重复下标按出现顺序累加；负下标按 Python 习惯解析；反向同时给
+  `t` 与 `src` 两条腿。`scatter_add` 的逐元素末轴语义原样保留。
+- `ops.tril_mask(t, diagonal=0)`：`[.., R, C]` 最后两维的下三角**布尔**掩码。
+- `ops.causal_mask(t_len, s_len, offset=0)`：`[T, S]` 布尔因果掩码，`T != S` 与
+  「key 全在左侧」（`offset = S - T`）都直接支持。
+
+### 修正
+
+- 9 处定向破坏全部被杀：赋值代替累加、末轴硬编码、`d_t` 丢失、负下标不解析、
+  块数不校验、`tril_mask` 的 `diagonal` 反向、`causal_mask` 的 `offset` 忽略、
+  `causal_mask` 边界取 `<`、`tril_mask` 批维串用首块下标。
+
 ## [0.1.406] - 2026-12-29
 
 Sprint 252（G10 收口：采样）：0.1.403–0.1.405 把 decoder 的层、缓存与 GQA 补齐了，

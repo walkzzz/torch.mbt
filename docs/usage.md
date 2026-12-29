@@ -433,6 +433,53 @@ let greedy = @nn.sample_greedy(logits)       // 每行 argmax，并列取最先�
   那个槽，用例之间因此互不影响（`nn/g12_sampling_sprint252_wbtest.mbt` 的文件头记了
   这条实测）。
 
+## 8.13 行散射与因果掩码：MoE 与 decoder
+
+```moonbit
+// MoE 的真稀疏：按专家 gather 本专家的 token -> 算 FFN -> 散射加回
+let rows  = @ops.take_rows(hidden, token_index)      // [n_tokens_of_expert, D]
+let out   = expert.forward(rows)                     // 同一批行过 FFN
+let acc   = @ops.index_add(zeros_like(hidden), 0, token_index, out)
+
+// decoder 的掩码：T != S 也行
+let keep  = @ops.causal_mask(t_len, s_len, offset=s_len - t_len)   // BOOL
+let score = @ops.select(keep, scores, neg_inf_like)
+```
+
+`index_add(t, dim, index, src)` 把 `src` 的第 `k` 块沿 `dim` 加到 `t` 的第
+`index[k]` 行。三条约定：
+
+- `src.shape` 只在 `dim` 上可与 `t` 不同，其余轴必须相等，`index` 的长度等于
+  `src.shape[dim]`（块数由 `src` 决定，`index` 决定它们去哪）；
+- **允许重复下标**，重复的块按出现顺序逐一累加——这正是 MoE 的常态（一个专家收
+  多个 token），也是唯一能把「累加」与「赋值」分开的形状；
+- 负下标按 Python 习惯解析（`-1` 是最后一行），越界在解析之后判。
+
+它**不是** `scatter_add` 的同义词：后者是逐元素末轴下标、要求同形状，
+`scatter_add([2,3], idx=[0,1], src=[2,3])` 会报 `needs 6 indices, got 2`。按行搬
+用 `index_add`，按格搬用 `scatter_add`。
+
+`tril_mask(t, diagonal=0)` 与 `causal_mask(t_len, s_len, offset=0)` 返回 **`BOOL`**
+掩码，而不是「把下三角置零的张量」：本仓的掩码消费方（`select` / `where_` /
+`masked_fill` / `sdpa_4d`）一律吃布尔，直接给布尔省掉一次转换和一次乘法。注意
+`masked_fill` 填的是**掩码为真**的位置——要「遮蔽不可见处」，用 `select`（保留为真
+处）或把掩码取反，别把两者混着用。
+
+`causal_mask` 与 `tril_mask` 的分工：手上有张 `[T, S]` 张量、只要它的三角形时用
+`tril_mask`；从零造、而且 `T != S` 时用 `causal_mask`（增量解码的
+`offset = S - T` 就是「整段 key 都在左侧」）。方阵下两者逐格相同，测试里就是这么
+对拍的。
+
+自查判据：
+
+- **重复下标要能看出是累加**：`index_add(zeros(3), 0, [0,0,2], [1,2,4])` 的第 0 行
+  必须是 `3.0`；写 `1.0` 的实现能通过所有单下标用例。
+- **反向两条腿分开断言**：`d_t` 是上来的梯度原样（每个目标行一次），`d_src[k]` 是
+  目标行的梯度。只查其中一条，另一条丢了也不会红。
+- **跨轴**：`dim = 1` 在 `[2,3,2]` 上搬中间轴；硬编码末轴的实现在这里红。
+- **掩码要逐格比**：`causal_mask(1, 3, offset=2)` 三格全 1；`causal_mask(1, 3)` 只
+  第 0 格是 1。掩码错时形状永远合法。
+
 ## 9. 常见错误
 
 | 现象 | 原因 |

@@ -29,6 +29,8 @@ pub fn bmm(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchEr
 
 pub fn broadcast_index_map(Array[Int32], Array[Int32]) -> Array[Int32] raise @core.TorchError
 
+pub fn causal_mask(Int32, Int32, offset? : Int32) -> @tensor.Tensor raise @core.TorchError
+
 pub fn chunk(@tensor.Tensor, Int32, dim? : Int32) -> Array[@tensor.Tensor] raise @core.TorchError
 
 pub fn clamp(@tensor.Tensor, min~ : Double, max~ : Double) -> @tensor.Tensor raise @core.TorchError
@@ -60,6 +62,8 @@ pub fn full_like(@tensor.Tensor, fill_value? : Double) -> @tensor.Tensor raise @
 pub fn gather(@tensor.Tensor, Int32, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn gelu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn index_add(@tensor.Tensor, Int32, Array[Int32], @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn layer_norm(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
 
@@ -148,6 +152,8 @@ pub fn take_rows(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.Tor
 pub fn tanh(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn topk(@tensor.Tensor, Int32, dim? : Int32, largest? : Bool) -> TopKResult raise @core.TorchError
+
+pub fn tril_mask(@tensor.Tensor, diagonal? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn where_(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 

@@ -188,6 +188,15 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 
 | `mask lives on a different device: ` | `select` / `where_` / `masked_fill` / `masked_select` 的掩码与数据不在同一设备上（0.1.401 起）。消息形如 `mask lives on a different device: cpu vs wasm` | 掩码的 dtype 放宽到 `BOOL`（S247）之后，设备成了唯一还需要一致的东西：缓冲区的读取是按扁平下标做的，跨设备的两个缓冲区在本仓没有搬运层，放过去就是读错内存。单独一句话而不是复用 `operands live on different devices`，因为前者说的是"掩码"，读报错的人不必先知道这里有一个掩码例外 | `ops/where_like.mbt` |
 
+| `index_add needs at least one axis` | `@ops.index_add` 收到 0 维张量（0.1.407 起） | 0 维张量没有可累加的轴，`resolve_dim(0, 0)` 会落到末轴的正则化上：接受它等于给一个标量一个"第 0 行"，而那条路径的偏移计算在 `rank = 0` 时退化成对角线上的一段。拒绝在这里比在偏移表里拒绝清楚 |
+| `index_add expects src to have rank \{rank}, got \{src.rank()}` | `index_add(t, dim, index, src)` 的两侧秩不同（0.1.407 起） | `t` 与 `src` 只在 `dim` 上可以不同，秩不同时"哪一轴是 `dim`"对两侧不是同一件事；先拒绝，避免每个非 `dim` 轴的相等检查都各自错一次、报出 `src axis 0` 这种偏离真因的消息 |
+| `index_add requires equal dtypes` / `index_add requires equal devices` | 同类不匹配（0.1.407 起） | 直写 `t.data` 的累加不做类型提升，`f32` 的 `src` 加进 `f64` 的 `t` 会被 `data` 的 `Double` 存储掩盖成"精度够用"；设备不匹配则是读错内存（本仓没有搬运层）。与 `select` / `masked_fill` 的 `mask` 判据同一处理方式 |
+| `index_add needs \{blocks} source blocks on axis \{axis}, got \{src.shape[axis]}` | `index` 的长度与 `src.shape[dim]` 不等（0.1.407 起） | 块数由 `src` 决定（有多少行可以搬），`index` 决定它们各自去哪；少了哪个都会让一段 `src` 从未被读、或一次读到 `src` 之外——前者静默丢贡献（MoE 里等于某个 token 的 FFN 输出凭空消失），后者是越界读 |
+| `index_add expects src axis \{k} to be \{t.shape[k]}, got \{src.shape[k]} (only axis \{axis} may differ)` | 非 `dim` 轴不等（0.1.407 起） | 消息里点名**第一个**不相等的轴与它的两个尺寸，而不是打印两个形状：`[2,3,4]` 与 `[2,4,3]` 这种成对错位的形状，打印出来读者还要自己找哪一轴不对；另外数组的 `Show` 在本仓是 deprecated 项，`moon publish` 的 `--deny-warn` 会红 |
+| `index_add index \{index[k]} is out of range for axis \{axis} of size \{size}` | 下标解析后仍越界（0.1.407 起） | 负下标按 Python 习惯解析（`-1` 是最后一行）后再判范围，所以 `-4` 在 3 行的轴上被拒而 `-1` 通过。消息引用的是**调用方写的那个值**，不是解析后的值——否则 `-1` 越界时读者会看到 `index 3`，找不到自己写的位置。判据放在写入之前：坏下标若只表现为越界写，那就不是报错而是缓冲区越界 |
+| `tril_mask needs at least two axes` | `@ops.tril_mask` 收到 <2 维张量（0.1.407 起） | 三角只定义在最后两维上；1 维张量没有"行/列"可言，接受它就得编一个约定（当成 1×N 还是 N×1），而这个约定会静默改变掩码的方向 |
+| `causal_mask needs positive lengths, got \{t_len} and \{s_len}` | `@ops.causal_mask` 的任一长度 <1（0.1.407 起） | 长度为 0 时会产出一张空掩码，把它交给 `masked_fill` / `sdpa_4d` 就是"每个 key 都被遮蔽"——解码退化成空输出，而形状合法、不报错。与 `cross_entropy` 的"空批"一族同一立场：空集在进内核之前拒掉 |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。
