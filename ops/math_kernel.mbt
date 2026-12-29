@@ -65,3 +65,78 @@ fn pow_kernel_nonneg(x : Double, p : Double) -> Double {
 fn pow_kernel_nonneg(x : Double, p : Double) -> Double {
   @numerics.fast_pow(x, p)
 }
+
+///|
+/// Width of one full turn in radians: the `numerics` trigonometric kernels take
+/// turns (`1.0` = one revolution) while the torch-facing operators take radians.
+let two_pi : Double = 2.0 * @math.PI
+
+///|
+/// `sin` for targets with a fast platform implementation: `libm`. Same reasoning
+/// as `tanh` -- the platform call is the reference the numerics tests compare
+/// against, and on native it is a hardware-adjacent intrinsic.
+#cfg(target="native")
+fn sin_kernel(x : Double) -> Double {
+  @math.sin(x)
+}
+
+///|
+/// `sin` for targets without a fast platform implementation; radians are turned
+/// into revolutions before the kernel sees them.
+#cfg(not(target="native"))
+fn sin_kernel(x : Double) -> Double {
+  @numerics.fast_sin_turns(x / two_pi)
+}
+
+///|
+/// `cos`, same dispatch as `sin_kernel`.
+#cfg(target="native")
+fn cos_kernel(x : Double) -> Double {
+  @math.cos(x)
+}
+
+///|
+/// `cos` for targets without a fast platform implementation.
+#cfg(not(target="native"))
+fn cos_kernel(x : Double) -> Double {
+  @numerics.fast_cos_turns(x / two_pi)
+}
+
+///|
+/// `erf` lives in this package rather than behind `@math`, so native and wasm
+/// answer with the same numbers: one implementation, one error bound, no
+/// "whichever libm this target links".
+///
+/// Abramowitz & Stegun 7.1.26 with `p = 0.3275911` and the five `a` constants --
+/// `t = 1 / (1 + p|x|)`, `erf(x) = sign(x) * (1 - P(t) * exp(-x^2))`. The stated
+/// absolute error is `1.5e-7`, i.e. below the `F32` storage precision of the
+/// output buffer; the bound is written into `docs/limits.md` so it is not read as
+/// exact, and `erfc`-scale values (which need relative accuracy near 1e-8 and a
+/// different algorithm) are out of scope here.
+fn erf_kernel(x : Double) -> Double {
+  // NaN test written this way so the compiler does not fold it.
+  if x != x {
+    return x
+  }
+  // `erf(0)` is exactly 0 and the polynomial below only gets within 1e-9 of it
+  // (the coefficients are fitted, not derived), so the point is taken literally
+  // rather than left to the fit. `-0.0` rides through and stays `-0.0`.
+  if x == 0.0 {
+    return x
+  }
+  let neg = x < 0.0
+  let ax = if neg { -x } else { x }
+  if ax == 1.0 / 0.0 {
+    return if neg { -1.0 } else { 1.0 }
+  }
+  let t = 1.0 / (1.0 + 0.3275911 * ax)
+  // Horner over `a5..a1`: `P(t) = (…((a5 t + a4) t + a3) t + a2) t + a1) * t`.
+  let q = ((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736
+  let p = (q * t + 0.254829592) * t
+  let e = 1.0 - p * exp_kernel(-ax * ax)
+  if neg {
+    -e
+  } else {
+    e
+  }
+}

@@ -35,6 +35,10 @@
 | `uniform` 的采样区间 | 生成器要求 `min < max`，所以区间先由 `uniform` 自己裁决，不把参数错误留给 `PanicError`：非有限边界（`NaN` / `±inf`）先拒——`NaN` 让顺序比较两边都假，`[Infinity, Infinity]` 又能通过顺序检查；`low > high` 之后拒，文案带两侧取值；`low == high` 是合法的单点区间，返回常量且不消耗随机流。判定先于空形状早退：参数错与有没有人听无关。合法区间的流与 `rand` 同种子逐位相同（0.1.215 之前三种输入都以 `PanicError`（`0xc0000409`）结束进程） | `tensor/uniform_bounds_sprint67_wbtest.mbt`、`tensor/create.mbt` |
 | `argmax` 的下标 dtype | 下标是整数，所以不随输入 dtype 漂移：`argmax` 自 0.1.219 起返回 `i32` 的 rank-0 张量（此前用输入 dtype 存下标，`bool` 把非零折成 1，`argmax([0,0,1])` 答 1 而最大值在 2；`f16` 超过 2048 只能存偶数，4100 元素、最大在 4099 时答 4100，比最后一个合法下标还大）。`topk` 的下标一直是 `i32`、`row_argmax` 返回 `Array[Int32]`，`argmax` 原是唯一例外。`.data[0]` 仍是下标本身 | `ops/argmax_index_sprint70_wbtest.mbt` |
 
+| `erf` 的精度 | 包内实现（A&S 7.1.26），绝对误差 `1.5e-7`，`erf(0)` 与 `±inf` 单列取真值；`erfc` 量级（近 `1e-8` 的相对精度）不在覆盖范围 | `ops/rounding_trig_sprint264_wbtest.mbt` |
+| `round` 的 tie 规则 | 半到偶（`0.5→0`、`2.5→2`），与 `torch.round` 一致；平台的 `@math.round` 是半远离零，两者在 `x.5` 上分道 | `ops/rounding_trig_sprint264_wbtest.mbt` |
+| `sin` / `cos` 的 kernel 分派 | native 走 `libm`，wasm/js 走 `numerics` 的 turns 版（先除 `2π`）；两边的末位不同，用例阈值按 `wasm-gc` 定 | `ops/math_kernel.mbt` |
+
 ## 2. 形状与空输入
 
 | 边界 | 行为 | 证据 |

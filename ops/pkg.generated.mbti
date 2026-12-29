@@ -35,6 +35,8 @@ pub fn causal_forbid_mask(Int32, Int32, offset? : Int32) -> @tensor.Tensor raise
 
 pub fn causal_mask(Int32, Int32, offset? : Int32) -> @tensor.Tensor raise @core.TorchError
 
+pub fn ceil(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
 pub fn chunk(@tensor.Tensor, Int32, dim? : Int32) -> Array[@tensor.Tensor] raise @core.TorchError
 
 pub fn clamp(@tensor.Tensor, min~ : Double, max~ : Double) -> @tensor.Tensor raise @core.TorchError
@@ -44,6 +46,8 @@ pub fn concat(@tensor.Tensor, @tensor.Tensor, dim? : Int32) -> @tensor.Tensor ra
 pub fn conv2d(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?, stride? : Int32, padding? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn coords_of(Int32, Array[Int32], Array[Int32]) -> Array[Int32]
+
+pub fn cos(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn cross_entropy(@tensor.Tensor, @tensor.Tensor, ignore_index? : Int32, reduction? : String) -> @tensor.Tensor raise @core.TorchError
 
@@ -59,9 +63,13 @@ pub fn embedding_gather(@tensor.Tensor, @tensor.Tensor, padding_idx? : Int32) ->
 
 pub fn equal_mask(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
+pub fn erf(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
 pub fn exp(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn expand(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.TorchError
+
+pub fn floor(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn full_like(@tensor.Tensor, fill_value? : Double) -> @tensor.Tensor raise @core.TorchError
 
@@ -145,6 +153,8 @@ pub fn repeat(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.TorchE
 
 pub fn resolve_dim(Int32, Int32) -> Int32 raise @core.TorchError
 
+pub fn round(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
 pub fn scaled_dot_product_attention(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn scaled_dot_product_attention_4d(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor, mask? : @tensor.Tensor, causal? : Bool, scale? : Double) -> @tensor.Tensor raise @core.TorchError
@@ -156,6 +166,8 @@ pub fn select(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor 
 pub fn sigmoid(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn silu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn sin(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn softmax(@tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
 
