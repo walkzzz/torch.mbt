@@ -137,6 +137,7 @@
 | README 的三行前向 | 与 `examples/minimal.mbt` 的标记区间逐字一致，由 CI 拦截漂移 | `scripts/check_quickstart.mjs` |
 | 基准数字 | 只用于同机 A/B；跨机、跨工具链版本不可比，不设回归门 | `docs/benchmarks.md` |
 | `MultiheadAttention` 的 GQA | `new_grouped(embed_dim, heads, kv_heads)` 支持任意 `heads / kv_heads`（`kv_heads` 必须整除 `heads`），但 `kv_heads` 是**构造期常量**：同一层不能按输入切换分组，也没有 per-head 的门控 | `nn/g10c_gqa_sprint251_wbtest.mbt` |
+| 采样 | `sample_ids` 逐行抽一个下标，`seed` 缺省时走全局流；**没有** beam search、没有 `multinomial`（按累积概率的直接实现），也没有把采样包成可微算子——抽样对 logits 不可导，这条路径不建图 | `nn/g12_sampling_sprint252_wbtest.mbt` |
 | 覆盖率口径 | 全仓 60% + 仅库包 80%；`cmd/` 可执行程序不参与库包口径 | `docs/acceptance.md` 第 7 节 |
 
 ## 6. 明确不做

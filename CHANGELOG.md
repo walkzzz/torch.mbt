@@ -14,6 +14,34 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.406] - 2026-12-29
+
+Sprint 252（G10 收口：采样）：0.1.403–0.1.405 把 decoder 的层、缓存与 GQA 补齐了，
+但**生成仍然做不了**——`softmax` 有了、`topk(dim)` 有了，没有 `multinomial`，也没有
+`cumsum`，按累积概率抽一次在 `[B, 32k]` 上是 O(V²)。这一版补上这条路径。
+
+### 新增
+
+- `nn.top_k_mask(logits, k, dim=-1)` / `nn.top_p_mask(logits, p, dim=-1)`：返回同形状
+  的 logits，被排除的位置是 `-inf`。`top_k` 按「`>=` 第 k 大」保留，并列值不砍
+  （与 `torch.topk` 的按下标砍不同，理由写在用例里）；`top_p` 累计超过 `p` 的那个
+  token 保留，且**至少留一个**（`p` 极小时退化成「只留 argmax」，不是「全屏蔽」）。
+- `nn.sample_ids(logits, temperature=1.0, top_k?, top_p?, seed?)`：每行抽一个下标。
+  用 **Gumbel-max**（`argmax(logits/T + g)`，`g = -log(-log(u))`）——与「softmax 后按
+  累积概率抽一次」分布等价，但只需逐元素运算与 argmax，绕开缺失的 `cumsum`。
+  掩码在加噪声之前施加：`-inf` 加任何有限噪声仍是 `-inf`，不需要额外的「不许选」分支。
+- `nn.sample_greedy(logits, dim=-1)`：每行 argmax，并列取最先出现的位置。
+
+### 为什么放在 `nn` 而不是 `ops`
+
+抽样对 logits 不可导。放进 `ops` 会让「可微算子」这条包级契约变模糊，也会有人指望
+它在 `OpKind` 里有个表示——它不是能进计算图的原语。
+
+### 退出
+
+`nn` 225 → 239；全仓 1554 → 1568（`moon test` 全绿）。新增六条错误消息已登记
+`docs/errors.md`；`docs/usage.md` §8.12 给出四个自查判据。
+
 ## [0.1.405] - 2026-12-29
 
 Sprint 251（G10 第三条）：分组查询注意力。0.1.404 的缓存让解码能写出来了，但它按

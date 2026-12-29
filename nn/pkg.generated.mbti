@@ -26,7 +26,15 @@ pub fn rope_theta(Int32, base? : Double) -> Array[Double] raise @core.TorchError
 
 pub fn same_parameters(&Module, &Module, atol? : Double, rtol? : Double) -> Bool raise @core.TorchError
 
+pub fn sample_greedy(@tensor.Tensor, dim? : Int32) -> Array[Int32] raise @core.TorchError
+
+pub fn sample_ids(@tensor.Tensor, temperature? : Double, top_k? : Int32, top_p? : Double, seed? : Int32) -> Array[Int32] raise @core.TorchError
+
 pub fn save_parameters(&Module) -> String
+
+pub fn top_k_mask(@tensor.Tensor, Int32, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
+
+pub fn top_p_mask(@tensor.Tensor, Double, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn unfreeze(&Module) -> Unit
 

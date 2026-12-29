@@ -401,6 +401,38 @@ let step  = mha.apply_cached(one_token, cache)
 `@ops.repeat` 对给定轴是**平铺**（`[k0,k1]` 重复两次得 `[k0,k1,k0,k1]`），直接对 head 轴
 重复得到的是平铺布局，正是上面第二条要排除的那个错法。
 
+## 8.12 采样：温度 / top-k / top-p
+
+```moonbit
+let logits = model.forward(tokens)            // [B, V]
+let next   = @nn.sample_ids(logits, temperature=0.8, top_p=0.9, seed=7)
+let greedy = @nn.sample_greedy(logits)       // 每行 argmax，并列取最先出现的
+```
+
+三个函数各自能单独用，也可以组合：`top_k_mask(logits, k)` 与
+`top_p_mask(logits, p)` 返回**同一个形状**的 logits，被排除的位置是 `-inf`；
+`sample_ids` 内部按 `temperature → top_k → top_p → 抽样` 的顺序把它们串起来。
+
+为什么是 `-inf` 而不是一个很大的负数：有限哨兵会被一个合法的大 logit 反超，
+那时被屏蔽的 token 就真被抽到了；`-inf` 加任何有限噪声还是 `-inf`，所以「不被选中」
+不需要额外分支。
+
+抽样用 **Gumbel-max**（`argmax(logits/T + g)`，`g = -log(-log(u))`）：它与
+「softmax 之后按累积概率抽一次」分布等价，但只需要逐元素运算——本库没有 `cumsum`，
+按 `[B, 32k]` 拼前缀和是 O(V²)。
+
+四个自查判据：
+
+- **掩码是确定的，单独比数值**。`top_k_mask(logits, 2)` 之后被排除的位置必须正好是
+  `-inf`，且并列值按 `>=` 第 k 大保留（一行可能留下多于 k 个）。掩码错的时候抽样
+  看起来照样「随机且合理」。
+- **`top_p` 至少留一个 token**。`p` 极小退化成「只留 argmax」，不是「全屏蔽」。
+- **`top_k = 1` 与 `temperature → 0` 都必须收敛到 argmax**。这是抽样唯一的确定性判据。
+- **测试里请用显式 `seed`，不要用 `manual_seed`**。`manual_seed` 改的是进程级流，
+  `seed_state()` 分不出「没种过」与「种了 0」，恢复不到原样；显式 `seed` 的路径不碰
+  那个槽，用例之间因此互不影响（`nn/g12_sampling_sprint252_wbtest.mbt` 的文件头记了
+  这条实测）。
+
 ## 9. 常见错误
 
 | 现象 | 原因 |
