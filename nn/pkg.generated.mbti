@@ -169,6 +169,19 @@ pub fn Init::xavier_normal() -> Self
 pub fn Init::xavier_uniform() -> Self
 pub fn Init::zeros() -> Self
 
+pub struct KVCache {
+  mut keys : @tensor.Tensor?
+  mut values : @tensor.Tensor?
+  heads : Int32
+  head_dim : Int32
+}
+pub fn KVCache::append(Self, @tensor.Tensor, @tensor.Tensor) -> Unit raise @core.TorchError
+pub fn KVCache::keys(Self) -> @tensor.Tensor raise @core.TorchError
+pub fn KVCache::len(Self) -> Int32
+pub fn KVCache::new(Int32, Int32) -> Self raise @core.TorchError
+pub fn KVCache::reset(Self) -> Unit
+pub fn KVCache::values(Self) -> @tensor.Tensor raise @core.TorchError
+
 pub struct LSTMCell {
   input_size : Int32
   hidden_size : Int32
@@ -238,6 +251,7 @@ pub struct MultiheadAttention {
   out_proj : Linear
 }
 pub fn MultiheadAttention::apply(Self, @tensor.Tensor, mask? : @tensor.Tensor?, causal? : Bool) -> @tensor.Tensor raise @core.TorchError
+pub fn MultiheadAttention::apply_cached(Self, @tensor.Tensor, KVCache, keep? : @tensor.Tensor?) -> @tensor.Tensor raise @core.TorchError
 pub fn MultiheadAttention::new(Int32, Int32, seed? : Int32) -> Self raise @core.TorchError
 pub impl Module for MultiheadAttention
 

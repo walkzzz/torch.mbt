@@ -136,6 +136,70 @@ pub fn MultiheadAttention::apply(
 }
 
 ///|
+/// One decode step against a `KVCache`: `x` is `[B, T, D]` (usually `T = 1`), the
+/// new keys/values are appended, and the query rows attend to everything cached,
+/// aligned causally across the cache boundary.
+///
+/// The identity that makes this checkable: feeding a sequence one token at a time
+/// through `apply_cached` must reproduce `apply(x, causal=true)` on the whole
+/// sequence, token for token. The natural mistakes — forgetting to append, using
+/// `past` instead of `past + row` in the alignment, or resetting the cache between
+/// steps — all keep the shapes legal and all break that identity.
+///
+/// `keep` is the caller's `[S]` mask over the *whole* key axis (`1` = attend), the
+/// shape a padding mask has while decoding: left padding from the prefill must
+/// stay masked for every later step, so the mask has to span `past + T`, not `T`.
+pub fn MultiheadAttention::apply_cached(
+  self : MultiheadAttention,
+  x : @tensor.Tensor,
+  cache : KVCache,
+  keep~ : @tensor.Tensor? = None,
+) -> @tensor.Tensor raise @core.TorchError {
+  if x.rank() != 3 {
+    raise @core.InvalidArgument(
+      "MultiheadAttention expects a [B, T, D] input, got \{@core.shape_to_str(x.shape)}",
+    )
+  }
+  let b = x.shape[0]
+  let t_len = x.shape[1]
+  let d = x.shape[2]
+  if d != self.heads * self.head_dim {
+    raise @core.InvalidArgument(
+      "MultiheadAttention expects a last axis of \{self.heads * self.head_dim}, got \{@core.shape_to_str(x.shape)}",
+    )
+  }
+  let past = cache.len()
+  let flat = x.reshape([b * t_len, d])
+  let q = to_heads(
+    self.q_proj.apply(flat).reshape([b, t_len, d]),
+    self.heads,
+    self.head_dim,
+  )
+  let k_new = to_heads(
+    self.k_proj.apply(flat).reshape([b, t_len, d]),
+    self.heads,
+    self.head_dim,
+  )
+  let v_new = to_heads(
+    self.v_proj.apply(flat).reshape([b, t_len, d]),
+    self.heads,
+    self.head_dim,
+  )
+  cache.append(k_new, v_new)
+  let total = past + t_len
+  let align = alignment_mask(t_len, past, total, keep)
+  let ctx = @ops.scaled_dot_product_attention_4d(
+    q,
+    cache.keys(),
+    cache.values(),
+    mask=align,
+    causal=false,
+  )
+  let joined = from_heads(ctx, self.heads, self.head_dim)
+  self.out_proj.apply(joined.reshape([b * t_len, d])).reshape([b, t_len, d])
+}
+
+///|
 pub impl Module for MultiheadAttention with fn forward(self, x) {
   self.apply(x)
 }

@@ -354,6 +354,26 @@ let padded = mha.apply(h, mask=Some(pad_mask))   // BOOL: 1 = 保留，0 = 屏�
 - `RMSNorm` 不服从「归一化后均值为 0」。用随机输入对拍时，一个「先减均值再除 RMS」的
   错实现也能给出接近的数字；常值行是唯一一眼看穿的输入。
 
+## 8.10 增量解码：KVCache
+
+```moonbit
+let cache = @nn.KVCache::new(heads, head_dim)
+let first = mha.apply_cached(prompt_tokens, cache)      // prefill，T 可以 > 1
+let next  = mha.apply_cached(one_token, cache)          // 解码，T = 1
+cache.len()                                             // 已缓存的位置数
+```
+
+判据只有一条，也只需要一条：**逐 token 走缓存必须等于整段一次性 `causal=true` 前向**。
+自查时请按这条比，不要比「形状对不对」——对齐差一格、漏一次 `append`、每步 `reset`，
+三种错法的形状全都合法，答案都是可读的数。
+
+两个容易踩的点：
+
+- 掩码是 `[past + T]`（覆盖整条 key 轴），不是 `[T]`。prefill 的左侧 padding 必须在
+  后续每一步仍然被屏蔽。
+- `apply_rope` 的位置参数用 `cache.len()`，它就是下一个 token 的绝对位置；已经转过的
+  前缀不要再转一遍。
+
 ## 9. 常见错误
 
 | 现象 | 原因 |

@@ -14,6 +14,43 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 40 个原语；wasm 后端声明 33 个、
   为 7 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.404] - 2026-12-29
+
+Sprint 250（G10 后半之一）：`nn.KVCache` + `MultiheadAttention::apply_cached`。0.1.403
+把 decoder 的层补齐了，但推理还是「一个 token 重算整个前缀」——缓存不是性能优化，
+是解码能不能写出来的门槛。GQA 仍是待办。
+
+### 新增
+
+- `nn.KVCache`：`new(heads, head_dim)` / `len()` / `append(k, v)` / `keys()` /
+  `values()` / `reset()`。形状是 `[B, H, S, Dh]`，`S` 每次 `append` 增长；`B`/`H`/`Dh`
+  由第一次 `append` 钉死，之后不一致直接拒——一个静默混了两种形状的缓存，给出的答案
+  错得没有任何形状错误会报出来。
+- `MultiheadAttention::apply_cached(x, cache, keep?)`：`x` 是 `[B, T, D]`（通常 `T = 1`），
+  新 k/v 追加进缓存后，query 行看全部缓存，按**跨越缓存边界**的因果对齐（第 `i` 行是
+  绝对位置 `past + i` 的 token，可见 key 为 `0 ..< past + i`）。
+- `keep` 是覆盖**整条 key 轴**的 `[S]` 布尔掩码（`1` = 可见），正是解码时 padding 掩码
+  的形状：prefill 阶段的左侧 padding 必须在后续每一步仍然被屏蔽，所以掩码要跨
+  `past + T`，而不是只覆盖新的 `T`。
+
+### 与既有 API 的关系
+
+`apply(x, causal=true)` 一次算完整段，梯度沿序列传播；`apply_cached` 逐段算并复用前缀，
+两者在**数值上必须逐位一致**——这条恒等式就是本次唯一的强判据：
+
+```
+逐 token 走缓存  ==  整段一次性 causal 前向
+```
+
+对齐差一格（`past` 写成 `past + row`、漏 append、每步 reset、把 `causal=true` 直接传下去）
+这几种错法的形状全都合法，答案全都是「一个可读的数」，只有这条恒等式能拦住。
+
+### 测试
+
+- 全仓 1543 → 1548（`nn` 219）。新增 5 条：逐 token 解码对拍整段（`1e-5`）、
+  prefill 两步 + 两步解码、缓存形状/空读/几何守卫、`keep` 掩码跨轴与「无 key 可看」拒绝、
+  梯度经缓存回到前缀。
+
 ## [0.1.403] - 2026-12-29
 
 Sprint 249（G10 前半）：`nn` 补上 decoder 栈缺的三件——`RMSNorm`、`RoPE`，以及让

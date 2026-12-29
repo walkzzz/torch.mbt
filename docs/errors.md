@@ -123,6 +123,15 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `BatchNorm1d needs a positive num_features, got` | `BatchNorm1d::new` 的 `num_features` 为 0 或负数（0.1.327 起；0.1.326 时这条参数由委托的 `BatchNorm2d` 报，文案说的是 `BatchNorm2d`） | `BatchNorm1d` 的算术确实全部转给 `BatchNorm2d`，但**归责不该跟着转**：写了 `BatchNorm1d::new(0)`、代码里根本没有 `BatchNorm2d` 的调用者，被告知「BatchNorm2d needs a positive num_features」——排查方向被带到一层他没写过的代码上（与 0.1.325 的 `accum` 报 `epoch_batches:`、0.1.317 的负 padding 报 `kernel larger than padded input` 同形：判据拒得对，名字说的是别的对象） | `nn/batchnorm1d.mbt` |
 | `TransformerBlock needs a positive embed_dim, got` | `TransformerBlock::new` 的 `embed_dim` 为 0 或负数（0.1.327 起） | `ffn_dim` 默认 0，意思是「4 × embed_dim」，于是 `embed_dim = 0` 让派生宽度也是 0，ffn 那条判据先命中：`TransformerBlock::new(0, 2)` 曾答「needs a positive ffn width」——`ffn_dim` 是调用者留在**默认值**上的那个参数。新判据排在 ffn 之前，两个同时越界时先被点名的是真正出错的那个（与 `accum` 一族把 `batch_size` 判据排到 `micro_batch` 之前同一条） | `nn/transformer.mbt` |
 | `TransformerBlock needs at least one head` | `TransformerBlock::new` 的 `heads` 为 0 或负数（0.1.327 起） | 此前这条由委托的 `MultiheadAttention` 报（`MultiheadAttention needs at least one head`）。写了 `TransformerBlock`、代码里没有 `MultiheadAttention` 的调用者被送到另一层去排查；委托该转的是算术，不是归责。`embed_dim ... must be divisible by heads ...` 不动：它同时点名两个参数，方向本来是对的 | `nn/transformer.mbt` |
+| `KVCache needs at least one head, got` | `KVCache::new` 的 `heads` < 1（0.1.404 起） | 缓存按 `[B, H, S, Dh]` 存，`H = 0` 的缓存永远装不下一次 `append` | `nn/kvcache.mbt` |
+| `KVCache needs a positive head_dim, got` | `KVCache::new` 的 `head_dim` < 1（0.1.404 起） | 同上；`Dh = 0` 让每一步的 key 都是空向量 | `nn/kvcache.mbt` |
+| `KVCache::append expects [B, H, T, Dh] tensors, got` | `append` 收到 rank ≠ 4 的 k/v（0.1.404 起） | 传进来的是投影前的 `[B, T, D]` 时，先过 `to_heads`（`apply_cached` 已经做了） | `nn/kvcache.mbt` |
+| `KVCache::append got` | 追加的 k/v 头数或头维与缓存不符（0.1.404 起）；消息里带实际形状与缓存几何 | 缓存归某一层所有；换层就要换缓存，不要指望它适应两种几何 | `nn/kvcache.mbt` |
+| `KVCache::append needs matching key/value shapes, got` | k 与 v 的 `B`/`H`/`S` 不一致（0.1.404 起） | k 和 v 来自同一段输入，行数必须相同 | `nn/kvcache.mbt` |
+| `KVCache batch` | 已缓存的批次与本次不匹配（0.1.404 起）；消息形如 `KVCache batch 1 cannot take a batch of 2` | 缓存不跨样本共享，多样本要各持一份 | `nn/kvcache.mbt` |
+| `KVCache is empty, nothing to read` | 还没 `append` 就读 `keys()` / `values()`（0.1.404 起） | 先跑一次 `apply_cached`；空缓存上没有「空注意力」这种可回退的语义 | `nn/kvcache.mbt` |
+| `cached attention mask must be` | `apply_cached` 的 `keep` 不是 `[past + T]` 的 1-D 布尔掩码（0.1.404 起）；消息里带要求长度与实际形状 | 掩码覆盖整条 key 轴；`[T, S]` 是 `apply` 的形状，不是这里的 | `nn/kvcache.mbt` |
+| `cached attention leaves query row` | 掩码把某一行可见的 key 全挡掉了（0.1.404 起） | 该行无可注意力；softmax 会返回均匀分布，即「什么也没看」的平均值 | `nn/kvcache.mbt` |
 | `RMSNorm needs a positive dim, got` | `RMSNorm::new` 的 `dim` 为 0 或负数（0.1.403 起） | `weight` 是 `[dim]`，`dim = 0` 建出来的层对任何输入都只能报「最后一个轴不对」，把建错层说成喂错数据。改成在构造处点名 | `nn/rmsnorm.mbt` |
 | `RMSNorm eps must be finite and non-negative, got` | `RMSNorm::new` 的 `eps` 为负、`NaN` 或 `+inf`（0.1.403 起） | 负 `eps` 让根号下变负（`NaN`）、`+inf` 把整层压成 0；两者都在第一次 `apply` 才现形，而错的 `eps` 对这个层的整个生命周期都错，所以在构造处拒绝 | `nn/rmsnorm.mbt` |
 | `RMSNorm expects a last axis of` | 喂给 `RMSNorm` 的张量最后一维不是构造时的 `dim`；消息里带实际形状 | 层的参数是 `[dim]`，只能乘在最后一维上；换维度就要换层，不要指望广播 | `nn/rmsnorm.mbt` |
