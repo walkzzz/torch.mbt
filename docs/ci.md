@@ -15,10 +15,11 @@ quality (ubuntu)            fmt --check / 四目标 check / mbti 漂移 / 发布
    ├── test          ubuntu + windows (+ macos on PR/dispatch), debug   moon test --target all
    ├── test-release  ubuntu + windows (+ macos on PR/dispatch), release moon test --target all --release
    ├── coverage      ubuntu, native    覆盖率门槛：全仓 60% + 仅库包 80%（0.1.393 实测 83.45% / 98.92%）
+   ├── mtest         ubuntu, native    外部 mtest 套件：node tools/mtest.mjs（28 条用例 + manifest 指纹，0.1.416 起）
    └── bench         ubuntu             wasm + native 基准结构门 + native 内存探针
 ```
 
-`test` / `test-release` / `coverage` / `bench` 都 `needs: quality`：格式化、警告、API 快照、
+`test` / `test-release` / `coverage` / `bench` / `mtest` 都 `needs: quality`：格式化、警告、API 快照、
 发布元数据这类"一改就崩"的问题先失败，避免三 OS 同时红屏却看不出根因。
 
 并发策略按事件类型区分：PR 上 `cancel-in-progress: true`，被新提交取代的旧运行直接取消，
@@ -48,6 +49,7 @@ macOS 只在 PR 与手动触发时进入矩阵。原因是 macOS runner 是这�
 | 公开 API | `moon info && git diff --exit-code -- '*.mbti'` | `*.mbti` 快照与源码不一致；本地可用 `check_release_ready.mjs` 的 `mbtiVersion` 字段提前发现（`v0.1.140` 即在 CI 才暴露此漂移）。**首行的生成器措辞随工具链版本变**：`moon 0.1.20261218` 写 `// Generated file, DON'T EDIT IT`，更早的 `0.1.20261126` 写 ``// Generated using `moon info`, DON'T EDIT IT``——用旧版本地工具链跑 `moon info` 会把 14 个 `pkg.generated.mbti` 的首行全改掉，CI 于是判漂移（`v0.1.283` 就栽在这一行，见 CHANGELOG） |
 | 发布元数据 | `node scripts/check_release_ready.mjs` | `moon.mod` 字段不符 / LICENSE 首字节非 Apache / NOTICE 缺失 / README 安装命令版本不符 / 文档缺失 / `pkg.generated.mbti` 里的 `VERSION` 与 `moon.mod` 不符（漏跑 `moon info`）/ 仓库含二进制素材 |
 | 测试 | `moon test --target all [--release]` | 任一用例失败（三 OS 各跑 debug 与 release） |
+| mtest 套件 | `node tools/mtest.mjs` | `testing/` 独立模块（`walkzzz/torch.testing`）里 mtest 注册表 `total != 28` 或 `failed != 0`（`suite_test.mbt` 的 `assert_eq` 把 `summary.failed` 映射成红），或 runner 退出非 0；跑完仓库根不得残留 `moon.work`。mtest 只能 native 编译（模块级依赖 `hongweifei/lua`），所以不并入主模块，主模块 `moon.mod` 零改动、四目标门禁口径不变；说明见 [mtest.md](mtest.md) |
 | 覆盖率 | `moon coverage report -f summary` + `scripts/check_coverage.mjs --min=60 --min-lib=80` | 低于门槛或解析不到 `Total:` |
 | 基准 | `scripts/check_bench.mjs bench-*.txt` | 出现 `failed` 条目、度量数 < 15、缺关键场景（matmul / MLP 训练步 / conv2d / softmax / IR execute） |
 | 内存 | `moon run --target native cmd/memcheck` | 进程非 0 退出 |

@@ -7,7 +7,7 @@
 `Tensor` / `nn` / `optim` 习惯用法，内部以「厂商中立的图 IR + `Backend` trait +
 贪心后端规划」承载多后端扩展，首期交付 CPU reference 后端与 WASM 子集后端。
 
-- 版本：`0.1.415`；首选目标：`wasm`；工具链下限 `moonc >= 1.0.0-rc3`（本仓库在 `v1.0.0-rc3+59b6157b9` 上实测，CI 跟踪 latest）
+- 版本：`0.1.416`；首选目标：`wasm`；工具链下限 `moonc >= 1.0.0-rc3`（本仓库在 `v1.0.0-rc3+59b6157b9` 上实测，CI 跟踪 latest）
 - 门禁：`moon check --deny-warn` 零警告；`moon test --target all` 1436/1436 通过（0.1.393 实测；native / wasm / wasm-gc / js），debug 与 `--release` 各一轮，三 OS CI 覆盖（见 [docs/ci.md](docs/ci.md)）
 - 性能承诺：五条可判定的门槛（复杂度增长比 / 跨后端比 / 参考机回归预算 / 内存上限 / 基准完备性），逐条绑定可跑命令与 CI 门禁 —— 见下文[《性能承诺》](#性能承诺)，一页纸承诺书在 [docs/perf-commitment-letter.md](docs/perf-commitment-letter.md)
 - 许可证：Apache-2.0
@@ -77,10 +77,10 @@ node scripts/check_perf_commit.mjs --profile=ci \
 
 ## 快速开始
 
-已发布到 mooncakes.io（`walkzzz/torch@0.1.415`）：
+已发布到 mooncakes.io（`walkzzz/torch@0.1.416`）：
 
 ```
-moon add walkzzz/torch@0.1.415
+moon add walkzzz/torch@0.1.416
 ```
 
 最小前向（三行；`scripts/check_quickstart.mjs` 保证它与 `examples/minimal.mbt` 逐字一致，
@@ -213,13 +213,14 @@ pub(open) trait Backend {
 
 ## 持续集成
 
-`.github/workflows/ci.yml` 在 push / PR 上跑一条六作业流水线，详见 [docs/ci.md](docs/ci.md)；`release.yml` 额外在发布后用一个全新的空模块验证注册表安装：
+`.github/workflows/ci.yml` 在 push / PR 上跑一条七作业流水线，详见 [docs/ci.md](docs/ci.md)；`release.yml` 额外在发布后用一个全新的空模块验证注册表安装：
 
 | 作业 | 内容 |
 | --- | --- |
 | `quality` | `moon fmt --check`、四目标 `check --deny-warn`、`*.mbti` 公开 API 漂移、`scripts/check_release_ready.mjs`、`scripts/check_scope.mjs`（申报范围逐条核验） |
 | `test` / `test-release` | ubuntu / Windows × debug、release；macOS 只在 PR 与手动触发时加入（稀缺 runner 会让 `main` 连推互相排队，理由见 [docs/ci.md](docs/ci.md)） |
 | `consumer` | 发布后在空模块里按注册表版本装一次并跑通最小程序（`6` / `1`），验证「别人装得上、算得对」 |
+| `mtest` | 外部 mtest 套件（独立模块 `testing/`，`walkzzz/torch.testing`）：`node tools/mtest.mjs` 生成临时 `moon.work`、在 `testing/` 下跑 `moon test . --target native`，28 条表驱动用例 + 1 条 manifest 指纹，失败经 `summary.failed` 映射成红；不并入主模块，因为 mtest 只能 native 编译（详见 [docs/mtest.md](docs/mtest.md)） |
 | `coverage` | native 覆盖率双门：全仓 60% + 仅库包 80%（当前 83.45% = 7369/8830，库包 **98.92%** = 7309/7389；`cmd/` 四个可执行程序不参与，理由见 [docs/acceptance.md](docs/acceptance.md)） |
 | `bench` | wasm 与 native 基准 + `scripts/check_bench.mjs` 结构门 + 模型包推理基准 `cmd/convbench`（`scripts/check_convbench.mjs`）+ native 内存探针 + 性能承诺门 `scripts/check_perf_commit.mjs --profile=ci`（PC-1/2/4/5，与机器无关） |
 
@@ -236,13 +237,19 @@ moon test --target all     # 0.1.393 实测 1436/1436 × native / wasm / wasm-gc
 moon test --target all --release
 ```
 
+外部 mtest 套件（`testing/`，与主模块分属两个模块，`moon.mod` 零改动）：
+
+```
+node tools/mtest.mjs       # 0.1.416 实测 [mtest] total=28 passed=28 failed=0（native）
+```
+
 覆盖面：算子前向/反向与有限差分梯度校验（含 conv2d、avg_pool2d、max_pool2d、batch_norm、layer_norm、softmax、mean_dim、cross_entropy）、`clamp`/`permute`/`narrow`/`stack` 的切片与梯度路由、
 卷积窗口越界的拒绝路径、序列化往返、`no_grad`、
 模块形状与参数计数、Dropout train/eval 差异、Embedding gather/scatter 梯度、`load_table` 形状校验与重复行累加、
 BatchNorm 训练/推理切换、优化器闭式单步、梯度裁剪、IR 与 eager 对拍、图文档往返后逐位一致与损坏文档的四类拒绝、模型包往返后 `forward` 逐位一致、权重按槽位绑定而非按位置（权重在前、数据在后也能算对）、权重形状与槽位不符被拒、重复槽位与错格式被拒、数据输入个数不符被拒、
 后端切段、F32/F16 精度一致性、非法图拒绝。
 
-上手路径与各 API 的最小例子见 [docs/usage.md](docs/usage.md)（其中的数字由 `examples/quickstart_wbtest.mbt` 断言）。实测出来的边界（dtype、空输入、切片等价、部署转置、WASM 算子子集）集中在一页：[docs/limits.md](docs/limits.md)，每条都带可跑的证据文件。报错文案与原因、处理方式的对照表在 [docs/errors.md](docs/errors.md)，由 `node scripts/check_errors.mjs` 核对「文档里的消息仍能在源码里逐字找到」。首期验收项与证据（命令、文件、实测数据）逐条对照见 `docs/acceptance.md`，其中申报的十一项由 `node scripts/check_scope.mjs` 机器核验（已进 `quality` 作业）。性能承诺（PC-1 复杂度增长比、PC-2 跨后端比、PC-3 参考机回归预算、PC-4 内存上限、PC-5 结构完备）逐条绑定命令与门禁，见 [docs/perf-commitment.md](docs/perf-commitment.md)，基线数值在 `docs/perf-baseline.json`。后续排期见 [docs/roadmap.md](docs/roadmap.md)。内核假定的公理（索引界、裁剪幂等、累加与顺序无关、softmax 分母缩放）在 [docs/formal.md](docs/formal.md) 里用 Lean 4 证明（16 条定理，无 `sorry`/`axiom`，`node scripts/check_formal.mjs --build` 可复核）。逐版变更见 [CHANGELOG.md](CHANGELOG.md)。
+mtest 外部套件的理由、28 条用例与踩坑记录见 [docs/mtest.md](docs/mtest.md)。上手路径与各 API 的最小例子见 [docs/usage.md](docs/usage.md)（其中的数字由 `examples/quickstart_wbtest.mbt` 断言）。实测出来的边界（dtype、空输入、切片等价、部署转置、WASM 算子子集）集中在一页：[docs/limits.md](docs/limits.md)，每条都带可跑的证据文件。报错文案与原因、处理方式的对照表在 [docs/errors.md](docs/errors.md)，由 `node scripts/check_errors.mjs` 核对「文档里的消息仍能在源码里逐字找到」。首期验收项与证据（命令、文件、实测数据）逐条对照见 `docs/acceptance.md`，其中申报的十一项由 `node scripts/check_scope.mjs` 机器核验（已进 `quality` 作业）。性能承诺（PC-1 复杂度增长比、PC-2 跨后端比、PC-3 参考机回归预算、PC-4 内存上限、PC-5 结构完备）逐条绑定命令与门禁，见 [docs/perf-commitment.md](docs/perf-commitment.md)，基线数值在 `docs/perf-baseline.json`。后续排期见 [docs/roadmap.md](docs/roadmap.md)。内核假定的公理（索引界、裁剪幂等、累加与顺序无关、softmax 分母缩放）在 [docs/formal.md](docs/formal.md) 里用 Lean 4 证明（16 条定理，无 `sorry`/`axiom`，`node scripts/check_formal.mjs --build` 可复核）。逐版变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 已知限制
 

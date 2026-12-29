@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.415
+版本：0.1.416
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1878,6 +1878,43 @@ RNG 不可定位也不可查表 —— 差异只存在于测度为零的事件�
   它不属于 A 的用例，也不属于 B 的用例。**
 - 退出：`ir` 220 → 222；全仓 1434 → 1436（native）；覆盖率全仓 83.45%（7369/8830）、库包 98.92%（7309/7389）；
   `prune`/`dead_node_count` 旧用例全绿，`ir/prune.mbt` 无未覆盖行。
+
+## Phase 67 — 框架进来了，主模块不动（0.1.416 / S262，mtest 接入）
+
+诉求一句话：「请你使用测试框架」——把刚在另一台机器发布出去的 `walkzzz/mtest@0.1.90` 接进
+torch.mbt 的验证链。难点不在写用例，而在**接进去的方式**：mtest 目前只能 native 编译
+（模块级依赖 `hongweifei/lua`，自测包又用 `fs`/`process`），而 `walkzzz/torch` 要覆盖
+wasm / wasm-gc / js 三个目标。直接 `moon add walkzzz/mtest` 会把那三个目标和四目标 CI 门禁
+一起弄红。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 主模块 `moon.mod` 零改动 | 根目录 `moon check --deny-warn --target {native,wasm,wasm-gc,js}` 仍绿；`moon.mod` diff 为空 | 完成 |
+| 独立模块 `testing/` | `walkzzz/torch.testing`（`preferred_target = "native"`），依赖 `walkzzz/torch@0.1.416` + `walkzzz/mtest@0.1.90` | 完成 |
+| 临时 workspace 联本地源码 | `tools/mtest.mjs` 写 `moon.work`（成员 `.` + `./testing`），`testing/` 里的 `walkzzz/torch` 解析到本地主模块而非注册表快照 | 完成 |
+| 跑完必删 `moon.work` | runner 返回后 `moon.work` 不存在（`try/finally`；`.gitignore` 同时兜底） | 完成 |
+| 28 条表驱动用例 | `[mtest] total=28 passed=28 failed=0`；十组：逐元素二元 5 / 一元 8 / matmul 1 / conv2d 表 3 / 归约 1 / softmax 1 / layer_norm 1 / batch_norm 1 / autograd 3 / nn 1 / 优化器表 3 | 完成 |
+| 失败必须映射成 `moon test` 红 | `run_registry` 失败不抛异常；`suite_test.mbt` 断言 `summary.total == 28` 且 `summary.failed == 0`，并逐条打印 `FAIL <name> :: <message>` | 完成 |
+| 指纹用例不是探针 | `manifest fingerprint` 断言 `shape=[2, 2]` / `lr=0.1` / `grad=on` / `registered=0` 四段（`check_probe_tests` 口径：只打印不断言是探针） | 完成 |
+| CI 作业落地 | `.github/workflows/ci.yml` 新增 `mtest`（ubuntu-latest，`needs: quality`）：安装工具链 → `moon update` → `node tools/mtest.mjs` | 完成 |
+| 文档与版本收口 | `docs/mtest.md`；README「持续集成 / 测试」两节；`docs/ci.md` 作业图与判据表；`CHANGELOG` 0.1.416 | 完成 |
+
+三条方法论记录：
+
+- **「接进来」的第一问是「它能编译到哪几个目标」。** 如果先写用例再看 CI，四目标门禁会在
+  wasm / wasm-gc / js 上同时红，而根因（mtest 依赖 `hongweifei/lua`）跟用例一点关系都没有。
+  先把 mtest 隔离在 `native` 偏好目标的嵌套模块里、主模块依赖零改动，四目标门禁天然不受影响。
+- **注册表源码的语法兼容性随工具链版本变。** 本机旧 `moonc`（`2026-11-26 rc1`）把 mtest
+  0.1.90 的旧式 `fn f(self : T)` 方法定义判成 4 处 Error 4021；同款 rc3（CI 装 latest）对
+  未打补丁的注册表源码 `moon check --target native` 0 errors。因此 runner 不注入本地源码、
+  不打补丁——最初的「拉源码 + 13 处改写」方案在工具链对齐后删掉，脚本只剩 80 行。
+- **失败映射是最容易漏的一条。** mtest 自带 runner，失败只记进 `RunSummary`；不检查
+  `summary.failed`，全红也会显示 `moon test` 通过。`summary.total` 也钉住：注册函数改坏
+  导致一条都没登记时 `failed=0` 照样成立。
+
+**退出**：主模块 0 文件改动；`node tools/mtest.mjs` → rc=0、`[mtest] total=28 passed=28 failed=0`、
+`Total tests: 2, passed: 2, failed: 0.`；根目录 `moon test --target native` 1612/1612 不受
+嵌套模块影响；`testing/` 下 `moon fmt --check` 通过；CI 作业 `mtest` 随 0.1.416 生效。
 
 ## Phase 66 — 缺的是坐标，不是排序（0.1.415 / S261，N-G6）
 

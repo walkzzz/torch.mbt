@@ -1,0 +1,10 @@
+// 外部 mtest 套件的依赖。主模块 `walkzzz/torch` 不依赖 mtest —— mtest 只能 native 编译，
+// 并进主模块会让 wasm / wasm-gc / js 三个目标直接失效。
+import {
+  "walkzzz/torch/core",
+  "walkzzz/torch/nn",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/optim",
+  "walkzzz/torch/tensor",
+  "walkzzz/mtest",
+}

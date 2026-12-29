@@ -250,6 +250,25 @@ jobs:
       - name: moon test --target all --release
         run: moon test --target all --release
 
+  mtest:
+    name: mtest external suite (ubuntu, native)
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: ./.github/actions/setup-moonbit
+
+      - name: Update registry index
+        run: moon update
+
+      # External suite in the nested module testing/ (walkzzz/torch.testing).
+      # walkzzz/mtest only compiles to native, so it stays out of moon.mod;
+      # the runner joins the two modules through a throwaway moon.work.
+      - name: node tools/mtest.mjs
+        run: node tools/mtest.mjs
+
   coverage:
     name: Coverage gate (native)
     needs: quality

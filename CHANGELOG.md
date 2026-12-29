@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 58 个原语；wasm 后端声明 49 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.416] - 2026-12-29
+
+Sprint 262（测试与发布链）：把 `walkzzz/mtest@0.1.90` 接入为**外部测试套件**。主模块
+`moon.mod` 零改动——mtest 目前只能 native 编译（模块级依赖 `hongweifei/lua`），并进主模块
+会让 wasm / wasm-gc / js 三个目标直接失效。
+
+### 新增
+
+- `testing/` 独立模块 `walkzzz/torch.testing`（`preferred_target = "native"`，依赖
+  `walkzzz/torch@0.1.416` + `walkzzz/mtest@0.1.90`）：`suite.mbt` 的 `suite_manifest()` 指纹、
+  `suite_cases_test.mbt` 的 28 条 mtest 表驱动用例、`suite_test.mbt` 的 runner 入口。
+- `tools/mtest.mjs`：跨平台 runner。在仓库根写临时 `moon.work`（成员只有 `.` 与 `./testing`，
+  mtest 本身仍从注册表解析）→ `testing/` 下 `moon test . --target native` → `try/finally` 删掉
+  `moon.work`（`--keep` 保留现场）。`.gitignore` 追加 `moon.work`。
+- `.github/workflows/ci.yml` 新增 `mtest` 作业（ubuntu-latest，`needs: quality`）：
+  安装工具链 → `moon update` → `node tools/mtest.mjs`。
+- `docs/mtest.md`：为什么独立成模块、怎么跑、文件清单、28 条用例表、接入踩坑记录。
+
+### 判据
+
+- `node tools/mtest.mjs` 实测 `[mtest] total=28 passed=28 failed=0`，
+  `Total tests: 2, passed: 2, failed: 0.`，退出码 0；跑完 `moon.work` 不存在。
+- 28 条分十组：逐元素二元 5、逐元素一元 8、matmul 1、conv2d 表 3（1×1 核 / pad1 的 2×2 全 1 核 /
+  stride2 的 2×2 全 1 核在 4×4 上得 `[14, 22, 46, 54]`）、归约 1（sum / mean / max / argmax，
+  argmax dtype 为 I32）、softmax 1、layer_norm 1、batch_norm 1、autograd 3（手算 dx `[5, 9]`、
+  dw `[1, 1, 2, 2]`；叶子梯度累加 `[2, 4] → [4, 8]`；`no_grad` 阻断记录）、nn 1、
+  优化器表 3（sgd / adam / adamw 各 200 步：末步 loss < 1e-4 且 w ≈ `[2, 2, 2]`，容差 1e-2）。
+- 失败映射：`run_registry` 不抛异常，`suite_test.mbt` 显式断言 `summary.total == 28` 与
+  `summary.failed == 0`，并逐条打印 `FAIL <name> :: <message>`；只看 `moon test` 退出码会把
+  全红误读成通过。
+- `manifest fingerprint` 断言指纹四段（`shape=[2, 2]`、`lr=0.1`、`grad=on`、`registered=0`），
+  不是只打印不断言的探针。
+- 主模块不受影响：`moon.mod` 未改；根目录 `moon test --target native` 实测 1612/1612，
+  输出不含 `torch.testing` 任何用例；`testing/` 下 `moon fmt --check` 通过。
+
 ## [0.1.415] - 2026-12-29
 
 Sprint 261（缺口 N-G6）：`nonzero` / `argwhere` / `index_select`。下游清单里这是唯一还
