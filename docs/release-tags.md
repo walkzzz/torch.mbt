@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.403 |
+| claimed | 0.1.404 |
 | line | src |
 | at | 2026-12-29T06:54:45Z |
-| next | 0.1.403 |
+| next | 0.1.404 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.403 | src | S249 G10 前半：`RMSNorm`（无均值减法，常值行归一化到 1）、`rope_theta`/`rope_table`/`apply_rope`（半轴分块、`offset` 续写，判据是相对位置）、`MultiheadAttention` 接受任意 `B` 并支持 `mask?`/`causal?`（掩码转 `sdpa_4d`，两者合取）；投影改 `reshape`+`permute`；两条钉旧契约的老测试反转；全仓 1543 |
 | 0.1.402 | src | S248 G11 后半：`repeat` / `expand`、按轴 `topk`、`sort` 输出偏移 |
 | 0.1.401 | src | G11 前半：where_（select 同义，where 是保留字）/ zeros_like / ones_like / full_like / masked_select / sort / argsort（通用轴、稳定、NaN 当最大、反向按记录下标）/ chunk（上取整，不丢尾巴）/ split；掩码 dtype 放宽到 BOOL（I32 掩码仍拒）；全仓 1522 |
 | 0.1.400 | src | G08 收尾：五个损失支持 reduction=mean/sum/none（none 返回未归约张量、反向逐项缩放、ignore_index 位置为 0.0；拼错取值抛 InvalidArgument）；G30：manual_seed / seed_state / set_seed_state / clear_seed（全局流每次抽样前进一格，键由两个 16 字节字段拼成、单射）；全仓 1507 |
