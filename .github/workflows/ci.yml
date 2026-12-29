@@ -263,6 +263,12 @@ jobs:
       - name: Update registry index
         run: moon update
 
+      # Root `moon fmt --check` never reaches a nested module, so the suite's
+      # own formatting is checked here (S264).
+      - name: moon fmt --check (testing/)
+        working-directory: testing
+        run: moon fmt --check
+
       # External suite in the nested module testing/ (walkzzz/torch.testing).
       # walkzzz/mtest only compiles to native, so it stays out of moon.mod;
       # the runner joins the two modules through a throwaway moon.work.

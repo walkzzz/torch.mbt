@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.417
+版本：0.1.418
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1878,6 +1878,40 @@ RNG 不可定位也不可查表 —— 差异只存在于测度为零的事件�
   它不属于 A 的用例，也不属于 B 的用例。**
 - 退出：`ir` 220 → 222；全仓 1434 → 1436（native）；覆盖率全仓 83.45%（7369/8830）、库包 98.92%（7309/7389）；
   `prune`/`dead_node_count` 旧用例全绿，`ir/prune.mbt` 无未覆盖行。
+
+## Phase 69 — 门禁看不见的地方，就是会漂的地方（0.1.418 / S264，嵌套模块门禁补齐）
+
+0.1.416 把 mtest 外部套件放进嵌套模块 `testing/` 时，文档里记下几条「根目录门禁看不见它」：
+`bump_version.mjs` 只改四处、`check_release_ready.mjs` 不核它的版本钉、根目录
+`moon fmt --check` 不扫嵌套模块、`check_probe_tests.mjs` 的目录表里没有 `testing`。
+当时把 fmt 写成「开发流程里手工执行」。一轮之后这些备注就兑现成一次真实漂移：0.1.417
+发布后 `testing/moon.mod` 留在 `walkzzz/torch@0.1.416`，主模块已经是 0.1.417。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 版本钉第五处 | `bump_version.mjs 0.1.418` 的 `changed` 含 `testing/moon.mod`；自检 `allFive` + `testingOk`（torch 钉跟着走、mtest 钉不动） | 完成 |
+| 过期钉判红 | 在 0.1.417 树上跑 `check_release_ready.mjs`：`testing/moon.mod 钉的 walkzzz/torch@0.1.416 与 moon.mod 0.1.417 不一致`，rc=1；对齐后 rc=0 | 完成 |
+| 缺钉也判红 | `testingPinProblem` 自检缺钉分支报 `缺少 walkzzz/torch@x.y.z 依赖钉` | 完成 |
+| 发布包跳过 | 读不到 `testing/moon.mod` 时 `facts.testingPin = { present: false }`，不把「没有嵌套模块」判成「钉错了」 | 完成 |
+| 过期钉不被 bump 猜着改 | 钉仍是 0.1.416 时 `bump_version.mjs 0.1.418 --dry-run` 记为 `unmoved`、rc=1，不静默跳过 | 完成 |
+| 嵌套模块格式化进 CI | `mtest` 作业在 `testing/` 下单列 `moon fmt --check`（`working-directory: testing`） | 完成 |
+| 探针门扫描范围 | `check_probe_tests.mjs` 的 `DIRS` 加 `testing`；实测 481 文件 / 1545 条 `test` / `problems: []` | 完成 |
+| 文档同步 | `docs/ci.md`（作业图、判据表、`bump_version` / `check_release_ready` / `check_probe_tests` 三行）、`docs/mtest.md`（版本钉与 fmt 两步） | 完成 |
+
+三条方法论记录：
+
+- **「手工执行」不是约束。** 0.1.416 把 `testing/` 的 fmt 写成「开发流程里手工执行」，
+  下一轮就没人执行了；0.1.417 的版本钉也一样——文档里写了「bump 后需同步改」，下一条
+  并行线没有读到。能被忘掉的步骤只能搬进脚本或 CI 步骤，写进文档不算完成。
+- **漂移的报错要能直接照做。** 消息里同时点名文件（`testing/moon.mod`）、钉的版本
+  （`0.1.416`）、期望版本（`0.1.417`）与修复命令（`node scripts/bump_version.mjs x.y.z`），
+  读的人不用再去比对两份 `moon.mod`。
+- **「没有这个文件」与「钉错了」分开判。** 发布包里不含 `testing/`，把「读不到文件」
+  判红会让正常的发布验证挂掉；记 `present:false`，让「跳过」在报告里是看得见的事实。
+
+**退出**：bump 前 quality-only 37/37；`check_probe_tests` 481 文件 / 1545 条用例；本版不动
+主模块源码，只动工具（`bump_version` / `check_release_ready` / `check_probe_tests`）、
+CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 
 ## Phase 68 — 形状能算的才进图（0.1.417 / S263，G12 第五切片）
 

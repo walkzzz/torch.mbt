@@ -21,7 +21,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, rejectArgs } from './lib/argv.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIRS = ['core', 'tensor', 'ops', 'nn', 'optim', 'train', 'ir', 'gradcheck', 'numerics'];
+// `testing/` 是嵌套模块（mtest 外部套件），同样不许留只打印不断言的探针（S264 补）。
+const DIRS = ['core', 'tensor', 'ops', 'nn', 'optim', 'train', 'ir', 'gradcheck', 'numerics', 'testing'];
 
 // 断言的各种形态：`assert_eq` / `assert_true` / `inspect(`（快照）/ `snapshot` /
 // `fail(`（挂在 `if !cond` 上）/ `check_` 与 `expect_`（把断言藏在辅助函数里）。

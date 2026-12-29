@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 59 个原语；wasm 后端声明 50 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.418] - 2026-12-30
+
+Sprint 264（嵌套模块的版本钉与格式也归门管）：0.1.416 把 mtest 外部套件放进嵌套模块
+`testing/`，0.1.417 升版时它的依赖钉留在 0.1.416——主模块的 `bump_version.mjs` 只搬四处、
+`check_release_ready.mjs` 没看它、根目录 `moon fmt --check` 也扫不到它。这一版把这几处空白
+都补成机读约束。
+
+### 变更
+
+- `scripts/bump_version.mjs` 第五处目标：`testing/moon.mod` 的 `walkzzz/torch@x.y.z` 依赖钉；
+  mtest 自身的版本钉（`walkzzz/mtest@0.1.90`）不许被碰；自检 `allFive` / `testingOk`。
+- `scripts/check_release_ready.mjs` 新增 `testingPinProblem()` 与 `facts.testingPin`：
+  `testing/moon.mod` 存在时核其主模块依赖钉等于 `moon.mod` 版本；缺钉判「缺少依赖钉」，
+  不一致判「与 moon.mod 不一致」并给出修复命令；发布包没有 `testing/` 时记 `present:false` 跳过。
+  自检新增 `testingPin` 三态（匹配 / 过期 / 缺少）断言。
+- `scripts/check_probe_tests.mjs` 扫描目录补上 `testing/`（此前只扫主模块九个包）。
+- `.github/workflows/ci.yml` 的 `mtest` 作业单列一步 `moon fmt --check`（`working-directory: testing`）。
+- `docs/ci.md` / `docs/mtest.md` 同步。
+
+### 判据
+
+- 上线现场抓住一次真实漂移：`node scripts/check_release_ready.mjs` 在 0.1.417 树上报
+  `testing/moon.mod 钉的 walkzzz/torch@0.1.416 与 moon.mod 0.1.417 不一致`（rc=1），
+  这正是 0.1.417 发布后留下的空档；对齐后 rc=0。
+- 过期钉不被 bump 猜着改：钉还是 0.1.416 时 `bump_version.mjs 0.1.418 --dry-run` 把
+  `testing/moon.mod` 记入 `unmoved` 并 rc=1；对齐到 0.1.417 后五项全进 `changed`。
+- 本版真实 bump 输出 `changed` 五项含 `testing/moon.mod`（0.1.416 → 0.1.418）。
+- `check_probe_tests.mjs` 实测扫描 481 个文件 / 1545 条 `test`，`problems: []`；
+  bump 前 quality-only 本地镜像 37/37。
+
 ## [0.1.417] - 2026-12-29
 
 Sprint 263（缺口 G12 第五切片）：`IndexSelect` 进图。上一版给了 eager 内核，这一版把它接进

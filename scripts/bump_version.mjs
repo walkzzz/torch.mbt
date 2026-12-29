@@ -2,12 +2,16 @@
 // bump_version.mjs — 一次性把版本号对齐到所有「当前版本」引用。
 //
 // 用法：
-//   node scripts/bump_version.mjs 0.1.2          # 改 moon.mod + README + torch.mbt + docs/usage.md
+//   node scripts/bump_version.mjs 0.1.2          # 改 moon.mod + README + torch.mbt + docs/usage.md + testing/moon.mod
 //   node scripts/bump_version.mjs 0.1.2 --dry-run
 //   node scripts/bump_version.mjs --self-test
 //
 // 只改“当前版本”这一类引用：`moon add walkzzz/torch@x.y.z`、README/usage 里的
 // “版本：`x.y.z`”、`torch.mbt` 的 `pub const VERSION`。历史版本的句子保持不动。
+//
+// 第五处是嵌套模块 `testing/moon.mod` 的依赖钉 `walkzzz/torch@x.y.z`（S264）：mtest 外部
+// 套件跑的是本地主模块源码，但钉子停在旧版本会让读的人以为套件对准的是旧版——它和
+// README 的安装命令是同一类引用，漏了就等于「工具说成功、文件没改完」。
 //
 // 为什么从两处扩到四处（S110）：本脚本原来只改 `moon.mod` 与 `README.mbt.md`，
 // 却在 `changed` 里报成功、rc=0；`torch.mbt` 的 `pub const VERSION` 与 `docs/usage.md`
@@ -28,6 +32,7 @@ const MOD = path.join(ROOT, 'moon.mod');
 const README = path.join(ROOT, 'README.mbt.md');
 const TORCH = path.join(ROOT, 'torch.mbt');
 const USAGE = path.join(ROOT, 'docs', 'usage.md');
+const TESTING_MOD = path.join(ROOT, 'testing', 'moon.mod');
 
 const semver = (v) => /^\d+\.\d+\.\d+$/.test(v);
 
@@ -58,10 +63,15 @@ const TARGETS = [
     ),
   },
   { file: 'docs/usage.md', current: docCurrent, bump: docBump },
+  {
+    file: 'testing/moon.mod',
+    current: (t) => t.match(/walkzzz\/torch@(\d+\.\d+\.\d+)/)?.[1] ?? null,
+    bump: (t, cur, next) => t.replace(`walkzzz/torch@${cur}`, `walkzzz/torch@${next}`),
+  },
 ];
 
 /**
- * 纯函数：给定四份原文与目标版本，返回每份改后文本、实际变更的文件名、
+ * 纯函数：给定五份原文与目标版本，返回每份改后文本、实际变更的文件名、
  * 锚点没命中的文件（`unmoved`）、以及**本来就已经是目标版本**的文件（`aligned`）。
  *
  * `aligned` 与 `unmoved` 必须分开：前者是「不用改」，后者是「想改但改不了」。
@@ -107,9 +117,13 @@ const SELF_TEST = () => {
       + '已发布到 mooncakes.io（`walkzzz/torch@1.0.0`）。\n历史：`0.1.9` 与 `1.0.0` 之前的句子不动。\n',
     'torch.mbt': 'pub const VERSION : String = "1.0.0"\n\npub fn operator_groups() -> Array[String]\n',
     'docs/usage.md': '版本：`1.0.0`。模块名 `walkzzz/torch`。\n\n```\nmoon add walkzzz/torch@1.0.0\n```\n',
+    'testing/moon.mod': 'name = "walkzzz/torch.testing"\n\nimport {\n  "walkzzz/torch@1.0.0",\n  "walkzzz/mtest@0.1.90",\n}\n',
   };
   const r = planBump(base, cur, nxt);
-  const allFour = r.changed.length === 4 && r.unmoved.length === 0;
+  const allFive = r.changed.length === 5 && r.unmoved.length === 0;
+  // 嵌套模块的依赖钉跟着走；mtest 的版本钉子（0.1.90）不许被碰。
+  const testingOk = r.next['testing/moon.mod'].includes('"walkzzz/torch@1.0.1"')
+    && r.next['testing/moon.mod'].includes('"walkzzz/mtest@0.1.90"');
   const modOk = /^version = "1\.0\.1"$/m.test(r.next['moon.mod']);
   const verOk = r.next['torch.mbt'].includes('pub const VERSION : String = "1.0.1"');
   const usageOk = r.next['docs/usage.md'].includes('版本：`1.0.1`')
@@ -121,14 +135,14 @@ const SELF_TEST = () => {
   // 锚点缺失必须进 unmoved，而不是静默当成「不用改」。
   const broken = { ...base, 'torch.mbt': 'pub const VERSION: String = "n/a"\n' };
   const r2 = planBump(broken, cur, nxt);
-  const unmovedCaught = r2.unmoved.includes('torch.mbt') && r2.changed.length === 3;
+  const unmovedCaught = r2.unmoved.includes('torch.mbt') && r2.changed.length === 4;
   // 已经是目标版本的文件必须进 `aligned`，不能报成 unmoved（S110 实测踩到的假失败）。
   const halfDone = { ...base, 'README.mbt.md': base['README.mbt.md'].replaceAll(cur, nxt) };
   const r3 = planBump(halfDone, cur, nxt);
   const alignedKept = r3.aligned.includes('README.mbt.md')
     && !r3.unmoved.includes('README.mbt.md')
-    && r3.changed.length === 3;
-  const ok = allFour && modOk && verOk && usageOk && readmeOk && historyKept && unmovedCaught && alignedKept;
+    && r3.changed.length === 4;
+  const ok = allFive && testingOk && modOk && verOk && usageOk && readmeOk && historyKept && unmovedCaught && alignedKept;
 
   // S143：命令行是本工具唯一的危险入口——它一次改写四个文件的版本号，而旧实现只取
   // 「第一个不以 -- 开头的参数」，其余一概不看。于是 `--dryrun`（少一个连字符）不是
@@ -157,7 +171,8 @@ const SELF_TEST = () => {
   return {
     schema: 'bump-version-selftest@1',
     mixingProbes: [['--dry-run']],
-    allFour,
+    allFive,
+    testingOk,
     modOk,
     verOk,
     usageOk,
@@ -213,6 +228,7 @@ async function main() {
     'README.mbt.md': await readFile(README, 'utf8'),
     'torch.mbt': await readFile(TORCH, 'utf8'),
     'docs/usage.md': await readFile(USAGE, 'utf8'),
+    'testing/moon.mod': await readFile(TESTING_MOD, 'utf8'),
   };
   const plan = planBump(texts, cur, next);
   const paths = {
@@ -220,6 +236,7 @@ async function main() {
     'README.mbt.md': README,
     'torch.mbt': TORCH,
     'docs/usage.md': USAGE,
+    'testing/moon.mod': TESTING_MOD,
   };
   if (!dry) {
     for (const f of plan.changed) await writeFile(paths[f], plan.next[f], 'utf8');

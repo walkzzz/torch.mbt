@@ -55,13 +55,13 @@ node tools/mtest.mjs --keep   # 保留临时 moon.work，调试用（用完自�
 几百条自测）。
 
 CI 里对应一个独立作业 `mtest`（`.github/workflows/ci.yml`，`needs: quality`，ubuntu-latest）：
-安装工具链 → `moon update` → `node tools/mtest.mjs`。
+安装工具链 → `moon update` → `testing/` 下 `moon fmt --check` → `node tools/mtest.mjs`。
 
 ## 3. 文件清单
 
 | 文件 | 作用 |
 | --- | --- |
-| `testing/moon.mod` | 独立模块 `walkzzz/torch.testing` 0.1.0，依赖 `walkzzz/torch@0.1.416` + `walkzzz/mtest@0.1.90` |
+| `testing/moon.mod` | 独立模块 `walkzzz/torch.testing` 0.1.0，依赖 `walkzzz/torch@<当前版本>`（随 `bump_version.mjs` 自动对齐，`check_release_ready` 的 `testingPin` 核对）+ `walkzzz/mtest@0.1.90` |
 | `testing/moon.pkg` | import `walkzzz/torch/{core,nn,ops,optim,tensor}` 与 `walkzzz/mtest`（moon.pkg 没有 test-only 依赖键，六个 import 都要被真实引用，否则 `unused_package` 在 `--deny-warn` 下变红） |
 | `testing/suite.mbt` | `suite_manifest()`：一次最小前向 + 优化器构造 + 注册表长度，产出指纹字符串；`test "manifest fingerprint"` 断言指纹四段（shape / lr / grad / registered） |
 | `testing/suite_cases_test.mbt` | 28 条 mtest 用例的登记：`register_torch_suite(registry, fixtures)` 串起十组表驱动 `register_*` |
@@ -106,8 +106,11 @@ conv2d 的 (stride, padding, kernel) 组合表、三个优化器在同一问题�
 - **只打印不断言是探针。** `manifest fingerprint` 最初只有一句 `println`，按
   `scripts/check_probe_tests.mjs` 的口径属于「探针不是用例」；现在指纹四段各有 `assert_true`。
 - **`moon fmt --check` 不扫嵌套模块。** 主目录的 `moon fmt --check` 看不见 `testing/`，
-  改完 `testing/` 里的文件要在 `testing/` 下单独跑一次 `moon fmt --check`（已在 `mtest`
-  作业之外的开发流程里手工执行；套件文件当前格式化通过）。
+  改完 `testing/` 里的文件要在 `testing/` 下单独跑一次。0.1.418 起 CI 的 `mtest` 作业里
+  已单列一步 `moon fmt --check`（`working-directory: testing`）。
+- **嵌套模块的版本钉会悄悄过期。** `testing/moon.mod` 钉着 `walkzzz/torch@x.y.z`；0.1.417
+  发布时它留在 0.1.416（下一版才被发现）。0.1.418 起 `bump_version.mjs` 把它当第五处
+  「当前版本」引用一起改，`check_release_ready.mjs` 的 `testingPin` 在两者不一致时判红。
 
 ## 6. 与主模块测试门禁的关系
 

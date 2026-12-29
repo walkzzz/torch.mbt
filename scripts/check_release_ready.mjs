@@ -80,6 +80,28 @@ export function parseMoonMod(text) {
   return out;
 }
 
+/**
+ * 嵌套模块 `testing/moon.mod`（`walkzzz/torch.testing`）把主模块钉在 `walkzzz/torch@x.y.z`。
+ * 返回 `{ pin, problem }`：`pin` 是匹配到的版本（没有则 null），`problem` 是 null 或要写进 problems 的句子。
+ * 主模块升版而它不跟，外部 mtest 套件依赖的版本号就停在旧版（S262 实测手工改过一次，S264 起由门管）。
+ */
+export function testingPinProblem(text, version) {
+  const pin = text.match(/walkzzz\/torch@(\d+\.\d+\.\d+)/)?.[1] ?? null;
+  if (!pin) {
+    return {
+      pin: null,
+      problem: 'testing/moon.mod 缺少 walkzzz/torch@x.y.z 依赖钉（嵌套模块无法对准主模块版本）',
+    };
+  }
+  if (pin !== version) {
+    return {
+      pin,
+      problem: `testing/moon.mod 钉的 walkzzz/torch@${pin} 与 moon.mod ${version} 不一致（跑 node scripts/bump_version.mjs ${version} 对齐）`,
+    };
+  }
+  return { pin, problem: null };
+}
+
 const MEDIA = /\.(png|jpe?g|gif|webp|bmp|tiff?|mp4|mov|pdf|zip|7z|tar|gz)$/i;
 
 // 本地缓存目录（编辑器附件、会话产物等）常被 .gitignore / .git/info/exclude 排除，
@@ -689,6 +711,16 @@ export async function checkReleaseReady({
   }
   facts.docVersions = docVersions;
 
+  // 嵌套模块 testing/ 的版本钉：存在才判（发布包里没有它），钉错了必须红。
+  const testingMod = await read('testing/moon.mod').catch(() => '');
+  if (testingMod) {
+    const tp = testingPinProblem(testingMod, mod.version);
+    facts.testingPin = { present: true, version: tp.pin, expected: mod.version };
+    if (tp.problem) problems.push(tp.problem);
+  } else {
+    facts.testingPin = { present: false };
+  }
+
   // 仓库卫生：源码树里不允许带二进制素材（这类文件曾被误打进发布包）。
   // 先排除 git 忽略的本地缓存目录，再判定——只看会进仓库的东西。
   const dirRels = (await listDirs(ROOT)).map((d) => path.relative(ROOT, d).split(path.sep).join('/'));
@@ -1109,7 +1141,15 @@ const SELF_TEST = async () => {
     judgeMixingProbe({ status: 1, output: 'boom' }) === false &&
     judgeMixingProbe({}) === false;
 
+  const tpMatch = testingPinProblem('import {\n  "walkzzz/torch@0.1.1",\n  "walkzzz/mtest@0.1.90",\n}\n', '0.1.1');
+  const tpStale = testingPinProblem('import { "walkzzz/torch@0.1.0" }', '0.1.1');
+  const tpAbsent = testingPinProblem('import { "walkzzz/mtest@0.1.90" }', '0.1.1');
+  const tpOk = tpMatch.problem === null && tpMatch.pin === '0.1.1'
+    && tpStale.pin === '0.1.0' && /不一致/.test(tpStale.problem ?? '')
+    && tpAbsent.pin === null && /缺少/.test(tpAbsent.problem ?? '');
+
   const ok =
+    tpOk &&
     good.version === '0.1.1' &&    good.license === 'Apache-2.0' &&
     bad.license === 'MIT' &&
     Array.isArray(multiline.keywords) &&
@@ -1195,6 +1235,7 @@ const SELF_TEST = async () => {
       wiredBehindCaught,
       wiredBehindProcessOnly,
     },
+    testingPin: { match: tpMatch, stale: tpStale, absent: tpAbsent, ok: tpOk },
     ledgerArchives: {
       mismatchCaught: archiveMismatchCaught,
       untitledCaught: archiveUntitledCaught,
