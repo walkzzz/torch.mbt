@@ -935,3 +935,55 @@ test "the four comparisons leave the graph with the eager answer" {
   assert_eq(run_multi(LessEqual, [nan, one], [1]).data, [0.0])
   assert_eq(run_multi(Greater, [nan, one], [1]).data, [0.0])
 }
+
+///|
+test "index_select joins the vocabulary (S262)" {
+  // 词汇表每加一个 `OpKind`，这里就要有一个真跑的用例：声明 arity 与 `execute`
+  // 实际读的参数不一致，形状推断看不出来，只有跑起来才知道。
+  let table = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+  let cols = run_multi(
+    IndexSelect,
+    [table, @tensor.Tensor::from_data([2.0, 0.0], [2], dtype=@core.I32)],
+    [2, 2],
+    attrs=[1.0],
+  )
+  assert_true(cols.get2(0, 0) == 3.0)
+  assert_true(cols.get2(0, 1) == 1.0)
+  assert_true(cols.get2(1, 1) == 4.0)
+  let rows = run_multi(
+    IndexSelect,
+    [table, @tensor.Tensor::from_data([1.0], [1], dtype=@core.I32)],
+    [1, 3],
+    attrs=[0.0],
+  )
+  assert_true(rows.get2(0, 2) == 6.0)
+  // 与 eager 逐位相同：图上与直调是同一个内核，不是两份实现。
+  let want = @ops.index_select(table, 1, [2, 0])
+  for i in 0..<want.numel() {
+    assert_true(cols.data[i] == want.data[i])
+  }
+  // 同一行取两次在图上也是合法的（图不建 tape，梯度只在 eager 侧有断言）。
+  let twice = run_multi(
+    IndexSelect,
+    [table, @tensor.Tensor::from_data([0.0, 0.0], [2], dtype=@core.I32)],
+    [2, 3],
+    attrs=[0.0],
+  )
+  assert_true(twice.get2(1, 1) == 2.0)
+  // rank-2 索引由形状规则拒，而不是由内核拒。
+  let bad = try {
+    ignore(
+      run_multi(
+        IndexSelect,
+        [table, @tensor.Tensor::from_data([0.0, 1.0], [1, 2], dtype=@core.I32)],
+        [1, 3],
+        attrs=[0.0],
+      ),
+    )
+    false
+  } catch {
+    @core.InvalidArgument(_) => true
+    _ => false
+  }
+  assert_true(bad)
+}

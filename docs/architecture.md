@@ -104,7 +104,7 @@ pub struct Tensor {
 
 ### 5.1 算子词汇表
 
-`OpKind` 是唯一的后端间契约，共 58 个原语（含 `reduce_sum/reduce_max/reduce_min/argmax/reduce_mean/reduce_sum_dim`、
+`OpKind` 是唯一的后端间契约，共 59 个原语（含 `reduce_sum/reduce_max/reduce_min/argmax/reduce_mean/reduce_sum_dim`、
 `reshape/transpose`、`conv2d/max_pool2d/avg_pool2d`、`layer_norm/batch_norm`、
 `linear/cross_entropy`、`scaled_dot_product_attention`（`Sdpa`，三操作数，输出形状取 query）、`embedding`、`clamp/permute/narrow/stack/concat/silu`、`top_k/top_k_index/select`、`einsum/gather/take_rows`）。IR 中**禁止**出现厂商私有算子；后端在 `lower` 阶段
 自行翻译。
@@ -151,7 +151,7 @@ batch」只需重定向一次，不必重建图；而带固定目标的 `reshape
 
 元数与 `execute` 读取的操作数必须一致，这一条靠形状推断查不出来（图本身合法，
 错在执行期）。`Linear` 与 `LayerNorm` 都曾声明为更少的操作数而在 `execute` 里
-索引第三个操作数，因此 `ir/op_coverage_wbtest.mbt` 对全部 58 个 `OpKind` 各建一个
+索引第三个操作数，因此 `ir/op_coverage_wbtest.mbt` 对全部 59 个 `OpKind` 各建一个
 最小图并真正执行一遍——新增算子必须在这里补用例。
 
 每个用例还钉住三句话的一致性：**声明的形状 = `infer_shape` 推出的形状 = 内核实际
@@ -172,14 +172,14 @@ pub(open) trait Backend {
 
 - `CpuRefBackend`：全算子支持，代价 = 输出元素数 × 1（计算密集算子 ×4），
   作为跨后端正确性基准。
-- `WasmBackend`：声明「无需新 kernel 即可低级化」的算子集合（49 个），`matmul` 代价更高，
+- `WasmBackend`：声明「无需新 kernel 即可低级化」的算子集合（50 个），`matmul` 代价更高，
   用来触发真实的后端切换。集合写成**带理由的排除表**（`WasmBackend::unsupported_reason`），
   `supports_op` 由它派生：只搬数据不造数的算子（`transpose`/`permute`/`narrow`/`concat`/
   `stack`/`embedding`）在 f32 模拟下是**精确**的，因此属于子集；`softmax` 就是
   exp/sum/div 的组合、`layer_norm` 是逐行的均值/方差/rsqrt/affine 组合，两者此前漏掉均属疏忽。剩下 9 个（`argmax` 串行扫描、`conv2d`/
   `max_pool2d`/`avg_pool2d` 窗口循环、`batch_norm` 跨批归一化与运行统计、
   `cross_entropy` 融合核、`einsum` 一般收缩、`sort`/`argsort` 缺一趟稳定比较扫描）各自写明理由。
-  测试遍历全部 58 个 `OpKind`，
+  测试遍历全部 59 个 `OpKind`，
   断言每个要么被声明、要么带着非空理由——新增算子不能「悄悄不支持」。
 
 ### 5.5 规划算法

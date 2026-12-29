@@ -220,6 +220,10 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `index_select needs at least one axis` | `ops.index_select` 收到 rank-0 张量（0.1.415 起） | 沿轴取片需要一根轴；标量上「取第 0 片」只有约定能定义，而约定会静默决定结果是标量还是长度 1 的向量 | `ops/nonzero.mbt` |
 | `index_select index \{raw} outside [0, \{limit}) on axis \{d}` | `ops.index_select` 的下标解析负号后仍越界（0.1.415 起） | 负下标先按轴长解析（`-1` 是最后一片），再判范围；消息引用调用方写的值，`-3` 越界时报 `-3` 而非解析后的 `-1`——否则读者会去找一个自己没写过的数。判据在写入之前，坏下标不会变成越界写 | `ops/nonzero.mbt` |
 
+| `index_select expects a rank-1 index tensor, got rank \{index.length()}` | 图里 `IndexSelect` 的索引张量秩不是 1（0.1.417 起） | 索引是「取哪些片」的列表；rank 2 就变成「按二维索引取片」，而它往哪个方向取没有定义，硬解释出来的结果仍指向真实位置，读起来完全像对的。形状规则里先拒，执行侧不会走到那条读形状的路径。与 `take_rows` 的同一条判据同一种句式，两条各报自己的名字 | `ir/shape_infer.mbt` |
+
+| `index_select needs at least one axis` | 图里 `IndexSelect` 的数据张量是 rank-0（0.1.417 起）；eager 侧 `ops.index_select` 说同一句话（0.1.415 起） | 沿轴取片需要一根轴；标量上「取第 0 片」只有约定能定义，而约定会静默决定输出是标量还是长度 1 的向量。推断侧先拒，图在装载时就报错，而不是等执行读到空 `shape` | `ir/shape_infer.mbt` |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。

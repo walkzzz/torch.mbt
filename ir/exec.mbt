@@ -180,6 +180,12 @@ fn eval_node(
     Gather =>
       @ops.gather(args[0], attr_int(n.attrs, 0, 0.0, "gather dim"), args[1])
     TakeRows => @ops.take_rows(args[0], int_values(args[1]))
+    IndexSelect =>
+      @ops.index_select(
+        args[0],
+        attr_int(n.attrs, 0, 0.0, "index_select dim"),
+        int_values(args[1]),
+      )
     TopKIndex => {
       let picked = @ops.topk(
         args[0],

@@ -69,6 +69,7 @@ fn sprint29_all_ops() -> Array[OpKind] {
     LogSoftmax,
     Tril,
     IndexAdd,
+    IndexSelect,
     Sort,
     Argsort,
     EqualMask,
@@ -82,7 +83,7 @@ fn sprint29_all_ops() -> Array[OpKind] {
 ///|
 test "every operator the writer can name, the reader gives back" {
   let ops = sprint29_all_ops()
-  assert_eq(ops.length(), 58)
+  assert_eq(ops.length(), 59)
   for op in ops {
     let spelling = op.to_str()
     let back = OpKind::parse(spelling)

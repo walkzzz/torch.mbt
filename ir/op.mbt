@@ -60,6 +60,7 @@ pub(all) enum OpKind {
   LogSoftmax
   Tril
   IndexAdd
+  IndexSelect
   Sort
   Argsort
   EqualMask
@@ -123,6 +124,7 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     LogSoftmax => "log_softmax"
     Tril => "tril"
     IndexAdd => "index_add"
+    IndexSelect => "index_select"
     Sort => "sort"
     Argsort => "argsort"
     EqualMask => "equal_mask"
@@ -149,6 +151,7 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | Einsum
     | Gather
     | TakeRows
+    | IndexSelect
     | MaskedFill
     | EqualMask
     | Less

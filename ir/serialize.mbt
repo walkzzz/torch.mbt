@@ -81,6 +81,7 @@ pub fn OpKind::parse(name : String) -> OpKind raise @core.TorchError {
     "log_softmax" => LogSoftmax
     "tril" => Tril
     "index_add" => IndexAdd
+    "index_select" => IndexSelect
     "sort" => Sort
     "argsort" => Argsort
     "equal_mask" => EqualMask

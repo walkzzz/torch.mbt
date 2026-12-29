@@ -164,6 +164,27 @@ pub fn OpKind::infer_shape(
       }
       out
     }
+    IndexSelect => {
+      let data = inputs[0]
+      let index = inputs[1]
+      if data.length() == 0 {
+        raise @core.InvalidArgument("index_select needs at least one axis")
+      }
+      if index.length() != 1 {
+        raise @core.InvalidArgument(
+          "index_select expects a rank-1 index tensor, got rank \{index.length()}",
+        )
+      }
+      // The slice count is the index length; every other axis is kept verbatim.
+      // The index *values* are not checked here and cannot be: shape inference
+      // sees shapes, not data. `-1` is legal (resolved against the axis length at
+      // execution), so `[n]` on an axis of `n` is legal, and only execution can
+      // tell an out-of-range value from a good one.
+      let d = dim_of(attrs, 0, 0, data.length(), "index_select dim")
+      let out = data.copy()
+      out[d] = index[0]
+      out
+    }
     Sum | Max | Min | ArgMax => []
     DimMean | DimSum => {
       let shape = inputs[0]
