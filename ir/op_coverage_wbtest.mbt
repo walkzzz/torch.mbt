@@ -866,4 +866,35 @@ test "sort, argsort and equal_mask join the vocabulary" {
   // The default axis is the last one, for both.
   assert_eq(Sort.infer_shape([[2, 3]], []), [2, 3])
   assert_eq(Argsort.infer_shape([[4]], []), [4])
+
+  // A fractional axis names the operator in its message. Without this, the
+  // `what` string both operators pass to `dim_of` could be swapped and every
+  // other assertion would stay green: `dimension N out of range for rank R`
+  // carries neither name.
+  let fractional_sort = try {
+    ignore(Sort.infer_shape([[2, 3]], [1.5]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(fractional_sort, "sort dim must be an integer, got 1.5")
+  let fractional_argsort = try {
+    ignore(Argsort.infer_shape([[2, 3]], [0.5]))
+    ""
+  } catch {
+    @core.InvalidArgument(m) => m
+    _ => "unexpected"
+  }
+  assert_eq(fractional_argsort, "argsort dim must be an integer, got 0.5")
+
+  // Fusion planning reads `is_elementwise`, and a comparison is elementwise
+  // while a sort is not: getting this wrong changes how a graph is segmented,
+  // never a single number, so only a direct assertion catches it.
+  assert_true(EqualMask.is_elementwise())
+  assert_true(!Sort.is_elementwise())
+  assert_true(!Argsort.is_elementwise())
+  assert_eq(EqualMask.arity(), 2)
+  assert_eq(Sort.arity(), 1)
+  assert_eq(Argsort.arity(), 1)
 }
