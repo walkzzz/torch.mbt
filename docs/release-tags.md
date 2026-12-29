@@ -22,23 +22,21 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.420 |
-| line | src |
-| at | 2026-12-29T16:40:19Z |
-| next | 0.1.420 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.421 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.420 | src | `ops.norm` 沿一个轴的 p-范数（`p = 1` / `2` / `+inf` / 任意有限 `p > 1`，可反传；`dim` 支持负轴、`keepdim` 保槽）：`p = 2` 走 `sqrt`，`norm([3,4])` **逐位**等于 `5.0`；全零行梯度 `0`（组合式 `sqrt(sum(x*x))` 在那儿给 `0/0 = NaN`，那个 NaN 会被 `clip_grad_norm` 摊到每个参数上）；`p = inf` 的平局对半分（与 `maximum` / `minimum` 同一条规矩，不给第一个最大值全拿）；含 NaN 的行前向 NaN、梯度 0，`p = inf` 也不把 NaN 咽成有限的最大值；`p < 1`（含 `p = 0` 与 `-inf`）与 `p = NaN` 具名拒绝，`p = inf` 空轴拒绝、有限 `p` 空轴给 `0`；`ops` 96 -> 97 个公开函数、369 -> 376 条用例、全仓 1624 -> 1631；图词汇表 59 / wasm 50 不变；13 处定向破坏 12 杀 + 1 等价变异（`sqrt` 换 `pow(s,0.5)` 在 wasm 上同样精确 5.0，换成 `exp(0.5 ln s)` 立刻 3 红——判据抓的是组合式实现）；G11 `norm`，S265 |
 | 0.1.419 | src | `ops` 补六个一元算子（G11 第一批）：`floor` / `ceil`（NaN 与 ±inf 穿出）、`round`（**半到偶**：`0.5→0`、`2.5→2`、`-2.5→-2`，与 `torch.round` 一致；用例同时断言 `@math.round(2.5)==3` 以示两条口径不同）、`sin` / `cos`（弧度，kernel 按目标分派：native `libm`、wasm/js `numerics` turns 版）、`erf`（A&S 7.1.26，`1.5e-7` 绝对误差，`erf(0)` 与 `±inf` 单列取真值，梯度 `2/sqrt(π) e^{-x²}`）；三个舍入算子的梯度为 0（分段常数）；`ops` 90 -> 96 个公开函数、362 -> 369 条用例、全仓 1617 -> 1624；图词汇表 59 / wasm 50 不变；11 处定向破坏 10 杀（默认目标）+ M11 只在 `--target native` 上红（native kernel 分支在 wasm 目标被编译掉，这一条正是「定向破坏要看目标」的实例）；G11 第一批，S264 |
 | 0.1.418 | perf/gate | 嵌套模块 testing/ 进版本与门禁：`bump_version.mjs` 第五处目标（`testing/moon.mod` 的 `walkzzz/torch@x.y.z` 钉，mtest 钉不动；自检 `allFive`/`testingOk`）；`check_release_ready.mjs` 新增 `testingPinProblem()` + `facts.testingPin`（钉过期报 `钉的 walkzzz/torch@0.1.416 与 moon.mod 0.1.417 不一致`、缺钉报缺少、无 testing/ 的发布包记 present:false 跳过；自检三态）；`check_probe_tests.mjs` DIRS 加 `testing`（481 文件 / 1545 条 test / problems []）；ci.yml 的 mtest 作业加 `testing/` 下 `moon fmt --check`；docs/ci.md、docs/mtest.md 同步；bump 前 quality-only 37/37；主模块源码零改动；S264 |
 | 0.1.417 | src | `ir.OpKind::IndexSelect`（拼写 `index_select`、arity 2、attr 0 = 轴）进图：形状规则把被选轴替换成索引长度（`[2,3]` 轴 1 配长度 4 → `[2,4]`）、负轴走 `dim_of` 既有口径、rank-0 数据与 rank-2 索引各拒一句、索引**值**只在执行时判（`IndexOutOfBounds: index_select index 5 outside [0, 2) on axis 1`）；执行侧直接调 `ops.index_select`，图上与 eager 逐位相同；`Nonzero` 仍留 eager（输出宽度由数据决定，节点形状必须在前进前声明）；`ir` 226 -> 232、全仓 1617（`ops` 362 不变）；图词汇表 58 -> 59、wasm 声明 49 -> 50、排除仍 9；11 处定向破坏 9 杀 + 1 编译期拒 + 1 判为等价变异（`index.length() - 1 == 0`，因为秩≠1 已在上句被拒）；G12 第五切片，S263 |
 | 0.1.416 | perf/gate | 接入 walkzzz/mtest@0.1.90 为外部测试套件：`testing/` 独立模块 `walkzzz/torch.testing`（28 条表驱动用例 + manifest 指纹），`tools/mtest.mjs` 经临时 `moon.work` 联本地主模块并在 `testing/` 跑 native（跑完必删，`.gitignore` 兜底）；`run_registry` 失败不抛异常，`summary.total==28` 与 `summary.failed==0` 双断言映射成红；`ci.yml` 新增 `mtest` 作业（needs: quality），`docs/mtest.md` + README/docs/ci.md/roadmap/CHANGELOG 同步；主模块 `moon.mod` 零改动、四目标口径不变；根 `moon test --target native` 1612/1612；S262 |
 | 0.1.415 | src | `ops` 新增 `nonzero`（`[count, rank]` 的 I32 坐标，NaN 计为非零、`-0.0` 计为零）、`argwhere`（同一判据的第二个名字，用例逐位钉住）、`nonzero_indices`（1-D 或 `[n, 1]` 单列）、`index_select(t, dim, indices)`（任意轴、负下标、重复下标在反向累加）；`ops` 353 -> 362、全仓 1602 -> 1611；图词汇表 58 与 wasm 49/58 不变；14 处定向破坏 13 杀 + 1 判为等价变异（本仓 permute/narrow/expand 全部物化，strides 恒连续）；N-G9（0 长度因果掩码由调用方短路）与 N-G10（eager sort 一次给两样、IR 是 Sort/Argsort 两节点）写进 docs/limits.md；N-G6，S261 |
-| 0.1.415 | src | \ops\ 新增 \
-onzero\（\[count, rank]\ 的 I32 坐标，NaN 计为非零、-0.0 计为零）、\rgwhere\（同一判据的第二个名字，用例逐位钉住）、\
-onzero_indices\（1-D 或 \[n, 1]\ 单列）、\index_select(t, dim, indices)\（任意轴、负下标、重复下标在反向累加）；\ops\ 353 -> 362、全仓 1602 -> 1611；图词汇表 58 与 wasm 49/58 不变；14 处定向破坏 13 杀 + 1 判为等价变异（本仓 permute/narrow/expand 全部物化，strides 恒连续）；N-G9（0 长度因果掩码由调用方短路）与 N-G10（eager sort 一次给两样、IR 是 Sort/Argsort 两节点）写进 docs/limits.md；N-G6，S261 |
 | 0.1.414 | src | `ops` 新增 `maximum` / `minimum`（NumPy 广播，平局梯度各 0.5、`NaN` 向值传播）、`cumsum(t, dim=-1)`（反向是后缀和，不是又一遍前缀和）、`one_hot(t, num_classes)`（整数下标、浮点 dtype 整张拒、越界先判再转）；删掉 `one_hot` 里装不响的整性守卫（`I32` 构造期已截断）；`ops` 348 -> 353、全仓 1597 -> 1602；图词汇表 58 与 wasm 49/58 不变；12 处定向破坏 12 杀（M10 首轮等价变异：换成 `[2,1]/4` 的数据后转红）；G11 剩余，S260 |
 | 0.1.413 | src | `ops` 新增 `sub_scalar`（与 `add_scalar` 对称、梯度 1.0）与 `causal_forbid_mask`（极性互补于 `causal_mask`，`j > i + offset` 即屏蔽）；布尔算术从静默钳位改为九个入口具名拒绝（`add`/`sub`/`mul`/`div`/`neg`/三标量/`sub_scalar`），消息逐字、前缀是调用名，五个数学一元核共用 `arithmetic`；判据钉住「逐格互补」「`offset = s - 1` 全可见」「`to_dtype(f32)` 后 `add` 得 `[2,0]`」；图词汇表 58 与 wasm 49/58 不变；全仓 1592 -> 1597（`ops` 343 -> 348）；N-G1 / N-G2 / N-G4，S259 |
 | 0.1.412 | src | `ops` 新增四个比较内核 `less` / `greater` / `less_equal` / `greater_equal`（与 `equal_mask` 共用一次广播遍历 `cmp_mask`，输出仍 F32 的 0/1、不带梯度）；`ir.OpKind` 54 -> 58，arity 2 + 逐元素 + 广播形状；wasm 声明 49/58、排除仍 9；判据钉住「`<=`/`>=` 不是取反」与「NaN 四向归零」（`!greater_equal` 与 `<` 在 NaN 上分道）；`ir` 226、全仓 1592（`ops` 343）；10 处定向破坏 10 杀；G12 第四切片，S258 |
