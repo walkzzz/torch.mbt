@@ -1,0 +1,9 @@
+// Recorded bmm benchmark: composed per-batch slicing vs batched matmul kernel route.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

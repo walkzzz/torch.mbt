@@ -1,12 +1,17 @@
 ///|
 /// Batched matrix product: `[B, M, K] @ [B, K, N] -> [B, M, N]`.
 ///
-/// The reference `matmul` is rank-2 only — it carries the blocked kernel and the
-/// edge handling — so the batched form is built by slicing the batch axis and
-/// reusing that kernel instead of growing a second implementation. The slices go
-/// through `narrow` and `reshape`, and the results come back through `stack`,
-/// so the whole thing differentiates through the operators that already exist
-/// rather than through a hand-written backward pass.
+/// The checks below are this entry's own contract (rank exactly 3, equal batch
+/// sizes, equal inner dimension, non-empty batch) and keep their wording. Once
+/// they pass, the product is handed to the batched `matmul` path, which runs
+/// the same per-batch kernels (`matvec_into` for `M <= 64`, the transposed
+/// tiled kernel above that) straight into one `[B, M, N]` buffer with a single
+/// reused transpose scratch. The earlier body sliced each batch with `narrow`,
+/// reshaped it, called rank-2 `matmul` and copied every result back through
+/// `stack`; the numbers are identical because the kernels and accumulation
+/// order per batch did not change, only the copies around them disappeared.
+/// Autograd follows `matmul`'s batched backward, which computes the same
+/// `dA_b = G_b @ B_bᵀ` and `dB_b = A_bᵀ @ G_b` per batch.
 ///
 /// Every batch entry must agree on both the inner dimension and the batch size;
 /// a broadcast between different batch sizes is not supported and is rejected.
@@ -33,14 +38,5 @@ pub fn bmm(
   if batch == 0 {
     raise @core.InvalidArgument("bmm needs at least one batch entry")
   }
-  let rows = a.shape[1]
-  let inner = a.shape[2]
-  let cols = b.shape[2]
-  let parts : Array[@tensor.Tensor] = []
-  for i in 0..<batch {
-    let ai = narrow(a, 0, i, 1).reshape([rows, inner])
-    let bi = narrow(b, 0, i, 1).reshape([inner, cols])
-    parts.push(matmul(ai, bi))
-  }
-  stack(parts, dim=0)
+  matmul(a, b)
 }
