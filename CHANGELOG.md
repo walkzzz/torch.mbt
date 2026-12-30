@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.450] - 2026-12-30
+
+### 性能 —— `MultiheadAttention` 推理不再展开 KV 头，GQA 直接交给 4-D 注意力
+
+- **背景。** `nn.MultiheadAttention::apply` 与 `apply_cached` 在调用
+  `scaled_dot_product_attention_4d` 前，先用 `expand_kv_heads` 把
+  `[B, kv_heads, S, Dh]` 的 K/V 经 `repeat` 与 `reshape` 展开成
+  `[B, heads, S, Dh]`。但 4-D 注意力本身已按 `kv = batch * kv_heads + head /
+  n_rep` 映射每个 query 头到对应 KV 头；GQA（`kv_heads < heads`）下这一步每层
+  每次 decode 都要整块复制缓存的整个前缀，而 `repeat` 又是逐元素求坐标的通用
+  实现，实测 decode 单次展开耗时远高于注意力本身。
+- **实现。** `nn/attention.mbt` 在 `apply` 与 `apply_cached` 中仅在「需要建图」
+  （`@core.is_grad_enabled()` 且 q/k/v 或 mask/cache 需要梯度）时保留
+  `expand_kv_heads`，其余推理调用把未展开的 `[B, kv_heads, S, Dh]` 直接交给
+  `scaled_dot_product_attention_4d`。4-D 融合解码与 prefill 内核本就按
+  `kv_heads` 索引，输出与显式展开路径逐位一致；缓存仍只存 `kv_heads` 行。
+- **测试**：新增 `nn/gqa_noexpand_sprint295_wbtest.mbt` 5 条，覆盖 `apply` 在
+  无掩码/causal/BOOL 掩码/浮点偏置掩码下与显式展开参照逐位 `==`（`B=2, T=4,
+  heads=4, kv_heads=2`），`apply_cached` 多次 prefill+decode 步骤与参照逐位一致
+  且缓存形状保持 `[1, 1, S, 2]`，padding `keep` 掩码下逐位一致，以及 `apply` 与
+  `apply_cached` 在需梯度时仍走显式展开图且输出、输入梯度与全部参数梯度与旧参照
+  逐元素相等。全仓 native 1781 → **1786** 全部通过。
+- **基准**：新增 `cmd/gqabench`，同进程比较「`repeat` 展开后 4-D 注意力」与
+  「未展开 KV 直接 4-D 注意力」（5 轮 × 20 次取最快，连续 3 次，每次
+  `mismatches=0`）：`B=1 H=16 KV=4 T=1 S=512 Dh=64` 35.41–40.10 → 0.712–0.861 ms
+  （45.96–49.76×）；`S=1024` 69.70–86.48 → 1.418–1.909 ms（42.70–49.16×）；
+  `S=2048` 145.9–167.0 → 3.014–3.724 ms（39.19–50.66×）；`T=128 S=128 causal`
+  25.18–31.79 → 17.42–18.99 ms（1.33–1.68×）；`KV=8 S=1024` 69.30–76.60 →
+  1.626–1.781 ms（42.62–44.77×）。
+
 ## [0.1.449] - 2026-12-30
 
 ### 性能 —— `mse_loss` no-grad 融合快路，单趟完成平方差与归约

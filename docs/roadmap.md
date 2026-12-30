@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.449
+版本：0.1.450
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,25 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 100 — `MultiheadAttention` 推理不再展开 KV 头（0.1.450 / S295，src）
+
+`MultiheadAttention::apply` / `apply_cached` 此前在调用 4-D 注意力前用
+`expand_kv_heads` 把 `[B, kv_heads, S, Dh]` 经 `repeat` 展开成 `[B, heads, S,
+Dh]`。4-D 注意力本身支持 GQA 的 `kv_heads` 索引，因此仅需建图时保留显式展开，
+推理调用直接交未展开 K/V，缓存仍只存 `kv_heads` 行；输出与梯度分别与旧路径逐位
+一致。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 推理前向逐位一致 | `apply` 在无掩码/causal/BOOL/浮点掩码下与显式展开参照逐元素 `==` | 完成 |
+| 缓存路径逐位一致 | `apply_cached` prefill + decode 多步与参照逐位一致，缓存形状 `[B, kv_heads, S, Dh]` | 完成 |
+| padding 掩码 | `keep` 掩码下 prefill 与后续 decode 步骤逐位一致 | 完成 |
+| 梯度路径不变 | `apply` 与 `apply_cached` 需梯度时输出、输入梯度、全部参数梯度与旧显式展开参照逐元素相等 | 完成 |
+| 同进程 A/B | `cmd/gqabench` 5 配置连续 3 次运行 1.33–50.66×，每次 `mismatches=0` | 完成 |
+
+新增 `nn/gqa_noexpand_sprint295_wbtest.mbt`（5 条）。全仓 native 1781 → 1786。
+`.csiv/evidence/s295-gqa-noexpand.md` 记录实现口径、对拍与基准数据。
 
 ## Phase 99 — `mse_loss` no-grad 融合快路（0.1.449 / S294，src）
 

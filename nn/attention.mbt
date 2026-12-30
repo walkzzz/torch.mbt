@@ -201,24 +201,43 @@ pub fn MultiheadAttention::apply(
     self.head_dim,
   )
   let kv_width = self.kv_heads * self.head_dim
-  let k = expand_kv_heads(
-    to_heads(
-      self.k_proj.apply(flat).reshape([b, t_len, kv_width]),
-      self.kv_heads,
-      self.head_dim,
-    ),
-    self.heads,
+  let k_heads = to_heads(
+    self.k_proj.apply(flat).reshape([b, t_len, kv_width]),
     self.kv_heads,
+    self.head_dim,
   )
-  let v = expand_kv_heads(
-    to_heads(
-      self.v_proj.apply(flat).reshape([b, t_len, kv_width]),
-      self.kv_heads,
-      self.head_dim,
-    ),
-    self.heads,
+  let v_heads = to_heads(
+    self.v_proj.apply(flat).reshape([b, t_len, kv_width]),
     self.kv_heads,
+    self.head_dim,
   )
+  // S295 / 0.1.450: `scaled_dot_product_attention_4d` indexes the KV head as
+  // `kv = batch * kv_heads + head / n_rep` itself, so an inference call (no
+  // tensor in this graph needs a gradient) can hand it the unexpanded
+  // `[B, kv_heads, T, Dh]` keys/values and skip the `repeat` copy. With a
+  // gradient to build the explicit expansion stays, keeping the backward
+  // accumulation order and graph shape byte for byte what they were.
+  let mask_requires = match mask {
+    Some(m) => m.requires_grad
+    None => false
+  }
+  let widen_kv = @core.is_grad_enabled() &&
+    (
+      q.requires_grad ||
+      k_heads.requires_grad ||
+      v_heads.requires_grad ||
+      mask_requires
+    )
+  let k = if widen_kv {
+    expand_kv_heads(k_heads, self.heads, self.kv_heads)
+  } else {
+    k_heads
+  }
+  let v = if widen_kv {
+    expand_kv_heads(v_heads, self.heads, self.kv_heads)
+  } else {
+    v_heads
+  }
   let ctx = @ops.scaled_dot_product_attention_4d(q, k, v, mask?, causal~)
   let joined = from_heads(ctx, self.heads, self.head_dim)
   self.out_proj.apply(joined.reshape([b * t_len, d])).reshape([b, t_len, d])
@@ -281,10 +300,33 @@ pub fn MultiheadAttention::apply_cached(
   cache.append(k_new, v_new)
   let total = past + t_len
   let align = alignment_mask(t_len, past, total, keep)
+  // S295: same inference gate as `apply` — the cache holds the unexpanded
+  // `[B, kv_heads, S, Dh]` K/V and the 4-D attention maps each query head to
+  // its KV head itself, so a no-grad decode step does not copy the whole
+  // cached prefix through `repeat` just to get it back to this layout.
+  let ck = cache.keys()
+  let cv = cache.values()
+  let widen_kv = @core.is_grad_enabled() &&
+    (
+      q.requires_grad ||
+      ck.requires_grad ||
+      cv.requires_grad ||
+      align.requires_grad
+    )
+  let k_att = if widen_kv {
+    expand_kv_heads(ck, self.heads, self.kv_heads)
+  } else {
+    ck
+  }
+  let v_att = if widen_kv {
+    expand_kv_heads(cv, self.heads, self.kv_heads)
+  } else {
+    cv
+  }
   let ctx = @ops.scaled_dot_product_attention_4d(
     q,
-    expand_kv_heads(cache.keys(), self.heads, self.kv_heads),
-    expand_kv_heads(cache.values(), self.heads, self.kv_heads),
+    k_att,
+    v_att,
     mask=align,
     causal=false,
   )

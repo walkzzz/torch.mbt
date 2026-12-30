@@ -1,0 +1,9 @@
+// Recorded GQA benchmark: explicit repeat expansion of KV heads vs handing the unexpanded cache straight to 4-D attention.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")
