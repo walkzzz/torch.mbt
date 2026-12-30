@@ -548,12 +548,58 @@ fn linear_row_into(
   o_off : Int32,
 ) -> Unit {
   let mut j = 0
+  // Eight output rows per step: one load of `x[p]` is shared by eight rows of `w`,
+  // and eight independent accumulators keep eight loads in flight. The scalar
+  // (one output at a time) loop reached only about 30% of the bandwidth of
+  // `matvec_into`'s eight-row block on the same 768x768 weight; each accumulator
+  // here still adds `p = 0..k-1` in order, so the answer stays bit-for-bit the
+  // same as `matmul(x, w.t())`.
+  while j + 8 <= n {
+    let w0 = w_off + j * k
+    let w1 = w0 + k
+    let w2 = w1 + k
+    let w3 = w2 + k
+    let w4 = w3 + k
+    let w5 = w4 + k
+    let w6 = w5 + k
+    let w7 = w6 + k
+    let mut a0 = 0.0
+    let mut a1 = 0.0
+    let mut a2 = 0.0
+    let mut a3 = 0.0
+    let mut a4 = 0.0
+    let mut a5 = 0.0
+    let mut a6 = 0.0
+    let mut a7 = 0.0
+    let mut p = 0
+    // Bounds: `j + 8 <= n` keeps the eight rows inside `[0, n)` of `[n, k]`,
+    // `p < k` keeps the column inside each row, and `x_off + p` inside the input row.
+    while p < k {
+      let xp = xd.unsafe_get(x_off + p)
+      a0 = a0 + xp * wd.unsafe_get(w0 + p)
+      a1 = a1 + xp * wd.unsafe_get(w1 + p)
+      a2 = a2 + xp * wd.unsafe_get(w2 + p)
+      a3 = a3 + xp * wd.unsafe_get(w3 + p)
+      a4 = a4 + xp * wd.unsafe_get(w4 + p)
+      a5 = a5 + xp * wd.unsafe_get(w5 + p)
+      a6 = a6 + xp * wd.unsafe_get(w6 + p)
+      a7 = a7 + xp * wd.unsafe_get(w7 + p)
+      p = p + 1
+    }
+    out.unsafe_set(o_off + j, a0)
+    out.unsafe_set(o_off + j + 1, a1)
+    out.unsafe_set(o_off + j + 2, a2)
+    out.unsafe_set(o_off + j + 3, a3)
+    out.unsafe_set(o_off + j + 4, a4)
+    out.unsafe_set(o_off + j + 5, a5)
+    out.unsafe_set(o_off + j + 6, a6)
+    out.unsafe_set(o_off + j + 7, a7)
+    j = j + 8
+  }
   while j < n {
     let base = w_off + j * k
     let mut acc = 0.0
     let mut p = 0
-    // Bounds: `j < n` keeps the row inside `n` rows of `[n, k]`, `p < k` keeps the
-    // column inside that row, and `x_off + p` inside the `k`-long input row.
     while p < k {
       acc = acc + xd.unsafe_get(x_off + p) * wd.unsafe_get(base + p)
       p = p + 1
@@ -583,17 +629,25 @@ fn linear_row_into(
 /// Two rules keep it a fast path rather than a second implementation:
 /// - it only takes the copy-free route when **this call would record nothing** —
 ///   `@core.is_grad_enabled()` is false, or neither operand says `requires_grad` —
-///   and there is exactly one input row. Otherwise it falls back to
+///   and there are at most `32` input rows. Otherwise it falls back to
 ///   `matmul(x, w.t())`, which is the traced path and keeps the tape exactly as
 ///   before. The gate is the recording state, not the flags: outside `no_grad` a
 ///   layer weight always says `requires_grad = true`, so a flag-only gate would
 ///   leave every default `Linear` on the slow route even while inferring;
-/// - the answer is bit-for-bit the `matmul` answer, in both routes (row order is
-///   `p` ascending in a single chain, the bindings the row kernel uses are the
-///   `matvec_into` bindings).
+/// - the answer is bit-for-bit the `matmul` answer, in both routes. One row uses
+///   `linear_row_into`; several rows (0.1.433, `2 <= rows <= 32`) call the same
+///   row kernel once per row. Every output is accumulated over `p` ascending in a
+///   single chain, which is the order both `matmul` routes (`matvec` on `w.t()`
+///   for `rows <= 64` and the 4×4 tile for `rows >= 65`) produce.
 ///
-/// Multi-row inputs are not routed here on purpose: serving one row at a time is
-/// what decode does, and `matmul` already picks its own route by `m`.
+/// Rows above 32 stay on `matmul`. Measured on 768x768 weight against the old
+/// inline `matmul(x, w.t())` route: native fast path wins 13.7× at 1 row, 15.1×
+/// at 2, 5.2× at 4, 4.6× at 8, 2.2× at 16, 1.37× at 32 and still 1.26× at 64;
+/// wasm wins 4.8× / 2.5× / 5.6× / 3.5× / 1.6× / 1.57× at 1..32 rows but loses
+/// 0.84× at 64 (the blocked row kernel trails wasm's `matvec` on an already
+/// transposed weight there). Taking 32 is the largest power of two that wins on
+/// both targets; above it the fallback's one transpose is amortised by the tiled
+/// kernel reusing each weight band across rows.
 pub fn linear_transposed(
   x : @tensor.Tensor,
   weight : @tensor.Tensor,
@@ -637,10 +691,15 @@ pub fn linear_transposed(
   let recording = @core.is_grad_enabled()
   let tracks = (x.requires_grad && recording) ||
     (weight.requires_grad && recording)
-  let y = if rows == 1 && !tracks {
-    let data = Array::make(n, 0.0)
-    linear_row_into(weight.data, 0, k, n, x.data, 0, data, 0)
-    @tensor.Tensor::from_owned(data, [n], dtype=x.dtype, device=x.device)
+  let y = if rows >= 1 && rows <= 32 && !tracks {
+    let data = Array::make(rows * n, 0.0)
+    let mut r = 0
+    while r < rows {
+      linear_row_into(weight.data, 0, k, n, x.data, r * k, data, r * n)
+      r = r + 1
+    }
+    let y_shape = if rows == 1 { [n] } else { [rows, n] }
+    @tensor.Tensor::from_owned(data, y_shape, dtype=x.dtype, device=x.device)
   } else {
     matmul(x.reshape([rows, k]), weight.t())
   }

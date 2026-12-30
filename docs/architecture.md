@@ -517,6 +517,13 @@ tiled 内核的 4×4 分块高度是量出来的：5×4（20 个累加器）与 
 （承诺带 [4,12.5]，native 10.57 也在带内）。四条边界用例在
 `ops/matvec_unchecked_sprint276_wbtest.mbt`。
 
+`nn.Linear::apply` 走 `ops.linear_transposed(x, weight, bias)`：权重按 `[out, in]` 直接读，
+不物化 `weight.t()`。仅当本次调用不建图（`@core.is_grad_enabled()` 为假或两个操作数都不要求
+梯度）且输入行数在 `1..32` 时走拷贝免费路——`linear_row_into` 一次处理八个输出行（八个独立
+累加器，`p` 升序），多行则逐行调用；`rows >= 33` 或需要记录时回退 `matmul(x, weight.t())`，
+保留原 tape。快路输出与 `matmul(x, weight.t())` 逐位相同；阈值 32 是 native 与 wasm 都赢的
+最大二次幂（wasm 64 行是 0.84×）。判据在 `ops/linear_transposed_rows_sprint278_wbtest.mbt`。
+
 ## 10. 测试矩阵
 
 | 层 | 测试文件 | 覆盖点 |
