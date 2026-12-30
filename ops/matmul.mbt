@@ -222,7 +222,7 @@ fn matvec_into(
 ) -> Unit {
   let mut j = 0
   while j < n {
-    out[o_off + j] = 0.0
+    out.unsafe_set(o_off + j, 0.0)
     j = j + 1
   }
   let mut p = 0
@@ -231,15 +231,22 @@ fn matvec_into(
   // the one-row-at-a-time loop; what changes is how many loads are in flight. One
   // row at a time reached 11.7 GB/s on this machine, eight rows 24.1 GB/s against a
   // measured stream ceiling of 24.7 GB/s.
+  //
+  // Loads and the output read-modify-write are unchecked here for the same reason
+  // as the 4x4 tile in `matmul_kernel_into`: `p + 8 <= kk` keeps all eight `p`
+  // steps and all eight `b` rows inside their buffers, and `j < n` keeps every
+  // index inside one output row (`o_off .. o_off + n`) and inside each `b` row
+  // index inside one output row (`o_off .. o_off + n`) and inside each `b` row
+  // (`b_base .. b_base + n`). The remainder loop uses the same bounds.
   while p + 8 <= kk {
-    let v0 = x[x_off + p]
-    let v1 = x[x_off + p + 1]
-    let v2 = x[x_off + p + 2]
-    let v3 = x[x_off + p + 3]
-    let v4 = x[x_off + p + 4]
-    let v5 = x[x_off + p + 5]
-    let v6 = x[x_off + p + 6]
-    let v7 = x[x_off + p + 7]
+    let v0 = x.unsafe_get(x_off + p)
+    let v1 = x.unsafe_get(x_off + p + 1)
+    let v2 = x.unsafe_get(x_off + p + 2)
+    let v3 = x.unsafe_get(x_off + p + 3)
+    let v4 = x.unsafe_get(x_off + p + 4)
+    let v5 = x.unsafe_get(x_off + p + 5)
+    let v6 = x.unsafe_get(x_off + p + 6)
+    let v7 = x.unsafe_get(x_off + p + 7)
     let b0 = b_off + p * n
     let b1 = b0 + n
     let b2 = b1 + n
@@ -250,25 +257,31 @@ fn matvec_into(
     let b7 = b6 + n
     let mut j = 0
     while j < n {
-      out[o_off + j] = out[o_off + j] +
-        v0 * bd[b0 + j] +
-        v1 * bd[b1 + j] +
-        v2 * bd[b2 + j] +
-        v3 * bd[b3 + j] +
-        v4 * bd[b4 + j] +
-        v5 * bd[b5 + j] +
-        v6 * bd[b6 + j] +
-        v7 * bd[b7 + j]
+      out.unsafe_set(
+        o_off + j,
+        out.unsafe_get(o_off + j) +
+        v0 * bd.unsafe_get(b0 + j) +
+        v1 * bd.unsafe_get(b1 + j) +
+        v2 * bd.unsafe_get(b2 + j) +
+        v3 * bd.unsafe_get(b3 + j) +
+        v4 * bd.unsafe_get(b4 + j) +
+        v5 * bd.unsafe_get(b5 + j) +
+        v6 * bd.unsafe_get(b6 + j) +
+        v7 * bd.unsafe_get(b7 + j),
+      )
       j = j + 1
     }
     p = p + 8
   }
   while p < kk {
-    let v = x[x_off + p]
+    let v = x.unsafe_get(x_off + p)
     let base = b_off + p * n
     let mut j = 0
     while j < n {
-      out[o_off + j] = out[o_off + j] + v * bd[base + j]
+      out.unsafe_set(
+        o_off + j,
+        out.unsafe_get(o_off + j) + v * bd.unsafe_get(base + j),
+      )
       j = j + 1
     }
     p = p + 1
