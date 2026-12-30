@@ -340,3 +340,6 @@
 {"severity": "minor", "stage": "RELEASE（门禁）", "summary": "顶层常量只被 `#cfg(not(target=\"native\"))` 分支使用时，native 构建报 unused_value，`--deny-warn` 当错误；check_deprecated_syntax 门重复报同一处", "target": "project", "found_at": "2026-12-29T16:39:17Z", "found_phase": null, "detail": ""}
 {"severity": "minor", "stage": "RELEASE（定向破坏）", "summary": "破坏脚本的锚点用 `moon fmt` 之前的文本，M8 首轮 PATCH-MISS（分支被拆成三行）", "target": "project", "found_at": "2026-12-29T16:39:17Z", "found_phase": null, "detail": ""}
 {"severity": "minor", "stage": "RELEASE（定向破坏）", "summary": "默认测试目标是 wasm-gc，只在 native 分支生效的变异在默认目标下不可见（M11 SURVIVED）", "target": "project", "found_at": "2026-12-29T16:39:17Z", "found_phase": null, "detail": ""}
+{"severity": "minor", "stage": "RELEASE（台账）", "summary": "已用表的一行被 PowerShell 反引号吃成三行反向斜杠残骸，`check_release_tags` 一路绿（解析器静默跳过非法行）", "target": "project", "found_at": "2026-12-30T00:04:56Z", "found_phase": null, "detail": ""}
+{"severity": "minor", "stage": "TEST（判据强度）", "summary": "`keepdim` 分支首版只断言形状，M11（坐标映射写错）在形状仍对的情况下会存活", "target": "project", "found_at": "2026-12-30T00:04:57Z", "found_phase": null, "detail": ""}
+{"severity": "nit", "stage": "RELEASE（定向破坏）", "summary": "等价变异（`sqrt` ↔ `pow(s,0.5)`）应当在日志里写成「等价」，不要与「漏网」混在同一列", "target": "project", "found_at": "2026-12-30T00:04:57Z", "found_phase": null, "detail": ""}
