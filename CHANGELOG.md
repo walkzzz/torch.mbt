@@ -14,6 +14,25 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.436] - 2026-12-30
+
+### 能力 —— `scaled_dot_product_attention_4d` 原生支持 GQA / MQA，并修正 F64 掩码 dtype
+
+- **GQA。** 旧 4-D 入口要求 key/value 的头数与 query 完全相等，下游 MiniMind-3 的
+  `q=[b, 8, t, hd]`、`k/v=[b, 4, s, hd]` 直接 `ShapeMismatch`。现在允许 `H_kv` 整除
+  `H`：第 `qh` 个 query 头共享第 `qh / (H / H_kv)` 个 KV 头（连续分组，与 PyTorch
+  `enable_gqa` / `nn.MultiheadAttention::new_grouped` 同一映射）；`H_kv == H` 时仍走
+  原逐头路径，数值不变。
+- **F64 掩码修正。** `causal_block` / `combined_block` 以前硬编码生成 `F32` blocker，
+  F64 query 配 `causal=true` 或 BOOL mask 会报 `DTypeMismatch: f64 vs f32`；现在 blocker
+  dtype 跟随 query dtype。
+- **用例 3 条**（`ops/attention_gqa_sprint281_wbtest.mbt`）：2 批 4 query 头 / 2 KV 头，
+  带 causal 与 `[B,H,T,S]` BOOL mask，与显式复制 K/V 为 4 头的旧入口逐位相同；
+  `q=[1,4,2,2]`、`k/v=[1,2,3,2]` 的梯度按组累加后与展开版梯度之和一致；`H_kv` 不整除、
+  key/value 头数不一致仍抛 `ShapeMismatch`，空批返回 `[0,4,3,3]` 空张量。全仓 native
+  1704 → 1707。文档：`docs/limits.md`、`docs/usage.md` §8.11、`docs/roadmap.md`
+  Phase 86、`.csiv/evidence/s281-attention-gqa.md`。
+
 ## [0.1.435] - 2026-12-30
 
 ### 性能 —— `linear_transposed` 在 65 行以上也免转置，大批量 prefill 直接走 tiled 内核

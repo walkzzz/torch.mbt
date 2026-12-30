@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.435
+版本：0.1.436
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,24 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 86 — 4-D 注意力原生支持 GQA / MQA（0.1.436 / S281，src）
+
+Issue #10 的下游 MiniMind-3 注意力是 `q=[b, 8, t, hd]`、`k/v=[b, 4, s, hd]`，而
+0.1.435 的 `scaled_dot_product_attention_4d` 要求 key/value 头数与 query 相等，GQA
+输入直接 `ShapeMismatch`。本版允许 `H_kv` 整除 `H`：`qh` 头共享 `qh / (H / H_kv)` 号
+KV 头（连续分组，对齐 PyTorch `enable_gqa` 与 `nn.MultiheadAttention::new_grouped`）；
+`H_kv == H` 仍走原逐头路，数值不变。同时修掉 blocker 硬编码 F32：F64 query 配
+`causal=true` 或 BOOL mask 时不再 `DTypeMismatch: f64 vs f32`。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 与显式展开逐位相同 | 2 批、query 4 头、KV 2 头、`T=S=3`，带 causal 与 `[B,H,T,S]` BOOL mask，输出与把 KV 按组复制成 4 头的旧入口每个元素 `assert_eq` | 完成 |
+| 共享 KV 头梯度按组累加 | `q=[1,4,2,2]`、`k/v=[1,2,3,2]` 加权 `sum` 反向；query 梯度与展开版一致，key/value 每个元素等于展开版同组梯度之和（`1e-12`） | 完成 |
+| 拒绝与空批 | `H=4,H_kv=3` 报 query/key 头数关系；key 2 头而 value 3 头报 value shape；`B=0` 得 `[0,4,3,3]` 空张量 | 完成 |
+
+证据：`.csiv/evidence/s281-attention-gqa.md`；判据在
+`ops/attention_gqa_sprint281_wbtest.mbt`。
 
 ## Phase 85 — 大批量 prefill 也免转置：65 行以上直读权重走 tiled（0.1.435 / S280，src）
 

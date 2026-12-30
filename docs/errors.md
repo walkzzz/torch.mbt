@@ -27,8 +27,10 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | 触发时的消息 | 触发条件 | 处理 | 实现位置 |
 |---|---|---|---|
 | `scaled_dot_product_attention_4d expects [B, H, T, D] tensors, got` | 4-D 注意力收到任何 rank ≠ 4 的输入；消息里带三个实际形状 | 把 `[B, T, D]` 升到 `[B, H, T, D]`（单头就是 `[B, 1, T, D]`），或用 3-D 的 `scaled_dot_product_attention` | `ops/attention.mbt` |
-| `attention key shape` | key 不是 `[B, H, S, Dh]`（批次、头数或头维与 query 不符）。完整文案形如 `attention key shape [1, 2, 3, 4] must be [1, 2, S, 2]` | 先按 query 的 `[B, H, Dh]` 摆 key，只让 `S` 变；跨头维求注意力要先 `permute` | `ops/attention.mbt` |
-| `attention value shape` | value 不是 `[B, H, S, Dv]`：`S` 必须与 key 相同，`Dv` 可以不同于 `Dh` | 值宽度自由，行数必须与 key 一致（每行一个 key） | `ops/attention.mbt` |
+| `attention key shape` | key 不是 `[B, H_kv, S, Dh]`（批次或头维与 query 不符）。完整文案形如 `attention key shape [1, 2, 3, 4] must be [1, 2, S, 2]`；GQA 允许 `H_kv` 整除 query 头数 | 先按 query 的 `[B, H, Dh]` 摆 key，只让 `S` 变；跨头维求注意力要先 `permute` | `ops/attention.mbt` |
+| `attention value shape` | value 不是 `[B, H_kv, S, Dv]`：批次与头数须与 key 相同，`S` 必须与 key 相同，`Dv` 可以不同于 `Dh` | 值宽度自由，行数必须与 key 一致（每行一个 key）；GQA 时 value 头数须等于 key 头数 | `ops/attention.mbt` |
+| `must be a multiple of key heads` | 4-D 注意力收到 GQA 形状但 query 头数 `H` 不整除 key 头数 `H_kv`（`H > 0` 且 `H_kv == 0` 也走这条；完整文案 `attention query heads 4 must be a multiple of key heads 3`） | 每个 KV 头按连续分组服务 `H / H_kv` 个 query 头，不整除时无法均分；改 `H_kv` 为 `H` 的约数，或把 query 头数调到能整除 | `ops/attention.mbt` |
+| `attention query has 0 heads but key has` | query 头数为 0 但 key 头数非 0（完整文案 `attention query has 0 heads but key has 2 heads`） | 空头张量应与 key/value 同为 0 头；不要只把 query 的头轴清空 | `ops/attention.mbt` |
 | `attention mask shape` | 掩码既不是 `[T, S]` 也不是 `[B, H, T, S]`，或尺寸对不上。两种文案：`... must be [3, 3]` 与 `... must be [1, 2, 3, 3]` | 只给要共享的部分：全体头共享写 `[T, S]`，逐头不同写 `[B, H, T, S]`；不接受 `[1, 1, T, S]` 这种「看起来像广播」的形状 | `ops/attention.mbt` |
 | `attention mask must be [T, S] or [B, H, T, S], got rank` | 掩码 rank 是 3、1 或 0 | 同上；rank 1 的 `[S]` 掩码要自己 `reshape([1, S])` 并明确「哪一行都只是同一行」这件事 | `ops/attention.mbt` |
 | `attention mask dtype` | 掩码是 `I32`/`I64`/`F16` 等第三类 dtype。完整文案形如 `attention mask dtype i32 must be bool or the score dtype f32` | 用 `BOOL`（非零 = 保留）或与分数同 dtype 的加性偏置（`-inf` 之类）；别的数值类型既不表示「保留/屏蔽」也不表示「加多少」 | `ops/attention.mbt` |

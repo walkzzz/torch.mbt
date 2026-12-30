@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.435`。模块名 `walkzzz/torch`。
+版本：`0.1.436`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.435
+moon add walkzzz/torch@0.1.436
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -403,6 +403,11 @@ let step  = mha.apply_cached(one_token, cache)
 `expand_kv_heads` 用「把 head 轴拆成 `(kv_heads, 1)`、重复那个 1、再合并」的写法，因为
 `@ops.repeat` 对给定轴是**平铺**（`[k0,k1]` 重复两次得 `[k0,k1,k0,k1]`），直接对 head 轴
 重复得到的是平铺布局，正是上面第二条要排除的那个错法。
+
+直接调用 `@ops.scaled_dot_product_attention_4d(q, k, v, causal=true)` 也接受同样的 GQA
+形状（`q=[B,H,T,Dh]`、`k/v=[B,H_kv,S,Dh]`、`H % H_kv == 0`）：第 `qh` 个 query 头读第
+`qh / (H / H_kv)` 个 KV 头，与上面的连续分组一致；`H_kv == H` 时数值与旧入口逐位相同，
+`H % H_kv != 0` 抛 `ShapeMismatch`。
 
 ## 8.12 采样：温度 / top-k / top-p
 

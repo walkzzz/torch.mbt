@@ -78,6 +78,12 @@ pub fn scaled_dot_product_attention(
 /// body — and its gradient — is the one already exercised there, not a second
 /// kernel kept in sync by hand.
 ///
+/// Grouped-query attention is accepted directly: `key` and `value` may have
+/// `H_kv` heads with `H % H_kv == 0`, and each KV head is shared by the
+/// `H / H_kv` consecutive query heads in its group (the same mapping as
+/// PyTorch's `enable_gqa`). With `H_kv == H` every head keeps its own KV slice
+/// and the computation is unchanged.
+///
 /// `mask` takes two shapes and two dtypes, and the combination is the point:
 ///
 ///   - `[T, S]` shared by every head, or `[B, H, T, S]` per head;
@@ -126,18 +132,30 @@ pub fn scaled_dot_product_attention_4d(
   check_compatible(query, value)
   let b = query.shape[0]
   let heads = query.shape[1]
+  let kv_heads = key.shape[1]
   let t = query.shape[2]
   let dh = query.shape[3]
   let s = key.shape[2]
   let dv = value.shape[3]
-  if key.shape[0] != b || key.shape[1] != heads || key.shape[3] != dh {
+  if key.shape[0] != b || key.shape[3] != dh {
     raise @core.ShapeMismatch(
-      "attention key shape \{@core.shape_to_str(key.shape)} must be [\{b}, \{heads}, S, \{dh}]",
+      "attention key shape \{@core.shape_to_str(key.shape)} must be [\{b}, H_kv, S, \{dh}]",
     )
   }
-  if value.shape[0] != b || value.shape[1] != heads || value.shape[2] != s {
+  if heads == 0 {
+    if kv_heads != 0 {
+      raise @core.ShapeMismatch(
+        "attention query has 0 heads but key has \{kv_heads} heads",
+      )
+    }
+  } else if kv_heads == 0 || heads % kv_heads != 0 {
     raise @core.ShapeMismatch(
-      "attention value shape \{@core.shape_to_str(value.shape)} must be [\{b}, \{heads}, \{s}, Dv]",
+      "attention query heads \{heads} must be a multiple of key heads \{kv_heads}",
+    )
+  }
+  if value.shape[0] != b || value.shape[1] != kv_heads || value.shape[2] != s {
+    raise @core.ShapeMismatch(
+      "attention value shape \{@core.shape_to_str(value.shape)} must be [\{b}, \{kv_heads}, \{s}, Dv]",
     )
   }
   let sc = match scale {
@@ -202,17 +220,18 @@ pub fn scaled_dot_product_attention_4d(
       "causal attention with T = \{t} query rows over S = \{s} keys leaves row \{s} with no key",
     )
   }
+  let n_rep = if kv_heads == 0 { 0 } else { heads / kv_heads }
   let qf = query.reshape([b * heads, t, dh])
-  let kf = key.reshape([b * heads, s, dh])
-  let vf = value.reshape([b * heads, s, dv])
+  let kf = key.reshape([b * kv_heads, s, dh])
+  let vf = value.reshape([b * kv_heads, s, dv])
   // A block shared by every head is built once: causal-only and `[T, S]` masks
   // are the two common cases, and rebuilding them per head is `B * H` copies of
   // the same `T * S` loop.
   let shared_block = match mask {
-    None => if causal { Some(causal_block(t, s)) } else { None }
+    None => if causal { Some(causal_block(t, s, query.dtype)) } else { None }
     Some(m) =>
       if m.rank() == 2 {
-        Some(combined_block(m, causal, t, s))
+        Some(combined_block(m, causal, t, s, query.dtype))
       } else {
         None
       }
@@ -220,9 +239,12 @@ pub fn scaled_dot_product_attention_4d(
   let slices : Array[@tensor.Tensor] = []
   let mut i = 0
   while i < b * heads {
+    let batch_idx = i / heads
+    let head_idx = i % heads
+    let kv_idx = batch_idx * kv_heads + head_idx / n_rep
     let q = narrow(qf, 0, i, 1).reshape([t, dh])
-    let k = narrow(kf, 0, i, 1).reshape([s, dh])
-    let v = narrow(vf, 0, i, 1).reshape([s, dv])
+    let k = narrow(kf, 0, kv_idx, 1).reshape([s, dh])
+    let v = narrow(vf, 0, kv_idx, 1).reshape([s, dv])
     let mut scores = mul_scalar(matmul(q, k.transpose(0, 1)), sc)
     let block : @tensor.Tensor? = match shared_block {
       Some(blk) => Some(blk)
@@ -236,7 +258,7 @@ pub fn scaled_dot_product_attention_4d(
                 ],
               )
               if bool_mask {
-                Some(combined_block(mh, causal, t, s))
+                Some(combined_block(mh, causal, t, s, query.dtype))
               } else {
                 scores = add(scores, mh)
                 None
@@ -267,7 +289,11 @@ pub fn scaled_dot_product_attention_4d(
 /// `[T, S]` blocker for a causal mask: entry `1.0` where key `j > i`.
 ///
 /// Refuses a row that keeps nothing, because that row's softmax would be uniform.
-fn causal_block(t : Int32, s : Int32) -> @tensor.Tensor raise @core.TorchError {
+fn causal_block(
+  t : Int32,
+  s : Int32,
+  dtype : @core.DType,
+) -> @tensor.Tensor raise @core.TorchError {
   let data = Array::make(t * s, 0.0)
   let mut row = 0
   while row < t {
@@ -288,7 +314,7 @@ fn causal_block(t : Int32, s : Int32) -> @tensor.Tensor raise @core.TorchError {
     }
     row = row + 1
   }
-  @tensor.Tensor::from_data(data, [t, s], dtype=@core.F32)
+  @tensor.Tensor::from_data(data, [t, s], dtype~)
 }
 
 ///|
@@ -305,6 +331,7 @@ fn combined_block(
   causal : Bool,
   t : Int32,
   s : Int32,
+  dtype : @core.DType,
 ) -> @tensor.Tensor raise @core.TorchError {
   let data = Array::make(t * s, 0.0)
   let mut row = 0
@@ -328,5 +355,7 @@ fn combined_block(
     }
     row = row + 1
   }
-  @tensor.Tensor::from_data(data, [t, s], dtype=@core.F32)
+  @tensor.Tensor::from_data(data, [t, s], dtype~)
 }
+
+///|
