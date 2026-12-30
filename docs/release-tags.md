@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.440 |
-| line | src |
-| at | 2026-12-30T10:16:27Z |
-| next | 0.1.440 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.441 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.440 | src | T=1 no-grad 4-D 注意力融合解码快路 sdpa_4d_decode_fused：直接按头扫 Q/K/V 原始缓冲，单趟完成 QK 8项块点积、两次cast写回取整、float加性/BOOL掩码与causal、同序softmax、P@V 8行块并写入输出，免逐头copy/转置/中间张量/concat；训练或任一输入/浮点mask需梯度、T!=1/S==0/空BH回退原组合路径；新用例5条逐位对拍F64/F32/GQA/causal/rank2&4 BOOL/float mask与错误文案，ops 444->449、全仓 native 1720->1725；cmd/attnbench 同进程4形状连续3次22-38x 0位差；docs/limits、benchmarks、roadmap Phase 90、.csiv/evidence/s285-decode-attention-fused.md；S285 |
 | 0.1.439 | src | 修复 4-D 注意力浮点掩码：rank-2 共享浮点掩码改按 add 处理（修此前被 combined_block 当 BOOL 开关误读：0 偏置被屏蔽、非零只保留不加权），rank-4 逐头浮点掩码补套 causal_only（修 causal=true 时跳过因果 blocker）；BOOL keep/block 与空行守卫、GQA 不变；新用例 4 条（ops/attention_additive_mask_sprint284_wbtest.mbt）修前 4/4 失败修后 4/4 通过，ops 440->444、全仓 native 1716->1720；docs/limits、roadmap Phase 89、.csiv/evidence/s284-attention-additive-mask.md；S284 |
 | 0.1.438 | src | linear_transposed 记录路径成独立图节点：rows<=32 与 >=65 不再回退 matmul(x,w.t())，tracked_output 以 [x,weight] 为父节点，VJP 直接按 [out,in] 权重算 dX=G@W（四行共享 W 行扫描，j 递增单链逐位闭式）与 dW=Gᵀ@X（只转置输入大小 G/X 并复用 matmul_kernel 4x4 tile，非 tile 对齐按 1e-12 相对容差核对）；前向仍与旧路逐位相同；no_grad 仍是叶子，33..64 与 rows=0 保持回退；新增 5 条用例（ops 435->440、全仓 native 1711->1716）；cmd/linearbench 同进程 A/B 768x768 3 次运行：fwd+bwd rows1 2.6-3.0x、rows8 1.67-1.81x、rows32 1.10-1.17x、rows80 0.96-1.06x 大致打平，fwd rows80 1.04-1.28x；docs/benchmarks、limits、roadmap Phase 88、evidence/s283；S283 |
 | 0.1.437 | src | concat 改连续块拷贝：前向与反向按 outer/inner 整块搬连续 double，四路展开块循环；与旧逐元素 coords_of+strides 实现逐位相同（mismatch 0）；新用例 4 条（ops/concat_block_copy_sprint282_wbtest.mbt），ops 431->435、全仓 native 1707->1711；cmd/concatbench 同进程 A/B hd=96,S=22 0.959-2.648->0.029-0.061 ms/call（26-44x），hd=64,S=12 0.408-0.943->0.009-0.022 ms/call（18.7-67x）；docs/benchmarks、limits、roadmap Phase 87、.csiv/evidence/s282-concat-block-copy.md；S282 |

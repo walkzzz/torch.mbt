@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.440] - 2026-12-30
+
+### 性能 —— 解码形状 `T = 1` 的 4-D 注意力走 no-grad 融合快路
+
+- **背景。** 自回归解码每步调用 `scaled_dot_product_attention_4d` 时 `T = 1`，旧实现仍按
+  通用组合路径逐头 `reshape` / `narrow` 拷贝 Q/K/V、转置 K、分配 score/probs 中间张量、
+  做 `mul_scalar` / `masked_fill`（或 `add`）/ `softmax` / `matmul`，最后再 `concat` 拼回
+  `[B,H,1,dv]`。解码阶段不做反向，这些为通用形状服务的簿记和临时内存全都可以省掉。
+- **快路。** 当 `T == 1`、`S > 0` 且本次调用不需要梯度（Q/K/V 均不需要，且浮点掩码也不需要；
+  BOOL 掩码不算可微输入）时，`sdpa_4d_decode_fused` 按 `(b,h)` 直接读原始 `query.data` /
+  `key.data` / `value.data`，单次遍历完成：QK 点积（8 项块累加 + 余数）、两次写回取整复现
+  `matmul` → `mul_scalar` 的舍入、按 rank-2/rank-4 读取浮点加性偏置或 BOOL 掩码并套 causal、
+  与旧 `softmax` 同序的 max/exp/sum 归一化、`P @ V`（8 行块累加 + 余数），直接写入输出。
+  GQA 按 `kv = batch * H_kv + h / n_rep` 映射；空 `B*H`、`S = 0`、`T != 1` 与任何需要梯度的
+  调用（含浮点 mask `requires_grad=true`）继续走原组合路径。返回值在 no-grad 下为叶子
+  （`graph_size == 1`），dtype/shape/错误语义与旧路径一致。
+- **逐位对拍 5 条用例**（`ops/attention_decode_fused_sprint285_wbtest.mbt`）：同一输入把
+  `query.requires_grad` 置真走组合路径，对比 `no_grad` 快路，F64/F32、GQA、causal、
+  rank-2/rank-4 BOOL、rank-2 浮点加性掩码全部每个输出元素逐位相等；F32 舍入与全屏蔽
+  BOOL 的 `InvalidArgument: attention mask leaves query row 0 with no key` 文案保持一致；
+  浮点 mask 需要梯度时仍走组合路径并拿到梯度。`ops` 444 → 449。
+- **同进程 A/B**（`cmd/attnbench`，5 轮 × 50 次取最快，2026-12-30 本机 native release 连续
+  3 次运行范围，输出 0 位差）：
+  - `B=1 H=8 Hkv=4 S=32 dh=dv=64 F32`：old 0.578–0.890 ms → new 0.0184–0.0234 ms，**29–38×**；
+  - `B=1 H=8 Hkv=4 S=64 dh=dv=64 F32`：old 1.178–1.428 ms → new 0.0498–0.0521 ms，**23–29×**；
+  - `B=1 H=8 Hkv=8 S=22 dh=dv=96 F32`：old 0.635–0.840 ms → new 0.0204–0.0296 ms，**22–34×**；
+  - `B=1 H=4 Hkv=2 S=32 dh=dv=64 F64`：old 0.279–0.384 ms → new 0.0093–0.0109 ms，**30–35×**。
+- 文档：`docs/limits.md` 解码快路边界行、`docs/benchmarks.md` 解码注意力段、
+  `docs/roadmap.md` Phase 90、`.csiv/evidence/s285-decode-attention-fused.md`。
+
 ## [0.1.439] - 2026-12-30
 
 ### 修复 —— 4-D 注意力的浮点掩码真正按加性偏置处理，并与 causal 正确组合

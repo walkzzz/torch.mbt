@@ -220,6 +220,20 @@ pub fn scaled_dot_product_attention_4d(
       "causal attention with T = \{t} query rows over S = \{s} keys leaves row \{s} with no key",
     )
   }
+  let mask_needs_grad = match mask {
+    Some(m) => !bool_mask && m.requires_grad
+    None => false
+  }
+  let needs_grad = @core.is_grad_enabled() &&
+    (
+      query.requires_grad ||
+      key.requires_grad ||
+      value.requires_grad ||
+      mask_needs_grad
+    )
+  if t == 1 && s > 0 && !needs_grad {
+    return sdpa_4d_decode_fused(query, key, value, mask, causal, sc)
+  }
   let n_rep = if kv_heads == 0 { 0 } else { heads / kv_heads }
   let qf = query.reshape([b * heads, t, dh])
   let kf = key.reshape([b * kv_heads, s, dh])
@@ -291,6 +305,204 @@ pub fn scaled_dot_product_attention_4d(
     j = j + 1
   }
   acc.reshape([b, heads, t, dv])
+}
+
+///|
+/// Inference-only fast path for the decode shape `T = 1` (no recording and no
+/// input requires gradients): computes each head straight into the final output
+/// buffer, without the per-head `reshape`/`narrow` copies, transposed K, temporary
+/// score/prob tensors, or final `concat`.
+///
+/// Every arithmetic boundary reproduces the composed path bit for bit: the QK dot
+/// uses `matvec_into`'s 8-term `p`-block expression, each op boundary applies
+/// `dtype.cast_value` like `tracked_output`, softmax scans the row in the same
+/// order and casts probabilities, and `probs @ V` uses the same 8-row `matvec_into`
+/// accumulation. BOOL masks and causal keep the composed path's keep/block rule
+/// and its `no key` refusal; float masks stay additive before the causal overwrite.
+fn sdpa_4d_decode_fused(
+  query : @tensor.Tensor,
+  key : @tensor.Tensor,
+  value : @tensor.Tensor,
+  mask : @tensor.Tensor?,
+  causal : Bool,
+  sc : Double,
+) -> @tensor.Tensor raise @core.TorchError {
+  let b = query.shape[0]
+  let heads = query.shape[1]
+  let dh = query.shape[3]
+  let kv_heads = key.shape[1]
+  let s = key.shape[2]
+  let dv = value.shape[3]
+  let n_rep = heads / kv_heads
+  let dtype = query.dtype
+  let qd = query.data
+  let kd = key.data
+  let vd = value.data
+  let has_mask = match mask {
+    Some(_) => true
+    None => false
+  }
+  let bool_mask = match mask {
+    Some(m) => m.dtype == @core.BOOL
+    None => false
+  }
+  let per_head_mask = match mask {
+    Some(m) => m.rank() == 4
+    None => false
+  }
+  let mask_data : Array[Double] = match mask {
+    Some(m) => m.data
+    None => []
+  }
+  let data = Array::make(b * heads * dv, 0.0)
+  let mut bi = 0
+  while bi < b {
+    let mut h = 0
+    while h < heads {
+      let flat = bi * heads + h
+      let kv = bi * kv_heads + h / n_rep
+      let q_off = flat * dh
+      let k_base = kv * s * dh
+      let v_base = kv * s * dv
+      let mask_base = if per_head_mask { flat * s } else { 0 }
+      let scores = Array::make(s, 0.0)
+      let mut kept = 0
+      let mut j = 0
+      while j < s {
+        let k_row = k_base + j * dh
+        let mut acc = 0.0
+        let mut p = 0
+        while p + 8 <= dh {
+          acc = acc +
+            qd.unsafe_get(q_off + p) * kd.unsafe_get(k_row + p) +
+            qd.unsafe_get(q_off + p + 1) * kd.unsafe_get(k_row + p + 1) +
+            qd.unsafe_get(q_off + p + 2) * kd.unsafe_get(k_row + p + 2) +
+            qd.unsafe_get(q_off + p + 3) * kd.unsafe_get(k_row + p + 3) +
+            qd.unsafe_get(q_off + p + 4) * kd.unsafe_get(k_row + p + 4) +
+            qd.unsafe_get(q_off + p + 5) * kd.unsafe_get(k_row + p + 5) +
+            qd.unsafe_get(q_off + p + 6) * kd.unsafe_get(k_row + p + 6) +
+            qd.unsafe_get(q_off + p + 7) * kd.unsafe_get(k_row + p + 7)
+          p = p + 8
+        }
+        while p < dh {
+          acc = acc + qd.unsafe_get(q_off + p) * kd.unsafe_get(k_row + p)
+          p = p + 1
+        }
+        let mut val = dtype.cast_value(dtype.cast_value(acc) * sc)
+        if has_mask && !bool_mask {
+          val = dtype.cast_value(val + mask_data.unsafe_get(mask_base + j))
+        }
+        let blocked = if bool_mask {
+          let keep = mask_data.unsafe_get(mask_base + j) != 0.0
+          if keep && !(causal && j > 0) {
+            kept = kept + 1
+          }
+          !keep || (causal && j > 0)
+        } else {
+          causal && j > 0
+        }
+        scores.unsafe_set(
+          j,
+          if blocked {
+            dtype.cast_value(-1.0e30)
+          } else {
+            val
+          },
+        )
+        j = j + 1
+      }
+      if bool_mask && kept == 0 {
+        let row = 0
+        raise @core.InvalidArgument(
+          "attention mask leaves query row \{row} with no key",
+        )
+      }
+      let mut max_v = scores.unsafe_get(0)
+      let mut k = 1
+      while k < s {
+        let v = scores.unsafe_get(k)
+        if v > max_v {
+          max_v = v
+        }
+        k = k + 1
+      }
+      let mut sum = 0.0
+      let mut k2 = 0
+      while k2 < s {
+        let e = exp_kernel(scores.unsafe_get(k2) - max_v)
+        scores.unsafe_set(k2, e)
+        sum = sum + e
+        k2 = k2 + 1
+      }
+      let inv = 1.0 / sum
+      let mut k3 = 0
+      while k3 < s {
+        scores.unsafe_set(k3, dtype.cast_value(scores.unsafe_get(k3) * inv))
+        k3 = k3 + 1
+      }
+      let out = Array::make(dv, 0.0)
+      let mut p = 0
+      while p + 8 <= s {
+        let w0 = scores.unsafe_get(p)
+        let w1 = scores.unsafe_get(p + 1)
+        let w2 = scores.unsafe_get(p + 2)
+        let w3 = scores.unsafe_get(p + 3)
+        let w4 = scores.unsafe_get(p + 4)
+        let w5 = scores.unsafe_get(p + 5)
+        let w6 = scores.unsafe_get(p + 6)
+        let w7 = scores.unsafe_get(p + 7)
+        let b0 = v_base + p * dv
+        let b1 = b0 + dv
+        let b2 = b1 + dv
+        let b3 = b2 + dv
+        let b4 = b3 + dv
+        let b5 = b4 + dv
+        let b6 = b5 + dv
+        let b7 = b6 + dv
+        let mut d = 0
+        while d < dv {
+          out.unsafe_set(
+            d,
+            out.unsafe_get(d) +
+            w0 * vd.unsafe_get(b0 + d) +
+            w1 * vd.unsafe_get(b1 + d) +
+            w2 * vd.unsafe_get(b2 + d) +
+            w3 * vd.unsafe_get(b3 + d) +
+            w4 * vd.unsafe_get(b4 + d) +
+            w5 * vd.unsafe_get(b5 + d) +
+            w6 * vd.unsafe_get(b6 + d) +
+            w7 * vd.unsafe_get(b7 + d),
+          )
+          d = d + 1
+        }
+        p = p + 8
+      }
+      while p < s {
+        let w = scores.unsafe_get(p)
+        let base = v_base + p * dv
+        let mut d = 0
+        while d < dv {
+          out.unsafe_set(d, out.unsafe_get(d) + w * vd.unsafe_get(base + d))
+          d = d + 1
+        }
+        p = p + 1
+      }
+      let out_off = flat * dv
+      let mut d = 0
+      while d < dv {
+        data.unsafe_set(out_off + d, dtype.cast_value(out.unsafe_get(d)))
+        d = d + 1
+      }
+      h = h + 1
+    }
+    bi = bi + 1
+  }
+  @tensor.Tensor::from_buffer(
+    data,
+    [b, heads, 1, dv],
+    dtype~,
+    device=query.device,
+  )
 }
 
 ///|

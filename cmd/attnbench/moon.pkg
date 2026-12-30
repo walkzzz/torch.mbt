@@ -1,0 +1,9 @@
+// Decode-shape 4-D attention benchmark: composed per-head path vs T = 1 fused fast path.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

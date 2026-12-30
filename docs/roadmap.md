@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.439
+版本：0.1.440
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,29 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 90 — 解码 `T = 1` 的 4-D 注意力 no-grad 融合快路（0.1.440 / S285，src）
+
+解码每步 `T = 1`，但 `scaled_dot_product_attention_4d` 原来仍走通用组合路径：逐头
+`reshape`/`narrow` 拷贝、K 转置、score/probs 中间张量、`mul_scalar`/`masked_fill`/`add`/
+`softmax`/`matmul` 临时张量与末尾 `concat`。本版为 `T == 1 && S > 0 && !needs_grad` 增加
+`sdpa_4d_decode_fused`：按 `(b,h)` 直接读 Q/K/V 原始缓冲，单次完成 QK（8 项块 + 余数）、
+两次 cast 写回复现 `matmul`→`mul_scalar`、浮点加性偏置或 BOOL 掩码与 causal、同序
+softmax、`P @ V`（8 行块 + 余数），直接写输出。需要梯度（含浮点 mask `requires_grad`）
+或 `T != 1`/`S == 0`/空 `B*H` 仍走原组合路径，数值与错误语义逐位/逐字保持一致。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| GQA 无掩码逐位一致 | `B=2,H=4,Hkv=2,T=1,S=5,dh=3,dv=2` F64：query 需梯度强制组合 vs `no_grad` 快路，每个输出位相等；快路输出为叶子 `graph_size == 1` | 完成 |
+| causal + rank-2 浮点偏置 | 未来 key 偏置 +100 仍被 causal 压掉、零偏置不当作屏蔽；逐位一致 | 完成 |
+| causal + rank-4 BOOL 掩码 | 逐头独立屏蔽与 causal 合取；逐位一致 | 完成 |
+| F32 舍入与空行错误 | F32 点积/缩放/softmax/PV 逐位一致；全屏蔽 BOOL 仍抛 `attention mask leaves query row 0 with no key` | 完成 |
+| 浮点 mask 需要梯度 | mask `requires_grad=true` 时输出 `requires_grad`、图大小 > 1，backward 后 mask 收到梯度；未误入快路 | 完成 |
+| 同进程 A/B | `cmd/attnbench` 4 个解码形状连续 3 次运行 22–38×，输出 0 位差 | 完成 |
+
+改动在 `ops/attention.mbt`；新增 `ops/attention_decode_fused_sprint285_wbtest.mbt`（5 条）
+与 `cmd/attnbench`。`ops` 444 → 449，全仓 native 1720 → 1725。
+`.csiv/evidence/s285-decode-attention-fused.md` 记录实现口径、对拍与基准数据。
 
 ## Phase 89 — 4-D 注意力的浮点掩码真正按加性偏置走，并与 causal 分开组合（0.1.439 / S284，src）
 
