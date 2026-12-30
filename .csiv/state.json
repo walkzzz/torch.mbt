@@ -1,9 +1,9 @@
 {
-  "task_id": "S277",
+  "task_id": "S298",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE（0.1.432 已 tag v0.1.432，CI 52682876698 九 job、Release 52682876600 四 job 全 success，注册表 latest_version=0.1.432 build_status=success versions=424）。S277 = 「解码投影不再复制权重」：0.1.430/0.1.431 把两条内核算术推到上限后，真正的成本被量在 nn.Linear::apply 里 —— matmul(x, weight.t()) 每步前向都物化一份整张 768x768（4.7 MB）权重的转置，permute_data 是逐元素 div/mod 的通用换轴。三处改动：transpose2d_into 改 16x16 分块 + unsafe（裸数组 3.62 -> 1.77 ms）、permute_data 秩 2 快路（w.t() 8.47 -> 2.28 ms）、新增 ops.linear_transposed 按 [out,in] 逐行读（Linear::apply 8.64 -> 2.74 ms 记录开着 / 9.27 -> 0.266 ms no_grad，34.8x），与 matmul(x, w.t()) 逐位相同（worst abs diff 0）。入口判据是「这次调用会不会记」（is_grad_enabled）而不是两个 flag —— 第一版用 flag 在 nn.Linear 上永不成立。13 条新用例（ops 10 / nn 3），全仓 1691（默认）/ 1692（native）；3 处定向破坏 3 杀。占号时 0.1.431 已被另一条线发布，整体改号 0.1.432 并在 rebase 后重测全部数字。",
-  "rounds": 212,
+  "state": "RELEASE（0.1.453 已 tag v0.1.453，commit 7310a89；CI 52779633498 九 job、Release 52779635575 四 job 全 success；注册表 0.1.453 在册、latest 已被另一条线的 0.1.454 占）。S298 = 「Adagrad」：先否掉 4-D 解码注意力的按 KV 头分组内核（内核级 0.92-1.25x、token 级 1.01x/0.97x、mismatches 768/1536，判据 >=1.1x 不成立，git checkout 回滚），再补 optim 缺的第四个优化器。新增 optim/adagrad.mbt（clr = lr / (1 + (step-1)*lr_decay)、acc += g*g、eps 在根号外、weight_decay 进梯度并受 exempt_rank 豁免）、state.mbt 追加序列化与装载、stateful.mbt 追加 OptimizerState。12 条白盒用例，optim 170->183、全仓 1794->1804；moon check --deny-warn 两 target 干净；门禁 37/37 两次（bump 前 / 登记后）；9 个定向破坏全杀（M1/M3 首轮存活，补 g=2 与 g=1e-6 两条用例后杀掉）。偏离 PyTorch 的逐参数步数计数器已登记 docs/limits.md 并有用例钉住。",
+  "rounds": 213,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
