@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.428 |
-| line | src |
-| at | 2026-12-30T03:35:09Z |
-| next | 0.1.428 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.429 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.428 | src | 「已到带宽的 82%」这句先要重算分母：同机纯 `Σ` 扫描一条累加链 16.7 GB/s、四路累加器 24.7 GB/s，0.1.425 用的分母偏小。两处改动都在这条分母下检验 —— ① `matvec_into` 改成**八行权重一组**进流水线（`out[j] += x[p]·b[p][j] + … + x[p+7]·b[p+7][j]`，每项仍按 `p` 升序加进`out[j]`，所以与逐行版**逐位相同**）：单行 11.7 GB/s → 八行 24.1 GB/s，`[1,768]@[768,768]` 0.4346 → 0.2109 ms（2.06×，22.3 GB/s = 天花板的 90%）、`[1,1024]@[1024,1024]` 0.835 → 0.403 ms；② `2 <= m <= 64` 改走**逐行 matvec**，因为 tiled 内核在 `m` 小时是固定成本主导（`m = 2` 花 4.66 ms、`m = 8` 花 5.51 ms，几乎一样，慢的是那份摊不薄的 4.7 MB 转置而不是每行的活）：`m = 2` 4.66 → 0.42 ms（11×）、`m = 4` 4.56 → 0.84、`m = 8` 5.51 → 1.73（3.2×）、`m = 16` 6.88 → 3.44、`m = 32` 10.1 → 6.85、`m = 64` 16.75 → 13.57（1.23×）、`m = 65` 仍 tiled（15.6 ms）、`m = 128` 两路打平（27.5 ms），阈值取交叉点的一半；**反向不跟着改**（`dB` 要累加 `m` 个整矩阵更新，逐行重读权重在那里是错的），批量路径同规则；7 条用例（`m = 64` 与 64 次 `[1,k]` 调用逐位相等、`m = 65` 差 < 1e-12、`k = 11` 八行块与余数与手写 `p` 升序求和逐位相等、多行双向反向取 `(2,3)/(1,-2)`、`k < 8` + `n = 1`、批量偏移、零行与 `NaN`），`ops` 395 → 402、全仓 native 1668 → 1675；10 处定向破坏 10 杀、无 `PATCH-MISS`、无存活（阈值那条杀在 `19.819 != 19.819000000000003`：两条路线真只差最后一位）；`docs/limits.md` §4 两行、`docs/architecture.md`「两条前向路线」重写；S273 |
 | 0.1.427 | src | 回应收件箱 #3（N-G11）：`dtype` 是存贮位宽、不是内核位宽；新增 `ops/dtype_storage_width_sprint272_wbtest.mbt` 3 条（f32 存贮舍入、`1+2⁻²³` f64 累加探针、f32=cast(f64) 与 f64 梯度）；文档 limits/usage/architecture/dtype 注释同步；定向破坏 F32 舍入为恒等两用例红；ops 458/458、全仓 native 1668/1668；S272 |
 | 0.1.426 | perf/gate + CSIV | mtest 钉三处手写入发布门：`check_release_ready.mjs` 新增 `mtestPinProblem()` + `facts.mtestPin`（`testing/moon.mod` 权威 ↔ `tools/mtest.mjs` 的 `MTEST_PIN` ↔ `docs/mtest.md`「当前 mtest 钉」行，缺常量/缺锚点/不一致各报一句；自检 good/toolsStale/docMissing）；`tools/mtest.mjs` 启动先核 `MTEST_PIN` 与 `testing/moon.mod`；实测把 `MTEST_PIN` 或 docs 行改 0.1.90 两者各 rc=1、复原 rc=0；`assets/upstream.json` 声明上游（csiv-runtime 2.9.6 `upstream watch --project .` PASS）；`.csiv/upstream/` 记录 inbox triage（open issues #3 N-G11、#2 N-G7 两条 route clarify）；修复本地 tag `v0.1.205` 撞名（fetch --tags rc=1 → 0）；bump 前 quality-only 37/37；主模块源码零改动；S271 |
 | 0.1.425 | src | 解码形状的 `matmul` 不再为空转的转置付钱：`[1, K] @ [K, N]` 是解码每个 token 时每个投影的**唯一**形状，通用 tiled 内核为了两侧都顺排会先把右操作数转置成 `[N, K]` 副本（768² 权重 4.7 MB），每次调用一次，而左边只有一行、复用次数是 1，这份拷贝一次也摊不掉；`ops/matmul.mbt` 加 `matvec_into`（按 `b` 自己的行读、累加器留在一条连续输出行里、不建副本）与 `row_dots_into`（`dA = G @ Bᵀ` 的一行形式），rank-2 与批量两条路径的 `m == 1` 分支都改走它们，`m == 1` 的批量路径连 `k * n` 的 scratch 都不再分配；其余形状仍走原 tiled 内核、求和顺序不变。实测（native release，同机同会话 A/B）：`[1,768]@[768,768]` 5.85 → 0.52 ms（11.2×，9.0 GB/s，同轮纯 `Σ` 扫描同尺寸缓冲区 11.0 GB/s → 已走掉单线程流式带宽的 82%）、`[1,784]@[784,128]` 0.266 → 0.103 ms、`[1,1024]@[1024,1024]` 14.65 → 1.10 ms（13.3×），`[8,768]`/`[128,784]` 不变；7 条用例（手算值、与通用内核逐元素比对、非均匀梯度双向反向、rank-2/rank-3 右操作数各一条批量、`NaN`/零行、`k = 0` 与 `n = 1` 边界），`ops` 385 → 392、全仓 1657 → 1665（native）；9 处定向破坏 9 杀、无 `PATCH-MISS`、无存活；`docs/limits.md` §4 加「单行 matmul 是带宽受限」一行、`docs/architecture.md` 补两条路线分工；S270 |
