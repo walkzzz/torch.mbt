@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.445
+版本：0.1.446
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,29 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 96 — `RMSNorm` no-grad 融合快路（0.1.446 / S291，src）
+
+`nn` 的 `RMSNorm::apply` 此前纯由原语组合：`mul(x, x) -> mean_dim -> add_scalar ->
+sqrt -> div -> mul(weight)`，每步分配与输入同形的中间张量并走一次广播索引映射。本版新增
+`nn/rmsnorm_fused.mbt` 的 `rmsnorm_fused`，在秩与末维校验之后、组合之前分流：无梯度
+需求、输入浮点、`weight` 与输入同 dtype/device 且形状恰为 `[dim]` 时按 `(row, j)`
+一趟写最终缓冲，逐位复刻组合路径每个取整点与列升序累加；其余情况（需建图、非浮点、
+dtype/device 不匹配、权重形状不是 `[dim]`）回退组合路径以保留错误顺序、文案与广播
+语义。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| F32 组合逐位一致 | `[2,3,8]` 在 `eps=1e-6`/`0.0` 与 `[4,7]` 下，`requires_grad=true` 强制组合 vs `no_grad` 快路逐元素 `==` | 完成 |
+| F64/F16/BF16 逐位一致 | `[5,7,96]` F64 与 `[3,9]` F16/BF16 逐元素 `==` | 完成 |
+| 形状覆盖 | 秩 1 `[16]`、解码形状 `[1,1,768]`、`d=1` 的 `[4,1]` 与 `[2,2]` 逐位一致 | 完成 |
+| 全零行 NaN 语义保持 | `eps=0` 时全零行快路与组合路径同位置为 NaN，非零行逐位相等 | 完成 |
+| 无梯度叶子与梯度建图 | `no_grad` 调用输出 `requires_grad=false` 且 `graph_size == 1`；梯度路径 `graph_size > 1`，backward 后 `x`/`weight` 梯度非零 | 完成 |
+| 回退保留原语义 | `[1,4]` 权重形状回退组合广播仍得 `[3,4]` 且逐位一致；F64 输入 + F32 权重抛 `DTypeMismatch`；权重宽度不匹配抛 `ShapeMismatch` | 完成 |
+| 同进程 A/B | `cmd/rmsnormbench` 4 形状连续 3 次运行 16.6–22.9×，每次 `mismatches=0` | 完成 |
+
+新增 `nn/rmsnorm_fused_sprint291_wbtest.mbt`（6 条）。全仓 native 1759 → 1765。
+`.csiv/evidence/s291-rmsnorm-fused.md` 记录实现口径、对拍与基准数据。
 
 ## Phase 95 — `BatchNorm2d` eval no-grad 融合快路（0.1.445 / S290，src）
 

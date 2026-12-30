@@ -762,3 +762,28 @@ moon run --release --target native cmd/batchnormbench
 收益来自省掉 `sub`/`add_scalar`/`sqrt`/`div`/`mul`/`add` 六张同形中间张量的分配与
 六次广播索引遍历；取整顺序不变，训练路径与需梯度调用仍走组合建图，不满足条件的调用
 回退组合路径。
+
+## RMSNorm：原语组合 vs no-grad 融合快路
+
+0.1.446 起 `RMSNorm::apply` 在秩与末维检查之后、组合之前分流：无梯度需求、浮点输入、
+`weight` 与输入同 dtype/device 且形状恰为 `[dim]` 时走 `rmsnorm_fused`，一趟写入
+最终缓冲并按组合路径的每个取整点逐位复刻；需建图、非浮点、dtype/device 不匹配或其它
+权重形状回退组合路径。新增 `cmd/rmsnormbench` 把原语组合保留在同进程作参照，先逐元素
+比较再计时。5 轮 × 20 次取最快，2026-12-30 本机 native release 连续 3 次运行范围；
+每次 `mismatches=0`：
+
+```
+moon run --release --target native cmd/rmsnormbench
+```
+
+| rows × d | dtype | old 组合 ms | new 快路 ms | 快路倍数 |
+| --- | --- | --- | --- | --- |
+| `[1,768]` | F32 | 0.0849–0.0916 | 0.00442–0.00456 | 18.6–20.3× |
+| `[8,768]` | F32 | 0.788–0.833 | 0.0464–0.0474 | 16.6–17.6× |
+| `[64,768]` | F32 | 6.23–6.78 | 0.286–0.303 | 20.5–22.9× |
+| `[2,2048]` | F32 | 0.487–0.602 | 0.0228–0.0357 | 16.9–21.4× |
+
+收益来自省掉 `mul`/`sum_dim`/`div_scalar`/`add_scalar`/`sqrt`/`div`/`mul` 的中间
+张量分配与多次广播索引遍历；取整与累加顺序不变，梯度路径仍走组合建图。基准仅覆盖
+F32：`RMSNorm::new` 构造的权重固定为 F32，F64 快路由 `nn/rmsnorm_fused_sprint291_wbtest.mbt`
+的逐位对拍覆盖而不进 `cmd/rmsnormbench`。

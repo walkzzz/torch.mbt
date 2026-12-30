@@ -14,6 +14,39 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.446] - 2026-12-30
+
+### 性能 —— `RMSNorm` no-grad 融合快路，逐位复刻组合路径
+
+- **背景。** `RMSNorm::apply` 此前纯由原语组合：`mul(x, x) -> mean_dim ->
+  add_scalar -> sqrt -> div -> mul(weight)`，每步分配与输入同形的中间张量并走一次
+  广播索引映射（`mean_dim` 自身还包含 `sum_dim` 与 `div_scalar` 两次分配）。
+- **实现。** 新增 `nn/rmsnorm_fused.mbt` 的 `rmsnorm_fused`：按 `(row, j)` 顺序
+  一趟写最终缓冲。每个元素先取整 `square = cast(x * x)`，再按列升序累加到从 `0.0`
+  起的 `sum`；随后依次取整 `sum_rounded = cast(sum)`、
+  `mean = cast(sum_rounded / d)`、`shifted = cast(mean + eps)`，`shifted < 0` 按原语
+  规则转 NaN 否则开方并取整为 `denom`；再逐元素 `normed = cast(x / denom)`、
+  `out = cast(normed * weight[j])`，返回 `Tensor::from_buffer(...)` 无梯度叶子。
+- **分流边界。** `nn/rmsnorm.mbt::RMSNorm::apply` 在秩与末维校验之后、组合之前判断
+  `!needs_grad && x.dtype.is_float() && weight 与 x 同 dtype/device 且 weight.shape ==
+  [dim]`，其中 `needs_grad = is_grad_enabled() && (x.requires_grad ||
+  weight.requires_grad)`。有梯度需求、非浮点、dtype/device 不匹配、权重形状不是
+  `[dim]`（含 `[1, dim]`）一律回退原组合路径，保留原有错误顺序、文案与广播语义。
+- **测试**：新增 `nn/rmsnorm_fused_sprint291_wbtest.mbt` 6 条，覆盖 F32
+  `[2,3,8]`（`eps=1e-6`/`0.0`）与 `[4,7]` 在 `requires_grad=true` 强制组合路径下
+  与 `no_grad` 快路逐元素 `==`、F64 `[5,7,96]` 与 F16/BF16 `[3,9]` 逐位、秩 1
+  `[16]` / 解码形状 `[1,1,768]` / `d=1` `[4,1]` 与 `[2,2]` 逐位、全零行在 `eps=0`
+  下 `0/0` 的 NaN 语义一致、无梯度调用返回叶子 `graph_size == 1`、梯度路径保持建图
+  并回传 `x`/`weight` 非零梯度、`[1,4]` 权重形状回退组合广播仍得 `[3,4]` 以及
+  dtype 不匹配保留 `DTypeMismatch`、权重宽度不匹配保留 `ShapeMismatch`。全仓 native
+  1759 → **1765** 全部通过。
+- **基准**：新增 `cmd/rmsnormbench`，同进程旧组合路径作参照，先逐元素对拍再计时
+  （5 轮 × 20 次取最快，连续 3 次，每次 `mismatches=0`）：
+  `[1,768] F32` 0.0849–0.0916 → 0.00442–0.00456 ms（18.6–20.3×）；
+  `[8,768] F32` 0.788–0.833 → 0.0464–0.0474 ms（16.6–17.6×）；
+  `[64,768] F32` 6.23–6.78 → 0.286–0.303 ms（20.5–22.9×）；
+  `[2,2048] F32` 0.487–0.602 → 0.0228–0.0357 ms（16.9–21.4×）。
+
 ## [0.1.445] - 2026-12-30
 
 ### 性能 —— `BatchNorm2d` eval no-grad 融合快路，逐位复刻组合路径

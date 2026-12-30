@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.446 |
-| line | src |
-| at | 2026-12-30T12:59:47Z |
-| next | 0.1.446 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.447 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.446 | src | RMSNorm no-grad 融合快路：新增 nn/rmsnorm_fused.mbt 的 rmsnorm_fused，按 (row,j) 一趟写最终缓冲并逐位复刻组合路径 mul/mean_dim/add_scalar/sqrt/div/mul 的取整点与列升序累加；入口仅对无梯度需求、浮点输入、weight 同 dtype/device 且形状恰为 [dim] 分流，其余回退组合保留错误/广播语义；新增6条逐位对拍（F32 两 eps/F64/F16/BF16/秩1与解码768/d=1/全零行NaN/梯度建图/[1,d]回退/DTypeMismatch/ShapeMismatch），全仓 native 1759->1765；cmd/rmsnormbench 4形状连续3次16.6-22.9x 0位差；docs limits、benchmarks、roadmap Phase96、evidence s291；S291 |
 | 0.1.445 | src | BatchNorm2d eval no-grad 融合快路，逐位复刻组合路径（S290） |
 | 0.1.444 | src | group_norm no-grad 融合快路：新增 ops/group_norm_fused.mbt 的 group_norm_fused，按归一化行逐行一趟写最终缓冲并逐位复刻组合取整点与升序累加，可选gamma/beta按通道映射直接读取；入口仅对无梯度需求、浮点输入、affine同dtype/device分流，其余回退组合保留错误/广播语义；新增6条逐位对拍（F32四affine组合/rank3/4/F64/单元素/空批/梯度/dtype拒绝）ops534->540、native1747->1753；cmd/groupnormbench 4形状连续3次24.0-34.9x 0位差；docs limits、benchmarks、roadmap Phase94、evidence s289；S289 |
 | 0.1.443 | src | layer_norm no-grad 融合快路：新增 ops/norm_fused.mbt 的 layer_norm_fused，逐行一趟写最终缓冲并逐位复刻组合路径取整点与升序累加；入口仅对 d>0、无梯度需求、浮点输入、gamma/beta 同 dtype/device 且形状[d]或[1,d]分流，其余回退组合保留错误/广播语义；新增7条逐位对拍（F32/F64/F16/BF16/解码768/空批/梯度/回退）ops534、native1740->1747；cmd/layernormbench 4形状连续3次20.9-34.9x 0位差；docs limits、benchmarks、roadmap Phase93、evidence s288；S288 |
