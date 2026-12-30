@@ -1,0 +1,2 @@
+{"id": "i-3", "repo": "walkzzz/torch.mbt", "kind": "inbound", "title": "[N-G11] DType 是存贮位宽、不是内核位宽：f32 计算不赚（n=256 实测慢 17%）", "status": "received", "route": "clarify", "priority": "P2", "url": "https://github.com/walkzzz/torch.mbt/issues/3", "reportedAt": "2026-12-30T03:09:11.051Z"}
+{"id": "i-2", "repo": "walkzzz/torch.mbt", "kind": "inbound", "title": "[N-G7] matmul 无 BLAS/SIMD：真权重解码 0.073 GFLOP/s，比 numpy 慢 5.8×", "status": "received", "route": "clarify", "priority": "P2", "url": "https://github.com/walkzzz/torch.mbt/issues/2", "reportedAt": "2026-12-30T03:09:11.051Z"}

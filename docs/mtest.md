@@ -121,7 +121,14 @@ conv2d 的 (stride, padding, kernel) 组合表、三个优化器在同一问题�
 
 ## 钉与门禁的关系
 
+当前 mtest 钉：`walkzzz/mtest@0.1.91`
+
 `testing/moon.mod` 的 `walkzzz/mtest@x.y.z` 是一个**手动钉**：`bump_version.mjs` 只对齐
-`walkzzz/torch@…`，`check_release_ready` 的 `testingPin` 也只看那一行。所以 mtest 升级不会让门禁
-变红，也不会被自动跟上——升钉时先用 `node tools/mtest.mjs` 跑一遍（`total=28 passed=28`），
-再把钉与本文件、`tools/mtest.mjs` 的当前钉一起改。
+`walkzzz/torch@…`。0.1.426 起 `check_release_ready.mjs` 的 `mtestPinProblem()` 把上面这一行
+（本文件的「当前 mtest 钉」）、`testing/moon.mod` 的依赖钉、`tools/mtest.mjs` 的 `MTEST_PIN`
+常量三方核对：任一处缺失或不一致都判红（`facts.mtestPin`）。`tools/mtest.mjs` 启动时也会先核
+自己与 `testing/moon.mod` 这一对，不一致直接退出。
+
+升钉流程仍是同一次提交改三处：先 `node tools/mtest.mjs` 跑一遍确认新版本可用
+（`total=28 passed=28`），再把 `testing/moon.mod`、本文件这一行、`tools/mtest.mjs` 的
+`MTEST_PIN` 一起改。

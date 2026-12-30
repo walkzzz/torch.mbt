@@ -14,6 +14,49 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.426] - 2026-12-30
+
+Sprint 271（perf/gate）：0.1.424 升 mtest 钉时留下一条 minor——`check_release_ready` 的
+`testingPin` 只核主模块版本钉，而 `walkzzz/mtest` 的当前钉是三处手写（`testing/moon.mod`、
+`tools/mtest.mjs`、`docs/mtest.md`），任一处漏改都没人拦。本版把这条 minor 收掉，并按
+`csiv-runtime`（2.9.6）技能口径跑通开工 / 收工流程（上游 watch、收件箱 triage 落账）。
+
+### 新增
+
+- `scripts/check_release_ready.mjs`：`mtestPinProblem(testingText, toolsText, docText)` +
+  `facts.mtestPin`。`testing/moon.mod` 的 `walkzzz/mtest@x.y.z` 是权威，
+  `tools/mtest.mjs` 的 `const MTEST_PIN = 'walkzzz/mtest@x.y.z'` 与 `docs/mtest.md` 的
+  「当前 mtest 钉：`walkzzz/mtest@x.y.z`」行必须与它一致；缺常量 / 缺锚点行 / 不一致各报一句。
+  无 `testing/` 的检出记 `present:false` 跳过。
+- `tools/mtest.mjs`：新增 `MTEST_PIN` 常量，启动时先核 `testing/moon.mod` 含有 `"${MTEST_PIN}"`，
+  不一致直接退出 1（运行期就拦，不等发布门）。
+- `assets/upstream.json`：声明本仓上游跟踪（`torch` → `.` @ `origin/main`），
+  `python -m csiv_runtime upstream watch --project .` 不再需要 `--repo`。
+- `.csiv/upstream/`：`inbox triage` 对两条 open issue（#3 N-G11 f32 位宽、#2 N-G7 matmul 性能）
+  的分诊计划与账本（2 条 `route: clarify`）。
+- `docs/mtest.md`「钉与门禁的关系」：新增「当前 mtest 钉」锚点行与三方核对说明；`docs/ci.md` 同步。
+
+### 判据 / 实测
+
+- 三方一致：`node scripts/check_release_ready.mjs` → `ok: true`，
+  `mtestPin: {pin: "0.1.91", toolsPin: "0.1.91", docPin: "0.1.91", ok: true}`；
+  `--self-test` 新增 good / toolsStale / docMissing 三态断言。
+- 两类真实漂移各演一次（改完即复原）：把 `MTEST_PIN` 改成 0.1.90 → `node tools/mtest.mjs` rc=1
+  （`MTEST_PIN=walkzzz/mtest@0.1.90 与 testing/moon.mod 的 walkzzz/mtest@0.1.91 不一致`）且
+  `check_release_ready` rc=1；把 docs 的当前钉行改成 0.1.90 → `check_release_ready` rc=1
+  （`docs/mtest.md 的当前 mtest 钉 0.1.90 与 testing/moon.mod 的 walkzzz/mtest@0.1.91 不一致`）；
+  复原后两者 rc=0。
+- `node tools/mtest.mjs`：`[mtest] total=28 passed=28 failed=0`（套件内容未改，结果不变）。
+- csiv-runtime 2.9.6 开工：`upstream watch` PASS（torch 最新）；`inbox list` 2 条 open issues，
+  `inbox triage` 已落账（`.csiv/upstream/ledger.jsonl`）。首次 watch 报 `fetch-failed`：
+  本地 tag `v0.1.205` 与远端同名 tag 指向不同提交导致 `git fetch --tags` rc=1；把本地 tag 对齐
+  远端（`536194b`）后 `git fetch --quiet --prune --tags` rc=0、watch PASS。
+
+### 已知边界（不修）
+
+- mtest 是否有更新版（注册表 latest）不在本门里查：本门只核三处手写钉互相一致；查上游最新版
+  属于 `csiv upstream` / 人工升钉流程，不把网络依赖引进入发布门。
+
 ## [0.1.425] - 2026-12-30
 
 Sprint 270（src）：解码形状的 `matmul` 不再为空转的转置付钱。`[1, K] @ [K, N]` 是解码一个

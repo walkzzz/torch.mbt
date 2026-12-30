@@ -21,9 +21,14 @@
 // CI 的 setup-moonbit 装 latest，与这里实测的版本一致。
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// 当前 mtest 钉（S271）：必须与 testing/moon.mod 的依赖钉、docs/mtest.md 的
+// 「当前 mtest 钉：`walkzzz/mtest@x.y.z`」行三方一致（check_release_ready.mjs 的
+// mtestPinProblem 在发布门里核对；本脚本启动时先核自己与 testing/moon.mod 这一对）。
+const MTEST_PIN = 'walkzzz/mtest@0.1.91';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TESTING = path.join(ROOT, 'testing');
@@ -37,6 +42,11 @@ const fail = (msg) => {
 
 if (!existsSync(path.join(TESTING, 'moon.mod'))) {
   fail('找不到 testing/moon.mod，请在 torch.mbt 仓库内运行本脚本');
+}
+
+const testingMod = readFileSync(path.join(TESTING, 'moon.mod'), 'utf8');
+if (!testingMod.includes(`"${MTEST_PIN}"`)) {
+  fail(`tools/mtest.mjs 的 MTEST_PIN=${MTEST_PIN} 与 testing/moon.mod 的依赖钉不一致`);
 }
 
 // 临时 workspace：主模块 + testing（mtest 从 registry 解析）。跑完必删。

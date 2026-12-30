@@ -1,0 +1,5 @@
+{
+  "repos": [
+    { "name": "torch", "path": ".", "ref": "origin/main" }
+  ]
+}

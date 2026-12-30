@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.425
+版本：0.1.426
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1912,6 +1912,39 @@ RNG 不可定位也不可查表 —— 差异只存在于测度为零的事件�
 **退出**：bump 前 quality-only 37/37；`check_probe_tests` 481 文件 / 1545 条用例；本版不动
 主模块源码，只动工具（`bump_version` / `check_release_ready` / `check_probe_tests`）、
 CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
+
+## Phase 76 — 手动钉有三处，谁对谁（0.1.426 / S271，perf/gate + CSIV 流程）
+
+0.1.424 把 `walkzzz/mtest` 钉从 0.1.90 升到 0.1.91 时留了一条 minor：`testingPin` 只核主模块
+版本钉，mtest 钉是三处手写（`testing/moon.mod`、`tools/mtest.mjs`、`docs/mtest.md`），没人核。
+本版把这条 minor 收掉，并按 `csiv-runtime`（2.9.6）技能口径跑一轮开工 / 收工：先
+`upstream watch`（上游最新才动手），`inbox list` 的 2 条 open issue 用 `inbox triage` 给出处置并落账。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| mtest 钉三方一致 | `check_release_ready.mjs` 的 `mtestPinProblem()`：`testing/moon.mod` 权威 ↔ `tools/mtest.mjs` 的 `MTEST_PIN` ↔ `docs/mtest.md` 的「当前 mtest 钉」行；`facts.mtestPin = {pin: "0.1.91", toolsPin: "0.1.91", docPin: "0.1.91", ok: true}` | 完成 |
+| 三态自检 | `--self-test` 新增 `mtestPin`：good（无问题）/ toolsStale（`MTEST_PIN=walkzzz/mtest@0.1.90` 被点名）/ docMissing（`docs/mtest.md 缺少` 被点名） | 完成 |
+| 运行期先拦一次 | `tools/mtest.mjs` 启动核对 `testing/moon.mod` 含 `"${MTEST_PIN}"`；把 `MTEST_PIN` 改 0.1.90 后 `node tools/mtest.mjs` rc=1 且 `check_release_ready` rc=1 | 完成 |
+| 文档漂移也拦 | 把 docs 的当前 mtest 钉行改成 0.1.90 → `check_release_ready` rc=1；复原后 rc=0 | 完成 |
+| 上游声明入仓 | `assets/upstream.json`：`torch` → `.` @ `origin/main`；`csiv upstream watch --project .` PASS（不再要 `--repo`） | 完成 |
+| 收件箱不悬着 | `csiv inbox list` 2 条 open issue（#3 N-G11、#2 N-G7）→ `inbox triage` 落账 `.csiv/upstream/ledger.jsonl` + 分诊计划（route: clarify，待提复现问题） | 完成 |
+| 本地 tag 撞名修复 | 本地 `v0.1.205` 原指 `0b22de6`、远端指 `536194b`，`git fetch --prune --tags` rc=1；对齐远端后 rc=0 | 完成 |
+| 文档同步 | `docs/mtest.md`「钉与门禁的关系」加锚点行与流程；`docs/ci.md` 的发布元数据行与 `check_release_ready` 行同步 | 完成 |
+
+三条方法论记录：
+
+- **手动钉的代价是三处手写，回报是能一句话说清谁错。** 报错分别点名
+  `MTEST_PIN=walkzzz/mtest@0.1.90` 与 `docs/mtest.md 的当前 mtest 钉 0.1.90`，读的人不用去比对三份文件；
+  权威源只有一个（`testing/moon.mod`），其余两处是被核对方，不是第二事实源。
+- **开工的第一步自己也会被环境挡住。** `upstream watch` 报 `fetch-failed` 不是上游坏了，是本地
+  同名 tag `v0.1.205` 与远端指向不同提交让 `git fetch --tags` rc=1；先把本地对齐远端再 watch，
+  而不是给 watch 加 `--no-fetch` 绕过去——绕过只会让"最新"变成没看过。
+- **「没查最新版」要写在边界里。** 本门只核三处手写钉互相一致，不查注册表有没有 0.1.92；
+  把网络查询塞进发布门会让离线/无网环境判红，升钉仍是显式动作（先跑 `node tools/mtest.mjs`）。
+
+**退出**：bump 前 quality-only 本地镜像全绿；`node tools/mtest.mjs` 28/28；
+`check_release_ready --self-test` `ok: true`；主模块源码零改动（只动 tools / scripts / docs /
+assets/upstream.json / .csiv/upstream）。
 
 ## Phase 75 — 只有一行的那次乘法（0.1.425 / S270，src）
 

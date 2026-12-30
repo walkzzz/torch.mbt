@@ -102,6 +102,35 @@ export function testingPinProblem(text, version) {
   return { pin, problem: null };
 }
 
+/**
+ * `walkzzz/mtest` 的当前钉三方核对（S271）：`testing/moon.mod` 的依赖钉（权威）↔
+ * `tools/mtest.mjs` 的 `MTEST_PIN` 常量 ↔ `docs/mtest.md` 的「当前 mtest 钉：`walkzzz/mtest@x.y.z`」行。
+ * 三处任一缺失或与 testing 的钉不一致，各报一句；返回 `{ pin, toolsPin, docPin, problems }`。
+ * `testing/moon.mod` 不存在（无嵌套模块的检出）时调用方跳过，不进这里。
+ */
+export function mtestPinProblem(testingText, toolsText, docText) {
+  const problems = [];
+  const pin = testingText.match(/walkzzz\/mtest@(\d+\.\d+\.\d+)/)?.[1] ?? null;
+  if (!pin) problems.push('testing/moon.mod 缺少 walkzzz/mtest@x.y.z 依赖钉');
+  const toolsPin = toolsText.match(/const MTEST_PIN = 'walkzzz\/mtest@(\d+\.\d+\.\d+)'/)?.[1] ?? null;
+  if (!toolsPin) {
+    problems.push("tools/mtest.mjs 缺少当前钉常量 const MTEST_PIN = 'walkzzz/mtest@x.y.z'");
+  } else if (pin && toolsPin !== pin) {
+    problems.push(
+      `tools/mtest.mjs 的 MTEST_PIN=walkzzz/mtest@${toolsPin} 与 testing/moon.mod 的 walkzzz/mtest@${pin} 不一致`,
+    );
+  }
+  const docPin = docText.match(/当前 mtest 钉[：:]\s*`(?:walkzzz\/mtest@)?(\d+\.\d+\.\d+)`/)?.[1] ?? null;
+  if (!docPin) {
+    problems.push('docs/mtest.md 缺少「当前 mtest 钉：`walkzzz/mtest@x.y.z`」行');
+  } else if (pin && docPin !== pin) {
+    problems.push(
+      `docs/mtest.md 的当前 mtest 钉 ${docPin} 与 testing/moon.mod 的 walkzzz/mtest@${pin} 不一致`,
+    );
+  }
+  return { pin, toolsPin, docPin, problems };
+}
+
 const MEDIA = /\.(png|jpe?g|gif|webp|bmp|tiff?|mp4|mov|pdf|zip|7z|tar|gz)$/i;
 
 // 本地缓存目录（编辑器附件、会话产物等）常被 .gitignore / .git/info/exclude 排除，
@@ -717,8 +746,20 @@ export async function checkReleaseReady({
     const tp = testingPinProblem(testingMod, mod.version);
     facts.testingPin = { present: true, version: tp.pin, expected: mod.version };
     if (tp.problem) problems.push(tp.problem);
+    // mtest 钉是手动钉（bump_version 不管它）：三方一致性由本门兜底（S271）。
+    const toolsMtest = await read('tools/mtest.mjs').catch(() => '');
+    const mtestDoc = await read('docs/mtest.md').catch(() => '');
+    const mp = mtestPinProblem(testingMod, toolsMtest, mtestDoc);
+    facts.mtestPin = {
+      pin: mp.pin,
+      toolsPin: mp.toolsPin,
+      docPin: mp.docPin,
+      ok: mp.problems.length === 0,
+    };
+    problems.push(...mp.problems);
   } else {
     facts.testingPin = { present: false };
+    facts.mtestPin = { present: false };
   }
 
   // 仓库卫生：源码树里不允许带二进制素材（这类文件曾被误打进发布包）。
@@ -1144,12 +1185,33 @@ const SELF_TEST = async () => {
   const tpMatch = testingPinProblem('import {\n  "walkzzz/torch@0.1.1",\n  "walkzzz/mtest@0.1.90",\n}\n', '0.1.1');
   const tpStale = testingPinProblem('import { "walkzzz/torch@0.1.0" }', '0.1.1');
   const tpAbsent = testingPinProblem('import { "walkzzz/mtest@0.1.90" }', '0.1.1');
+  const mpGood = mtestPinProblem(
+    'import { "walkzzz/torch@0.1.1", "walkzzz/mtest@0.1.91" }',
+    "const MTEST_PIN = 'walkzzz/mtest@0.1.91';\n",
+    '当前 mtest 钉：`walkzzz/mtest@0.1.91`\n',
+  );
+  const mpToolsStale = mtestPinProblem(
+    'import { "walkzzz/mtest@0.1.91" }',
+    "const MTEST_PIN = 'walkzzz/mtest@0.1.90';\n",
+    '当前 mtest 钉：`walkzzz/mtest@0.1.91`\n',
+  );
+  const mpDocMissing = mtestPinProblem(
+    'import { "walkzzz/mtest@0.1.91" }',
+    "const MTEST_PIN = 'walkzzz/mtest@0.1.91';\n",
+    '把钉与本文件、tools 的当前钉一起改。\n',
+  );
+  const mpOk = mpGood.problems.length === 0 && mpGood.pin === '0.1.91'
+    && mpGood.toolsPin === '0.1.91' && mpGood.docPin === '0.1.91'
+    && mpToolsStale.problems.some((x) => /MTEST_PIN=walkzzz\/mtest@0\.1\.90/.test(x))
+    && mpDocMissing.problems.some((x) => /docs\/mtest\.md 缺少/.test(x));
+
   const tpOk = tpMatch.problem === null && tpMatch.pin === '0.1.1'
     && tpStale.pin === '0.1.0' && /不一致/.test(tpStale.problem ?? '')
     && tpAbsent.pin === null && /缺少/.test(tpAbsent.problem ?? '');
 
   const ok =
     tpOk &&
+    mpOk &&
     good.version === '0.1.1' &&    good.license === 'Apache-2.0' &&
     bad.license === 'MIT' &&
     Array.isArray(multiline.keywords) &&
@@ -1236,6 +1298,12 @@ const SELF_TEST = async () => {
       wiredBehindProcessOnly,
     },
     testingPin: { match: tpMatch, stale: tpStale, absent: tpAbsent, ok: tpOk },
+    mtestPin: {
+      good: mpGood,
+      toolsStale: mpToolsStale,
+      docMissing: mpDocMissing,
+      ok: mpOk,
+    },
     ledgerArchives: {
       mismatchCaught: archiveMismatchCaught,
       untitledCaught: archiveUntitledCaught,
