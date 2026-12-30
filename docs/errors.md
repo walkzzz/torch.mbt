@@ -79,8 +79,8 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `topk k=\{k} out of range for size \{size}` | `topk` 的 `k` 不在 `[1, size]`；`k = size + 1` 也被拒（0.1.402 起这条校验收进统一入口，并补了边界用例） | 多要一个不存在的元素时不要靠截断，先按 `t.shape[axis]` 夹紧 `k`；`k = 0` 同样是越界，需要空结果请自己造空张量 | `ops/topk.mbt` |
 | `repeat count \{r} is negative` | `repeat` 的计数列表里出现负数 | 平铺次数不能为负；不想复制就写 `1` | `ops/repeat.mbt`、`ops/repeat_fast_sprint296_wbtest.mbt` |
 | `repeat needs at least \{rank} counts, got \{out_rank}` | `repeat` 的计数列表短于输入秩 | 少一个计数是 `reshape` 的语义，不是「补 1」。按右对齐补足计数：`[6]` 平铺成 `[2, 6]` 写 `[2, 1]` | `ops/repeat.mbt`、`ops/repeat_fast_sprint296_wbtest.mbt` |
-| `expand cannot drop axes: source has` | `expand` 的目标形状秩小于输入秩 | `expand` 只加轴或拉伸 1，从不删轴；要减秩用 `reshape` / `squeeze` | `ops/repeat.mbt` |
-| `expand cannot widen axis \{k} from \{have} to \{want}` | 目标轴既不是源轴、也不能由 1 拉伸（`2 → 3`） | 只有长度 1 的轴可以变宽；`2 → 3` 需要采样规则，本库不提供 | `ops/repeat.mbt` |
+| `expand cannot drop axes: source has` | `expand` 的目标形状秩小于输入秩 | `expand` 只加轴或拉伸 1，从不删轴；要减秩用 `reshape` / `squeeze` | `ops/repeat.mbt`、`ops/expand_fast_sprint299_wbtest.mbt` |
+| `expand cannot widen axis \{k} from \{have} to \{want}` | 目标轴既不是源轴、也不能由 1 拉伸（`2 → 3`） | 只有长度 1 的轴可以变宽；`2 → 3` 需要采样规则，本库不提供 | `ops/repeat.mbt`、`ops/expand_fast_sprint299_wbtest.mbt` |
 | `stack requires equal ranks` | `stack` 的元素秩不同 | 先对齐形状，或改用 `concat` | `ops/index.mbt` |
 | `gather needs at least one axis` | rank-0 张量上调用 `gather` | 索引算子需要维度；用 `at([])` 取标量 | `ops/gather.mbt` |
 | `dropout probability must be in [0, 1)` | `Dropout` 的 `p` 取 1 或负数 | 取 `[0, 1)`；要「全丢」请显式乘 0 | `nn/dropout.mbt` |

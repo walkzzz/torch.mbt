@@ -1,0 +1,9 @@
+// Recorded expand benchmark: broadcast_index_map division/modulus source map vs incremental odometer walk.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

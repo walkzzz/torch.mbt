@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.453
+版本：0.1.454
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1954,6 +1954,23 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
 
+## Phase 104 — `expand` 里程表构建源映射（0.1.454 / S299，src）
+
+`ops.expand` 原先经 `broadcast_index_map` 为每个输出元素逐轴做 `flat / stride % dim`
+与 `coord % size` 并分配整张映射数组。本版改为输出坐标递增里程表：镜像轴按
+`t.strides[d]` 步进，1 拉伸轴与前置轴不贡献偏移；`map`、输出值与反向升序累加和旧
+实现逐位一致，拒绝文案不变。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 前向逐位一致 | F32/F64/F16/BF16/I32 × 10 组形状（含 rank-0、`-1` 保留轴、空源轴）与 `broadcast_index_map` 旧实现逐元素 `==` | 完成 |
+| 反向一致 | 5 组形状下跟踪路径输出与输入梯度与旧实现逐位相等 | 完成 |
+| `no_grad` 与特殊值 | `requires_grad` 输入在 `no_grad` 下输出为叶子（`graph_size == 1`）；NaN/±Inf/±0 位置与符号一致 | 完成 |
+| 拒绝文案不变 | 降秩、非 1 拉伸 `2 → 3` 的文案逐字一致 | 完成 |
+| 同进程 A/B | `cmd/expandbench` 6 配置连续 3 次：1.22–2.58×，每次 `mismatches=0` | 完成 |
+
+新增 `ops/expand_fast_sprint299_wbtest.mbt`（4 条）。全仓 native 1808 → 1812（0.1.453 的 optim 用例把基线从 1795 推到 1808）。
+`.csiv/evidence/s298-expand-odometer.md` 记录实现口径、对拍与基准数据。
 ## Phase 102 — `linear_transposed` 融合 bias（0.1.452 / S297，src）
 
 `ops.linear_transposed` 有 bias 时原先先产出 `y` 再 `add(y, b)`，`add` 的广播路径为
@@ -2008,7 +2025,7 @@ Dh]`。4-D 注意力本身支持 GQA 的 `kv_heads` 索引，因此仅需建图�
 新增 `nn/gqa_noexpand_sprint295_wbtest.mbt`（5 条）。全仓 native 1781 → 1786。
 `.csiv/evidence/s295-gqa-noexpand.md` 记录实现口径、对拍与基准数据。
 
-## Phase 100 — `Adagrad`：分母里是「全部历史」，不是「最近一段」（0.1.453 / S298，src）
+## Phase 100 — `Adagrad`：分母里是「全部历史」，不是「最近一段」（0.1.453 / S299，src）
 
 这一版先否掉了一个性能方向，再补了一个接口。否掉的那条：把 4-D 解码注意力改成「按 KV 头分组、`n_rep`
 个 query 头共享一次 K/V 读取」。内核级 A/B 只有 1.04–1.25×（`S = 1024` 甚至 0.92–0.97×），token 级 A/B

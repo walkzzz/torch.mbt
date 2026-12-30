@@ -143,10 +143,42 @@ pub fn expand(
     out_shape[k] = if shape[k] < 0 { have } else { shape[k] }
   }
   let n = numel_of(out_shape)
-  let map = broadcast_index_map(out_shape, t.shape)
+  let map = Array::make(n, 0)
   let data = Array::make(n, 0.0)
-  for flat in 0..<n {
-    data[flat] = t.data[map[flat]]
+  // 0.1.454: build the source map with an incremental odometer instead of
+  // `broadcast_index_map`'s per-element/per-axis `flat / stride % dim` and
+  // `coord % size` divisions (and its extra `out_shape` stride arrays). Every
+  // output axis either mirrors its source axis (`have != 1`, step by
+  // `t.strides[d]`) or was widened from size 1 (`have == 1` or prepended, adds
+  // nothing), so the source offset is a pure carry walk. `map` contents, output
+  // values and the ascending backward accumulation are identical to before.
+  if n > 0 {
+    let coords = Array::make(out_rank, 0)
+    let mut s = 0
+    let mut flat = 0
+    while flat < n {
+      map[flat] = s
+      data[flat] = t.data[s]
+      let mut k = out_rank - 1
+      while k >= 0 {
+        let dim = out_shape[k]
+        let next = coords[k] + 1
+        if next == dim {
+          coords[k] = 0
+          if k >= shift && t.shape[k - shift] != 1 {
+            s -= (dim - 1) * t.strides[k - shift]
+          }
+          k = k - 1
+        } else {
+          coords[k] = next
+          if k >= shift && t.shape[k - shift] != 1 {
+            s += t.strides[k - shift]
+          }
+          break
+        }
+      }
+      flat = flat + 1
+    }
   }
   @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
     let gt = Array::make(t.numel(), 0.0)
