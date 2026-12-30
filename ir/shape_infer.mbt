@@ -186,6 +186,32 @@ pub fn OpKind::infer_shape(
       out
     }
     Sum | Max | Min | ArgMax => []
+    Cumsum => {
+      let shape = inputs[0]
+      if shape.length() == 0 {
+        raise @core.InvalidArgument("cumsum needs at least one axis")
+      }
+      // The scan keeps every axis: `cumsum` is order-defined but not
+      // shape-defined, so the only thing to check here is that the named axis
+      // exists. `keepdim` does not apply — nothing is removed.
+      ignore(dim_of(attrs, 0, -1, shape.length(), "cumsum dim"))
+      shape.copy()
+    }
+    OneHot => {
+      let shape = inputs[0]
+      // The class axis is appended, so the output is always one rank above the
+      // input. `num_classes` comes from the attributes because that is the only
+      // place it can come from: the input carries indices, not the vocabulary.
+      let num_classes = attr_int(attrs, 0, 1.0, "one_hot num_classes")
+      if num_classes < 1 {
+        raise @core.InvalidArgument(
+          "one_hot needs a positive num_classes, got \{num_classes}",
+        )
+      }
+      let out = shape.copy()
+      out.push(num_classes)
+      out
+    }
     DimMean | DimSum => {
       let shape = inputs[0]
       // `what` 与执行侧逐字相同：同一条判据在两处各报一句不同的话，等于让读报错的人

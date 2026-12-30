@@ -987,3 +987,128 @@ test "index_select joins the vocabulary (S263)" {
   }
   assert_true(bad)
 }
+
+///|
+/// `cumsum` scans along one axis and keeps the shape. The axis is an attribute
+/// because a scan has no second operand, and the whole point of the op is that
+/// the sizes do not move: a prefix sum that changed the shape would not be a
+/// prefix sum. So this case checks values along both axes, the negative-axis
+/// normalization, and that the eager kernel is the same code path.
+test "cumsum scans along the named axis and keeps the shape" {
+  let x = @tensor.Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+  let rows = run_single(Cumsum, x, [2, 3], attrs=[1.0])
+  assert_true(rows.get2(0, 0) == 1.0)
+  assert_true(rows.get2(0, 1) == 3.0)
+  assert_true(rows.get2(0, 2) == 6.0)
+  assert_true(rows.get2(1, 1) == 9.0)
+  assert_true(rows.get2(1, 2) == 15.0)
+  let cols = run_single(Cumsum, x, [2, 3], attrs=[0.0])
+  assert_true(cols.get2(0, 2) == 3.0)
+  assert_true(cols.get2(1, 0) == 5.0)
+  assert_true(cols.get2(1, 2) == 9.0)
+  // The default and the explicit last axis must be the same scan, otherwise the
+  // document default and the kernel default are two different conventions.
+  let tail = run_single(Cumsum, x, [2, 3], attrs=[-1.0])
+  let defaulted = run_single(Cumsum, x, [2, 3])
+  for i in 0..<rows.numel() {
+    assert_true(tail.data[i] == rows.data[i])
+    assert_true(defaulted.data[i] == rows.data[i])
+  }
+  // Bit-exact against the eager kernel: the graph node is a wrapper, not a
+  // second implementation.
+  let want = @ops.cumsum(x, dim=1)
+  for i in 0..<want.numel() {
+    assert_true(rows.data[i] == want.data[i])
+  }
+  // A rank-0 tensor has no axis to scan, and the attribute carries the axis, so
+  // the refusal has to come from shape inference rather than from the kernel.
+  assert_eq(
+    msg_of(Cumsum, [[]], []),
+    "InvalidArgument: cumsum needs at least one axis",
+  )
+  assert_eq(
+    msg_of(Cumsum, [[]], [0.0]),
+    "InvalidArgument: cumsum needs at least one axis",
+  )
+  // The axis gate is the shared one, worded for this operator (S205).
+  assert_true(
+    msg_of(Cumsum, [[2, 3]], [2.0]).contains("out of range for rank 2"),
+  )
+  assert_eq(
+    msg_of(Cumsum, [[2, 3]], [0.5]),
+    "InvalidArgument: cumsum dim must be an integer, got 0.5",
+  )
+}
+
+///|
+/// `one_hot` appends the class axis, so it is the second operator in the
+/// vocabulary (after `gather`) whose output rank is not the input rank. The
+/// class count lives in the attributes because the input holds indices: there
+/// is no second operand to read it from. Values are checked on both a rank-1
+/// and a rank-2 index tensor, because "append one axis" is easy to write and
+/// easy to get wrong at rank 2.
+test "one_hot appends the class axis at the given width" {
+  let idx = @tensor.Tensor::from_data([0.0, 2.0], [2], dtype=@core.I32)
+  let out = run_single(OneHot, idx, [2, 3], attrs=[3.0])
+  assert_true(out.get2(0, 0) == 1.0)
+  assert_true(out.get2(0, 1) == 0.0)
+  assert_true(out.get2(1, 2) == 1.0)
+  assert_true(out.get2(1, 0) == 0.0)
+  let grid = @tensor.Tensor::from_data(
+    [0.0, 1.0, 2.0, 0.0],
+    [2, 2],
+    dtype=@core.I32,
+  )
+  let block = run_single(OneHot, grid, [2, 2, 3], attrs=[3.0])
+  assert_true(block.data[0] == 1.0)
+  assert_true(block.data[8] == 1.0)
+  assert_true(block.data[9] == 1.0)
+  assert_true(block.data[10] == 0.0)
+  let want = @ops.one_hot(grid, num_classes=3)
+  for i in 0..<want.numel() {
+    assert_true(block.data[i] == want.data[i])
+  }
+  // Zero classes would append a zero-width axis, which is not a vocabulary.
+  assert_eq(
+    msg_of(OneHot, [[2]], [0.0]),
+    "InvalidArgument: one_hot needs a positive num_classes, got 0",
+  )
+  assert_eq(
+    msg_of(OneHot, [[2]], [-1.0]),
+    "InvalidArgument: one_hot needs a positive num_classes, got -1",
+  )
+  assert_true(
+    msg_of(OneHot, [[2]], [2.5]).contains("num_classes must be an integer"),
+  )
+  // Shape inference cannot see the indices themselves, so an index at or past
+  // the class count is an execution-time rejection, not a shape one: the graph
+  // is well formed and only the data is wrong.
+  let stray = try {
+    ignore(
+      run_single(
+        OneHot,
+        @tensor.Tensor::from_data([3.0], [1], dtype=@core.I32),
+        [1, 3],
+        attrs=[3.0],
+      ),
+    )
+    false
+  } catch {
+    @core.IndexOutOfBounds(_) => true
+    _ => false
+  }
+  assert_true(stray)
+  // A float index tensor is refused by the kernel, not silently truncated.
+  let wrong_dtype = try {
+    ignore(
+      run_single(OneHot, @tensor.Tensor::from_data([0.0], [1]), [1, 3], attrs=[
+        3.0,
+      ]),
+    )
+    false
+  } catch {
+    @core.DTypeMismatch(_) => true
+    _ => false
+  }
+  assert_true(wrong_dtype)
+}

@@ -215,6 +215,8 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 
 | `one_hot needs an integer index tensor, got \{t.dtype.to_str()}` | `ops.one_hot` 的输入 dtype 不是 `I32` / `I64`（0.1.414 起） | 浮点下标只有靠 `to_int` 截断才能用：`1.5` 落进 1 号类、`NaN` 落进 0 号类，两者都在一张真实存在的类别上，调用方看不出下标本来不合法。整性守卫写在 `one_hot` 里不会亮（`I32` 构造期已截断），所以入口只拦浮点 dtype，这是唯一能拦的地方 | `ops/one_hot.mbt` |
 | `one_hot needs a positive num_classes, got \{num_classes}` | `ops.one_hot` 的 `num_classes` 小于 1（0.1.414 起） | `num_classes = 0` 会产出一条宽度为 0 的类别轴：形状合法、元素为空，下游的 `argmax` 在这条轴上没有候选却不报错。零宽的类别轴没有意义，在入口拒 | `ops/one_hot.mbt` |
+| `cumsum needs at least one axis` | `Cumsum` 节点收到 rank-0 输入（0.1.422 起） | 轴在属性里，rank 0 没有轴可扫；`dim_of` 在 rank 0 上只会说「dimension … out of range for rank 0」，那句话读起来像「轴号写错了」，而不是「这个张量没有轴」。所以先单独拒，再谈轴号 | `ir/shape_infer.mbt` |
+| `one_hot needs a positive num_classes, got \{num_classes}` | `OneHot` 节点的 attr 0 小于 1（0.1.422 起） | 图里没有第二个操作数能带类数，宽度只能来自属性；`num_classes = 0` 会追加一条零宽轴（形状合法、元素为空），下游 `argmax` 在这条轴上没有候选却不报错。与 `ops.one_hot` 同一句话、两处各登记一行：反向门按源文件查 | `ir/shape_infer.mbt` |
 | `one_hot index \{raw} outside [0, \{num_classes})` | `ops.one_hot` 的下标值小于 0 或不小于 `num_classes`（0.1.414 起） | 越界必须在转换**之前**判：`to_int` 是饱和而不是陷阱，先转再判等于在测饱和器，报出的数字也不是调用方写的那个（`inf` 会被报成一个巨大的整数）。同一口径见 `gather` / `embedding` | `ops/one_hot.mbt` |
 
 | `nonzero needs at least one axis` | `ops.nonzero` 收到 rank-0 张量（0.1.415 起） | 标量没有坐标可报：返回 `[]` 是「一个没人能据此行动的问题的合法答案」，形状上却与 `[0, 0]` 混淆。坐标算子在入口拒，与 `index_select` / `index_add` 的 `needs at least one axis` 同一条判据 | `ops/nonzero.mbt` |

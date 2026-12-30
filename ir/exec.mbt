@@ -199,6 +199,12 @@ fn eval_node(
       @tensor.Tensor::from_data(data, picked.values.shape, dtype=@core.I32)
     }
     Exp => @ops.exp(args[0])
+    Cumsum => @ops.cumsum(args[0], dim=attr_int(n.attrs, 0, -1.0, "cumsum dim"))
+    OneHot =>
+      @ops.one_hot(
+        args[0],
+        num_classes=attr_int(n.attrs, 0, 1.0, "one_hot num_classes"),
+      )
     Log => @ops.log(args[0])
     Abs => @ops.abs(args[0])
     Sqrt => @ops.sqrt(args[0])

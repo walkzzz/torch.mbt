@@ -77,13 +77,15 @@ fn sprint29_all_ops() -> Array[OpKind] {
     Greater,
     LessEqual,
     GreaterEqual,
+    Cumsum,
+    OneHot,
   ]
 }
 
 ///|
 test "every operator the writer can name, the reader gives back" {
   let ops = sprint29_all_ops()
-  assert_eq(ops.length(), 59)
+  assert_eq(ops.length(), 61)
   for op in ops {
     let spelling = op.to_str()
     let back = OpKind::parse(spelling)

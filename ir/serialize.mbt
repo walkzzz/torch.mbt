@@ -89,6 +89,8 @@ pub fn OpKind::parse(name : String) -> OpKind raise @core.TorchError {
     "greater" => Greater
     "less_equal" => LessEqual
     "greater_equal" => GreaterEqual
+    "cumsum" => Cumsum
+    "one_hot" => OneHot
     other => raise @core.InvalidArgument("unknown op \{other}")
   }
 }

@@ -9,7 +9,7 @@
 /// reader of `docs/limits.md` is trusting.
 
 ///|
-test "the wasm subset is 50 of 59 and the nine exclusions are named" {
+test "the wasm subset is 52 of 61 and the nine exclusions are named" {
   let wasm = WasmBackend::new()
   let mut claimed = 0
   let excluded : Array[String] = []
@@ -20,8 +20,8 @@ test "the wasm subset is 50 of 59 and the nine exclusions are named" {
       excluded.push(op.to_str())
     }
   }
-  assert_eq(every_op().length(), 59)
-  assert_eq(claimed, 50)
+  assert_eq(every_op().length(), 61)
+  assert_eq(claimed, 52)
   assert_eq(excluded.length(), 9)
   assert_eq(excluded, [
     "argmax", "conv2d", "max_pool2d", "batch_norm", "cross_entropy", "avg_pool2d",

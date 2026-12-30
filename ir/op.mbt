@@ -68,6 +68,8 @@ pub(all) enum OpKind {
   Greater
   LessEqual
   GreaterEqual
+  Cumsum
+  OneHot
 }
 
 ///|
@@ -132,6 +134,8 @@ pub fn OpKind::to_str(self : OpKind) -> String {
     Greater => "greater"
     LessEqual => "less_equal"
     GreaterEqual => "greater_equal"
+    Cumsum => "cumsum"
+    OneHot => "one_hot"
   }
 }
 
@@ -190,7 +194,9 @@ pub fn OpKind::arity(self : OpKind) -> Int32 {
     | LogSoftmax
     | Tril
     | Sort
-    | Argsort => 1
+    | Argsort
+    | Cumsum
+    | OneHot => 1
     Conv2d | BatchNorm | Linear | LayerNorm | Select | Sdpa | IndexAdd => 3
   }
 }

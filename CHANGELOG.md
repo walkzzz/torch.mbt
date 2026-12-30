@@ -11,8 +11,35 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
   追加名字，旧文档因此保持可加载；删除或改名算子才会破坏兼容。
 - **模型文档**：`mtorch-model/1`（图 + 权重）与 `mtorch-checkpoint/1`（整模型参数）、
   `mtorch-training/1`（可续训状态）各自带标签，装载时校验槽位、形状与标签。
-- **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 59 个原语；wasm 后端声明 50 个、
+- **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
+
+## [0.1.422] - 2026-12-30
+
+Sprint 267（缺口 G12 第六切片）：`Cumsum` 与 `OneHot` 进图词汇表。`ir.OpKind` 59 → 61、wasm
+声明 50 → 52、排除项仍 9；`ir` 用例 232 → 234、全仓 1640 → 1642（native 目标另有一条
+只在该目标编译的用例，1643）。`ops` 不变。
+
+### 新增
+
+- `OpKind::Cumsum`（拼写 `cumsum`、arity 1、attr 0 = 轴，默认 `-1`）：执行侧直接调
+  `ops.cumsum`，形状规则是「全轴保持」——前缀和不改尺寸，只判轴存在。rank 0 单独拒一句
+  （`cumsum needs at least one axis`），因为 `dim_of` 在 rank 0 上只会说「dimension … out of
+  range for rank 0」，那句话没有说清「没有轴」。
+- `OpKind::OneHot`（拼写 `one_hot`、arity 1、attr 0 = `num_classes`）：输出形状 = 输入形状
+  `++ [num_classes]`，是继 `gather` 之后第二个「输出秩 ≠ 输入秩」的算子。类数只能来自属性
+  （图里没有第二个操作数可读），`num_classes < 1` 用与 `ops.one_hot` 同一句话拒绝。
+
+### 说明 / 拒绝
+
+- 两项都算 wasm 子集**内**：`cumsum` 是有序加法扫描（`Sum` 已在子集里），`one_hot` 是数据
+  移动（不需要新 kernel）。因此 wasm 声明 50 → 52，排除理由仍是那 9 条。
+- 下标**值**的形状推断看不见：`one_hot` 的越界（`>= num_classes` 或 `< 0`）只在执行时报
+  `IndexOutOfBounds`；浮点下标张量由 `ops.one_hot` 的 dtype 门拒绝。两处都由
+  `ir/op_coverage_wbtest.mbt` 的新用例钉住，不是靠形状。
+- 两处硬编码计数（`ir/wasm_subset_wbtest.mbt` 的 `claimed`、`ir/backend_contract_sprint15_wbtest.mbt`
+  的测试名与三条断言）随词汇表扩容同步改；穷举清单 `every_op()` 与拼写清单
+  `sprint29_all_ops()` 各加两条。
 
 ## [0.1.421] - 2026-12-30
 
