@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.427 |
-| line | src |
-| at | 2026-12-30T03:20:37Z |
-| next | 0.1.427 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.428 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.427 | src | 回应收件箱 #3（N-G11）：`dtype` 是存贮位宽、不是内核位宽；新增 `ops/dtype_storage_width_sprint272_wbtest.mbt` 3 条（f32 存贮舍入、`1+2⁻²³` f64 累加探针、f32=cast(f64) 与 f64 梯度）；文档 limits/usage/architecture/dtype 注释同步；定向破坏 F32 舍入为恒等两用例红；ops 458/458、全仓 native 1668/1668；S272 |
 | 0.1.426 | perf/gate + CSIV | mtest 钉三处手写入发布门：`check_release_ready.mjs` 新增 `mtestPinProblem()` + `facts.mtestPin`（`testing/moon.mod` 权威 ↔ `tools/mtest.mjs` 的 `MTEST_PIN` ↔ `docs/mtest.md`「当前 mtest 钉」行，缺常量/缺锚点/不一致各报一句；自检 good/toolsStale/docMissing）；`tools/mtest.mjs` 启动先核 `MTEST_PIN` 与 `testing/moon.mod`；实测把 `MTEST_PIN` 或 docs 行改 0.1.90 两者各 rc=1、复原 rc=0；`assets/upstream.json` 声明上游（csiv-runtime 2.9.6 `upstream watch --project .` PASS）；`.csiv/upstream/` 记录 inbox triage（open issues #3 N-G11、#2 N-G7 两条 route clarify）；修复本地 tag `v0.1.205` 撞名（fetch --tags rc=1 → 0）；bump 前 quality-only 37/37；主模块源码零改动；S271 |
 | 0.1.425 | src | 解码形状的 `matmul` 不再为空转的转置付钱：`[1, K] @ [K, N]` 是解码每个 token 时每个投影的**唯一**形状，通用 tiled 内核为了两侧都顺排会先把右操作数转置成 `[N, K]` 副本（768² 权重 4.7 MB），每次调用一次，而左边只有一行、复用次数是 1，这份拷贝一次也摊不掉；`ops/matmul.mbt` 加 `matvec_into`（按 `b` 自己的行读、累加器留在一条连续输出行里、不建副本）与 `row_dots_into`（`dA = G @ Bᵀ` 的一行形式），rank-2 与批量两条路径的 `m == 1` 分支都改走它们，`m == 1` 的批量路径连 `k * n` 的 scratch 都不再分配；其余形状仍走原 tiled 内核、求和顺序不变。实测（native release，同机同会话 A/B）：`[1,768]@[768,768]` 5.85 → 0.52 ms（11.2×，9.0 GB/s，同轮纯 `Σ` 扫描同尺寸缓冲区 11.0 GB/s → 已走掉单线程流式带宽的 82%）、`[1,784]@[784,128]` 0.266 → 0.103 ms、`[1,1024]@[1024,1024]` 14.65 → 1.10 ms（13.3×），`[8,768]`/`[128,784]` 不变；7 条用例（手算值、与通用内核逐元素比对、非均匀梯度双向反向、rank-2/rank-3 右操作数各一条批量、`NaN`/零行、`k = 0` 与 `n = 1` 边界），`ops` 385 → 392、全仓 1657 → 1665（native）；9 处定向破坏 9 杀、无 `PATCH-MISS`、无存活；`docs/limits.md` §4 加「单行 matmul 是带宽受限」一行、`docs/architecture.md` 补两条路线分工；S270 |
 | 0.1.424 | perf/gate | 外部测试套件的 mtest 钉 0.1.90 → 0.1.91（注册表 `build_status=success`）：升钉前先用临时钉把套件跑一遍 —— `node tools/mtest.mjs` 得 `total=28 passed=28`、manifest 指纹不变（`shape=[2, 2] lr=0.1 grad=on registered=0`），证明 0.1.90 → 0.1.91 对 MTorch 公开 API 无破坏（注册表的 success 只说明它自己能编译，不说明它认得我们）；`testing/moon.mod` + `docs/mtest.md` 五处 + `tools/mtest.mjs` 当前钉一处同步，`release-tags.md`/`roadmap.md` 的 0.1.416 记录与讲 0.1.90 编译器限制的那条注释作为历史不动；`docs/mtest.md` 新增「钉与门禁的关系」：mtest 钉是手动钉，`bump_version.mjs` 只对齐 torch 钉、`check_release_ready` 的 `testingPin` 也只看那一行，所以升级不会让门禁变红；主模块源码零改动、四目标口径不变（tensor 162 / nn 248 / ops 385 / ir 234 / 全仓 1657）；S269 |
