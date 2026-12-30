@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.436
+版本：0.1.437
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1954,6 +1954,26 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
 
+## Phase 87 — `concat` 改连续块拷贝：KV-cache 追加不再逐元素算坐标（0.1.437 / S282，src）
+
+Issue #8 指出 KV-cache 每步整块 `concat` 占总时间约 11%，PR #11 的注释顺带量到
+`concat` 本身只有 ~90–110 MB/s：`ops.concat` 对输出每个元素都 `coords_of` 分配坐标
+并做一次 strides 点积。本库张量恒连续，所以沿 `dim` 拼接只需对每个外层块整块搬运
+`a_len * inner` 与 `b_len * inner` 个连续 double；前向/反向共用 `concat_copy_block`
+（四路展开 + 余数循环），数据顺序与旧实现逐位相同。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 中间轴整块定位 | `[2,2,3]+[2,1,3], dim=1` 的 `[2,3,3]` 输出逐元素相等，反向非均匀权重切回 `ga`/`gb` 逐元素相等；块偏移或 `b` 起点错即红 | 完成 |
+| 尾轴与负 `dim` | `[2,2,2]+[2,2,1], dim=-1` 输出与 `sum` 反向梯度逐元素相等 | 完成 |
+| 零长块/空外轴 | `[2,0,3]+[2,1,3]` 与 `[0,2,3]+[0,1,3]` 的形状、数据与空梯度正确 | 完成 |
+| 展开与余数边界 | rank-1 `[5]+[6]` 的块长覆盖四路展开（4）与余数（1、2），前向逐元素与反向加权 1..11 梯度正确 | 完成 |
+
+同进程 A/B（native release，`moon run cmd/concatbench --target native --release`，5 轮 × 500 次，
+3 次运行范围）：`hd=96,S=22` 0.959–2.648 ms/call → 0.029–0.061 ms/call（26–44×）；
+`hd=64,S=12` 0.408–0.943 ms/call → 0.009–0.022 ms/call（18.7–67×）；三次逐元素
+`mismatches = 0`。证据：`.csiv/evidence/s282-concat-block-copy.md`、`docs/benchmarks.md`；
+判据在 `ops/concat_block_copy_sprint282_wbtest.mbt`。
 ## Phase 86 — 4-D 注意力原生支持 GQA / MQA（0.1.436 / S281，src）
 
 Issue #10 的下游 MiniMind-3 注意力是 `q=[b, 8, t, hd]`、`k/v=[b, 4, s, hd]`，而
@@ -3061,3 +3081,4 @@ VJP 等于悄悄换了求和权重，和原来那条静默 ones 是同一个病�
 | 性能数字不可比 | 基准只报绝对耗时与环境，不设回归门 |
 
 明确不做：`nn → ir` 的通用下沉重构、无状态调度器的状态持久化、为尚无 lowered kernel 的算子声称 WASM 支持（`Conv2d` / `MaxPool2d` / `AvgPool2d` / `BatchNorm` / `CrossEntropy` / `Einsum` / `ArgMax` 仍在排除名单内）。
+

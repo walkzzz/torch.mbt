@@ -14,6 +14,28 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.437] - 2026-12-30
+
+### 性能 —— `concat` 从逐元素坐标改为连续块拷贝，KV-cache 拼接不再按元素算步长
+
+- **根因。** `ops.concat` 对输出每个元素都 `coords_of` 分配坐标数组、再按 strides 做一次
+  点积，70 KB 的 KV-cache 追加被算成 12.6 ms/步（下游 issue #8 的 `kv_concat` 桶）。
+  张量恒连续（模块不变量），沿 `dim` 拼接实际上只是对每个外层块做「先抄 `a` 的整块、
+  再抄 `b` 的整块」。
+- **修法。** 新增 `concat_copy_block`（四路展开 + 余数循环的 `unsafe_get`/`unsafe_set`），
+  前向按 `outer = prod(shape[:d])`、`inner = prod(shape[d+1:])` 直接搬
+  `a_len * inner` 与 `b_len * inner` 个连续元素；反向用同一块循环把上游梯度切回 `ga`/`gb`。
+  参数校验、零长轴/零长块（拷贝 0 个元素）、负 `dim` 与 dtype 规则不变，数据搬移顺序与旧
+  实现逐位相同。
+- **同进程 A/B 实测**（native release，`cmd/concatbench`，5 轮 × 500 次取最快，3 次运行范围）：
+  `hd=96,S=22` 旧 0.959–2.648 ms/call → 新 0.029–0.061 ms/call（26–44×），16 次/步
+  0.46–0.97 ms；`hd=64,S=12` 旧 0.408–0.943 ms/call → 新 0.009–0.022 ms/call（18.7–67×），
+  16 次/步 0.14–0.35 ms；三次 `mismatches = 0`。
+- **用例 4 条**（`ops/concat_block_copy_sprint282_wbtest.mbt`）：rank-3 中间轴 `[2,2,3]+[2,1,3]`
+  逐元素与反向非均匀梯度；负 `dim` 尾轴；零长块与空外轴；rank-1 覆盖四路展开与余数。
+  ops 用例 431 → 435，全仓 native 1707 → 1711。
+- 文档：`docs/benchmarks.md`、`docs/roadmap.md` Phase 87、`.csiv/evidence/s282-concat-block-copy.md`。
+
 ## [0.1.436] - 2026-12-30
 
 ### 能力 —— `scaled_dot_product_attention_4d` 原生支持 GQA / MQA，并修正 F64 掩码 dtype

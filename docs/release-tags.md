@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.437 |
-| line | src |
-| at | 2026-12-30T09:20:50Z |
-| next | 0.1.437 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.438 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.437 | src | concat 改连续块拷贝：前向与反向按 outer/inner 整块搬连续 double，四路展开块循环；与旧逐元素 coords_of+strides 实现逐位相同（mismatch 0）；新用例 4 条（ops/concat_block_copy_sprint282_wbtest.mbt），ops 431->435、全仓 native 1707->1711；cmd/concatbench 同进程 A/B hd=96,S=22 0.959-2.648->0.029-0.061 ms/call（26-44x），hd=64,S=12 0.408-0.943->0.009-0.022 ms/call（18.7-67x）；docs/benchmarks、limits、roadmap Phase 87、.csiv/evidence/s282-concat-block-copy.md；S282 |
 | 0.1.436 | src | 4-D 注意力原生支持 GQA/MQA（issue #10）：scaled_dot_product_attention_4d 允许 H_kv 整除 H，第 qh 个 query 头共享第 qh/(H/H_kv) 个 KV 头（连续分组，对齐 enable_gqa）；H_kv==H 原路径不变；causal/BOOL blocker 跟随 query dtype，修 F64 query 报 DTypeMismatch f64 vs f32；新用例 3 条（与显式复制 K/V 4 头逐位相同含 causal+per-head mask、共享 KV 梯度按组累加、不整除或头数不一致拒绝与空批），全仓 native 1704->1707；docs/limits、usage 8.11、errors、roadmap Phase 86、.csiv/evidence/s281-attention-gqa.md；S281 |
 | 0.1.435 | src | 大批量 prefill 免转置：linear_transposed 在无记录且 rows >= 65 时直接对 [n,k] 权重调 4x4 tiled 内核（权重行主序即 btd 布局），跳过 weight.t() 副本；1..32 仍走八输出行内核，33..64 或需记录回退（matvec 8 项重组差 1 ulp 且 wasm 64 行 0.84x）。同会话 768x768 no_grad 对 add(matmul(x,w.t()),b) 6 轮最快：native 65/96/128/256 行 1.31x/1.25x/1.13x/1.07x，wasm 1.34x/1.14x/1.09x/1.16x，max diff 0。新用例 4 条（ops/linear_tiled_rows_sprint280_wbtest.mbt）；ops 487->491、全仓 native 1700->1704；docs/limits.md、architecture、benchmarks、roadmap Phase 85、.csiv/evidence/s280-linear-tiled-rows.md；S280 |
 | 0.1.434 | src | 修复 issue #6（N-G12）：`Tensor::contiguous()` 改为复用 `Tensor::copy()`，不再裸 `from_data(self.data.copy())`；保留 `requires_grad`、登记 parent、`grad_fn` 把上游梯度累加回源、保留独立缓冲，`no_grad` 下不记录。修复 `matmul(w, x.t()).transpose(0,1).contiguous()` 断图（结果从 `requires_grad=false` 恢复 true）。新用例 4 条（`ops/contiguous_grad_sprint279_wbtest.mbt`：issue #6 探针链含 `w.grad=[6,8,10,12]×3` 与 `graph_size=5`、矩形转置视图非 1 权重 `dX=[10,30,50,20,40,60]`、`no_grad` 下不记录、副本独立缓冲），ops 483 → 487、全仓 native 1696 → 1700；`docs/limits.md` 副本与链路行、`docs/roadmap.md` Phase 84、`.csiv/evidence/s279-contiguous-grad.md`；S279 |

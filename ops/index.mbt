@@ -225,6 +225,31 @@ fn stack_index(
 }
 
 ///|
+/// Copies `count` contiguous doubles from `src[src_off..]` into `dst[dst_off..]`.
+/// The caller guarantees both ranges lie inside the arrays; this is the inner
+/// loop of `concat`'s block copy.
+fn concat_copy_block(
+  src : Array[Double],
+  src_off : Int32,
+  dst : Array[Double],
+  dst_off : Int32,
+  count : Int32,
+) -> Unit {
+  let mut i = 0
+  while i + 4 <= count {
+    dst.unsafe_set(dst_off + i, src.unsafe_get(src_off + i))
+    dst.unsafe_set(dst_off + i + 1, src.unsafe_get(src_off + i + 1))
+    dst.unsafe_set(dst_off + i + 2, src.unsafe_get(src_off + i + 2))
+    dst.unsafe_set(dst_off + i + 3, src.unsafe_get(src_off + i + 3))
+    i = i + 4
+  }
+  while i < count {
+    dst.unsafe_set(dst_off + i, src.unsafe_get(src_off + i))
+    i = i + 1
+  }
+}
+
+///|
 /// Concatenate two tensors along an existing axis (`torch.cat`). Every other
 /// axis must match; the backward pass slices the upstream gradient back into the
 /// two input shapes.
@@ -263,50 +288,29 @@ pub fn concat(
     )
   }
   out_shape[d] = grown.to_int()
-  let out_strides = @core.contiguous_strides(out_shape)
   let n = numel_of(out_shape)
-  let a_strides = a.strides
-  let b_strides = b.strides
   let cut = a.shape[d]
+  let tail = b.shape[d]
+  let outer = numel_of(a.shape[0:d].to_owned())
+  let inner = numel_of(a.shape[d + 1:rank].to_owned())
+  let a_block = cut * inner
+  let b_block = tail * inner
+  let out_block = a_block + b_block
+  let a_data = a.data
+  let b_data = b.data
   let data = Array::make(n, 0.0)
-  for flat in 0..<n {
-    let coords = coords_of(flat, out_shape, out_strides)
-    let c = coords[d]
-    if c < cut {
-      let mut src = 0
-      for k in 0..<rank {
-        src = src + coords[k] * a_strides[k]
-      }
-      data[flat] = a.data[src]
-    } else {
-      coords[d] = c - cut
-      let mut src = 0
-      for k in 0..<rank {
-        src = src + coords[k] * b_strides[k]
-      }
-      data[flat] = b.data[src]
-    }
+  for o in 0..<outer {
+    let dst = o * out_block
+    concat_copy_block(a_data, o * a_block, data, dst, a_block)
+    concat_copy_block(b_data, o * b_block, data, dst + a_block, b_block)
   }
   @tensor.tracked_output(data, out_shape, a.dtype, a.device, [a, b], fn(g) {
     let ga = Array::make(a.numel(), 0.0)
     let gb = Array::make(b.numel(), 0.0)
-    for flat in 0..<n {
-      let coords = coords_of(flat, out_shape, out_strides)
-      let c = coords[d]
-      if c < cut {
-        let mut dst = 0
-        for k in 0..<rank {
-          dst = dst + coords[k] * a_strides[k]
-        }
-        ga[dst] = g[flat]
-      } else {
-        coords[d] = c - cut
-        let mut dst = 0
-        for k in 0..<rank {
-          dst = dst + coords[k] * b_strides[k]
-        }
-        gb[dst] = g[flat]
-      }
+    for o in 0..<outer {
+      let src = o * out_block
+      concat_copy_block(g, src, ga, o * a_block, a_block)
+      concat_copy_block(g, src + a_block, gb, o * b_block, b_block)
     }
     @tensor.acc_grad(a, ga)
     @tensor.acc_grad(b, gb)
