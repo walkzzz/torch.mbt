@@ -42,25 +42,55 @@ pub fn repeat(
     out_shape[k] = src * repeats[k]
   }
   let n = numel_of(out_shape)
-  let out_strides = @core.contiguous_strides(out_shape)
   let data = Array::make(n, 0.0)
   // The source offset map is built once and reused by the backward pass: walking
   // the coordinates twice would be the chance for the two ends to disagree.
   let src = Array::make(n, 0)
-  for flat in 0..<n {
+  // S296 / 0.1.451: walk an odometer over the output coordinates instead of
+  // dividing and taking a modulus per element and per axis (`flat /
+  // out_strides[k] % out_shape[k]`, then `coord % size`). The source offset is
+  // maintained incrementally: stepping a source axis advances it by that axis's
+  // stride, and when its source coordinate wraps from `size - 1` back to `0` the
+  // offset steps back by `(size - 1) * stride`. Every slot still reads the same
+  // `t.data[s]`, and `src` holds the same offsets in the same ascending output
+  // order, so the backward accumulation order is unchanged bit for bit.
+  if n > 0 {
+    let coords = Array::make(out_rank, 0)
+    let src_coords = Array::make(out_rank, 0)
     let mut s = 0
-    for k in 0..<out_rank {
-      let coord = flat / out_strides[k] % out_shape[k]
-      if k >= shift {
-        let d = k - shift
-        let size = t.shape[d]
-        // `% size` is the tiling: a size-0 axis never reaches here because
-        // `numel(out_shape)` is then 0 and the loop does not enter.
-        s = s + coord % size * t.strides[d]
+    let mut flat = 0
+    while flat < n {
+      src[flat] = s
+      data[flat] = t.data[s]
+      flat = flat + 1
+      if flat < n {
+        let mut k = out_rank - 1
+        let mut carried = true
+        while k >= 0 && carried {
+          let next = coords[k] + 1
+          if k >= shift {
+            let d = k - shift
+            let size = t.shape[d]
+            let stride = t.strides[d]
+            let next_src = src_coords[k] + 1
+            if next_src == size {
+              src_coords[k] = 0
+              s = s - (size - 1) * stride
+            } else {
+              src_coords[k] = next_src
+              s = s + stride
+            }
+          }
+          if next == out_shape[k] {
+            coords[k] = 0
+          } else {
+            coords[k] = next
+            carried = false
+          }
+          k = k - 1
+        }
       }
     }
-    src[flat] = s
-    data[flat] = t.data[s]
   }
   @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
     let gt = Array::make(t.numel(), 0.0)
