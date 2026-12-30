@@ -466,3 +466,51 @@ pub fn RMSprop::load_state_json(
   self.steps = state_steps(obj)
   self.lr = state_lr(obj)
 }
+
+///|
+/// Serializes the sum of squared gradients, the step count and the learning rate
+/// of Adagrad.
+///
+/// `sum_squares` is a second moment by construction — squared gradients only add
+/// to it — so it goes through the same `check_second_moment` refusal on the way
+/// back in that Adam's `v` and RMSprop's `square_avg` do. The starting
+/// accumulator is not written: it is a construction argument, and the buffer it
+/// seeds is in the payload already, so a restore never has to re-derive it.
+pub fn Adagrad::state_json(self : Adagrad) -> String {
+  let obj = optimizer_object("adagrad", self.steps, self.lr)
+  obj.set("lr_decay", @json.Json::number(self.lr_decay))
+  obj.set("weight_decay", @json.Json::number(self.weight_decay))
+  obj.set("eps", @json.Json::number(self.eps))
+  set_lr_scale(obj, self.lr_scale)
+  obj.set("sum_squares", buffers_json(self.sum_squares))
+  @json.Json::object(obj).stringify()
+}
+
+///|
+/// Restores Adagrad state in place. Parameters are untouched, so the caller keeps
+/// using the tensors it already handed to the optimizer.
+pub fn Adagrad::load_state_json(
+  self : Adagrad,
+  payload : String,
+) -> Unit raise @core.TorchError {
+  let obj = state_object(payload)
+  require_kinds(state_string(obj, "kind"), "adagrad")
+  require_close(state_number(obj, "lr_decay"), self.lr_decay, "lr_decay")
+  require_close(
+    state_number(obj, "weight_decay"),
+    self.weight_decay,
+    "weight_decay",
+  )
+  require_close(state_number(obj, "eps"), self.eps, "eps")
+  require_lr_scale(obj, self.lr_scale)
+  let sum_squares = state_buffers(obj, "sum_squares")
+  check_buffer_layout(sum_squares, self.params, "sum_squares")
+  check_second_moment(sum_squares, "sum_squares")
+  for i in 0..<sum_squares.length() {
+    for j in 0..<sum_squares[i].length() {
+      self.sum_squares[i][j] = sum_squares[i][j]
+    }
+  }
+  self.steps = state_steps(obj)
+  self.lr = state_lr(obj)
+}

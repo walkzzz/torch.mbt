@@ -43,3 +43,13 @@ pub impl OptimizerState for RMSprop with fn dump_state(self) {
 pub impl OptimizerState for RMSprop with fn restore_state(self, payload) {
   self.load_state_json(payload)
 }
+
+///|
+pub impl OptimizerState for Adagrad with fn dump_state(self) {
+  self.state_json()
+}
+
+///|
+pub impl OptimizerState for Adagrad with fn restore_state(self, payload) {
+  self.load_state_json(payload)
+}

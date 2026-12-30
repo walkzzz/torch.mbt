@@ -127,7 +127,7 @@ one SGD step: loss 0.24483291804790497 -> 0.22196342051029205
   的 `randn` 逐元素相等）。用 run 序号当 seed 时，不要把编号跨度取到 `1e8` 以上。
 - 训练循环永远是四行：前向、`zero_grad`、`backward`、`step`。`zero_grad` 必须在
   `backward` 之前——梯度是累加的，漏掉就会跨步累加。
-- 优化器：`SGD`（momentum / weight_decay / nesterov）、`Adam`、`AdamW`、`RMSprop`；
+- 优化器：`SGD`（momentum / weight_decay / nesterov）、`Adam`、`AdamW`、`RMSprop`、`Adagrad`；
   学习率调度 `StepLR` / `ExponentialLR` / `CosineAnnealingLR` / `LinearWarmup` /
   `WarmupCosineLR` 是纯对象，每步手动推进：`opt.set_learning_rate(sched.lr(step))`。
   `RMSprop` 的速率是**步长**而非梯度乘子（首步约为 `lr/√(1-alpha)`），因此量级取 1e-2 一类，`alpha~` 默认 0.99、`momentum~` 默认 0。\n  `WarmupCosineLR::new(base, warmup~, t_max~, min_lr~)` 在 `warmup` 个 epoch 内从

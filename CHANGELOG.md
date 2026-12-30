@@ -14,6 +14,32 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.453] - 2026-12-30
+
+### 新增 —— `optim.Adagrad`，与「速率的衰减是步的函数」这一条语义
+
+`optim` 此前有 `SGD` / `Adam` / `AdamW` / `RMSprop`，缺 PyTorch 里并列的第四个。`Adagrad` 的一步是
+`p -= lr_scale * clr * g / (sqrt(acc) + eps)`、`acc += g * g`，其中
+`clr = lr / (1 + (step - 1) * lr_decay)`——**有效速率随步数衰减，而不是按梯度大小自适应**。这是它
+与 `RMSprop` 的分界：`RMSprop` 用 `alpha` 的滑动平均忘掉早期梯度，`Adagrad` 把全部历史留在分母里，
+速率因此单调不增；`lr_decay = 0` 时速率恒定、只剩「按累加平方梯度归一化」。
+
+- 构造器 `Adagrad::new(params, lr, lr_decay~, weight_decay~, eps~, initial_accumulator_value~, exempt_rank~, lr_scale~)`；
+  `initial_accumulator_value > 0` 是预热写法（分母不从 0 起，首步不会除以 `eps`）。
+- `weight_decay` 与 `SGD` / `RMSprop` 走同一条路线：L2 项并进**梯度**，因此也累加进 `sum_squares`
+  （PyTorch 亦如此）；`exempt_rank` 按秩豁免，默认 `-1` 全衰减，`1` 时 bias 与归一化缩放不衰减。
+- 无梯度的坐标既不移动也不抬高累加器；`step()` 的计数器对所有参数一致前进，所以「冻结一个参数」
+  不会让它跳过错过的衰减步。
+- `state_json` / `load_state_json` 进 `mtorch-optimizer/1`：`steps` / `lr` / `lr_decay` / `weight_decay` /
+  `eps` / `sum_squares`（`lr_scale` 只在非全 1 时写入，与其余优化器同格式）。超参不符、`sum_squares`
+  为负或条目数不符即拒，四条新消息见 `docs/errors.md`；`OptimizerState` 由 `opt.Adagrad` 实现，
+  所以 `train.save` / `train.load` 不必认识这个类型。
+- 十条白盒用例（`optim/adagrad_sprint298_wbtest.mbt`）：首步步长、累加器让同梯度逐步收缩、无梯度坐标
+  不动、`lr_decay` 使第二步减半、初始累加器、weight decay + `exempt_rank`、`lr_scale` 只影响被设的那个
+  参数、状态往返逐位相等、构造器拒绝（含 `NaN`）、payload 拒绝。
+
+判据：`optim` 包 170 → 180 条用例全过；`moon check --deny-warn` 在 wasm-gc 与 native 上都干净。
+
 ## [0.1.452] - 2026-12-30
 
 ### 性能 —— `linear_transposed` 无梯度推理把 bias 并入输出缓冲

@@ -33,6 +33,27 @@ pub fn uniform_lr_scale(Array[@tensor.Tensor], Double) -> Array[Double] raise @c
 // Errors
 
 // Types and methods
+pub struct Adagrad {
+  params : Array[@tensor.Tensor]
+  mut lr : Double
+  lr_decay : Double
+  weight_decay : Double
+  eps : Double
+  decay_skip : Array[Bool]
+  lr_scale : Array[Double]
+  sum_squares : Array[Array[Double]]
+  mut steps : Int32
+}
+pub fn Adagrad::learning_rate(Self) -> Double
+pub fn Adagrad::load_state_json(Self, String) -> Unit raise @core.TorchError
+pub fn Adagrad::new(Array[@tensor.Tensor], lr? : Double, lr_decay? : Double, weight_decay? : Double, eps? : Double, initial_accumulator_value? : Double, exempt_rank? : Int32, lr_scale? : Array[Double]) -> Self raise @core.TorchError
+pub fn Adagrad::params(Self) -> Array[@tensor.Tensor]
+pub fn Adagrad::set_learning_rate(Self, Double) -> Unit raise @core.TorchError
+pub fn Adagrad::state_json(Self) -> String
+pub fn Adagrad::step(Self) -> Unit
+pub fn Adagrad::zero_grad(Self) -> Unit
+pub impl OptimizerState for Adagrad
+
 pub struct Adam {
   params : Array[@tensor.Tensor]
   mut lr : Double
