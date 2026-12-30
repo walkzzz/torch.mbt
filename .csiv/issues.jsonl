@@ -349,3 +349,6 @@
 {"severity": "minor", "stage": "VERIFY", "summary": "`msg_of` 的返回值带错误种类前缀（`e.to_str()` → `InvalidArgument: ...`），本版四条 assert_eq 期望值漏了前缀，白红一轮", "target": "project", "found_at": "2026-12-30T00:40:31Z", "found_phase": null, "detail": ""}
 {"severity": "nit", "stage": "TASK", "summary": "`moon check --deny-warn` 默认目标是 wasm-gc，native-only 分支要再跑一条 `--target native`；本仓没有门禁钉住「两条都跑」", "target": "project", "found_at": "2026-12-30T00:40:31Z", "found_phase": null, "detail": ""}
 {"severity": "nit", "stage": "TASK", "summary": "定向破坏脚本的锚点必须按 `moon fmt` 之后的文本取（`ir/exec.mbt` 的 Cumsum/OneHot 两行被 fmt 折成四行），否则首轮 PATCH-MISS", "target": "skill", "found_at": "2026-12-30T00:40:32Z", "found_phase": null, "detail": ""}
+{"severity": "minor", "stage": "S268", "summary": "Module trait 新增 parameter_names 对外部实现者是破坏性变更（MoonBit trait 无默认实现可退）", "target": "nn/module.mbt", "found_at": "2026-12-30T01:18:15Z", "found_phase": null, "detail": ""}
+{"severity": "minor", "stage": "S268", "summary": "save_state 只存 parameters()：BatchNorm 的 running_mean/running_var 不在状态里，推理前必须另行重建", "target": "nn/checkpoint.mbt", "found_at": "2026-12-30T01:18:15Z", "found_phase": null, "detail": ""}
+{"severity": "minor", "stage": "S268", "summary": "二进制读取逐字节拼 UInt32/UInt64（每值 4/8 次循环），大模型装载的常数开销未做基准", "target": "tensor/binary.mbt", "found_at": "2026-12-30T01:18:15Z", "found_phase": null, "detail": ""}
