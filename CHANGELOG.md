@@ -14,6 +14,45 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.427] - 2026-12-30
+
+Sprint 272（src）：回应收件箱 #3（N-G11）——`dtype` 是**存贮位宽**，不是内核位宽。
+`Tensor.data` 恒为 `Array[Double]`，所有算子在 f64 上累加，写回时经 `DType::cast_value`
+舍入一次；所以换 `f32` 既不省内存也不提速（下游同规模 matmul 实测 f32 比 f64 慢约 17%）。
+这条此前只散落在 `docs/architecture.md` 的设计要点里，使用文档没有明说，下游按
+「f32 应该更快」去试才撞上。本版把它写成有可执行判据的边界。
+
+### 新增 / 改动
+
+- `ops/dtype_storage_width_sprint272_wbtest.mbt`（新，3 条）：
+  ① `f32` 存 `0.1` 得到 `0.10000000149011612`（仍在 8 字节 double 里），`f64` 保留原 double；
+  ② `f32` 的 `[4,3] @ [3,4]`（每行 `1 + 2⁻²⁴ + 2⁻²⁴`）得 `1 + 2⁻²³`（`1.0000001192092896`）——
+     f64 累加后一次舍入的结果；若内核在 f32 上逐步舍入，第一步 `1 + 2⁻²⁴` 按半到偶回到
+     `1.0`，答案会是 `1.0`（用例同时断言逐步 f32 确实得 `1.0` 且 `f32` matmul 与它不等）；
+  ③ `f32` matmul 结果逐元素等于「同样的输入值按 `f64` 算完再 `cast_value`」，反向梯度
+     缓冲是未舍入的 f64（`dX = ones @ Wᵀ` 每行等于 `W` 各行在 f64 里的和）。
+- `core/dtype.mbt`：`DType` 文档注释改写为「storage width, not a compute width」，点明语义与边界；
+- `docs/limits.md` §1 新增「dtype 是存贮位宽，不是内核位宽」一行（行为 + 三条可观测量 + 证据文件，
+  并指向 issue #3 / #2 的提速另立项）；
+- `docs/usage.md` §2 张量条目下补一条「dtype 是存贮位宽，不是内核位宽」提示；
+- `docs/architecture.md` §2 设计要点 1 补「代价写在明处」一句；
+- `.csiv/upstream/` 收件箱 #3 的回复草稿（见下）。
+
+### 判据 / 实测
+
+- `moon test --target native -p ops`：458/458（ops 392 → 395）；全仓 native 1668/1668（1657… 0.1.425 起 1665 → 1668）。
+- 定向破坏 1 处：把 `core/dtype.mbt` 的 `F32 => Float::from_double(value).to_double()` 改成恒等 →
+  新用例「f32 rounds on storage…」在 `f32 storage kept the double-precision 0.1; cast_value did not run`
+  处红、`matmul` 探针也红（另有一批既有 f32 用例同红）；恢复后 458/458 全绿。
+- 文档门禁：README 同步无漂移；`moon fmt --check` 根与 `testing/` 均 rc=0。
+
+### 已知边界（不修）
+
+- 真正的提速（SIMD / 32 位内核、BLAS 接入）是 issue #2（N-G7）的独立立项，不在文档版里顺手声称；
+  本版只把「f32 不快」从口头提醒变成可被测试复核的事实。
+- 收件箱 #3 的回复只落到草稿（`.csiv/upstream/replies/i-3.md`），`--submit` 才发到 GitHub；
+  是否公开评论由维护者点一次头，不由本版代发。
+
 ## [0.1.426] - 2026-12-30
 
 Sprint 271（perf/gate）：0.1.424 升 mtest 钉时留下一条 minor——`check_release_ready` 的

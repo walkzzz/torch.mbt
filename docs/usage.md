@@ -4,12 +4,12 @@
 括号里的数字是 `examples/quickstart_wbtest.mbt` 断言的值，也是 `moon run cmd/main` 输出的
 `[quickstart]` 段。文档与代码同一次提交更改，不会各自漂移。
 
-版本：`0.1.426`。模块名 `walkzzz/torch`。
+版本：`0.1.427`。模块名 `walkzzz/torch`。
 
 ## 1. 安装与接入
 
 ```
-moon add walkzzz/torch@0.1.426
+moon add walkzzz/torch@0.1.427
 ```
 
 包的划分与依赖方向是单向的：`core` → `tensor` → `ops` → `nn` / `optim` → `ir`。
@@ -46,6 +46,9 @@ let total = @ops.sum(a)                    // 标量张量，total.data[0] == 10
 - 用 `to_string()` 观察：`Tensor<f32>[2, 2] cpu data=[1, 2, 3, 4]`。
 - 默认 dtype 是 `F32`，默认 device 是 `CPU`。dtype 在构造时给（`dtype=@core.F64`），
   `Tensor::to(device)` 只换设备、不改 dtype，需要换精度就重建一次。
+- **dtype 是存贮位宽，不是内核位宽**：`data` 是 `Array[Double]`，算子在 f64 里算，写回时才按
+  dtype 舍入一次。所以 `F32` 只决定「值怎么舍入」，既不省内存也不提速——要更快得靠内核优化（SIMD），
+  不是把 dtype 改成 `f32`。判据与实测见 `docs/limits.md` §1 与 `ops/dtype_storage_width_sprint272_wbtest.mbt`。
 - `strides` 目前是**声明的**连续布局，不是可变的物理视图：`transpose`/`reshape`
   会产出连续副本。对自动微分与推理没有影响，对「零拷贝视图」有影响的场景需要注意。
 

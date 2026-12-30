@@ -1,7 +1,13 @@
 ///|
-/// Element data type of a tensor. V0.1 computes in F64 internally but every
-/// value written into an `F32` tensor is rounded to single precision so that
-/// numerical behaviour matches an f32 execution path.
+/// Element data type of a tensor.
+///
+/// `DType` is a **storage width, not a compute width**: `Tensor.data` is always
+/// an `Array[Double]` and every kernel accumulates in F64; the dtype only
+/// decides how a value is rounded by `cast_value` when it is written back (so
+/// an `F32` tensor holds f32-rounded doubles, and `F64` keeps every bit).
+/// Switching a tensor from `F64` to `F32` therefore changes memory layout
+/// metadata and rounding, never the speed of a kernel; see `docs/limits.md`
+/// ("dtype 只决定存贮与舍入") for the executable evidence.
 #derive(Eq)
 pub(all) enum DType {
   F32

@@ -54,6 +54,8 @@ pub struct Tensor {
    `DType::cast_value` 舍入到声明精度（F32 用 `Float::from_double`，
    F16/BF16 按 mantissa 位数手写指数舍入）。这让同一份内核同时服务
    F32/F16/BF16，并使“低精度”成为可测试的属性而非编译期分支。
+   **代价写在明处**：dtype 是存贮位宽而不是内核位宽——所有 dtype 共用同一条 f64 内核，
+   `F32` 不省内存也不比 `F64` 快（下游实测甚至慢 ~17%，issue #3）；要提速只能换内核（issue #2）。
 2. **视图一律物化**。`reshape/transpose/flatten` 复制 buffer 并记录新步长，
    `strides` 只是元数据。V0.1 以此换取实现简单与语义确定；反向闭包直接对
    `g` 做逆变换（转置回去 / 按原形状回灌），因此梯度仍然正确。
