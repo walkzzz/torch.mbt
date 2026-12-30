@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.451
+版本：0.1.452
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1954,6 +1954,24 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
 
+## Phase 102 — `linear_transposed` 融合 bias（0.1.452 / S297，src）
+
+`ops.linear_transposed` 有 bias 时原先先产出 `y` 再 `add(y, b)`，`add` 的广播路径为
+`[rows, n] + [n]` 分配两张 `rows * n` 索引映射表与第二个输出缓冲。本版仅在结果不
+进入计算图（`grad` 关闭或 `x`/`weight`/`bias` 均不需梯度）、`bias` 同 dtype/device
+且非 `BOOL`、走行核或平铺核时，把 bias 直接并入本函数输出缓冲，逐元素复刻两次取整
+`cast(cast(acc) + b[j])`；其余情形仍走原 `add` 路径，报错与文案不变。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 前向逐位一致 | F32/F64/F16/BF16 × rows 1/17/32/48/65 与 3-D 输入，融合路与 `linear_transposed(None)+add` 逐元素 `==` | 完成 |
+| `no_grad` 叶子 | 输入带 `requires_grad=true` 在 `no_grad` 下输出 `requires_grad == false` 且 `graph_size == 1`，数值与旧两步逐位一致 | 完成 |
+| 梯度不变 | 跟踪路径输出与 x/weight/bias 梯度与旧两步逐位一致；仅 bias 需要梯度时仍建图并得到 `rows` 的梯度 | 完成 |
+| 拒绝与回退 | dtype 不匹配（含 `BOOL`）、bias 长度不匹配的报错文案与旧校验一致；`bias=None` 路径不变；`rows 33..64` 回退不变 | 完成 |
+| 同进程 A/B | `cmd/linear_biasbench` 6 配置连续 3 次：rows 1/16/128 为 1.04–1.16×，大 prefill 与噪声重叠（0.96–1.05×），未改动路径对照 0.94–0.96×；每次 `mismatches=0` | 完成 |
+
+新增 `ops/linear_bias_fused_sprint297_wbtest.mbt`（4 条）。全仓 native 1791 → 1795。
+`.csiv/evidence/s297-linear-bias-fused.md` 记录实现口径、对拍与基准数据。
 ## Phase 101 — `repeat` 里程表构建源偏移（0.1.451 / S296，src）
 
 `ops.repeat` 原先对每个元素、每个输出轴做 `flat / out_strides[k] % out_shape[k]`

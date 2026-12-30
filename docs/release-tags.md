@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.452 |
-| line | src |
-| at | 2026-12-30T14:54:11Z |
-| next | 0.1.452 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.453 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.452 | src | linear_transposed 无梯度推理融合 bias：ops/matmul.mbt 在非建图且 bias 同 dtype/device、非 BOOL、行走行核/平铺核时把 bias 直接并入输出缓冲，逐元素复刻两次取整与旧 tracked_output+add 逐位一致，有梯度需求与 rows 33..64 回退仍走 add；新增4条对拍（4 dtype×7 形状含3D、no_grad叶子、梯度逐位一致与仅bias建图、拒绝文案与None路径），全仓 native 1791->1795；cmd/linear_biasbench 6配置连续3次中小行数1.04-1.16x、大prefill与噪声重叠、未改动对照0.94-0.96x、0位差；docs limits、benchmarks、roadmap Phase102、evidence s297；S297 |
 | 0.1.451 | src | repeat 里程表构建源偏移：ops/repeat.mbt 用输出坐标 odometer 增量维护源偏移 s，替代逐元素逐轴除法取模，src 映射与输出值逐槽一致、反向升序累加不变、拒绝文案不变；新增5条对拍（rank1/2/3/5与前置轴、F32/F64/F16/BF16/I32前向逐位、三种repeats反向梯度逐位、0重复/空维、NaN/±Inf/±0、负/短repeats文案），全仓 native 1786->1791；cmd/repeatbench 6配置连续3次多维1.22-3.21x、1D无显著增益0.83-1.04x、0位差；docs limits、benchmarks、roadmap Phase101、evidence s296；S296 |
 | 0.1.450 | src | MultiheadAttention 推理不再展开 KV 头：apply/apply_cached 仅在需建图时保留 expand_kv_heads 的 repeat 展开，无梯度推理直接把未展开 [B,kv_heads,S,Dh] K/V 交给支持 GQA 索引的 scaled_dot_product_attention_4d，缓存仍只存 kv_heads 行；新增5条逐位对拍（apply 无掩码/causal/BOOL/浮点掩码、apply_cached prefill+decode 多步与 keep 掩码、缓存形状、apply/apply_cached 梯度与全部参数梯度），全仓 native 1781->1786；cmd/gqabench 5配置连续3次1.33-50.66x 0位差；docs limits、benchmarks、roadmap Phase100、evidence s295；S295 |
 | 0.1.449 | src | mse_loss no-grad 融合快路：新增 ops/mse_loss_fused.mbt 一趟重算 cast(pred-target) 与 cast(diff*diff) 写输出或同时累加（sum/mean），仅对无梯度需求、浮点、同形状、同 dtype/device 且非空输入分流，其余回退组合保留错误文案与梯度；新增5条逐位对拍（F32标量/1D/2D/3D 与 F64/F16/BF16 三种归约、NaN/±Inf/±0、广播与空张量、DTypeMismatch、I32、梯度与 no_grad 叶子），全仓 native 1776->1781；cmd/mselossbench 5配置连续3次2.68-4.16x 0位差；docs limits、benchmarks、roadmap Phase99、evidence s294；S294 |

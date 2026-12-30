@@ -769,7 +769,36 @@ pub fn linear_transposed(
     None => ()
   }
   let rows = numel_of(x.shape) / k
-  let y = if rows >= 1 && (rows <= 32 || rows >= 65) {
+  // 0.1.452: fuse the bias add into this call's own output buffer whenever the
+  // result is not going into the graph. The old route built `y`, handed it to
+  // `add(y, b)`, and `add`'s broadcast path allocated two flat index maps of
+  // `rows * n` entries plus a second full-size output buffer, computing
+  // `flat / stride % dim` per element just to read `b[j]`. Here the same stored
+  // values are produced with one extra read of `b` per element and no scratch:
+  // every element is rounded to `x.dtype`, added to the already-rounded bias
+  // entry, and rounded again — the exact two casts `tracked_output` + `add`
+  // performed, so the answer stays bit-for-bit equal. Shapes/dtypes/devices that
+  // `add` would reject (and any tracked result, including a `bias` that needs a
+  // gradient, and the rows 33..64 fallback) still go through `add` unchanged.
+  let is_fast = rows >= 1 && (rows <= 32 || rows >= 65)
+  let fuse_bias : @tensor.Tensor? = if is_fast {
+    match bias {
+      Some(b) =>
+        if b.dtype == x.dtype &&
+          b.device == x.device &&
+          b.dtype != @core.BOOL &&
+          !(@core.is_grad_enabled() &&
+          (x.requires_grad || weight.requires_grad || b.requires_grad)) {
+          Some(b)
+        } else {
+          None
+        }
+      None => None
+    }
+  } else {
+    None
+  }
+  let y = if is_fast {
     let data = Array::make(rows * n, 0.0)
     if rows <= 32 {
       let mut r = 0
@@ -787,6 +816,28 @@ pub fn linear_transposed(
       // and 0.1.433 measured the row kernel losing on wasm at 64 rows.
       matmul_kernel_into(x.data, 0, rows, k, weight.data, 0, k, n, data, 0)
     }
+    match fuse_bias {
+      Some(b) => {
+        let bd = b.data
+        let dt = x.dtype
+        let mut r = 0
+        while r < rows {
+          let base = r * n
+          let mut j = 0
+          while j < n {
+            data.unsafe_set(
+              base + j,
+              dt.cast_value(
+                dt.cast_value(data.unsafe_get(base + j)) + bd.unsafe_get(j),
+              ),
+            )
+            j = j + 1
+          }
+          r = r + 1
+        }
+      }
+      None => ()
+    }
     @tensor.tracked_output(data, [rows, n], x.dtype, x.device, [x, weight], fn(
       g,
     ) {
@@ -798,9 +849,13 @@ pub fn linear_transposed(
   } else {
     matmul(x.reshape([rows, k]), weight.t())
   }
-  let shifted = match bias {
-    Some(b) => add(y, b)
-    None => y
+  let shifted = match fuse_bias {
+    Some(_) => y
+    None =>
+      match bias {
+        Some(b) => add(y, b)
+        None => y
+      }
   }
   let out_shape = Array::make(xr, 0)
   for i in 0..<(xr - 1) {

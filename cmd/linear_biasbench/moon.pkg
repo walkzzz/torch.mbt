@@ -1,0 +1,9 @@
+// Recorded Linear bias benchmark: two-step linear_transposed(None)+add vs fused bias inside linear_transposed.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")
