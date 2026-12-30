@@ -174,3 +174,100 @@ pub fn batch_norm(
     },
   )
 }
+
+///|
+/// Group normalization (`torch.nn.functional.group_norm`): the channel axis is
+/// split into `num_groups` groups and every group normalizes over its own
+/// channels plus every trailing axis, so the statistics never cross a group.
+///
+/// Rank 2 (`[N, C]`) is allowed and normalizes over `C / G` channels; any
+/// higher rank treats the trailing axes as one flat spatial extent. `gamma` and
+/// `beta` are optional (`None` means "identity, no shift"), as in PyTorch.
+///
+/// Implementation is composition, not a second kernel: view as
+/// `[N * G, (C / G) * rest]`, take the mean and variance of each row, then affine
+/// with `gamma` / `beta` widened to `[1, C, 1, ...]`. Every step is one of the
+/// ops that already carries its own backward, so `input` / `gamma` / `beta`
+/// gradients come from the chain — there is nothing here to keep in sync with
+/// `layer_norm`'s hand-written backward.
+pub fn group_norm(
+  input : @tensor.Tensor,
+  gamma : @tensor.Tensor?,
+  beta : @tensor.Tensor?,
+  num_groups~ : Int32 = 1,
+  eps~ : Double = 1.0e-5,
+) -> @tensor.Tensor raise @core.TorchError {
+  // Same door as `layer_norm` / `batch_norm`: `eps` sits under the square root,
+  // and this one is also reachable without the layer's own guard.
+  if !(eps >= 0.0 && eps < 1.0 / 0.0) {
+    raise @core.InvalidArgument(
+      "group_norm eps must be finite and non-negative, got \{eps}",
+    )
+  }
+  if input.rank() < 2 {
+    raise @core.InvalidArgument(
+      "group_norm expects at least a rank-2 tensor (batch, channels)",
+    )
+  }
+  if num_groups <= 0 {
+    raise @core.InvalidArgument(
+      "group_norm num_groups must be positive, got \{num_groups}",
+    )
+  }
+  let n = input.shape[0]
+  let c = input.shape[1]
+  if c % num_groups != 0 {
+    // Reported on `num_groups`, not on `C`: a caller that mistyped the group
+    // count should not be told to reshape its input.
+    raise @core.InvalidArgument(
+      "group_norm num_groups must divide the channel count: \{c} channels into \{num_groups} groups",
+    )
+  }
+  for p in [gamma, beta] {
+    match p {
+      Some(t) =>
+        if t.numel() != c {
+          raise @core.ShapeMismatch(
+            "group_norm affine parameters must match channels: \{t.numel()} vs \{c}",
+          )
+        }
+      None => ()
+    }
+  }
+  let cg = c / num_groups
+  // 尾轴相乘自己来：`numel_of` 收的是 `Array`，`shape[2:]` 是 `ArrayView`。
+  let mut rest : Int32 = 1
+  let mut ax = 2
+  while ax < input.rank() {
+    rest = rest * input.shape[ax]
+    ax = ax + 1
+  }
+  if cg * rest == 0 {
+    // `mean_dim` would refuse too, but with its own wording; the empty set here
+    // comes from the caller's shape, so name the shape.
+    raise @core.InvalidArgument(
+      "group_norm normalizes over an empty set: \{c} channels into \{num_groups} groups over \{rest} trailing elements",
+    )
+  }
+  let original = input.shape
+  let flat = input.reshape([n * num_groups, cg * rest])
+  let mu = mean_dim(flat, 1, keepdim=true)
+  let centered = sub(flat, mu)
+  let variance = mean_dim(mul(centered, centered), 1, keepdim=true)
+  let denom = sqrt(add_scalar(variance, eps))
+  let normed = div(centered, denom).reshape(original)
+  // Widened to `[1, C, 1, ...]` because the broadcast aligns trailing axes; a
+  // plain `[C]` would line up with the *spatial* axis and be rejected (or, for
+  // rank 2, silently do the right thing and hide the rank-3 bug).
+  let wide = [1, c] + Array::make(input.rank() - 2, 1)
+  let mut out = normed
+  match gamma {
+    Some(g) => out = mul(out, g.reshape(wide))
+    None => ()
+  }
+  match beta {
+    Some(b) => out = add(out, b.reshape(wide))
+    None => ()
+  }
+  out
+}

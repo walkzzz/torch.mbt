@@ -227,6 +227,18 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 
 | `index_select needs at least one axis` | 图里 `IndexSelect` 的数据张量是 rank-0（0.1.417 起）；eager 侧 `ops.index_select` 说同一句话（0.1.415 起） | 沿轴取片需要一根轴；标量上「取第 0 片」只有约定能定义，而约定会静默决定输出是标量还是长度 1 的向量。推断侧先拒，图在装载时就报错，而不是等执行读到空 `shape` | `ir/shape_infer.mbt` |
 
+| `conv1d expects 3-D input and weight` | `ops.conv1d` 的输入或核不是 3 秩（0.1.421 起） | 一维卷积的契约是 `[N, C, L]` × `[O, C, K]`。4 秩输入不是「更通用」，而是「把哪两根轴当空间」没有定义；硬挑末两轴会静默给出与 `conv2d` 同名不同义的结果 | `ops/conv1d.mbt` |
+| `conv1d stride must be positive` | `ops.conv1d` 的 `stride` 小于 1（0.1.421 起） | 与 `conv2d` 同一条判据：`stride = 0` 的 `(padded - k) / 0` 在 `Int` 上是除零，先拒。参数自己越界就在参数这一行报，不把读者引到下游的「核比输入大」 | `ops/conv1d.mbt` |
+| `conv1d padding must not be negative` | `ops.conv1d` 的 `padding` 小于 0（0.1.421 起） | 负 padding 是「裁掉边缘」，不是 pad；本仓不支持裁边。不判的话它会撞在「核比补过的输入长」上，读者会去找一个自己没写过的核尺寸 | `ops/conv1d.mbt` |
+| `conv1d kernel larger than padded input` | `ops.conv1d` 的核长超过 `L + 2·padding`（0.1.421 起） | 先判再除：核超出的量小于 `stride` 时，整除会截断成 1 个输出并读到补边之外。判据与 `conv2d` 同一处、同一顺序，只是报自己的名字 —— 调用方看到的是 `conv1d`，不是它内部委托的那一层 | `ops/conv1d.mbt` |
+| `conv1d channel mismatch: \{c} vs \{c2}` | `ops.conv1d` 的输入通道数与核的第二维不等（0.1.421 起） | 与 `conv2d` 同一个 `ShapeMismatch` 错误类：这是形状对不上，不是参数越界。消息同时给两个数，读者不必回看形状 | `ops/conv1d.mbt` |
+| `group_norm eps must be finite and non-negative, got \{eps}` | `ops.group_norm` 的 `eps` 为负、`NaN` 或 `+inf`（0.1.421 起） | `eps` 在开方号下：负数与 `NaN` 会把这个方差以下的整片张量变成 `NaN`，`+inf` 则把整片除成 0。层的守卫盖不到直接调 `ops.group_norm` 的那条门，所以入口自己判，与 `layer_norm` / `batch_norm` 同一句 | `ops/norm.mbt` |
+| `group_norm expects at least a rank-2 tensor (batch, channels)` | `ops.group_norm` 收到 rank 0 或 rank 1（0.1.421 起） | 组是通道轴上的划分，rank 1 没有通道轴可以切；`eps` 与组数的判据都通过之后才判这一条，所以报的是形状而不是参数 | `ops/norm.mbt` |
+| `group_norm num_groups must be positive, got \{num_groups}` | `ops.group_norm` 的 `num_groups` 小于 1（0.1.421 起） | `num_groups = 0` 会让 `C % 0` 除零；单独一句而不是复用它下面的「不整除」，因为这是参数自身越界，与通道数无关 | `ops/norm.mbt` |
+| `group_norm num_groups must divide the channel count: \{c} channels into \{num_groups} groups` | `ops.group_norm` 的 `num_groups` 不整除通道数（0.1.421 起） | 报在 `num_groups` 上而不是让 `C` 报错：写错组数的人不该被告知去改输入形状。得数是 `C / G`，不整除时「最后一组少几个通道」没有定义 | `ops/norm.mbt` |
+| `group_norm affine parameters must match channels: \{t.numel()} vs \{c}` | `ops.group_norm` 的 `gamma` 或 `beta` 元素数不等于通道数（0.1.421 起） | 仿射是**逐通道**的，但广播按尾轴对齐：长度写错的 `[L]` 会在 rank 3 上报形状错、在 rank 2 上恰好算对。入口先按元素数判，两个数都报 | `ops/norm.mbt` |
+| `group_norm normalizes over an empty set: \{c} channels into \{num_groups} groups over \{rest} trailing elements` | `ops.group_norm` 的归一化集合为空（`C = 0` 或某条尾轴为 0，0.1.421 起） | 空集上均值是 `0/0`：不拒就是一张全 `NaN` 的输出，而它的形状完全合法，下游要到第一次 `clip_grad_norm` 才发现。`mean_dim` 自己会拒，但措辞指向 `mean_dim`；这里报出是哪两段乘积为零 | `ops/norm.mbt` |
+
 ## 排查顺序
 
 1. 先看前缀：`ShapeMismatch` 是形状对不上，`InvalidArgument` 是参数取值不合法，二者处理方式不同。

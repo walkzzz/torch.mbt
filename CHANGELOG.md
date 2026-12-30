@@ -14,6 +14,30 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 59 个原语；wasm 后端声明 50 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.421] - 2026-12-30
+
+Sprint 266（缺口 G11 收口）：`ops` 补 `conv1d` 与 `group_norm`。G11 清单上的 `norm` / `conv1d` /
+`group_norm` 三项至此全部落地。`ops` 公开函数 97 → 99、用例 376 → 385、全仓测试 1631 → 1640。
+
+### 新增
+
+- `conv1d(input, weight, bias, stride~, padding~)`：`[N, C, L]` 乘 `[O, C, K]` 的一维互相关，
+  `bias` 可为 `None`，`stride` / `padding` 只沿 `L`；可反传。
+- `group_norm(input, gamma, beta, num_groups~, eps~)`：把通道轴切成 `num_groups` 组，每组在
+  「本组通道 + 全部尾轴」上归一化；`gamma` / `beta` 可 `None`；rank 2（`[N, C]`）也接受。
+
+### 说明 / 拒绝
+
+- `conv1d` 的两端补边由 `pad` 完成、卷积本体交给 `conv2d`，所以反向是「裁剪 + 卷积反向」：
+  补出来的位置梯度为 0。`conv2d` 的 `padding` 对 `H` 与 `W` **同时**生效，直接透传会把唯一的
+  行也撑开（`out_h = 2p + 1`），所以补齐必须在 `L` 轴上单独做。
+- `conv1d` 没有 `dilation` / `groups`：`conv2d` 也没有，补一个只给一维的版本会让两个卷积
+  在同一份文档里回答不同的问题。
+- `group_norm` 要求 `num_groups` 整除通道数、`gamma` / `beta` 长度等于通道数；`eps` 的口径与
+  `layer_norm` / `batch_norm` 一致（有限非负）；`C = 0` 或某条尾轴为 0（归一化集合为空）拒绝，
+  而不是给 `NaN`。
+- 两项都还没进 `ir` 词汇表（59 个原语、wasm 声明 50 个，均不变），边界登记在 `docs/limits.md`。
+
 ## [0.1.420] - 2026-12-30
 
 Sprint 265（缺口 G11 剩余）：`ops.norm` —— 沿一个轴的 p-范数（`p = 1` / `2` / `+inf` / 任意有限

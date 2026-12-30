@@ -41,6 +41,9 @@
 | `norm` 的 `p` 取值域 | 只接受 `p = 1` / `2` / `+inf` / 有限 `p > 1`。`p < 1`（含 `p = 0` 与 `-inf`）拒绝：三角不等式失败，且零元素处梯度无界。`p = 0` **不**按 torch 的「非零计数」实现 —— 那是计数，不是范数 | `ops/norm_p_sprint265_wbtest.mbt` |
 | `norm` 的零元素梯度 | `p = 1` 与 `p = inf` 在 `x = 0` 处取次梯度 `0`，而 `ops.abs` 在同一点给 `+1`：`norm(p = 1)` 与 `sum(abs(x))` **只在** `x = 0` 上分道。另：有限 `p` 对空轴给 `0`，`p = inf` 对空轴拒绝；含 NaN 的行前向 NaN、梯度 `0` | `ops/norm_p_sprint265_wbtest.mbt` |
 | `norm` 的 `p = inf` 平局 | 所有 `abs(x)` 等于最大值的元素**均分** `g`（与 `maximum` 的平局规则一致），方向按各自符号。全零行所有元素都「并列」，但 `sign(0) = 0` 让梯度自然为 0 | `ops/norm_p_sprint265_wbtest.mbt` |
+| `conv1d` 的补边轴 | `padding` 只落在 `L` 轴两端。`conv2d` 的 `padding` 对 `H` 与 `W` 同时生效，把一维输入看作 `[N, C, 1, L]` 后透传会把唯一的行撑成 `2p + 1` 个；所以补齐由 `pad` 单独做，卷积本体按 `padding = 0` 调。判据：`padding = 2` 时形状是 `[1, 1, 7]` 而不是 4 维的 `[1, 1, 5, 3]` | `ops/g11_finish_sprint266_wbtest.mbt` |
+| `conv1d` 没有 `dilation` / `groups` | 与 `conv2d` 同一条边界：两个卷积在「哪些参数存在」上保持一致，不出现「一维有、二维没有」。要做空洞卷积或分组卷积，两个入口一起加，不然会得到两种核排布口径 | `ops/conv1d.mbt` |
+| `group_norm` 的组划分 | `num_groups` 必须整除通道数，组内统计量覆盖「本组通道 + 全部尾轴」，不跨组；`gamma` / `beta` 是**逐通道**仿射且可 `None`（`None` = 恒等、不平移）。组数在调用时传入，没有 `nn.GroupNorm` 那样的构造期常量层 | `ops/g11_finish_sprint266_wbtest.mbt` |
 
 ## 2. 形状与空输入
 
@@ -52,6 +55,7 @@
 | 零宽维度的归一化 | `softmax` / `log_softmax` 的 `dim` 轴长为 0 时返回**同形空张量**（`[3,0]` → `[3,0]`，`F16` 保持 `f16`，反向梯度长度 0），不做除零；`ops` 直调、`nn.SoftmaxLayer`、IR `Softmax` 节点三条路径行为一致 | `ops/empty_norm_wbtest.mbt`、`nn/empty_softmax_wbtest.mbt`、`ir/empty_softmax_wbtest.mbt` |
 | 零维广播 | `0` 与 `1` 广播得 `0`（不是 `1`）：空张量参与逐元素运算后仍为空，`[0,3]` 加 `[3]` 仍是 `[0,3]`；把 `0` 当最大值读会把空输入放大成非空输出并越界。`core/shape.mbt` 与 `ir/shape_infer.mbt` 各有一份规则，由 `ir/empty_broadcast_wbtest.mbt` 逐形状对齐 | `core/shape_wbtest.mbt`、`ops/empty_broadcast_wbtest.mbt`、`ir/empty_broadcast_wbtest.mbt` |
 | 空批次归一化 | `layer_norm` 对 `[0,D]` 返回 `[0,D]`（逐行减均值是一条零维广播）；`batch_norm` 对 `[0,C,H,W]` 返回同形空张量。`layer_norm` 的末维为 0 仍拒绝：`ShapeMismatch: cannot infer shape [-1, 0]` | `ops/empty_broadcast_wbtest.mbt` |
+| 空集的 `group_norm` | `C = 0` 或某条尾轴为 0 时**拒绝**（`group_norm normalizes over an empty set: ...`），而不是返回全 `NaN` 的同形张量：空集上均值是 `0/0`，形状却完全合法。与 `layer_norm` 的末维为 0 同一条口径（那边报的是 `cannot infer shape [-1, 0]`），与 `batch_norm` 的空批**不同**——空批的输出缓冲本身为空，NaN 出不去 | `ops/g11_finish_sprint266_wbtest.mbt` |
 | 零长度的因果掩码 | `causal_mask` / `causal_forbid_mask` 对 `t_len` 或 `s_len` 为 0 抛 `InvalidArgument`（`causal_forbid_mask needs positive lengths, got 3 and 0`）。窗口掩码要在 `t = 0` / `s = 0` 时**由调用方短路**：允许 0 只能返回一张「什么都没遮蔽」或「每个位置都被遮蔽」的空掩码，两条语义都说不清，而形状仍然合法 | `ops/mask_semantics_sprint259_wbtest.mbt`、`ops/index_add.mbt` |
 | 空批次的注意力 | `scaled_dot_product_attention` 对 `B = 0` 返回同形的空张量（`[0, T, D]`，dtype 跟随 query），与 `conv2d` / 两种池化 / `matmul` / `softmax` / `batch_norm` / `layer_norm` / `concat` / `stack` / `GRU` 与 `LSTM` 单元一致；`S = 0`（没有键）同样返回 `[B, T, D]`。0.1.215 之前 `B = 0` 会走到 `heads[0]`，用 `PanicError` 结束进程——那是唯一一个把空批次当致命错误的算子，IR 图上的同一个形状同样可达 | `ops/attention_empty_batch_sprint66_wbtest.mbt`、`ir/attention_empty_batch_sprint66_wbtest.mbt` |
 | `einsum` 的零尺寸标签 | 标签存在但尺寸为 0 时正常计算：自由轴为 0 得空输出（`[0,3]×[3,4]` → `[0,4]`），收缩轴为 0 得全 0（`[2,0]×[0,4]` → `[2,4]` 全零，与 `sum` 空集的加法单位元一致）；「标签不存在」是另一件事，文案保持 `output label 'z' is not in any operand` | `ops/einsum_empty_wbtest.mbt` |

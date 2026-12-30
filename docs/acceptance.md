@@ -22,7 +22,7 @@
 | # | 验收项 | 落地位置 | 验证方式 | 状态 |
 | --- | --- | --- | --- | --- |
 | 1 | Tensor 抽象（shape / dtype / strides / device / requires_grad） | `tensor/tensor.mbt`、`core/shape.mbt`、`core/dtype.mbt`、`core/device.mbt` | 字段直读 + `is_contiguous`/`contiguous_strides` 一致性测试 | 通过 |
-| 2 | 25 个 MVP 算子 | `ops/*.mbt`（97 个公开函数，含扩展算子 `take_rows`/`gather`/`scatter_add`/`einsum` 与比较族 `less`/`greater`/`less_equal`/`greater_equal`）、`nn/attention.mbt`（`MultiheadAttention`）、`ir/op.mbt`（59 个 `OpKind`） | `ir/op_coverage_wbtest.mbt` 逐个 `OpKind` 执行；`ops/loss_wbtest.mbt` 10 项（`nll_loss` 前向/梯度/三类拒绝、`cross_entropy` 的 log-sum-exp 稳定形式与三类拒绝） | 通过 |
+| 2 | 25 个 MVP 算子 | `ops/*.mbt`（99 个公开函数，含扩展算子 `take_rows`/`gather`/`scatter_add`/`einsum` 与比较族 `less`/`greater`/`less_equal`/`greater_equal`）、`nn/attention.mbt`（`MultiheadAttention`）、`ir/op.mbt`（59 个 `OpKind`） | `ir/op_coverage_wbtest.mbt` 逐个 `OpKind` 执行；`ops/loss_wbtest.mbt` 10 项（`nll_loss` 前向/梯度/三类拒绝、`cross_entropy` 的 log-sum-exp 稳定形式与三类拒绝） | 通过 |
 | 3 | 反向自动微分（前向记录 / backward / 梯度累加 / no_grad） | `tensor/autograd.mbt`、`core/mode.mbt` | 有限差分对拍 + 梯度累加测试 | 通过 |
 | 4 | nn 模块（Linear / Conv2d / ReLU / Softmax / BatchNorm2d / BatchNorm1d / LayerNorm / Sequential） | `nn/*.mbt` | `nn/nn_wbtest.mbt` 12 项 + `nn/batchnorm1d_wbtest.mbt` 7 项 + `nn/activation_wbtest.mbt` 14 项（含 5 项包装层委托：`ReLU`/`Sigmoid`/`Tanh` 逐位相等、`SoftmaxLayer` 的 `dim` 落到核上、`Flatten` 的 `start_dim`） | 通过 |
 | 5 | 优化器 SGD / Adam / AdamW / RMSprop | `optim/sgd.mbt`、`optim/adam.mbt`、`optim/rmsprop.mbt` | `optim/*_wbtest.mbt` 35 项 | 通过 |

@@ -43,6 +43,8 @@ pub fn clamp(@tensor.Tensor, min~ : Double, max~ : Double) -> @tensor.Tensor rai
 
 pub fn concat(@tensor.Tensor, @tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
 
+pub fn conv1d(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?, stride? : Int32, padding? : Int32) -> @tensor.Tensor raise @core.TorchError
+
 pub fn conv2d(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?, stride? : Int32, padding? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn coords_of(Int32, Array[Int32], Array[Int32]) -> Array[Int32]
@@ -80,6 +82,8 @@ pub fn gelu(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 pub fn greater(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn greater_equal(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+
+pub fn group_norm(@tensor.Tensor, @tensor.Tensor?, @tensor.Tensor?, num_groups? : Int32, eps? : Double) -> @tensor.Tensor raise @core.TorchError
 
 pub fn index_add(@tensor.Tensor, Int32, Array[Int32], @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
