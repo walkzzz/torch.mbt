@@ -567,19 +567,18 @@ fn linear_row_into(
 /// `x @ wᵀ + b` with `w` in the `[out, in]` layout — the one `nn.Linear` stores
 /// and the one a PyTorch state dict hands over.
 ///
-/// Why this exists next to `linear` (0.1.431): `linear` takes `w` as `[in, out]`,
+/// Why this exists next to `linear` (0.1.432): `linear` takes `w` as `[in, out]`,
 /// and `nn.Linear::apply` was reaching it as `matmul(x, w.t())`. `Tensor::t()`
 /// materialises the transpose, so **every decode projection copied its whole
-/// weight matrix first**: measured 2026-12-30 on native release, `[1,768]` through
-/// a 768x768 `Linear`, 11.34 ms of which 12.28 ms was `.t()` alone (the transpose
-/// and the product overlap in the loop, so the shares add up to more than 100%)
-/// against 0.33 ms for the product on a pre-transposed weight. Here the row kernel
-/// reads `w` row-major, left to right, once — no copy, no scratch buffer, no
-/// second pass over 4.7 MB. Same call, same weights, measured after (native
-/// release, fastest of 3 rounds): `Linear::apply` 11.34 -> 2.58 ms with recording
-/// on (the blocked transpose is what pays there) and **11.34 -> 0.255 ms inside
-/// `no_grad` (44.5x)**, with the two routes agreeing to `worst abs diff = 0` on
-/// 768 outputs.
+/// weight matrix first**. Same-session A/B, native release, `[1,768]` through a
+/// 768x768 `Linear`, fastest of 5 rounds, two runs each side and the smaller one
+/// kept: `.t()` alone 8.47 ms against 0.11 ms for the product on an
+/// already-transposed weight, and the whole `apply` 8.64 ms (9.27 ms inside
+/// `no_grad`, where no such separation exists yet). Here the row kernel reads `w`
+/// row-major, left to right, once — no copy, no scratch buffer, no second pass over
+/// 4.7 MB — and the same call measures 2.74 ms with recording on (the blocked
+/// transpose is what pays there) and **0.266 ms inside `no_grad` (34.8x)**, with
+/// the two routes agreeing to `worst abs diff = 0` on 768 outputs.
 ///
 /// Two rules keep it a fast path rather than a second implementation:
 /// - it only takes the copy-free route when **this call would record nothing** —
