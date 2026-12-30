@@ -157,14 +157,19 @@ pub fn tril_mask(
 /// 与 `tril_mask` 的区别是「从零造」而不是「从一张张量取形状」：解码时 `T`（query
 /// 行）与 `S`（key 列）本来就不等，而手上没有一张现成的 `[T, S]` 张量可依。
 /// `offset = S - T` 就是「整段 key 都在左侧」的因果形状——增量解码要的那一个。
+///
+/// 长度为 0 是**合法形状**，不是错误：空批（`T == 0`）或还没进过 key 的前缀
+///（`S == 0`）都真实存在，这时返回的是同形状的空掩码（`data` 长度为 0），交给
+/// `masked_fill` / `sdpa_4d` 是「什么也不用填」，而不是「每个 key 都被遮蔽」。
+/// 负长度仍然是调用方 bug，照旧拒掉。
 pub fn causal_mask(
   t_len : Int32,
   s_len : Int32,
   offset~ : Int32 = 0,
 ) -> @tensor.Tensor raise @core.TorchError {
-  if t_len < 1 || s_len < 1 {
+  if t_len < 0 || s_len < 0 {
     raise @core.InvalidArgument(
-      "causal_mask needs positive lengths, got \{t_len} and \{s_len}",
+      "causal_mask needs non-negative lengths, got \{t_len} and \{s_len}",
     )
   }
   let data = Array::make(t_len * s_len, 0.0)
@@ -193,14 +198,16 @@ pub fn causal_mask(
 /// 于是「全 1 掩码」这种错值没人发现）。所以极性必须由造掩码的一方给出。
 ///
 /// 判据是逐格的 `cm[i][j] + fm[i][j] == 1`，而**不是**「两条实现各写一遍上三角」。
+///
+/// 长度规则与 `causal_mask` 一致：`0` 给出同形状的空掩码，负长度才拒。
 pub fn causal_forbid_mask(
   t_len : Int32,
   s_len : Int32,
   offset~ : Int32 = 0,
 ) -> @tensor.Tensor raise @core.TorchError {
-  if t_len < 1 || s_len < 1 {
+  if t_len < 0 || s_len < 0 {
     raise @core.InvalidArgument(
-      "causal_forbid_mask needs positive lengths, got \{t_len} and \{s_len}",
+      "causal_forbid_mask needs non-negative lengths, got \{t_len} and \{s_len}",
     )
   }
   let data = Array::make(t_len * s_len, 0.0)

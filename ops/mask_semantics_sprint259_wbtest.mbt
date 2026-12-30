@@ -145,21 +145,20 @@ test "bool arithmetic is refused at every entry point, naming the call" {
 }
 
 ///|
-test "causal_forbid_mask refuses non-positive lengths the same way causal_mask does" {
+test "causal_forbid_mask gives an empty mask for a zero length, refuses a negative one" {
+  let empty = causal_forbid_mask(0, 3)
+  assert_eq(empty.shape, [0, 3])
+  assert_eq(empty.data.length(), 0)
+  let no_keys = causal_forbid_mask(3, 0)
+  assert_eq(no_keys.shape, [3, 0])
+  assert_eq(no_keys.data.length(), 0)
+  assert_true(empty.dtype == @core.BOOL)
   let msg = try {
-    ignore(causal_forbid_mask(0, 3))
-    ""
-  } catch {
-    @core.InvalidArgument(e) => e
-    _ => "unexpected"
-  }
-  assert_eq(msg, "causal_forbid_mask needs positive lengths, got 0 and 3")
-  let msg2 = try {
     ignore(causal_forbid_mask(3, -1))
     ""
   } catch {
     @core.InvalidArgument(e) => e
     _ => "unexpected"
   }
-  assert_eq(msg2, "causal_forbid_mask needs positive lengths, got 3 and -1")
+  assert_eq(msg, "causal_forbid_mask needs non-negative lengths, got 3 and -1")
 }

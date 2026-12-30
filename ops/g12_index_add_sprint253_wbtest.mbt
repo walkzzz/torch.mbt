@@ -200,16 +200,23 @@ test "s253 causal_mask handles T != S and a left offset" {
   for i in 0..<9 {
     assert_eq(square.data[i], tril.data[i])
   }
-  // Zero or negative lengths are refused rather than producing an empty mask
-  // that silently hides every key.
+  // A zero length is a real shape — an empty query batch, or a prefix that has
+  // seen no key yet — so it yields an empty mask of that shape. A negative
+  // length is still a caller bug and is refused.
+  let empty = causal_mask(0, 3)
+  assert_eq(empty.shape, [0, 3])
+  assert_eq(empty.data.length(), 0)
+  let no_keys = causal_mask(2, 0)
+  assert_eq(no_keys.shape, [2, 0])
+  assert_eq(no_keys.data.length(), 0)
   let refused = try {
-    ignore(causal_mask(0, 3))
+    ignore(causal_mask(3, -1))
     ""
   } catch {
     @core.InvalidArgument(msg) => msg
     _ => "unexpected"
   }
-  assert_eq(refused, "causal_mask needs positive lengths, got 0 and 3")
+  assert_eq(refused, "causal_mask needs non-negative lengths, got 3 and -1")
 }
 
 ///|

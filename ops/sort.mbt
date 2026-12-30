@@ -9,6 +9,15 @@ pub struct SortResult {
 /// Stable sort along `dim`, ties keeping the lower index -- `values` is
 /// differentiable, `indices` is not.
 ///
+/// Eager and graph do not cost the same, and the shapes of the two calls differ
+/// (N-G10, 0.1.429). In eager one call walks the data once and hands back both
+/// halves in a `SortResult`. In a traced graph there is no tuple to return, so
+/// the same request is built as two nodes -- `values` and `indices` -- and asking
+/// for both sorts twice. A graph that only needs the values should therefore not
+/// call `sort` and throw the indices away, and a caller comparing eager against
+/// graph should compare one node at a time rather than assuming the pair is one
+/// node wide.
+///
 /// The audit (`mtorch-缺口总清单-0.1.397.md`, G11) listed two separate gaps that
 /// this one function closes: there was no `sort` at all, and `topk` had no `dim`,
 /// so "take the top-k of each column" had to be written as a transpose + topk +
