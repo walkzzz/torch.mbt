@@ -323,15 +323,17 @@ pub fn Tensor::l2_distance(
 }
 
 ///|
-/// Materialise a contiguous copy. V0.1 tensors are always contiguous, so this
-/// is a plain clone used to detach storage when needed.
+/// Materialise a contiguous copy, staying on the autograd tape.
+///
+/// V0.1 tensors are always contiguous, so this is a plain clone used to detach
+/// storage when needed. It is not a detach: the result keeps `requires_grad`
+/// and registers `self` as its parent, forwarding the upstream gradient exactly
+/// like `copy()` (inside `no_grad` nothing is recorded). Returning a fresh,
+/// unlinked buffer here used to break `matmul(...).transpose(...).contiguous()`
+/// chains while leaving `requires_grad = false` on the result. Use `detach()`
+/// when a plain unlinked buffer is what you want.
 pub fn Tensor::contiguous(self : Tensor) -> Tensor raise @core.TorchError {
-  Tensor::from_data(
-    self.data.copy(),
-    self.shape,
-    dtype=self.dtype,
-    device=self.device,
-  )
+  self.copy()
 }
 
 ///|

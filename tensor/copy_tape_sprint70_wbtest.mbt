@@ -5,8 +5,9 @@
 /// nothing raised -- the exact failure a user cannot notice, because the copy
 /// says it wants gradients.
 ///
-/// The three siblings disagreed: `contiguous` detaches on purpose, `to` links the
-/// tape, and `copy` was the only one that claimed grad and then stopped.
+/// The siblings disagreed: `to` links the tape, `copy` claimed grad and then
+/// stopped; `contiguous` detached until 0.1.434 (issue #6), when it was made to
+/// reuse `copy` and keep the tape as well.
 test "copy links the tape instead of stopping at a leaf" {
   let x = Tensor::from_data([1.0, 2.0, 3.0], [3], requires_grad=true)
   let c = x.copy()

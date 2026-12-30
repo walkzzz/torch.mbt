@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.434 |
-| line | src |
-| at | 2026-12-30T07:11:18Z |
-| next | 0.1.434 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.435 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.434 | src | 修复 issue #6（N-G12）：`Tensor::contiguous()` 改为复用 `Tensor::copy()`，不再裸 `from_data(self.data.copy())`；保留 `requires_grad`、登记 parent、`grad_fn` 把上游梯度累加回源、保留独立缓冲，`no_grad` 下不记录。修复 `matmul(w, x.t()).transpose(0,1).contiguous()` 断图（结果从 `requires_grad=false` 恢复 true）。新用例 4 条（`ops/contiguous_grad_sprint279_wbtest.mbt`：issue #6 探针链含 `w.grad=[6,8,10,12]×3` 与 `graph_size=5`、矩形转置视图非 1 权重 `dX=[10,30,50,20,40,60]`、`no_grad` 下不记录、副本独立缓冲），ops 483 → 487、全仓 native 1696 → 1700；`docs/limits.md` 副本与链路行、`docs/roadmap.md` Phase 84、`.csiv/evidence/s279-contiguous-grad.md`；S279 |
 | 0.1.433 | src | 多行解码也免转置：`linear_row_into` 改为一次八个输出行、八个独立累加器（`p` 升序单链不变，输出与 `matmul(x, w.t())` 逐位相同，最大绝对差 0），`ops.linear_transposed` 的无记录快路从仅 `rows == 1` 扩到 `1 <= rows <= 32`（`rows >= 33`、`rows == 0` 或需记录时回退保留 tape；阈值 32 因 wasm 64 行仅 0.84×、native 64 行 1.26×）。768x768 同会话探针对旧内联 `matmul(x, w.t())`：native `m=1/2/4/8/16/32` 13.7×/15.1×/5.2×/4.6×/2.2×/1.37×，wasm 4.8×/2.5×/5.6×/3.5×/1.6×/1.57×。新用例 4 条（`ops/linear_transposed_rows_sprint278_wbtest.mbt`：多行带 bias 逐位、1/32/33/64 阈值两侧逐位、`rows=4` 双操作数需梯度时 `dX`/`dW` 闭式逐位、rank-3 `[2,3,7]` 多行形状与值逐位），ops 479 → 483、全仓 native 1692 → 1696；`docs/limits.md` 解码行更新、`docs/architecture.md` 补段、`docs/benchmarks.md` 新节、`.csiv/evidence/s278-linear-rows.md`；S278 |
 | 0.1.432 | src | 解码投影不再复制权重：`nn.Linear::apply` 改走新的 `ops.linear_transposed`（权重按 `[out, in]` 逐行读，不物化转置），`Tensor::t()` 的秩 2 换轴改 16x16 分块。768x768 同会话 A/B：`Linear::apply` 8.64 → 2.74 ms（记录开着）/ 9.27 → 0.266 ms（`no_grad`，34.8x），与 `matmul(x, w.t())` 逐位相同（最大绝对差 0）；`w.t()` 8.47 → 2.28 ms |
 | 0.1.431 | src | 修复 0.1.430 的 CI Bench 红：PC-1 `scaling matmul, 8x flops (wasm)` 2.77 跌出承诺带 [4,12.5]（0.1.430 只提速 tiled，`64x64` 的逐行 `matvec` 分母没变）。把 `matvec_into` 八行块（`p + 8 <= kk`）与余数循环（`p < kk`）的读、`out[o_off+j]` 读改写改用 `unsafe_get`/`unsafe_set`，索引由循环条件与调用方偏移保证；数学不变、与逐项 `p` 升序求和逐位相同；同会话 A/B：wasm `[64,64]@[64,64]` 436.5 → 244.6 µs（1.78×）、`[1,768]@[768,768]` 712.5 → 428.0 µs（1.66×），native 后者 336.4 → 167.8 µs（2.00×）；PC-1 比 wasm 2.90 → 4.64（带内）、native 10.57（带内）；新用例 4 条（`[1,19]@[19,5]` 块+余数逐位、`[1,7]@[7,3]` 纯余数、`[2,1,3]@[3,4]` 批量偏移、`[3,5]@[5,2]` 多行偏移），`ops` 469 → 473、全仓 native 1679 → 1683；`docs/limits.md` §4 新行、`docs/architecture.md` 补段、`docs/benchmarks.md` 新节、`.csiv/evidence/s276-unchecked-matvec.md`；不放宽 `docs/perf-baseline.json`；S276 |

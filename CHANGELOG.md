@@ -14,6 +14,26 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.434] - 2026-12-30
+
+### 修复 —— `Tensor::contiguous()` 不再在图中间断链（issue #6 / N-G12）
+
+- **现象。** `matmul(w, x.t()).transpose(0, 1).contiguous()` 的 `requires_grad` 在
+  `contiguous()` 处从 `true` 变成 `false`，随后 `backward()` 抛
+  `backward() called on a tensor that does not require grad`；下游 tied lm_head 的
+  `matmul(embed, xᵀ)` 因此只能加绕行分支。根因：`contiguous()` 以前直接
+  `from_data(self.data.copy())`，既未登记 parent 也没透传 `grad_fn`。
+- **修复。** `Tensor::contiguous()` 改为复用 `Tensor::copy()`：保留 `requires_grad`
+  （`no_grad` 下不记录）、独立缓冲、登记 `self` 为 parent、`grad_fn` 把上游梯度原样
+  累加回源张量；`detach()` 仍是共享缓冲且断链的入口。
+- **用例 4 条**（`ops/contiguous_grad_sprint279_wbtest.mbt`）：issue #6 探针链
+  `matmul(w, x.t()).transpose(0, 1).contiguous()` 的 `requires_grad` 与 `sum(z).backward()`
+  对 `w` 的逐元素梯度 `[6,8,10,12]×3` 精确断言；矩形转置视图带非 1 权重时 `dX`
+  逐元素回填 `[10,30,50,20,40,60]`；`no_grad` 下 `contiguous` 保持 `requires_grad=false`
+  且 `graph_size == 1`；副本仍拥有独立缓冲。ops 用例 483 → 487，全仓 native 1696 → 1700。
+- 文档：`docs/limits.md`「副本与链路」行更新、`docs/roadmap.md` Phase 84、
+  `.csiv/evidence/s279-contiguous-grad.md`。
+
 ## [0.1.433] - 2026-12-30
 
 ### 性能 —— `linear_transposed` 多行推理不再每次重转置权重，行内核改成八输出一组

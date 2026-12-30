@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.433
+版本：0.1.434
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,25 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 84 — `contiguous()` 接回自动微分链路（0.1.434 / S279，src）
+
+Issue #6（N-G12）：`contiguous()` 以前是一次不挂 parent 的裸拷贝，
+`matmul(w, x.t()).transpose(0, 1).contiguous()` 在这里从 `requires_grad = true` 掉成
+`false`，训练侧只能绕开它。四个存储入口本来就已分工，0.1.219 修过 `copy`、同版也让
+`to` 接链路，只把 `contiguous` 留成断链；本版让它直接复用 `copy()`，不再保留第二套
+拷贝逻辑。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| issue #6 五行探针 | `matmul(w, x.t()).transpose(0,1).contiguous()`：`w/x/y/yt/z` 的 `requires_grad` 逐项断言，`z.graph_size() == 5`，`sum(z).backward()` 后 `w.grad == [6,8,10,12]×3`；退回裸 `from_data` 即红 | 完成 |
+| 非 1 梯度转置视图 | `x[2,3].transpose(0,1).contiguous()` 与 `wt[3,2]` 逐元素相乘后反向，`x.grad == [10,30,50,20,40,60]`；丢 parent 或转错轴即红 | 完成 |
+| `no_grad` 不记录 | `no_grad(() => x.contiguous())` 的 `requires_grad` 为假且 `graph_size == 1` | 完成 |
+| 独立缓冲 | 改副本不回流源；仍是独立存储 | 完成 |
+
+`ops` 用例 483 → 487，全仓 native 1696 → 1700。文档同步 `docs/limits.md`
+「副本与链路」行与 `tensor/copy_tape_sprint70_wbtest.mbt` 注释；证据见
+`.csiv/evidence/s279-contiguous-grad.md`。
 
 ## Phase 83 — 多行解码也免转置：行内核改八输出一组，阈值按两后端交叉点取 32（0.1.433 / S278，src）
 
