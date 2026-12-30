@@ -610,6 +610,93 @@ fn linear_row_into(
 }
 
 ///|
+/// `dX = G @ W` for `y = X @ Wᵀ`, with `G : [rows, n]` and `W : [n, k]` (the
+/// weight layout `linear_transposed` keeps). Each `dx[r, p]` is accumulated over
+/// `j` ascending in a single chain (`a * w` added left to right), which is the
+/// closed-form order; on tile-aligned shapes it is also bit-identical to the
+/// traced 4x4 kernel. Four rows share one pass over each row of `W`: the row is
+/// read left to right once per four input rows and the four output rows stay in
+/// cache. Walking `W` as it is avoids transposing the weight just for the VJP.
+fn linear_transposed_dx(
+  g : Array[Double],
+  rows : Int32,
+  n : Int32,
+  k : Int32,
+  wd : Array[Double],
+) -> Array[Double] {
+  let dx = Array::make(rows * k, 0.0)
+  let mut r0 = 0
+  while r0 + 4 <= rows {
+    let g0 = r0 * n
+    let g1 = g0 + n
+    let g2 = g1 + n
+    let g3 = g2 + n
+    let d0 = r0 * k
+    let d1 = d0 + k
+    let d2 = d1 + k
+    let d3 = d2 + k
+    let mut j = 0
+    while j < n {
+      let a0 = g.unsafe_get(g0 + j)
+      let a1 = g.unsafe_get(g1 + j)
+      let a2 = g.unsafe_get(g2 + j)
+      let a3 = g.unsafe_get(g3 + j)
+      let wb = j * k
+      let mut p = 0
+      while p < k {
+        let wv = wd.unsafe_get(wb + p)
+        dx.unsafe_set(d0 + p, dx.unsafe_get(d0 + p) + a0 * wv)
+        dx.unsafe_set(d1 + p, dx.unsafe_get(d1 + p) + a1 * wv)
+        dx.unsafe_set(d2 + p, dx.unsafe_get(d2 + p) + a2 * wv)
+        dx.unsafe_set(d3 + p, dx.unsafe_get(d3 + p) + a3 * wv)
+        p = p + 1
+      }
+      j = j + 1
+    }
+    r0 = r0 + 4
+  }
+  while r0 < rows {
+    let gb = r0 * n
+    let d0 = r0 * k
+    let mut j = 0
+    while j < n {
+      let a0 = g.unsafe_get(gb + j)
+      let wb = j * k
+      let mut p = 0
+      while p < k {
+        dx.unsafe_set(
+          d0 + p,
+          dx.unsafe_get(d0 + p) + a0 * wd.unsafe_get(wb + p),
+        )
+        p = p + 1
+      }
+      j = j + 1
+    }
+    r0 = r0 + 1
+  }
+  dx
+}
+
+///|
+/// `dW = Gᵀ @ X` for `y = X @ Wᵀ`: `dW[j, p] = Σ_r G[r, j] · X[r, p]`, laid out
+/// `[n, k]` like `W`. Both small operands are transposed to `[n, rows]` and
+/// `[k, rows]`, which is exactly the row-contiguous layout `matmul_kernel`
+/// expects on both sides, so the weight-gradient math runs on the same 4x4 tiled
+/// kernel the traced `matmul` backward uses (and avoids the extra transpose the
+/// traced path paid for `w.t()`'s own backward). No weight-sized scratch is made.
+fn linear_transposed_dw(
+  g : Array[Double],
+  xd : Array[Double],
+  rows : Int32,
+  n : Int32,
+  k : Int32,
+) -> Array[Double] {
+  let gt = transpose2d(g, rows, n)
+  let xt = transpose2d(xd, rows, k)
+  matmul_kernel(gt, n, rows, xt, rows, k)
+}
+
+///|
 /// `x @ wᵀ + b` with `w` in the `[out, in]` layout — the one `nn.Linear` stores
 /// and the one a PyTorch state dict hands over.
 ///
@@ -626,28 +713,26 @@ fn linear_row_into(
 /// transpose is what pays there) and **0.266 ms inside `no_grad` (34.8x)**, with
 /// the two routes agreeing to `worst abs diff = 0` on 768 outputs.
 ///
-/// Two rules keep it a fast path rather than a second implementation:
-/// - it only takes the copy-free route when **this call would record nothing** —
-///   `@core.is_grad_enabled()` is false, or neither operand says `requires_grad` —
-///   and there are at most `32` input rows. Otherwise it falls back to
-///   `matmul(x, w.t())`, which is the traced path and keeps the tape exactly as
-///   before. The gate is the recording state, not the flags: outside `no_grad` a
-///   layer weight always says `requires_grad = true`, so a flag-only gate would
-///   leave every default `Linear` on the slow route even while inferring;
-/// - the answer is bit-for-bit the `matmul` answer, in both routes. One row uses
-///   `linear_row_into`; several rows (0.1.433, `2 <= rows <= 32`) call the same
-///   row kernel once per row. Every output is accumulated over `p` ascending in a
-///   single chain, which is the order both `matmul` routes (`matvec` on `w.t()`
-///   for `rows <= 64` and the 4×4 tile for `rows >= 65`) produce.
+/// Rows `1..32` and `65+` take the copy-free route whether or not this call
+/// records. Since 0.1.438 that route is a proper graph node rather than an
+/// inference-only shortcut: `tracked_output` records `[x, weight]` as parents and
+/// the VJP computes `dX = G @ W` and `dW = Gᵀ @ X` straight from the `[out, in]`
+/// weight buffers, so training no longer materialises `w.t()` either.
+/// `linear_transposed_dx` streams four output rows per pass over `W` with a
+/// single `j`-ascending chain; `linear_transposed_dw` transposes only the
+/// input-sized `G` and `X` to `[n, rows]` / `[k, rows]` and runs the same 4x4
+/// tiled `matmul_kernel` the traced backward uses. Forward stays bit-for-bit
+/// equal to `matmul(x, w.t())`; `dX` is bit-for-bit the closed-form chain, while
+/// `dW` reuses the tiled kernel's remainder `dot_transposed` grouping and can
+/// differ from the scalar chain in the last bit on shapes whose `n`/`k` are not
+/// tile-aligned (checked at relative `1e-12` in the tests). `tracked_output`
+/// still decides from the recording state and parent flags, so `no_grad` keeps
+/// producing a plain leaf. Rows `33..64` remain on `matmul(x, w.t())`: that
+/// segment's `matvec` route re-associates the last bits against the tiled kernel
+/// (1 ulp measured), and 0.1.433 measured the row kernel losing on wasm at 64
+/// rows; above it the fallback's one transpose is amortised by the tiled kernel
+/// reusing each weight band across rows.
 ///
-/// Rows above 32 stay on `matmul`. Measured on 768x768 weight against the old
-/// inline `matmul(x, w.t())` route: native fast path wins 13.7× at 1 row, 15.1×
-/// at 2, 5.2× at 4, 4.6× at 8, 2.2× at 16, 1.37× at 32 and still 1.26× at 64;
-/// wasm wins 4.8× / 2.5× / 5.6× / 3.5× / 1.6× / 1.57× at 1..32 rows but loses
-/// 0.84× at 64 (the blocked row kernel trails wasm's `matvec` on an already
-/// transposed weight there). Taking 32 is the largest power of two that wins on
-/// both targets; above it the fallback's one transpose is amortised by the tiled
-/// kernel reusing each weight band across rows.
 pub fn linear_transposed(
   x : @tensor.Tensor,
   weight : @tensor.Tensor,
@@ -684,14 +769,7 @@ pub fn linear_transposed(
     None => ()
   }
   let rows = numel_of(x.shape) / k
-  // The gate is "will this call record anything", not "do the tensors say
-  // requires_grad": outside `no_grad` a layer weight always says `true`, and
-  // inference is exactly the case where nothing is recorded. Comparing the flags
-  // alone would leave every default `Linear` on the slow route forever.
-  let recording = @core.is_grad_enabled()
-  let tracks = (x.requires_grad && recording) ||
-    (weight.requires_grad && recording)
-  let y = if rows >= 1 && (rows <= 32 || rows >= 65) && !tracks {
+  let y = if rows >= 1 && (rows <= 32 || rows >= 65) {
     let data = Array::make(rows * n, 0.0)
     if rows <= 32 {
       let mut r = 0
@@ -709,8 +787,14 @@ pub fn linear_transposed(
       // and 0.1.433 measured the row kernel losing on wasm at 64 rows.
       matmul_kernel_into(x.data, 0, rows, k, weight.data, 0, k, n, data, 0)
     }
-    let y_shape = if rows == 1 { [n] } else { [rows, n] }
-    @tensor.Tensor::from_owned(data, y_shape, dtype=x.dtype, device=x.device)
+    @tensor.tracked_output(data, [rows, n], x.dtype, x.device, [x, weight], fn(
+      g,
+    ) {
+      let ga = linear_transposed_dx(g, rows, n, k, weight.data)
+      let gb = linear_transposed_dw(g, x.data, rows, n, k)
+      @tensor.acc_grad(x, ga)
+      @tensor.acc_grad(weight, gb)
+    })
   } else {
     matmul(x.reshape([rows, k]), weight.t())
   }

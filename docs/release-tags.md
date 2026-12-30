@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.438 |
-| line | src |
-| at | 2026-12-30T09:38:38Z |
-| next | 0.1.438 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.439 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.438 | src | linear_transposed 记录路径成独立图节点：rows<=32 与 >=65 不再回退 matmul(x,w.t())，tracked_output 以 [x,weight] 为父节点，VJP 直接按 [out,in] 权重算 dX=G@W（四行共享 W 行扫描，j 递增单链逐位闭式）与 dW=Gᵀ@X（只转置输入大小 G/X 并复用 matmul_kernel 4x4 tile，非 tile 对齐按 1e-12 相对容差核对）；前向仍与旧路逐位相同；no_grad 仍是叶子，33..64 与 rows=0 保持回退；新增 5 条用例（ops 435->440、全仓 native 1711->1716）；cmd/linearbench 同进程 A/B 768x768 3 次运行：fwd+bwd rows1 2.6-3.0x、rows8 1.67-1.81x、rows32 1.10-1.17x、rows80 0.96-1.06x 大致打平，fwd rows80 1.04-1.28x；docs/benchmarks、limits、roadmap Phase 88、evidence/s283；S283 |
 | 0.1.437 | src | concat 改连续块拷贝：前向与反向按 outer/inner 整块搬连续 double，四路展开块循环；与旧逐元素 coords_of+strides 实现逐位相同（mismatch 0）；新用例 4 条（ops/concat_block_copy_sprint282_wbtest.mbt），ops 431->435、全仓 native 1707->1711；cmd/concatbench 同进程 A/B hd=96,S=22 0.959-2.648->0.029-0.061 ms/call（26-44x），hd=64,S=12 0.408-0.943->0.009-0.022 ms/call（18.7-67x）；docs/benchmarks、limits、roadmap Phase 87、.csiv/evidence/s282-concat-block-copy.md；S282 |
 | 0.1.436 | src | 4-D 注意力原生支持 GQA/MQA（issue #10）：scaled_dot_product_attention_4d 允许 H_kv 整除 H，第 qh 个 query 头共享第 qh/(H/H_kv) 个 KV 头（连续分组，对齐 enable_gqa）；H_kv==H 原路径不变；causal/BOOL blocker 跟随 query dtype，修 F64 query 报 DTypeMismatch f64 vs f32；新用例 3 条（与显式复制 K/V 4 头逐位相同含 causal+per-head mask、共享 KV 梯度按组累加、不整除或头数不一致拒绝与空批），全仓 native 1704->1707；docs/limits、usage 8.11、errors、roadmap Phase 86、.csiv/evidence/s281-attention-gqa.md；S281 |
 | 0.1.435 | src | 大批量 prefill 免转置：linear_transposed 在无记录且 rows >= 65 时直接对 [n,k] 权重调 4x4 tiled 内核（权重行主序即 btd 布局），跳过 weight.t() 副本；1..32 仍走八输出行内核，33..64 或需记录回退（matvec 8 项重组差 1 ulp 且 wasm 64 行 0.84x）。同会话 768x768 no_grad 对 add(matmul(x,w.t()),b) 6 轮最快：native 65/96/128/256 行 1.31x/1.25x/1.13x/1.07x，wasm 1.34x/1.14x/1.09x/1.16x，max diff 0。新用例 4 条（ops/linear_tiled_rows_sprint280_wbtest.mbt）；ops 487->491、全仓 native 1700->1704；docs/limits.md、architecture、benchmarks、roadmap Phase 85、.csiv/evidence/s280-linear-tiled-rows.md；S280 |

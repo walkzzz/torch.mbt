@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.438] - 2026-12-30
+
+### 性能 / 自动微分 —— `linear_transposed` 记录路径成为独立图节点，训练前向不再物化 `w.t()`
+
+- **根因。** 0.1.432 起 `nn.Linear` 走 `linear_transposed`，但免转置快路只对「本次调用不建图」
+  开放；`requires_grad` 权重 + 梯度开着时仍回退 `matmul(x, w.t())`，每步前向先拷贝整张
+  `[out, in]` 权重，反向还要再转置一份 `dW`。这是 0.1.432 明确登记在 `docs/limits.md` 的边界，
+  不是缺失能力。
+- **修法。** `rows <= 32` 与 `rows >= 65` 现在无论是否记录都走免转置：前向不变
+  （行内核 / 4x4 tiled），输出改用 `@tensor.tracked_output(data, [rows, n], ..., [x, weight], ...)`
+  建图，自写 VJP 直接读 `[out, in]` 权重：
+  - `dX = G @ W`：`linear_transposed_dx` 每四行共享一次 W 行扫描，每个 `dx[r,p]` 按 `j` 递增
+    单链累加，与闭式逐位相同；
+  - `dW = Gᵀ @ X`：`linear_transposed_dw` 只把输入大小的 G/X 转置成 `[n, rows]`/`[k, rows]`，
+    复用 `matmul_kernel` 的 4x4 tile；不生成权重尺寸的转置，也不再为 `w.t()` 的反向多转置
+    一份 `dW`。
+  - `tracked_output` 仍按 recording 与父节点 `requires_grad` 决图：`no_grad` 下输出仍是叶子；
+    `rows == 0` 与 `33..64` 仍走原 `matmul(x, w.t())` 回退。
+  - 前向仍与 `matmul(x, w.t())(+b)` 逐位相同；`dX` 与闭式逐位相同；`dW` 的余数行列沿用
+    tiled 内核的 `dot_transposed` 分组，非 tile 对齐形状与标量链可能差最后 1 bit（用例按
+    `1e-12` 相对容差核对）。
+- **同进程 A/B 实测**（native release，`cmd/linearbench`，5 轮 × 10 次取最快，3 次运行范围，
+  `k=n=768`）：
+  - 记录开着纯前向 old `w.t()+matmul` → new：rows 1 2.49–2.91 → 0.17 ms；rows 8 4.25–4.70 →
+    1.39–1.43 ms；rows 32 8.43–10.72 → 6.55–7.16 ms；rows 80 21.39–23.39 → 17.79–20.84 ms。
+  - 前向+反向：rows 1 7.98–9.11 → 2.87–3.05 ms（2.6–3.0×）；rows 8 13.0–14.3 → 7.37–8.34 ms
+    （1.67–1.81×）；rows 32 28.1–29.5 → 25.2–26.4 ms（1.10–1.17×）；rows 80 64.2–68.3 →
+    61.4–67.2 ms（0.96–1.06×，与旧路径大致打平）。
+- **用例 5 条**（`ops/linear_transposed_graph_sprint283_wbtest.mbt`）：小行数 rank-2 前向逐位 +
+  闭式反向（覆盖 4 行/4 列的 tile 与余数）；`rows=66` rank-3 恢复形状 + 精确反向；`no_grad`
+  仍为叶子且与 `add(matmul(x,w.t()),b)` 逐位一致；冻结权重只给 `x` 回梯度；权重 `set_at`
+  后旧图被版本守卫拒绝。ops 用例 435 → 440，全仓 native 1711 → 1716。
+- 文档：`docs/benchmarks.md`、`docs/limits.md`、`docs/roadmap.md` Phase 88、
+  `.csiv/evidence/s283-linear-transposed-graph-node.md`；新增 `cmd/linearbench`。
+
 ## [0.1.437] - 2026-12-30
 
 ### 性能 —— `concat` 从逐元素坐标改为连续块拷贝，KV-cache 拼接不再按元素算步长

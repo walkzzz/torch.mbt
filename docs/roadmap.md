@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.437
+版本：0.1.438
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1954,6 +1954,33 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
 
+## Phase 88 — `linear_transposed` 记录路径独立图节点：训练前向不再物化 `w.t()`（0.1.438 / S283，src）
+
+0.1.432 给解码推理加了免转置入口，但记录开着时仍回退 `matmul(x, w.t())`：每步前向拷贝整张
+`[out, in]` 权重，反向还要转置一份 `dW`。本版把 `rows <= 32` 与 `rows >= 65` 的免转置路
+升级为真正的图节点：`tracked_output` 以 `[x, weight]` 为父节点，VJP 直接按 `[out, in]`
+权重算 `dX = G @ W`（四行共享一次 W 行扫描，`j` 递增单链）与 `dW = Gᵀ @ X`（只转置输入
+大小的 G/X，复用 `matmul_kernel` 的 4x4 tile）。`no_grad` 仍不建图，`rows == 0` 与
+`33..64` 仍回退旧路。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 记录路径前向逐位 | rows=9,n=7,k=5 与 rank-3 rows=66 的 `linear_transposed(x,w,Some(b))` 与 `add(matmul(x,w.t()),b)` 每个输出相等；少抄一块或形状恢复错即红 | 完成 |
+| `dX` 闭式精确 | rank-2 与 rank-3 的 `x.grad` 与 `Σ_j g[r,j]·w[j,p]` 逐位相等（j 递增单链）；流式四行写错行/漏行即红 | 完成 |
+| `dW` 闭式 | `w.grad` 与 `Σ_r g[r,j]·x[r,p]` 按 `1e-12` 相对容差相等（复用 tiled 内核余数分组，可能末位 1 ulp）；公式错列或漏累加即红 | 完成 |
+| 偏置梯度 | 两个记录用例另断言 `b.grad[j] == Σ_r g[r,j]` 逐位相等 | 完成 |
+| `no_grad` 叶子 | `no_grad` 里 rows=80 直接路 `y.requires_grad == false`、`graph_size == 1`，数据与旧路逐位相同 | 完成 |
+| 冻结权重 | 仅 x 需要梯度时 `x.grad` 精确、`w.grad is None` | 完成 |
+| 旧图失效 | 前向后 `w.set_at` 改动，`backward_with` 抛 `InvalidArgument`（父节点版本登记生效） | 完成 |
+
+同进程 A/B（native release，`moon run cmd/linearbench --target native --release`，5 轮 × 10 次
+取最快，3 次运行范围，`k=n=768`）：记录开着纯前向 rows 1 2.49–2.91→0.17 ms、rows 8
+4.25–4.70→1.39–1.43 ms、rows 32 8.43–10.72→6.55–7.16 ms、rows 80 21.39–23.39→17.79–20.84 ms；
+前向+反向 rows 1 7.98–9.11→2.87–3.05 ms（2.6–3.0×）、rows 8 13.0–14.3→7.37–8.34 ms
+（1.67–1.81×）、rows 32 28.1–29.5→25.2–26.4 ms（1.10–1.17×）、rows 80 64.2–68.3→
+61.4–67.2 ms（0.96–1.06×，与旧路大致打平）。证据：
+`.csiv/evidence/s283-linear-transposed-graph-node.md`、`docs/benchmarks.md`；判据在
+`ops/linear_transposed_graph_sprint283_wbtest.mbt`。
 ## Phase 87 — `concat` 改连续块拷贝：KV-cache 追加不再逐元素算坐标（0.1.437 / S282，src）
 
 Issue #8 指出 KV-cache 每步整块 `concat` 占总时间约 11%，PR #11 的注释顺带量到
@@ -2071,7 +2098,7 @@ Issue #6（N-G12）：`contiguous()` 以前是一次不挂 parent 的裸拷贝�
 留一条明确的边界（已进 `docs/limits.md`）：**记录开着时仍要物化转置**（2.74 ms）。快路的前提是
 「这次调用不建图」，因为 tape 上记的是 `matmul` 节点的反向，换成自写内核就得自己写一个反向节点。
 真要连训练期也省掉，下一步是把 `linear_transposed` 做成一个带独立反向的图节点——那是 Phase 级
-改动，这版不做。
+改动，这版不做。**（0.1.438 / S283 已完成，见 Phase 88。）**
 
 ## Phase 79 — 0 长度是形状，以及「为什么这版没有性能」（0.1.429 / S274，src）
 
@@ -3081,4 +3108,5 @@ VJP 等于悄悄换了求和权重，和原来那条静默 ones 是同一个病�
 | 性能数字不可比 | 基准只报绝对耗时与环境，不设回归门 |
 
 明确不做：`nn → ir` 的通用下沉重构、无状态调度器的状态持久化、为尚无 lowered kernel 的算子声称 WASM 支持（`Conv2d` / `MaxPool2d` / `AvgPool2d` / `BatchNorm` / `CrossEntropy` / `Einsum` / `ArgMax` 仍在排除名单内）。
+
 

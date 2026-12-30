@@ -1,0 +1,9 @@
+// Recorded Linear benchmark: matmul(x, w.t()) + b vs linear_transposed's own graph node.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")
