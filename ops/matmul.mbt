@@ -219,6 +219,43 @@ fn matvec_into(
     j = j + 1
   }
   let mut p = 0
+  // Eight rows of `b` per step. Each added term stays in `p` order (the expression
+  // is still a left-to-right chain into `out[j]`), so the result is bit-identical to
+  // the one-row-at-a-time loop; what changes is how many loads are in flight. One
+  // row at a time reached 11.7 GB/s on this machine, eight rows 24.1 GB/s against a
+  // measured stream ceiling of 24.7 GB/s.
+  while p + 8 <= kk {
+    let v0 = x[x_off + p]
+    let v1 = x[x_off + p + 1]
+    let v2 = x[x_off + p + 2]
+    let v3 = x[x_off + p + 3]
+    let v4 = x[x_off + p + 4]
+    let v5 = x[x_off + p + 5]
+    let v6 = x[x_off + p + 6]
+    let v7 = x[x_off + p + 7]
+    let b0 = b_off + p * n
+    let b1 = b0 + n
+    let b2 = b1 + n
+    let b3 = b2 + n
+    let b4 = b3 + n
+    let b5 = b4 + n
+    let b6 = b5 + n
+    let b7 = b6 + n
+    let mut j = 0
+    while j < n {
+      out[o_off + j] = out[o_off + j] +
+        v0 * bd[b0 + j] +
+        v1 * bd[b1 + j] +
+        v2 * bd[b2 + j] +
+        v3 * bd[b3 + j] +
+        v4 * bd[b4 + j] +
+        v5 * bd[b5 + j] +
+        v6 * bd[b6 + j] +
+        v7 * bd[b7 + j]
+      j = j + 1
+    }
+    p = p + 8
+  }
   while p < kk {
     let v = x[x_off + p]
     let base = b_off + p * n
@@ -327,10 +364,28 @@ pub fn matmul(
       @tensor.acc_grad(b, gb)
     })
   } else if ar == 2 && br == 2 {
-    // Transpose `b` so both operands are walked along contiguous rows; the
-    // tiled kernel then loads from two row-major buffers.
-    let bt = transpose2d(bd, k, n)
-    let data = matmul_kernel(ad, m, k, bt, k, n)
+    // Up to `matvec_max_rows` rows, run the one-row kernel once per row instead of
+    // the tiled kernel. Measured on native release, `[m,768] @ [768,768]`: the
+    // tiled path costs a fixed ~4.6 ms at `m = 2` (transpose 4.7 MB, then walk it
+    // once) and only reaches 1.17x at `m = 64`; the row path costs `m` passes over
+    // `b` but each pass runs at 22 GB/s instead of 1.9 GFLOP/s, i.e. 10.4x faster
+    // at `m = 2`, 3.1x at `m = 8`, 1.4x at `m = 32`, break-even near `m = 128`.
+    // The backward pass stays on the tiled kernel: `dB` there accumulates `m`
+    // whole-matrix updates, so re-reading `b` per row is the wrong trade.
+    let data = if m <= 64 {
+      let d = Array::make(m * n, 0.0)
+      let mut r = 0
+      while r < m {
+        matvec_into(bd, 0, k, n, ad, r * k, d, r * n)
+        r = r + 1
+      }
+      d
+    } else {
+      // Transpose `b` so both operands are walked along contiguous rows; the
+      // tiled kernel then loads from two row-major buffers.
+      let bt = transpose2d(bd, k, n)
+      matmul_kernel(ad, m, k, bt, k, n)
+    }
     @tensor.tracked_output(data, [m, n], a.dtype, a.device, [a, b], fn(g) {
       // dA = G @ Bᵀ : `b` is already row-major with rows of `n`, which is exactly
       // the right operand layout the kernel expects, so it is used untransposed.
@@ -363,6 +418,17 @@ pub fn matmul(
       for bi in 0..<abatch {
         let b_off = if br == 2 { 0 } else { bi * k * n }
         matvec_into(bd, b_off, k, n, ad, bi * k, data, bi * n)
+      }
+    } else if m <= 64 {
+      // Same trade as the rank-2 path: `m` row passes beat one transpose plus a
+      // tiled walk while `m` is small.
+      for bi in 0..<abatch {
+        let b_off = if br == 2 { 0 } else { bi * k * n }
+        let a_off = bi * m * k
+        let o_off = bi * m * n
+        for r in 0..<m {
+          matvec_into(bd, b_off, k, n, ad, a_off + r * k, data, o_off + r * n)
+        }
       }
     } else {
       let bt = Array::make(k * n, 0.0)

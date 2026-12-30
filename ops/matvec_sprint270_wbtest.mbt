@@ -31,12 +31,17 @@ test "s270 one-row matmul matches the hand-computed values" {
 
 ///|
 test "s270 one-row path agrees with the general kernel element by element" {
-  // The same row is fed twice to the m = 2 entry point: row 0 of that result is
-  // computed by the tiled kernel, so comparing the two rows checks the fast path
-  // against the code it replaced rather than against a second hand calculation.
+  // The same row is fed twice: once through the m = 1 entry point and once as the
+  // first row of a 65-row operand. 0.1.428 routes m <= 64 to the row kernel too,
+  // so 65 is what still reaches the tiled kernel -- the code the fast path
+  // replaced. The data are dyadic so both orders give the same bits.
   let row = [0.5, -1.25, 2.0, 0.75, -3.0]
   let a1 = s270_mat([1, 5], row, false)
-  let a2 = s270_mat([2, 5], row + row, false)
+  let a2 = s270_mat(
+    [65, 5],
+    Array::makei(65 * 5, i => if i < 5 { row[i] } else { 0.0 }),
+    false,
+  )
   let b = s270_mat(
     [5, 7],
     [
@@ -51,7 +56,6 @@ test "s270 one-row path agrees with the general kernel element by element" {
   assert_eq(fast.shape, [1, 7])
   for j in 0..<7 {
     assert_eq(fast.data[j], general.data[j])
-    assert_eq(fast.data[j], general.data[7 + j])
   }
 }
 
