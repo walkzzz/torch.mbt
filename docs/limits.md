@@ -97,6 +97,7 @@
 |---|---|---|
 | 原地写的可观察范围 | `backward` 会拒绝「图建好之后父张量被写过」的图，但只认库自己的写入口：`set_at`、优化器 `step`、`mark_modified`。**`x.data[i] = v` 观察不到**——`data` 是对可变数组的公开字段，MoonBit 没有写屏障，那条路必须由调用方补一句 `x.mark_modified()`。`detach()` 共享同一块缓冲区，经 detach 的写同样不计入原张量的计数器 | `tensor/inplace_guard_sprint244_wbtest.mbt`、`optim/version_guard_sprint244_wbtest.mbt` |
 | 梯度累积与切片 | `Linear` / 逐元素层逐位等价（差 `0.0`）；训练态 `BatchNorm2d` 最大差 `0.758`，训练态 `Dropout` 元素差恒 `0`/`2.0`，二者**不等价** | `train/slice_equivalence_sprint5_wbtest.mbt` |
+| `Adagrad` 的步数计数器是全局的，PyTorch 是逐参数的 | `step()` 无条件把共享计数器加一，只有带梯度的参数才读它。所以在「冻结一部分参数、稍后解冻」的用法下，解冻后的有效速率比 PyTorch 的低（`clr = lr / (1 + (step - 1) * lr_decay)` 里的 `step` 含冻结期间的空转）。全程都有梯度时两者逐位相同。刻意如此：逐参数计数要让 `state_json` 从 `steps` 变成一张表，而冻结再解冻是本库没有调度器支持的用法 | `optim/adagrad.mbt`、`optim/adagrad_sprint298_wbtest.mbt` |
 | 断点续训 | SGD(+Nesterov) / RMSprop / AdamW / 双参数 Adam / `ReduceLROnPlateau`+SGD 中断续跑均逐位相等（`.abs() == 0.0`）；Adagrad 的 `sum_squares` / `steps` / `lr` 往返后同梯度再跑 3 步与原优化器逐位相等（参数值本身走模块检查点，两边都要恢复） | `optim/resume_sprint4_wbtest.mbt`、`optim/adagrad_sprint298_wbtest.mbt` |
 | 归一化的两条路径 | 训练态折叠批统计进 running buffers（`momentum` 加权），推理态只读 buffers；`rv=0` 时靠 `eps` 得到 `0` 而非 `NaN`；`LayerNorm` 常值行归零 | `nn/norm_eval_sprint14_wbtest.mbt` |
 | 调度组合 | 组合是**乘积**不是替换：warmup `0.36` × plateau `0.5` = `0.18`，替换会给 `0.36` | `optim/schedule_combos_sprint6_wbtest.mbt` |

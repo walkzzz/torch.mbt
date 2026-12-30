@@ -91,6 +91,22 @@ test "lr_decay halves the second step" {
 }
 
 ///|
+test "the decay counter advances even on a call with no gradients" {
+  let p = s298_param(1.0)
+  let opt = Adagrad::new([p], lr=0.1, lr_decay=0.5)
+  for _ in 0..<2 {
+    opt.step()
+  }
+  // Two gradient-free calls still move the shared counter (PyTorch keeps the count
+  // per parameter instead, so a frozen parameter there resumes at its old rate).
+  // Pinned here because it is a choice, not an accident: the third call divides by
+  // 1 + 2 * 0.5, so one step of gradient 1 moves by 0.1 / 2.
+  p.set_grad([1.0])
+  opt.step()
+  assert_true(s298_close(p.data[0], 0.95))
+}
+
+///|
 test "the starting accumulator shrinks the first step" {
   let cold = s298_param(1.0)
   let warm = s298_param(1.0)
