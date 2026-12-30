@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.448
+版本：0.1.449
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,25 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 99 — `mse_loss` no-grad 融合快路（0.1.449 / S294，src）
+
+`ops.mse_loss` 此前由 `sub -> mul -> sum/mean` 组合：两张整元素中间张量再归约。
+本版新增 `ops/mse_loss_fused.mbt::mse_loss_fused`，对无梯度、浮点、同形状、同
+dtype/device 且非空的输入一趟重算 `cast(pred - target)` 与 `cast(diff * diff)` 并
+写输出（`none`）或同时累加（`sum`/`mean`），逐取整点复刻组合路径；其余全部回退
+组合路径，行为与拒绝文案不变。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 组合逐位一致 | F32 标量/1-D/2-D/3-D 与 F64/F16/BF16 在 mean/sum/none 下新旧逐元素 `==` | 完成 |
+| NaN/±0 语义 | NaN 位置一致，非 NaN 值相等且 `1/x` 符号一致 | 完成 |
+| 回退与拒绝文案不变 | 广播 `[2,3]` 对 `[3]`、空张量 mean 报错逐字一致、dtype 不匹配 `DTypeMismatch` 逐字一致、I32 非浮点逐位一致 | 完成 |
+| 梯度建图不变 | `pred`/`target` 需梯度时三种归约梯度逐元素相等，`graph_size > 1`；`no_grad` 为叶子 `graph_size == 1` | 完成 |
+| 同进程 A/B | `cmd/mselossbench` 5 配置连续 3 次运行 2.68–4.16×，每次 `mismatches=0` | 完成 |
+
+新增 `ops/mse_loss_fused_sprint294_wbtest.mbt`（5 条）。全仓 native 1776 → 1781。
+`.csiv/evidence/s294-mse-loss-fused.md` 记录实现口径、对拍与基准数据。
 
 ## Phase 98 — `bmm` 交给批量 `matmul` 内核（0.1.448 / S293，src）
 

@@ -1,0 +1,9 @@
+// Recorded mse_loss benchmark: composed sub/mul/mean vs single-pass no-grad path.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

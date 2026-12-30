@@ -53,6 +53,21 @@ pub fn mse_loss(
   reduction~ : String = "mean",
 ) -> @tensor.Tensor raise @core.TorchError {
   check_reduction(reduction)
+  let needs_grad = @core.is_grad_enabled() &&
+    (pred.requires_grad || target.requires_grad)
+  let n = pred.numel()
+  // S294 / 0.1.449: single-pass no-grad fast path. The gate keeps broadcasting
+  // shapes, dtype/device mismatches, non-float inputs, the empty tensor and any
+  // graph-building call on the composition below, so their checks and messages
+  // are unchanged.
+  if !needs_grad &&
+    n > 0 &&
+    pred.shape == target.shape &&
+    pred.dtype == target.dtype &&
+    pred.device == target.device &&
+    pred.dtype.is_float() {
+    return mse_loss_fused(pred, target, reduction)
+  }
   let diff = sub(pred, target)
   let squared = mul(diff, diff)
   // Composed from the existing ops rather than a hand-written kernel: `mse` has
