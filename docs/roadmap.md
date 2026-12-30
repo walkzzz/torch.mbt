@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.440
+版本：0.1.441
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,33 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 91 — 预填充 `T > 1` 的 4-D 注意力 no-grad 融合快路（0.1.441 / S286，src）
+
+0.1.440 的融合快路只覆盖解码 `T = 1`；预填充 `T > 1` 仍逐头拼接组合路径，拷贝
+Q/K/V、双重转置 K、分配 score/probs/block 中间张量并最终 `concat`。本版为
+`T > 1 && S > 0 && !needs_grad` 增加 `sdpa_4d_prefill_fused`：直接读原始 Q/K/V 缓冲、
+GQA 按 `kv = b * H_kv + h / n_rep` 映射、输出直接写入 `[B,H,T,Dv]`。`T <= 64` 的 QK
+按 8 项块链、`P @ V` 直接调 `matvec_into`；`T > 64` 对原始 K 直接调
+`matmul_kernel_into`，每个 KV 头只转置一次 V 后调同一 4×4 tiled 内核。缩放、浮点加性
+掩码、BOOL/causal、softmax 与 cast 顺序逐位复刻组合路径；需要梯度、`T == 0`、`S == 0`、
+空 `B*H` 保持原路径，`T == 1` 仍走解码快路。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| GQA 行内核逐位一致 | F64 `B=2,H=4,Hkv=2,T=3,S=5,dh=3,dv=2`，query 需梯度强制组合 vs `no_grad` 快路逐位相等，快路为叶子 | 完成 |
+| F32 causal + rank-2 浮点偏置 | `B=1,H=4,Hkv=2,T=4,S=6,dh=5,dv=3` 逐位一致，含两步 cast 与 causal 覆盖 | 完成 |
+| GQA causal + rank-4 BOOL | `B=2,H=4,Hkv=2,T=5,S=5,dh=3,dv=2` 逐头屏蔽合取 causal，逐位一致 | 完成 |
+| tiled 路径共享 BOOL | `T=66,S=70`（`T>64`）F32 共享 rank-2 BOOL + causal 逐位一致，覆盖 K 直读与 V 单次转置 | 完成 |
+| tiled 路径逐头浮点偏置 | `T=65,S=67,dh=4,dv=3` F64 rank-4 浮点 mask + causal 逐位一致 | 完成 |
+| BOOL 空行错误 | rank-2 空行抛第 1 行、rank-4 第二头空行抛第 1 行，文案与组合路径相同 | 完成 |
+| 浮点 mask 需要梯度 | mask `requires_grad=true` 时输出 `requires_grad`、`graph_size > 1`，backward 后 mask 收到非零梯度 | 完成 |
+| 同进程 A/B | `cmd/attnbench` 4 个 prefill 形状连续 3 次运行 1.87–2.87×，每次 `mismatches=0` | 完成 |
+
+改动在 `ops/attention.mbt`（分流）与新增 `ops/attention_prefill_fused.mbt`；新增
+`ops/attention_prefill_fused_sprint286_wbtest.mbt`（8 条）。`ops` 449 → 457，全仓
+native 1725 → 1733。`.csiv/evidence/s286-prefill-attention-fused.md` 记录实现口径、
+对拍与基准数据。
 
 ## Phase 90 — 解码 `T = 1` 的 4-D 注意力 no-grad 融合快路（0.1.440 / S285，src）
 

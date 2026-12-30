@@ -14,6 +14,46 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.441] - 2026-12-30
+
+### 性能 —— prefill（`T > 1`）4-D 注意力走 no-grad 融合快路
+
+- **背景。** 0.1.440 只为解码 `T = 1` 增加了融合快路；预填充阶段 `T > 1` 仍走逐头组合
+  路径：`reshape` / `narrow` 拷贝 Q/K/V、转置 K、分配 score/probs/block 中间张量、
+  `mul_scalar` / `masked_fill`（或 `add`）/ `softmax` / `matmul`，最后 `concat` 拼回
+  `[B,H,T,Dv]`。无梯度 prefill（推理、缓存填充）不需要为通用形状支付这些拷贝与临时内存。
+- **快路。** 在解码分流之后新增 `T > 1 && S > 0 && !needs_grad` 分流，调用
+  `sdpa_4d_prefill_fused`：按 `(b,h)` 直接读原始 Q/K/V 缓冲，GQA 仍按
+  `kv = b * H_kv + h / n_rep` 映射，输出直接写入 `[B,H,T,Dv]` 缓冲，省掉逐头切片、
+  K 双重转置（`k.transpose` 后再在 `matmul` 内转回）与末尾 `concat`。
+  - `T <= 64`：QK 逐行按 `matvec_into` 的 8 项块链计算；`P @ V` 直接调用 `matvec_into`；
+  - `T > 64`：QK 直接对原始 K 调用 `matmul_kernel_into`（跳过组合路径两次 K 转置）；
+    `P @ V` 对每个 KV 头只转置一次 V，再调用同一个 4×4 tiled 内核；
+  - 缩放、浮点加性掩码（rank-2 广播 / rank-4 逐头）、BOOL 掩码、causal 覆盖、softmax
+    与最终 cast 均按组合路径的算子边界和顺序执行，输出逐位一致；BOOL 空行仍按行号抛
+    `InvalidArgument: attention mask leaves query row \{row} with no key`。
+  - 需要梯度（Q/K/V 或浮点 mask `requires_grad`）、`T == 0`、`S == 0`、空 `B*H`、以及
+    `T == 1`（继续走解码快路）保持原有路径。
+- **逐位对拍 8 条用例**（`ops/attention_prefill_fused_sprint286_wbtest.mbt`）：用
+  `query.requires_grad=true` 强制组合路径，对比 `no_grad` 快路并断言叶子
+  `graph_size == 1`，每个输出元素逐位相等。覆盖 GQA 无掩码；F32 causal + rank-2 浮点
+  偏置；GQA causal + rank-4 BOOL；`T=66,S=70` tiled + 共享 BOOL；`T=65,S=67` tiled +
+  逐头浮点偏置；rank-2/rank-4 全屏蔽 BOOL 的错误行号与文案；浮点 mask 需梯度时保持
+  组合路径并收到梯度。`ops` 449 → 457，全仓 native 1725 → 1733。
+- **同进程 A/B**（`cmd/attnbench` 新增 prefill 段，同输入同 causal 先比输出再计时，
+  5 轮 × 20 次取最快，2026-12-30 本机 native release 连续 3 次运行范围，每次
+  `mismatches=0`）：
+  - `B=1 H=8 Hkv=4 T=32 S=32 dh=dv=64 F32`：old 1.621–1.853 ms → new 0.604–0.714 ms，
+    **2.59–2.87×**；
+  - `B=1 H=8 Hkv=4 T=64 S=64 dh=dv=64 F32`：old 4.351–4.514 ms → new 2.274–2.302 ms，
+    **1.89–1.99×**；
+  - `B=1 H=8 Hkv=4 T=128 S=128 dh=dv=64 F32`：old 13.694–14.103 ms → new 6.848–7.500 ms，
+    **1.87–2.06×**；
+  - `B=1 H=4 Hkv=2 T=32 S=32 dh=dv=64 F64`：old 0.718–0.748 ms → new 0.267–0.280 ms，
+    **2.57–2.80×**。
+- 文档：`docs/limits.md` prefill 快路边界行、`docs/benchmarks.md` prefill 注意力段、
+  `docs/roadmap.md` Phase 91、`.csiv/evidence/s286-prefill-attention-fused.md`。
+
 ## [0.1.440] - 2026-12-30
 
 ### 性能 —— 解码形状 `T = 1` 的 4-D 注意力走 no-grad 融合快路

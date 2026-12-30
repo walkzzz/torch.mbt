@@ -643,3 +643,29 @@ moon run --release --target native cmd/attnbench
 `concat`；快路内部仍做与组合路径同序的 QK 点积、两次写回取整、softmax 与 `P @ V`，所以
 两边输出逐位相同。训练或浮点 mask `requires_grad=true` 的调用继续走组合路径。
 
+## 预填充形状 4-D 注意力：组合路径 vs `T > 1` 融合快路
+
+0.1.441 起 `scaled_dot_product_attention_4d` 在 `T > 1`、`S > 0`、无梯度需求时走
+`sdpa_4d_prefill_fused`。`cmd/attnbench` 的 prefill 段把旧组合路径留在同进程内作为参照
+（逐头 `reshape`/`narrow`、转置 K、`masked_fill`、`softmax`、`matmul`、`concat`；causal
+block 预构建，对旧路径略有利），两边输入相同且都带 causal，先逐元素比较输出再计时。
+5 轮 × 20 次取最快，2026-12-30 本机 native release 连续 3 次运行范围；每次输出
+`mismatches=0`：
+
+```
+moon run --release --target native cmd/attnbench
+```
+
+| 形状（B,H,Hkv,T,S,dh,dv） | dtype | old 组合 ms | new 快路 ms | 快路倍数 |
+| --- | --- | --- | --- | --- |
+| 1,8,4,32,32,64,64 | F32 | 1.621–1.853 | 0.604–0.714 | 2.59–2.87× |
+| 1,8,4,64,64,64,64 | F32 | 4.351–4.514 | 2.274–2.302 | 1.89–1.99× |
+| 1,8,4,128,128,64,64 | F32 | 13.694–14.103 | 6.848–7.500 | 1.87–2.06× |
+| 1,4,2,32,32,64,64 | F64 | 0.718–0.748 | 0.267–0.280 | 2.57–2.80× |
+
+收益来自省掉逐头 Q/K/V 切片与中间张量、`T > 64` 时组合路径对 K 的两次转置
+（`k.transpose(0,1)` 后 `matmul` 内部再转回）、末尾 `concat`，以及 GQA 下每个 KV 头只转置
+一次 V；`T <= 64` 走与 `matvec_into` 同序的 QK/PV 行内核，`T > 64` 走同一个 4×4 tiled
+内核，输出逐位相同。训练或任一输入/浮点 mask `requires_grad=true` 的调用继续走组合路径。
+
+

@@ -234,6 +234,9 @@ pub fn scaled_dot_product_attention_4d(
   if t == 1 && s > 0 && !needs_grad {
     return sdpa_4d_decode_fused(query, key, value, mask, causal, sc)
   }
+  if t > 1 && s > 0 && !needs_grad {
+    return sdpa_4d_prefill_fused(query, key, value, mask, causal, sc)
+  }
   let n_rep = if kv_heads == 0 { 0 } else { heads / kv_heads }
   let qf = query.reshape([b * heads, t, dh])
   let kf = key.reshape([b * kv_heads, s, dh])
