@@ -1,0 +1,9 @@
+// Recorded broadcast benchmark: two division/modulus index maps vs odometer map plus identity-operand skip.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

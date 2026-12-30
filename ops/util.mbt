@@ -15,31 +15,49 @@ pub fn numel_of(shape : Array[Int32]) -> Int32 raise @core.TorchError {
 ///|
 /// Map every flat index of `out_shape` to the flat index of a (possibly
 /// broadcast) operand with shape `target`.
+///
+/// 0.1.455: walk the output as an odometer instead of recomputing every target
+/// coordinate as `flat / out_stride % out_dim` (two divisions per axis per
+/// element). The map value depends only on the trailing `target` axes, so the
+/// leading axes need no coordinates at all: on each step the rightmost trailing
+/// axis advances by one and adds `target_strides[d]` (or nothing when
+/// `target[d] == 1`, the stretched axis), and a wrap subtracts
+/// `(out_dim - 1) * target_strides[d]` and carries left. Amortised work per
+/// element is O(1) instead of O(rank), and the map is the same array of values
+/// the division form produced. (`numel_of` is still the single shape judge, so
+/// the oversized-shape refusal is unchanged.)
 pub fn broadcast_index_map(
   out_shape : Array[Int32],
   target : Array[Int32],
 ) -> Array[Int32] raise @core.TorchError {
   let n = numel_of(out_shape)
   let map = Array::make(n, 0)
-  let out_strides = @core.contiguous_strides(out_shape)
+  let trank = target.length()
+  let offset = out_shape.length() - trank
   let target_strides = @core.contiguous_strides(target)
-  let offset = out_shape.length() - target.length()
+  let coords = Array::make(trank, 0)
+  let mut ti = 0
   let mut flat = 0
   while flat < n {
-    let mut ti = 0
-    let mut d = 0
-    while d < target.length() {
-      let od = d + offset
-      // Same reasoning as `@core.reduce_grad_to_shape`: `out_strides` is derived
-      // from `out_shape` here, so a zero stride implies `numel(out_shape) == 0`, and
-      // the `while flat < n` above then never enters. A widened axis is
-      // `target[d] == 1`, handled on the next line.
-      let coord = flat / out_strides[od] % out_shape[od]
-      let c = if target[d] == 1 { 0 } else { coord }
-      ti = ti + c * target_strides[d]
-      d = d + 1
-    }
     map[flat] = ti
+    let mut d = trank - 1
+    while d >= 0 {
+      let dim = out_shape[d + offset]
+      let next = coords[d] + 1
+      if next == dim {
+        coords[d] = 0
+        if target[d] != 1 {
+          ti = ti - (dim - 1) * target_strides[d]
+        }
+        d = d - 1
+      } else {
+        coords[d] = next
+        if target[d] != 1 {
+          ti = ti + target_strides[d]
+        }
+        break
+      }
+    }
     flat = flat + 1
   }
   map

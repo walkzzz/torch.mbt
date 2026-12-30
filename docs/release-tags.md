@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.455 |
-| line | src |
-| at | 2026-12-30T15:42:39Z |
-| next | 0.1.455 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.456 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.455 | src | 广播索引里程表与同形操作数免映射：ops/util.mbt broadcast_index_map 改为只追踪末尾 target 轴的输出坐标里程表（均摊O(1)，映射逐项与旧除法形式相同、numel_of超限拒绝不变），ops/elementwise.mbt binary_op 广播分支对与 out_shape 同形的操作数不再构建恒等映射（前向与反向闭包直接以k取下标，梯度仍按k升序累加）；新增5条对拍（26组形状映射逐项、4 dtype×4运算×13形状前向逐位含I32与空轴、4运算×10形状双叶子梯度逐位、NaN/±Inf/±0、no_grad叶子与dtype/超限拒绝），全仓 native 1812->1817；cmd/broadcastbench 7配置连续3次1.55-2.58x、0位差；docs limits、benchmarks、roadmap Phase105、evidence s300；S300 |
 | 0.1.454 | src | expand 里程表构建源映射：ops/repeat.mbt 用输出坐标 odometer 增量维护源偏移替代 broadcast_index_map 的逐元素逐轴整除取模，map/输出值与反向升序累加和旧实现逐位一致，拒绝文案不变；新增4条对拍（5 dtype×10形状含rank-0/-1/空轴、梯度逐位一致、no_grad叶子与NaN/±Inf/±0、拒绝文案），全仓 native 1795->1799；cmd/expandbench 6配置连续3次1.22-2.58x、0位差；docs limits、benchmarks、roadmap Phase104、evidence s299；S299 |
 | 0.1.453 | src | Adagrad 优化器（G15 收口）：新增 optim/adagrad.mbt（`clr = lr / (1 + (step-1) * lr_decay)`、`acc += g*g`、`p -= lr_scale * clr * g / (sqrt(acc)+eps)`，eps 在根号外；lr_decay/weight_decay/eps/initial_accumulator_value 四条正向判据含 NaN，weight_decay 并进梯度并受 exempt_rank 豁免，无梯度坐标不动但步数计数器全局前进），optim/state.mbt 追加 `Adagrad::state_json`/`load_state_json`（steps/lr/lr_decay/weight_decay/eps/sum_squares，超参不符/负二阶矩/条目数不符即拒），optim/stateful.mbt 追加 `impl OptimizerState for Adagrad`；新增 12 条白盒用例（首步/累加器逐步收缩/g²与g可分/eps 在根外/无梯度坐标/lr_decay 减半/初始累加器/weight decay+exempt_rank/lr_scale/计数器空转/状态往返逐位/构造器与 payload 拒绝），optim 170->183、全仓 wasm-gc 1794->1804，native optim 183 全过；9 个定向破坏全杀（M1/M3 首轮存活，补「g=2 区分 g² 与 g」「g=1e-6 区分 eps 内外」两条后全杀）；docs errors 4 条新消息、limits 1 条与 PyTorch 的计数器偏离、roadmap Phase103、evidence s298；S298 |
 | 0.1.452 | src | linear_transposed 无梯度推理融合 bias：ops/matmul.mbt 在非建图且 bias 同 dtype/device、非 BOOL、行走行核/平铺核时把 bias 直接并入输出缓冲，逐元素复刻两次取整与旧 tracked_output+add 逐位一致，有梯度需求与 rows 33..64 回退仍走 add；新增4条对拍（4 dtype×7 形状含3D、no_grad叶子、梯度逐位一致与仅bias建图、拒绝文案与None路径），全仓 native 1791->1795；cmd/linear_biasbench 6配置连续3次中小行数1.04-1.16x、大prefill与噪声重叠、未改动对照0.94-0.96x、0位差；docs limits、benchmarks、roadmap Phase102、evidence s297；S297 |

@@ -61,20 +61,50 @@ fn binary_op(
       @tensor.acc_grad(b, gb)
     })
   }
-  let ai = broadcast_index_map(out_shape, a.shape)
-  let bi = broadcast_index_map(out_shape, b.shape)
+  // 0.1.455: an operand that already has the output shape needs no index map —
+  // its map would be the identity `0..n-1`, so reading `k` directly skips one
+  // `n`-entry allocation and fill (and, for the common bias add `[rows, n] + [n]`,
+  // leaves only the shorter operand's map to build, now with the odometer walk
+  // in `broadcast_index_map`). Shapes stay checked before this point, so the map
+  // is only built after `broadcast_shape` accepted the pair.
+  let ai : Array[Int32]? = if a.shape == out_shape {
+    None
+  } else {
+    Some(broadcast_index_map(out_shape, a.shape))
+  }
+  let bi : Array[Int32]? = if b.shape == out_shape {
+    None
+  } else {
+    Some(broadcast_index_map(out_shape, b.shape))
+  }
   let ad = a.data
   let bd = b.data
   for k in 0..<n {
-    data[k] = forward(ad[ai[k]], bd[bi[k]])
+    let ia = match ai {
+      Some(m) => m[k]
+      None => k
+    }
+    let ib = match bi {
+      Some(m) => m[k]
+      None => k
+    }
+    data[k] = forward(ad[ia], bd[ib])
   }
   @tensor.tracked_output(data, out_shape, a.dtype, a.device, [a, b], fn(g) {
     let ga = Array::make(ad.length(), 0.0)
     let gb = Array::make(bd.length(), 0.0)
     for k in 0..<n {
-      let (da, db) = backward(g[k], ad, ai[k], bd, bi[k])
-      ga[ai[k]] = ga[ai[k]] + da
-      gb[bi[k]] = gb[bi[k]] + db
+      let ia = match ai {
+        Some(m) => m[k]
+        None => k
+      }
+      let ib = match bi {
+        Some(m) => m[k]
+        None => k
+      }
+      let (da, db) = backward(g[k], ad, ia, bd, ib)
+      ga[ia] = ga[ia] + da
+      gb[ib] = gb[ib] + db
     }
     @tensor.acc_grad(a, ga)
     @tensor.acc_grad(b, gb)
