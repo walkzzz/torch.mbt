@@ -291,3 +291,15 @@ pub impl Module for LayerNorm with fn name(self) {
   ignore(self)
   "LayerNorm"
 }
+
+///|
+pub impl Module for BatchNorm2d with fn parameter_names(self) {
+  ignore(self)
+  ["weight", "bias"]
+}
+
+///|
+pub impl Module for LayerNorm with fn parameter_names(self) {
+  ignore(self)
+  ["weight", "bias"]
+}

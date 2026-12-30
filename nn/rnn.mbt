@@ -122,3 +122,15 @@ pub impl Module for GRUCell with fn set_training(self, flag) {
 pub impl Module for GRUCell with fn name(self) {
   "GRUCell(in=\{self.input_size}, hidden=\{self.hidden_size})"
 }
+
+///|
+pub impl Module for GRUCell with fn parameter_names(self) {
+  let out : Array[String] = []
+  for n in prefix_names("x_proj", (self.x_proj : &Module).parameter_names()) {
+    out.push(n)
+  }
+  for n in prefix_names("h_proj", (self.h_proj : &Module).parameter_names()) {
+    out.push(n)
+  }
+  out
+}

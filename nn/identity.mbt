@@ -42,3 +42,9 @@ pub impl Module for Identity with fn name(self) {
   ignore(self)
   "Identity"
 }
+
+///|
+pub impl Module for Identity with fn parameter_names(self) {
+  ignore(self)
+  []
+}

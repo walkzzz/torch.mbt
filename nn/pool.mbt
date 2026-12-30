@@ -102,3 +102,15 @@ pub impl Module for AvgPool2d with fn name(self) {
   let s = if self.stride == 0 { self.kernel } else { self.stride }
   "AvgPool2d(k=\{self.kernel}, s=\{s})"
 }
+
+///|
+pub impl Module for MaxPool2d with fn parameter_names(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for AvgPool2d with fn parameter_names(self) {
+  ignore(self)
+  []
+}

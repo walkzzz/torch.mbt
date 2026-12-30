@@ -325,3 +325,21 @@ pub impl Module for MultiheadAttention with fn set_training(self, flag) {
 pub impl Module for MultiheadAttention with fn name(self) {
   "MultiheadAttention(h=\{self.heads}, d_head=\{self.head_dim})"
 }
+
+///|
+pub impl Module for MultiheadAttention with fn parameter_names(self) {
+  let out : Array[String] = []
+  for n in prefix_names("q_proj", (self.q_proj : &Module).parameter_names()) {
+    out.push(n)
+  }
+  for n in prefix_names("k_proj", (self.k_proj : &Module).parameter_names()) {
+    out.push(n)
+  }
+  for n in prefix_names("v_proj", (self.v_proj : &Module).parameter_names()) {
+    out.push(n)
+  }
+  for n in prefix_names("out_proj", (self.out_proj : &Module).parameter_names()) {
+    out.push(n)
+  }
+  out
+}

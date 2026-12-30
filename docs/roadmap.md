@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.422
+版本：0.1.423
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1912,6 +1912,29 @@ RNG 不可定位也不可查表 —— 差异只存在于测度为零的事件�
 **退出**：bump 前 quality-only 37/37；`check_probe_tests` 481 文件 / 1545 条用例；本版不动
 主模块源码，只动工具（`bump_version` / `check_release_ready` / `check_probe_tests`）、
 CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
+
+## Phase 73 — 名字要由拥有它的那一层给（0.1.423 / S268，G13 + G06）
+
+训练产物此前只有 JSON 字符串：`save_parameters` 按 `parameters()` 的位置存，键是一个序号，模型里
+插一层就全部错位；真模型几十 MB，字符串也装不下。两者是同一个问题的两面——**落盘的东西必须有名字、
+必须是字节**——所以一版收。
+
+名字放不进自由函数的理由是结构性的：一个平坦的 `Array[Tensor]` 分不清两个 `Linear` 的 `weight`。
+只有容器知道自己拥有孩子，也就只有它能拼出 `0.weight`。这正是它进 `Module` trait、而不是写成
+`nn/named.mbt` 里一个遍历函数的原因；代价是 MoonBit trait 没有默认实现，26 个实现都要自己声明。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 键是路径 | `Sequential[Linear, ReLU, Linear]` → `["0.weight","0.bias","2.weight","2.bias"]`；`ModuleList` 同；`MultiheadAttention` → `q_proj.weight`…；无偏置的 `Linear` 只有一个键 | 完成 |
+| 说谎的模块被拒 | 两个同名 → `names two parameters 'w' (slots 0 and 1)`；名字少一个 → `reports 1 parameter names for 2 parameters`；空名 → `leaves parameter 0 unnamed` | 完成 |
+| 按名装载与顺序无关 | 条目倒序传入仍落在正确槽位；缺名 / 多名 / 重名 / 形状不符各报一句，且失败后活张量未被写入 | 完成 |
+| dtype 转换 | 1e-46（f64 正常、f32 下溢为 0）装进 `f32` 参数后落地 0.0，而 0.5 不变 | 完成 |
+| 二进制往返 | 28 字节头部 + f64 数据；秩 0、NaN、`-0.0`、CUDA 序号、`requires_grad`、名字逐位往返；再编码与首次编码逐字节相同 | 完成 |
+| 损坏的载荷 | 短于魔数 / 魔数不符 / 版本不符 / 负 rank / 形状段不够 / 多一个尾字节 / 名字非 UTF-8 各报自己的那句 | 完成 |
+
+定向破坏 13 处全杀（无等价变异）：dtype 标签混用、整数读取少一个字节、`numel` 从 0 起、CUDA 序号
+被清零、`requires_grad` 读反、魔数永不比较、尾字节容忍、路径前缀被去掉、重名检查被关掉、装载不转
+dtype、形状检查被关掉、状态版本检查被关掉、尾字节检查写反。
 
 ## Phase 72 — 属性带的是上界，不是形状（0.1.422 / S267，G12 第六切片）
 

@@ -33,6 +33,12 @@ impl Module for F16Holder with fn parameters(self) {
 }
 
 ///|
+impl Module for F16Holder with fn parameter_names(self) {
+  ignore(self)
+  ["weight"]
+}
+
+///|
 impl Module for F16Holder with fn set_training(self, flag) {
   ignore(self)
   ignore(flag)

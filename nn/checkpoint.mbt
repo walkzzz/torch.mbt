@@ -102,3 +102,140 @@ pub fn load_parameters(
   }
   restored
 }
+
+///|
+/// Magic bytes of the module-state binary. Eight ASCII bytes, so `find` on a
+/// payload, a hex dump and the length arithmetic all agree where the header ends.
+let state_bin_magic : String = "MTORCHST"
+
+///|
+/// The magic as bytes: `Bytes::to_unchecked_string` is unsafe on a slice of a
+/// file, so the envelope is compared byte for byte.
+let state_bin_magic_bytes : Bytes = @utf8.encode(state_bin_magic)
+
+///|
+/// Binary module-state version.
+let state_bin_version : Int32 = 1
+
+///|
+/// Serializes a module into one binary payload: the named half of G06 plus G13.
+///
+/// Every parameter is written by `Tensor::to_bytes`, prefixed by its path from
+/// `state_dict`. That makes the file self-describing rather than positional — the
+/// reader matches by name, so a layer inserted somewhere else in the stack does
+/// not shuffle the payload into the wrong slots, which is exactly what the JSON
+/// checkpoint cannot survive.
+///
+/// Layout (integers little-endian): `magic` (8) · `version` (i32) ·
+/// `entry count` (i32) · per entry: `name length` (i32) · `name` (utf-8) ·
+/// `payload length` (i32) · `Tensor::to_bytes` payload.
+///
+/// The payload is the deliverable, not a file: this repository has no file IO, so
+/// writing these bytes to a path is the caller's step. `load_state` is its
+/// inverse and takes the same `Bytes`.
+pub fn save_state(model : &Module) -> Bytes raise @core.TorchError {
+  let entries = state_dict(model)
+  let buf = Buffer::Buffer()
+  buf.write_string_utf8(state_bin_magic)
+  buf.write_int_le(state_bin_version)
+  buf.write_int_le(entries.length())
+  for _, entry in entries {
+    let payload = @tensor.Tensor::to_bytes(entry.1)
+    buf.write_int_le(entry.0.length())
+    buf.write_string_utf8(entry.0)
+    buf.write_int_le(payload.length())
+    buf.write_bytesview(payload.clamped_view())
+  }
+  buf.to_bytes()
+}
+
+///|
+/// Restores a payload written by `save_state` into a live module.
+///
+/// Parsing is length-checked at every field against the bytes that actually
+/// arrived, so a truncated payload, a trailing byte and a header from another
+/// version each fail with an `IoError` naming the field — never a shape error
+/// from somewhere further in. Only once the whole payload parses does the
+/// module get touched, and that step goes through `load_state_dict`, which
+/// validates names and shapes before writing anything.
+///
+/// Returns the number of parameters restored.
+pub fn load_state(
+  model : &Module,
+  data : Bytes,
+) -> Int32 raise @core.TorchError {
+  let view = data.clamped_view()
+  let total = view.length()
+  if total < 8 {
+    raise @core.IoError(
+      "not a module state: \{total} bytes is shorter than the 8-byte magic",
+    )
+  }
+  if !view.clamped_view(start=0, end=8).equal_to_bytes(state_bin_magic_bytes) {
+    raise @core.IoError(
+      "not a module state: expected magic '\{state_bin_magic}'",
+    )
+  }
+  let mut at : Int32 = 8
+  if total < at + 8 {
+    raise @core.IoError(
+      "module state is truncated before the version and entry count",
+    )
+  }
+  let version = @tensor.binary_read_int(view, at)
+  at = at + 4
+  if version != state_bin_version {
+    raise @core.IoError(
+      "module state version \{version} is not \{state_bin_version}",
+    )
+  }
+  let count = @tensor.binary_read_int(view, at)
+  at = at + 4
+  if count < 0 {
+    raise @core.IoError("module state has negative entry count \{count}")
+  }
+  let entries : Array[(String, @tensor.Tensor)] = []
+  for _ in 0..<count {
+    if total < at + 4 {
+      raise @core.IoError("module state is truncated before an entry name")
+    }
+    let name_len = @tensor.binary_read_int(view, at)
+    at = at + 4
+    if name_len < 0 {
+      raise @core.IoError("module state has negative name length \{name_len}")
+    }
+    if total < at + name_len {
+      raise @core.IoError(
+        "module state is truncated: an entry name needs \{name_len} bytes",
+      )
+    }
+    let name = @utf8.decode(view.clamped_view(start=at, end=at + name_len)) catch {
+      _ => raise @core.IoError("module state entry name is not valid utf-8")
+    }
+    at = at + name_len
+    if total < at + 4 {
+      raise @core.IoError("module state is truncated before an entry payload")
+    }
+    let payload_len = @tensor.binary_read_int(view, at)
+    at = at + 4
+    if payload_len < 0 {
+      raise @core.IoError(
+        "module state has negative payload length \{payload_len}",
+      )
+    }
+    if total < at + payload_len {
+      raise @core.IoError(
+        "module state is truncated: entry '\{name}' needs \{payload_len} bytes",
+      )
+    }
+    let payload = view.clamped_view(start=at, end=at + payload_len).to_owned()
+    at = at + payload_len
+    entries.push((name, @tensor.Tensor::from_bytes(payload)))
+  }
+  if at != total {
+    raise @core.IoError(
+      "module state has \{total - at} unused bytes after \{count} entries",
+    )
+  }
+  load_state_dict(model, entries)
+}

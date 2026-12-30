@@ -38,6 +38,12 @@ pub impl @nn.Module for S187Wide with fn parameters(self) -> Array[
 }
 
 ///|
+pub impl @nn.Module for S187Wide with fn parameter_names(self) -> Array[String] {
+  ignore(self)
+  []
+}
+
+///|
 pub impl @nn.Module for S187Wide with fn set_training(self, flag) -> Unit {
   ignore(self)
   ignore(flag)

@@ -18,6 +18,12 @@ pub fn freeze(&Module) -> Unit
 
 pub fn load_parameters(&Module, String) -> Int32 raise @core.TorchError
 
+pub fn load_state(&Module, Bytes) -> Int32 raise @core.TorchError
+
+pub fn load_state_dict(&Module, Array[(String, @tensor.Tensor)]) -> Int32 raise @core.TorchError
+
+pub fn named_parameters(&Module) -> Array[(String, @tensor.Tensor)] raise @core.TorchError
+
 pub let relu_gain : Double
 
 pub fn rope_table(Int32, Int32, base? : Double, offset? : Int32) -> (@tensor.Tensor, @tensor.Tensor) raise @core.TorchError
@@ -31,6 +37,10 @@ pub fn sample_greedy(@tensor.Tensor, dim? : Int32) -> Array[Int32] raise @core.T
 pub fn sample_ids(@tensor.Tensor, temperature? : Double, top_k? : Int32, top_p? : Double, seed? : Int32) -> Array[Int32] raise @core.TorchError
 
 pub fn save_parameters(&Module) -> String
+
+pub fn save_state(&Module) -> Bytes raise @core.TorchError
+
+pub fn state_dict(&Module) -> Array[(String, @tensor.Tensor)] raise @core.TorchError
 
 pub fn top_k_mask(@tensor.Tensor, Int32, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
 
@@ -334,6 +344,7 @@ pub impl Module for TransformerBlock
 pub(open) trait Module {
   fn forward(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
   fn parameters(Self) -> Array[@tensor.Tensor]
+  fn parameter_names(Self) -> Array[String]
   fn set_training(Self, Bool) -> Unit
   fn name(Self) -> String
 }

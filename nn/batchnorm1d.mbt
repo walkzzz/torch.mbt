@@ -104,3 +104,9 @@ pub impl Module for BatchNorm1d with fn name(self) {
   ignore(self)
   "BatchNorm1d"
 }
+
+///|
+pub impl Module for BatchNorm1d with fn parameter_names(self) {
+  ignore(self)
+  ["weight", "bias"]
+}

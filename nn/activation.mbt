@@ -274,3 +274,51 @@ pub impl Module for Flatten with fn name(self) {
   ignore(self)
   "Flatten"
 }
+
+///|
+pub impl Module for ReLU with fn parameter_names(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for Sigmoid with fn parameter_names(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for Tanh with fn parameter_names(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for SoftmaxLayer with fn parameter_names(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for GELU with fn parameter_names(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for SiLU with fn parameter_names(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for LeakyReLU with fn parameter_names(self) {
+  ignore(self)
+  []
+}
+
+///|
+pub impl Module for Flatten with fn parameter_names(self) {
+  ignore(self)
+  []
+}

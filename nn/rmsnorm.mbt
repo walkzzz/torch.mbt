@@ -85,3 +85,9 @@ pub impl Module for RMSNorm with fn set_training(self, flag) {
 pub impl Module for RMSNorm with fn name(self) {
   "RMSNorm(dim=\{self.dim}, eps=\{self.eps})"
 }
+
+///|
+pub impl Module for RMSNorm with fn parameter_names(self) {
+  ignore(self)
+  ["weight"]
+}

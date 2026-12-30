@@ -395,6 +395,12 @@ native 正确的导数可能在另一目标上漂移，而四个目标的测试�
 
 ### 5.13 一个文档装下一次训练
 
+参数检查点有两套落盘口径，按「要不要名字」区分：`mtorch-checkpoint/1` 是按 `parameters()`
+位置排列的 JSON，装载要求同一份模块定义；`mtorch-state-bin/1`（`nn/named.mbt` + `nn/checkpoint.mbt`）
+逐条带路径（`0.weight`），装载按名字找槽位，因此插层不会错位。路径由 `Module::parameter_names` 给出
+——只有容器能拼出孩子的路径。单个张量的字节格式是 `mtorch-tensor-bin/1`（`tensor/binary.mbt`），
+两种载荷都以 `Bytes` 交付，落盘留给调用方。
+
 参数检查点（`mtorch-checkpoint/1`）与优化器状态（`mtorch-optimizer/1`）刻意分开放
 在各自的包里，因为它们的变化频率不同：结构稳定、权重每步都在变、矩估计又各自一套。
 但「续训」需要的是**三者与时间点一起**：只装回参数与矩，却把 `step` 从 0 重新数，

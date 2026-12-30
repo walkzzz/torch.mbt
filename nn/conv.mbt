@@ -128,3 +128,11 @@ pub impl Module for Conv2d with fn set_training(self, flag) {
 pub impl Module for Conv2d with fn name(self) {
   "Conv2d(k=\{self.weight.shape[2]}, s=\{self.stride}, p=\{self.padding})"
 }
+
+///|
+pub impl Module for Conv2d with fn parameter_names(self) {
+  match self.bias {
+    Some(_) => ["weight", "bias"]
+    None => ["weight"]
+  }
+}

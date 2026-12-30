@@ -75,3 +75,14 @@ pub impl Module for Sequential with fn name(self) {
   ignore(self)
   "Sequential"
 }
+
+///|
+pub impl Module for Sequential with fn parameter_names(self) {
+  let out : Array[String] = []
+  for i, m in self.modules {
+    for n in prefix_names(i.to_string(), m.parameter_names()) {
+      out.push(n)
+    }
+  }
+  out
+}

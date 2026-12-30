@@ -107,3 +107,11 @@ pub impl Module for Linear with fn set_training(self, flag) {
 pub impl Module for Linear with fn name(self) {
   "Linear(\{self.in_features}, \{self.out_features})"
 }
+
+///|
+pub impl Module for Linear with fn parameter_names(self) {
+  match self.bias {
+    Some(_) => ["weight", "bias"]
+    None => ["weight"]
+  }
+}

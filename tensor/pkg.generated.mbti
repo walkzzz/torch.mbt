@@ -11,6 +11,10 @@ pub fn acc_grad(Tensor, Array[Double]) -> Unit
 
 pub fn arange(Double, Double, step? : Double, dtype? : @core.DType, device? : @core.Device) -> Tensor raise @core.TorchError
 
+pub fn binary_read_double(BytesView, Int32) -> Double
+
+pub fn binary_read_int(BytesView, Int32) -> Int32
+
 pub fn cat(Array[Tensor]) -> Tensor raise @core.TorchError
 
 pub fn clear_seed() -> Unit
@@ -81,6 +85,7 @@ pub fn Tensor::flat_index(Self, Array[Int32]) -> Int32 raise @core.TorchError
 pub fn Tensor::flatten(Self) -> Self raise @core.TorchError
 pub fn Tensor::flatten_from(Self, Int32) -> Self raise @core.TorchError
 pub fn Tensor::from_buffer(Array[Double], Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Self raise @core.TorchError
+pub fn Tensor::from_bytes(Bytes) -> Self raise @core.TorchError
 pub fn Tensor::from_data(Array[Double], Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Self raise @core.TorchError
 pub fn Tensor::from_data_unchecked(Array[Double], Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Self
 pub fn Tensor::from_owned(Array[Double], Array[Int32], dtype? : @core.DType, device? : @core.Device, requires_grad? : Bool) -> Self raise @core.TorchError
@@ -109,6 +114,7 @@ pub fn Tensor::squeeze(Self) -> Self raise @core.TorchError
 pub fn Tensor::sum_all(Self) -> Double
 pub fn Tensor::t(Self) -> Self raise @core.TorchError
 pub fn Tensor::to(Self, @core.Device) -> Self raise @core.TorchError
+pub fn Tensor::to_bytes(Self) -> Bytes
 pub fn Tensor::to_dtype(Self, @core.DType) -> Self raise @core.TorchError
 pub fn Tensor::to_json(Self) -> @json.Json
 pub fn Tensor::to_string(Self) -> String

@@ -121,3 +121,24 @@ pub impl Module for TransformerBlock with fn set_training(self, flag) {
 pub impl Module for TransformerBlock with fn name(self) {
   "TransformerBlock(d=\{self.embed_dim}, ffn=\{self.ffn_dim})"
 }
+
+///|
+pub impl Module for TransformerBlock with fn parameter_names(self) {
+  let out : Array[String] = []
+  for n in prefix_names("norm1", (self.norm1 : &Module).parameter_names()) {
+    out.push(n)
+  }
+  for n in prefix_names("attn", (self.attn : &Module).parameter_names()) {
+    out.push(n)
+  }
+  for n in prefix_names("norm2", (self.norm2 : &Module).parameter_names()) {
+    out.push(n)
+  }
+  for n in prefix_names("fc1", (self.fc1 : &Module).parameter_names()) {
+    out.push(n)
+  }
+  for n in prefix_names("fc2", (self.fc2 : &Module).parameter_names()) {
+    out.push(n)
+  }
+  out
+}

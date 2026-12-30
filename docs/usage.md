@@ -541,6 +541,38 @@ let m = g.add_node(@ir.OpKind::MaskedFill, [r, 0], [4, 2], attrs=[0.0]) // 掩�
   在形状上不可区分。
 - **掩码类断言填充处**：值型断言若只查「非零」，填充 0 的实现会通过。
 
+## 8.16 参数键与二进制状态：`state_dict` / `save_state`
+
+`Linear` 自己只知道 `weight` 和 `bias`。两个 `Linear` 叠进 `Sequential` 之后，「第几个」只有**容器**知道，
+所以键是**路径**：每一层给出自己的名字，容器在前面加一段。`Module::parameter_names` 因此是 trait 方法——
+一个从外面看平坦的参数数组，分不清两层同名的 `weight`。
+
+```moonbit
+let model = @nn.Sequential::new([
+  @nn.Linear::new(3, 2, seed=1),
+  @nn.ReLU::new(),
+  @nn.Linear::new(2, 1, seed=2),
+])
+let keys = @nn.named_parameters((model : &Module)).map(e => e.0)
+// ["0.weight", "0.bias", "2.weight", "2.bias"]
+
+let payload = @nn.save_state((model : &Module))        // Bytes
+ignore(@nn.load_state((model : &Module), payload))     // 4
+```
+
+按名字找槽位，所以载荷顺序不影响装载：插入一个无关的层之后，其余层仍装回自己的槽位。缺名、多名、重名、
+形状不符各报一句，并且都在写任何参数之前判完——参数是活张量，半途失败会留下没人要的状态。
+
+单个张量也有同一套字节口径：
+
+```moonbit
+let bytes = t.to_bytes()                 // "MTORCHTB" + dtype/device/shape/name + f64 数据
+let back = @tensor.Tensor::from_bytes(bytes)  // NaN 与 -0.0 按位保留
+```
+
+两条边界值得先读：这些 API 交付的是 `Bytes`，本仓没有文件 IO，落盘归调用方；`save_state` 存的是
+`parameters()`，`BatchNorm` 的 `running_mean` / `running_var`（不是可训练参数）不在其中。
+
 ## 9. 常见错误
 
 | 现象 | 原因 |

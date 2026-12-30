@@ -10,6 +10,18 @@
 pub(open) trait Module {
   fn forward(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
   fn parameters(Self) -> Array[@tensor.Tensor]
+
+  ///|
+  /// Names of the tensors `parameters()` returns, in the same order, so
+  /// `parameter_names()[i]` names `parameters()[i]`.
+  ///
+  /// This is on the trait rather than a free function on purpose: only a
+  /// container knows it owns children, so only it can turn a child's `"weight"`
+  /// into `"0.weight"`. A caller-side pass over the flat array could not tell two
+  /// `Linear` layers apart, and the keys would collide on the first model built
+  /// out of more than one layer. No default implementation: MoonBit traits do not
+  /// support one, so every module states its own names.
+  fn parameter_names(Self) -> Array[String]
   fn set_training(Self, Bool) -> Unit
   fn name(Self) -> String
 }
@@ -29,4 +41,11 @@ pub fn zeros_grad(model : &Module) -> Unit {
   for p in model.parameters() {
     p.zero_grad()
   }
+}
+
+///|
+/// Adds one path segment in front of every name: `weight` under `0` becomes
+/// `0.weight`. Containers use it to build a path, leaves never do.
+fn prefix_names(prefix : String, names : Array[String]) -> Array[String] {
+  names.map(n => "\{prefix}.\{n}")
 }

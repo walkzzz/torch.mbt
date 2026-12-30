@@ -153,6 +153,10 @@
 | `MultiheadAttention` 的 GQA | `new_grouped(embed_dim, heads, kv_heads)` 支持任意 `heads / kv_heads`（`kv_heads` 必须整除 `heads`），但 `kv_heads` 是**构造期常量**：同一层不能按输入切换分组，也没有 per-head 的门控 | `nn/g10c_gqa_sprint251_wbtest.mbt` |
 | 采样 | `sample_ids` 逐行抽一个下标，`seed` 缺省时走全局流；**没有** beam search、没有 `multinomial`（按累积概率的直接实现），也没有把采样包成可微算子——抽样对 logits 不可导，这条路径不建图 | `nn/g12_sampling_sprint252_wbtest.mbt` |
 | 覆盖率口径 | 全仓 60% + 仅库包 80%；`cmd/` 可执行程序不参与库包口径 | `docs/acceptance.md` 第 7 节 |
+| 二进制载荷 | `Tensor::to_bytes` / `save_state` 交付的是 `Bytes`；本仓**没有文件 IO**，写到哪个路径由调用方决定 | `tensor/binary_sprint268_wbtest.mbt`、`nn/state_sprint268_wbtest.mbt` |
+| 参数键 | 键来自 `Module::parameter_names`（路径，如 `0.weight`）；`Tensor::name` 只是调试标签，不参与键，也不要求唯一 | `nn/named.mbt` |
+| 状态内容 | `save_state` 存的是 `parameters()`：`BatchNorm` 的 `running_mean` / `running_var` 不在其中（既有口径，训练期更新、推理期读取） | `nn/checkpoint.mbt` |
+| `Module` trait | `parameter_names` 无默认实现（MoonBit trait 不支持），外部实现者需要补这一个方法；本仓 26 个实现随版本同步 | `nn/module.mbt` |
 
 ## 6. 明确不做
 

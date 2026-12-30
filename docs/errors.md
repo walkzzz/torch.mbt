@@ -240,6 +240,45 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `group_norm num_groups must divide the channel count: \{c} channels into \{num_groups} groups` | `ops.group_norm` 的 `num_groups` 不整除通道数（0.1.421 起） | 报在 `num_groups` 上而不是让 `C` 报错：写错组数的人不该被告知去改输入形状。得数是 `C / G`，不整除时「最后一组少几个通道」没有定义 | `ops/norm.mbt` |
 | `group_norm affine parameters must match channels: \{t.numel()} vs \{c}` | `ops.group_norm` 的 `gamma` 或 `beta` 元素数不等于通道数（0.1.421 起） | 仿射是**逐通道**的，但广播按尾轴对齐：长度写错的 `[L]` 会在 rank 3 上报形状错、在 rank 2 上恰好算对。入口先按元素数判，两个数都报 | `ops/norm.mbt` |
 | `group_norm normalizes over an empty set: \{c} channels into \{num_groups} groups over \{rest} trailing elements` | `ops.group_norm` 的归一化集合为空（`C = 0` 或某条尾轴为 0，0.1.421 起） | 空集上均值是 `0/0`：不拒就是一张全 `NaN` 的输出，而它的形状完全合法，下游要到第一次 `clip_grad_norm` 才发现。`mean_dim` 自己会拒，但措辞指向 `mean_dim`；这里报出是哪两段乘积为零 | `ops/norm.mbt` |
+| `unknown dtype tag \{tag} in a binary tensor` | 二元张量的 dtype 标签不在表内 | 标签是 1..7 的整数，读到别的数说明载荷不是这个版本写的；先报标签而不是拿它去猜 dtype | `tensor/binary.mbt` |
+| `unknown device tag \{tag} in a binary tensor` | 二元张量的 device 标签不在表内 | 与 dtype 同一条理由：标签越界时拒绝，比落到某个默认设备更可查 | `tensor/binary.mbt` |
+| `not a binary tensor: \{total} bytes is shorter than the 8-byte magic` | 载荷短于 8 字节的魔数 | 长度先判：再往下读会把越界读错当成长度不符 | `tensor/binary.mbt` |
+| `not a binary tensor: expected magic '\{bin_tensor_magic}'` | 魔数不匹配 | 按字节比较而不是解码成字符串：`Bytes::to_unchecked_string` 只对来自字符串的字节安全 | `tensor/binary.mbt` |
+| `binary tensor version \{version} is not \{bin_tensor_version}` | 二元张量版本不符 | 版本在魔数之后、其它字段之前判，旧写入方与损坏的载荷因此报的是版本而不是某个长度 | `tensor/binary.mbt` |
+| `binary tensor is truncated before the dtype tag` | 载荷在 dtype 标签前结束 | 每个字段前都单独判长度，消息指出是哪一个字段，读者不必从总长度倒推 | `tensor/binary.mbt` |
+| `binary tensor is truncated before the device tag` | 载荷在 device 标签前结束 | 理由同上：字段级截断有字段级的名字 | `tensor/binary.mbt` |
+| `binary tensor is truncated before the rank` | 载荷在 rank 前结束 | rank 决定后面要读多少字节，缺它无法继续 | `tensor/binary.mbt` |
+| `binary tensor has negative rank \{rank}` | rank 为负 | 全 0xFF 的四个字节读出 -1；负秩不是「空形状」，是写坏了 | `tensor/binary.mbt` |
+| `binary tensor is truncated: rank \{rank} needs \{rank * 4} shape bytes` | 形状段长度不够 | 按 rank 反推的形状字节数先判，避免逐维读时才发现越界 | `tensor/binary.mbt` |
+| `binary tensor has negative dimension \{d}` | 某一维为负 | 负维度会让 numel 变成负数，进而把长度校验算成负数比较 | `tensor/binary.mbt` |
+| `binary tensor is truncated before the requires_grad flag` | 载荷在 requires_grad 标志前结束 | 字段级截断；标志缺省不能当 false 猜 | `tensor/binary.mbt` |
+| `binary tensor is truncated before the name length` | 载荷在名字长度前结束 | 名字长度是变长段的第一个整数，缺它无法定位数据段 | `tensor/binary.mbt` |
+| `binary tensor has negative name length \{name_len}` | 名字长度为负 | 负长度会被 `clamped_view` 夹成空段，名字静默丢失 | `tensor/binary.mbt` |
+| `binary tensor is truncated: name needs \{name_len} bytes` | 名字段长度不够 | 与数据段同一口径：先判长度再切片 | `tensor/binary.mbt` |
+| `binary tensor name is not valid utf-8` | 名字段不是合法 UTF-8 | 名字是唯一一段文本：解码失败就拒，而不是让坏的 `String` 流到下游 | `tensor/binary.mbt` |
+| `binary tensor claims \{numel} values, more than one payload can hold` | 声明的元素数超过单个载荷上限 | `Bytes::length` 是 `Int32`，超限的声明不可能成立；先拒，避免按它去分配 | `tensor/binary.mbt` |
+| `binary tensor is truncated before its data` | 数据段起点已越过载荷末尾 | 头部长度加起来比总长度还大时单独报一句，避免落到「数据字节数不符」的误导 | `tensor/binary.mbt` |
+| `binary tensor holds \{remaining} data bytes, a \{@core.shape_to_str(shape)} \{dtype.to_str()} tensor needs \{numel * 8L}` | 数据段字节数与形状不符 | 同时报出实际与应有字节数：截断与多余尾字节是两种不同的损坏 | `tensor/binary.mbt` |
+| `module '\{model.name()}' reports \{names.length()} parameter names for \{params.length()} parameters` | 模块报的名字数与张量数不等 | 两者必须一一对应；不等只能说明该模块的实现写错了，继续下去会按下标错配 | `nn/named.mbt` |
+| `module '\{model.name()}' leaves parameter \{i} unnamed` | 某个参数没有名字 | 空名字会让两个槽位都以空串出现，按名装载时无法区分 | `nn/named.mbt` |
+| `module '\{model.name()}' names two parameters '\{name}' (slots \{j} and \{i})` | 同一模块内两个参数重名 | 重名会让按名装载把同一个值写进两个槽位；报出两个下标，便于定位是哪一层拼错了路径 | `nn/named.mbt` |
+| `state dict holds \{entries.length()} entries, module '\{model.name()}' has \{names.length()} parameters` | 状态条目数与参数量不等 | 数量先判：少一条与多一条都在写任何参数之前停下 | `nn/named.mbt` |
+| `state dict holds two entries named '\{entry.0}'` | 状态里两个条目同名 | 查表 semantics 是「后者覆盖前者」；不拒就会静默丢掉一个条目 | `nn/named.mbt` |
+| `state dict has no entry for '\{name}'` | 状态缺少某个参数名 | 按名找槽位必然有缺口的可能；报缺的那一个，而不是含糊的形状错 | `nn/named.mbt` |
+| `state dict entry '\{name}' is \{@core.shape_to_str(tensor.shape)}, parameter is \{@core.shape_to_str(target.shape)}` | 条目的形状与参数不符 | 写进活张量前判形状；两个形状都报，读者不必回看 | `nn/named.mbt` |
+| `not a module state: \{total} bytes is shorter than the 8-byte magic` | 状态载荷短于 8 字节 | 与张量载荷同一顺序：长度、魔数、版本、计数 | `nn/checkpoint.mbt` |
+| `not a module state: expected magic '\{state_bin_magic}'` | 状态魔数不匹配 | 字节比较：切片不是来自字符串的 `Bytes`，解码成字符串不安全 | `nn/checkpoint.mbt` |
+| `module state is truncated before the version and entry count` | 状态在版本与计数前结束 | 头部固定 16 字节，缺一段就无法解析 | `nn/checkpoint.mbt` |
+| `module state version \{version} is not \{state_bin_version}` | 状态版本不符 | 版本先于计数判：否则新版本的计数会被旧读法当成条目数 | `nn/checkpoint.mbt` |
+| `module state has negative entry count \{count}` | 条目计数为负 | 负数计数会让循环一次都不跑并报「尾字节」；报计数本身 | `nn/checkpoint.mbt` |
+| `module state is truncated before an entry name` | 状态在条目名之前结束 | 循环里每个字段前单独判，消息指名字段 | `nn/checkpoint.mbt` |
+| `module state has negative name length \{name_len}` | 条目名长度为负 | 负长度会被夹成空名字 | `nn/checkpoint.mbt` |
+| `module state is truncated: an entry name needs \{name_len} bytes` | 条目名长度不够 | 与张量载荷同一口径：先判长度再切 | `nn/checkpoint.mbt` |
+| `module state is truncated before an entry payload` | 状态在条目载荷前结束 | 名字读完、载荷长度没读到时单独报一句 | `nn/checkpoint.mbt` |
+| `module state has negative payload length \{payload_len}` | 条目载荷长度为负 | 负长度会被夹成空段，`Tensor::from_bytes` 随后报魔数错，掩盖真正的原因 | `nn/checkpoint.mbt` |
+| `module state is truncated: entry '\{name}' needs \{payload_len} bytes` | 条目载荷长度不够 | 报出条目名：一个坏条目不该让读者去数前面有几条 | `nn/checkpoint.mbt` |
+| `module state entry name is not valid utf-8` | 条目名不是合法 UTF-8 | 键要参与查表，坏串不能进表 | `nn/checkpoint.mbt` |
+| `module state has \{total - at} unused bytes after \{count} entries` | 条目读完后仍有剩余字节 | 多余尾字节通常意味着写入方版本不同或被拼接；静默忽略会让「读到哪」变得不可解释 | `nn/checkpoint.mbt` |
 
 ## 排查顺序
 

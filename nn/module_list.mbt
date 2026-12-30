@@ -123,3 +123,14 @@ pub impl Module for ModuleList with fn name(self) {
   ignore(self)
   "ModuleList"
 }
+
+///|
+pub impl Module for ModuleList with fn parameter_names(self) {
+  let out : Array[String] = []
+  for i, m in self.modules {
+    for n in prefix_names(i.to_string(), m.parameter_names()) {
+      out.push(n)
+    }
+  }
+  out
+}

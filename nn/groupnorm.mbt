@@ -97,3 +97,9 @@ pub impl Module for GroupNorm with fn set_training(self, flag) {
 pub impl Module for GroupNorm with fn name(self) {
   "GroupNorm(g=\{self.groups}, c=\{self.channels})"
 }
+
+///|
+pub impl Module for GroupNorm with fn parameter_names(self) {
+  ignore(self)
+  ["weight", "bias"]
+}

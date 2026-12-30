@@ -14,6 +14,36 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.423] - 2026-12-30
+
+Sprint 268（缺口 G13 + G06）：参数按名枚举，模型状态与单个张量有了二进制编解码。`nn` 增加
+`named_parameters` / `state_dict` / `load_state_dict` 与 `save_state` / `load_state`，`tensor`
+增加 `Tensor::to_bytes` / `Tensor::from_bytes`；`Module` trait 增加 `parameter_names`，26 个实现
+按路径给出名字（容器按索引、子名拼接）。用例 1642 → 1657。
+
+### 新增
+
+- `named_parameters(&Module)`：`(路径, 张量)` 列表，路径如 `0.weight`。重名、空名、名字数与张量数
+  不等各拒一句——这三种都是模块实现的错，继续下去就是按键错配。
+- `state_dict(&Module)`：同一列表的装载口径名字，`save_state` 建在它上面。
+- `load_state_dict(&Module, entries)`：**按名**找槽位，与 `parameters()` 顺序无关；缺名、多名、
+  重名、形状不符先判完再写，返回值是恢复的参数量。dtype 允许不同，值走 `DType::cast_value`。
+- `save_state(&Module) -> Bytes` / `load_state(&Module, Bytes)`：格式标签 `mtorch-state-bin/1`，
+  8 字节魔数 + 版本 + 条目数，逐条「名字 + `Tensor::to_bytes` 载荷」。装载先完整解析并校验
+  尾字节，再走按名装载。
+- `Tensor::to_bytes` / `Tensor::from_bytes`：`mtorch-tensor-bin/1`，头里写 dtype、device（含序号）、
+  rank、各维、`requires_grad`、名字，数据一律 8 字节 `f64`，NaN 的有效位与 `-0.0` 的符号按位保留。
+
+### 变更
+
+- `Module` trait 增加 `parameter_names(Self) -> Array[String]`。MoonBit trait 没有默认实现，所以
+  外部实现者需要补这一个方法；本仓 26 个模块与 2 个测试替身同步补齐。
+
+### 边界
+
+- 交付的是 `Bytes`，不是文件：本仓没有文件 IO，落盘由调用方完成。
+- `save_state` 存 `parameters()`；`BatchNorm` 的 running 统计不是可训练参数，不在其中（既有口径）。
+
 ## [0.1.422] - 2026-12-30
 
 Sprint 267（缺口 G12 第六切片）：`Cumsum` 与 `OneHot` 进图词汇表。`ir.OpKind` 59 → 61、wasm

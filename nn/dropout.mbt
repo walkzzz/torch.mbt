@@ -80,3 +80,9 @@ pub impl Module for Dropout with fn set_training(self, flag) {
 pub impl Module for Dropout with fn name(self) {
   "Dropout(p=\{self.p})"
 }
+
+///|
+pub impl Module for Dropout with fn parameter_names(self) {
+  ignore(self)
+  []
+}

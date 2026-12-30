@@ -135,3 +135,9 @@ pub impl Module for Embedding with fn set_training(self, flag) {
 pub impl Module for Embedding with fn name(self) {
   "Embedding(\{self.num_embeddings}, \{self.dim})"
 }
+
+///|
+pub impl Module for Embedding with fn parameter_names(self) {
+  ignore(self)
+  ["weight"]
+}
