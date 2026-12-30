@@ -58,6 +58,40 @@ test "the accumulator makes the same gradient shrink step by step" {
 }
 
 ///|
+test "the accumulator keeps the square of the gradient, not the gradient" {
+  // A gradient of 1 makes `g * g` and `g` the same number, which is why the case
+  // above cannot tell them apart. With `g = 2` the second move is `lr * 2 / sqrt(8)`
+  // if the accumulator squares (`sqrt(2)` after one step of 2 would be wrong on the
+  // first step already), and `lr * 2 / 2` if it does not.
+  let p = s298_param(1.0)
+  let opt = Adagrad::new([p], lr=0.1)
+  p.set_grad([2.0])
+  opt.step()
+  // acc = 4, so the first move is `0.1 * 2 / sqrt(4) = 0.1` — the whole rate.
+  assert_true(s298_close(1.0 - p.data[0], 0.1))
+  p.set_grad([2.0])
+  opt.step()
+  // acc = 8, so the second move is `0.1 * 2 / sqrt(8)` = half a rate.
+  assert_true(s298_close(p.data[0], 0.9 - 0.2 / 8.0.sqrt()))
+}
+
+///|
+test "a vanishing gradient still moves by the rate" {
+  // `eps` sits outside the root, so `1e-6` against `eps = 1e-10` is still a full
+  // step; inside the root it would be `sqrt(1e-12 + 1e-10)`, ten times smaller and
+  // the coordinate would crawl instead of move. This is the case that separates the
+  // two placements, and the reason PyTorch puts eps outside.
+  let p = s298_param(1.0)
+  let opt = Adagrad::new([p], lr=0.1)
+  let g = 1.0e-6
+  p.set_grad([g])
+  opt.step()
+  let travelled = 1.0 - p.data[0]
+  assert_true(s298_close(travelled, 0.1 * (g / (g.abs() + 1.0e-10))))
+  assert_true(travelled > 0.09)
+}
+
+///|
 test "a coordinate with no gradient neither moves nor shrinks its rate" {
   let moving = s298_param(1.0)
   let still = s298_param(1.0)
