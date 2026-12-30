@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.453 |
-| line | src |
-| at | 2026-12-30T15:07:26Z |
-| next | 0.1.453 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.454 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.453 | src | Adagrad 优化器（G15 收口）：新增 optim/adagrad.mbt（`clr = lr / (1 + (step-1) * lr_decay)`、`acc += g*g`、`p -= lr_scale * clr * g / (sqrt(acc)+eps)`，eps 在根号外；lr_decay/weight_decay/eps/initial_accumulator_value 四条正向判据含 NaN，weight_decay 并进梯度并受 exempt_rank 豁免，无梯度坐标不动但步数计数器全局前进），optim/state.mbt 追加 `Adagrad::state_json`/`load_state_json`（steps/lr/lr_decay/weight_decay/eps/sum_squares，超参不符/负二阶矩/条目数不符即拒），optim/stateful.mbt 追加 `impl OptimizerState for Adagrad`；新增 12 条白盒用例（首步/累加器逐步收缩/g²与g可分/eps 在根外/无梯度坐标/lr_decay 减半/初始累加器/weight decay+exempt_rank/lr_scale/计数器空转/状态往返逐位/构造器与 payload 拒绝），optim 170->183、全仓 wasm-gc 1794->1804，native optim 183 全过；9 个定向破坏全杀（M1/M3 首轮存活，补「g=2 区分 g² 与 g」「g=1e-6 区分 eps 内外」两条后全杀）；docs errors 4 条新消息、limits 1 条与 PyTorch 的计数器偏离、roadmap Phase103、evidence s298；S298 |
 | 0.1.452 | src | linear_transposed 无梯度推理融合 bias：ops/matmul.mbt 在非建图且 bias 同 dtype/device、非 BOOL、行走行核/平铺核时把 bias 直接并入输出缓冲，逐元素复刻两次取整与旧 tracked_output+add 逐位一致，有梯度需求与 rows 33..64 回退仍走 add；新增4条对拍（4 dtype×7 形状含3D、no_grad叶子、梯度逐位一致与仅bias建图、拒绝文案与None路径），全仓 native 1791->1795；cmd/linear_biasbench 6配置连续3次中小行数1.04-1.16x、大prefill与噪声重叠、未改动对照0.94-0.96x、0位差；docs limits、benchmarks、roadmap Phase102、evidence s297；S297 |
 | 0.1.451 | src | repeat 里程表构建源偏移：ops/repeat.mbt 用输出坐标 odometer 增量维护源偏移 s，替代逐元素逐轴除法取模，src 映射与输出值逐槽一致、反向升序累加不变、拒绝文案不变；新增5条对拍（rank1/2/3/5与前置轴、F32/F64/F16/BF16/I32前向逐位、三种repeats反向梯度逐位、0重复/空维、NaN/±Inf/±0、负/短repeats文案），全仓 native 1786->1791；cmd/repeatbench 6配置连续3次多维1.22-3.21x、1D无显著增益0.83-1.04x、0位差；docs limits、benchmarks、roadmap Phase101、evidence s296；S296 |
 | 0.1.450 | src | MultiheadAttention 推理不再展开 KV 头：apply/apply_cached 仅在需建图时保留 expand_kv_heads 的 repeat 展开，无梯度推理直接把未展开 [B,kv_heads,S,Dh] K/V 交给支持 GQA 索引的 scaled_dot_product_attention_4d，缓存仍只存 kv_heads 行；新增5条逐位对拍（apply 无掩码/causal/BOOL/浮点掩码、apply_cached prefill+decode 多步与 keep 掩码、缓存形状、apply/apply_cached 梯度与全部参数梯度），全仓 native 1781->1786；cmd/gqabench 5配置连续3次1.33-50.66x 0位差；docs limits、benchmarks、roadmap Phase100、evidence s295；S295 |
