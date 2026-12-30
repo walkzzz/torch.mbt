@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.442 |
-| line | src |
-| at | 2026-12-30T11:07:29Z |
-| next | 0.1.442 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.443 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.442 | src | 3-D scaled_dot_product_attention no-grad 融合快路：attention_prefill_fused 抽出共享 sdpa_fused_core，新增 sdpa_3d_fused 以单头无mask无causal复用行/tiled内核直写[B,T,D]；入口仅对 T>0/S>0/无需梯度/浮点dtype分流并保持dtype/device错误顺序，非浮点回退softmax拒绝、T=0/S=0/需梯度保持组合路径；7用例逐位覆盖行/tiled/F32/F64/单点/空形状/拒绝文案/梯度回退，ops457->464、native1733->1740；cmd/attnbench attn3d 4形状连续3次1.41-27.6x 0位差；docs/limits、benchmarks、roadmap Phase92、evidence s287；S287 |
 | 0.1.441 | src | prefill T>1 no-grad 4-D attention 融合快路 sdpa_4d_prefill_fused：直接读Q/K/V写最终输出免逐头copy/中间张量/concat；T<=64行内核8项块+matvec_into，T>64直读K走matmul_kernel_into且每KV头只转置一次V；rank2/4浮点加性、BOOL/causal、softmax与cast逐位一致；新增8用例覆盖GQA/错误行号/梯度回退，ops449->457、全仓native1725->1733；cmd/attnbench prefill 4形状连续3次1.87-2.87x 0位差；docs/limits、benchmarks、roadmap Phase 91、evidence s286；S286 |
 | 0.1.440 | src | T=1 no-grad 4-D 注意力融合解码快路 sdpa_4d_decode_fused：直接按头扫 Q/K/V 原始缓冲，单趟完成 QK 8项块点积、两次cast写回取整、float加性/BOOL掩码与causal、同序softmax、P@V 8行块并写入输出，免逐头copy/转置/中间张量/concat；训练或任一输入/浮点mask需梯度、T!=1/S==0/空BH回退原组合路径；新用例5条逐位对拍F64/F32/GQA/causal/rank2&4 BOOL/float mask与错误文案，ops 444->449、全仓 native 1720->1725；cmd/attnbench 同进程4形状连续3次22-38x 0位差；docs/limits、benchmarks、roadmap Phase 90、.csiv/evidence/s285-decode-attention-fused.md；S285 |
 | 0.1.439 | src | 修复 4-D 注意力浮点掩码：rank-2 共享浮点掩码改按 add 处理（修此前被 combined_block 当 BOOL 开关误读：0 偏置被屏蔽、非零只保留不加权），rank-4 逐头浮点掩码补套 causal_only（修 causal=true 时跳过因果 blocker）；BOOL keep/block 与空行守卫、GQA 不变；新用例 4 条（ops/attention_additive_mask_sprint284_wbtest.mbt）修前 4/4 失败修后 4/4 通过，ops 440->444、全仓 native 1716->1720；docs/limits、roadmap Phase 89、.csiv/evidence/s284-attention-additive-mask.md；S284 |

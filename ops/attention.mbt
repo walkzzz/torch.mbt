@@ -45,6 +45,16 @@ pub fn scaled_dot_product_attention(
   if b == 0 {
     return @tensor.zeros([0, t, d], dtype=query.dtype, device=query.device)
   }
+  let needs_grad = @core.is_grad_enabled() &&
+    (query.requires_grad || key.requires_grad || value.requires_grad)
+  if t > 0 && s > 0 && !needs_grad && query.dtype.is_float() {
+    // Keep dtype/device refusals in the same order as the composed path's two
+    // matmuls; non-float inputs fall through to softmax so its registered
+    // "softmax expects a float dtype" refusal stays the one the caller sees.
+    check_compatible(query, key)
+    check_compatible(query, value)
+    return sdpa_3d_fused(query, key, value)
+  }
   let scale = 1.0 / d.to_double().sqrt()
   let heads : Array[@tensor.Tensor] = []
   let mut i = 0

@@ -668,4 +668,29 @@ moon run --release --target native cmd/attnbench
 一次 V；`T <= 64` 走与 `matvec_into` 同序的 QK/PV 行内核，`T > 64` 走同一个 4×4 tiled
 内核，输出逐位相同。训练或任一输入/浮点 mask `requires_grad=true` 的调用继续走组合路径。
 
+## 3-D 注意力：逐 batch 组合路径 vs no-grad 融合快路
+
+0.1.442 起 3-D `scaled_dot_product_attention` 在 `T > 0`、`S > 0`、无梯度需求且
+`query.dtype` 为浮点时复用 `sdpa_fused_core`（单头、无 mask、无 causal），直接写
+`[B,T,D]`。`cmd/attnbench` 的 `attn3d` 段把旧逐 batch 组合路径留在同进程作为参照
+（`narrow`/`reshape` 拷贝 Q/K/V、转置 K、`softmax`、`matmul`、`concat`），先逐元素比较
+输出再计时。5 轮 × 20 次取最快，2026-12-30 本机 native release 连续 3 次运行范围；每次
+输出 `mismatches=0`：
+
+```
+moon run --release --target native cmd/attnbench
+```
+
+| 形状（B,T,S,D） | dtype | old 组合 ms | new 快路 ms | 快路倍数 |
+| --- | --- | --- | --- | --- |
+| 4,32,32,64 | F32 | 0.733–0.856 | 0.318–0.354 | 2.31–2.42× |
+| 4,64,64,64 | F32 | 1.932–2.464 | 1.305–1.527 | 1.41–1.61× |
+| 2,128,128,64 | F32 | 3.178–4.495 | 1.974–2.788 | 1.61–1.75× |
+| 2,1,64,64 | F64 | 0.265–0.289 | 0.00977–0.01080 | 24.5–27.6× |
+
+收益来自省掉逐 batch 的 Q/K/V 切片拷贝、K 转置、score/probs 中间张量与末尾 `concat`；
+`T > 64` 走同一个 4×4 tiled 内核，`T <= 64` 走 8 项块行内核。需要梯度与非浮点 dtype
+的调用仍走组合路径，空 key / 空 query 也回退。
+
+
 

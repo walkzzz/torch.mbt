@@ -14,6 +14,41 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.442] - 2026-12-30
+
+### 性能 —— 3-D `scaled_dot_product_attention` no-grad 融合快路复用 4-D 核心
+
+- **背景。** 0.1.440/0.1.441 的融合快路只覆盖 4-D 入口，3-D
+  `scaled_dot_product_attention` 仍逐 batch `narrow` / `reshape` 拷贝 Q/K/V、转置 K、
+  分配 score/probs 中间张量并最终 `concat`。3-D 每次调用只有一个头、没有 mask/causal，
+  可以直接复用同一套行内核与 tiled 内核并把结果写入 `[B,T,D]`。
+- **实现。** `ops/attention_prefill_fused.mbt` 将融合主体抽为共享
+  `sdpa_fused_core`（接收输出形状、维度、原始缓冲、mask/causal/scale）；4-D prefill
+  包装保持原行为，新增 `sdpa_3d_fused` 以 `heads = 1`、`kv_heads = 1`、`mask = None`、
+  `causal = false`、`dv = dh` 调用同一核心，输出直接为 `[B,T,D]`。
+  `ops/attention.mbt` 的 3-D 入口在 `B == 0` 早退之后分流：仅当 `T > 0 && S > 0`、
+  无需梯度且 `query.dtype.is_float()` 时走快路；分支内按组合路径两次 `matmul` 的顺序
+  调用 `check_compatible(query, key)`、`check_compatible(query, value)`，保留
+  dtype/device 拒绝文案。非浮点 dtype 回退组合路径，让 `softmax` 抛出原有的
+  `InvalidArgument: softmax expects a float dtype, got ...`；`S == 0`、`T == 0` 与需要
+  梯度的调用也保持组合路径，`B == 0` 的空批次返回不变。
+- **逐位对拍 7 条用例**（`ops/attention_3d_fused_sprint287_wbtest.mbt`）：用
+  `query.requires_grad=true` 强制组合路径，对比 `no_grad` 快路并断言叶子
+  `graph_size == 1`，逐元素 `fast.data[i] == slow.data[i]`。覆盖批处理行内核 F64
+  （`B=2,T=3,S=5,D=4`）；F32 取整（`B=3,T=2,S=6,D=7`）；`T=66,S=68,D=3,B=2` tiled
+  路径；`T=1,S=1,D=1` 单点；`S=0` 全零输出与 `T=0` 空输出回退；非浮点 `I32` 与
+  query/key、query/value dtype 不匹配的拒绝文案；需要梯度时仍建图并把梯度送回 query。
+  `ops` 457 → 464，全仓 native 1733 → 1740。
+- **同进程 A/B**（`cmd/attnbench` 新增 `attn3d` 段，旧实现保留逐 batch 组合路径，
+  同输入先逐元素比较再计时；5 轮 × 20 次取最快，2026-12-30 本机 native release 连续
+  3 次运行范围，每次 `mismatches=0`）：
+  - `B=4 T=32 S=32 D=64 F32`：old 0.733–0.856 ms → new 0.318–0.354 ms，**2.31–2.42×**；
+  - `B=4 T=64 S=64 D=64 F32`：old 1.932–2.464 ms → new 1.305–1.527 ms，**1.41–1.61×**；
+  - `B=2 T=128 S=128 D=64 F32`：old 3.178–4.495 ms → new 1.974–2.788 ms，**1.61–1.75×**；
+  - `B=2 T=1 S=64 D=64 F64`：old 0.265–0.289 ms → new 0.00977–0.01080 ms，**24.5–27.6×**。
+- 文档：`docs/limits.md` 3-D 注意力快路边界行、`docs/benchmarks.md` 3-D 注意力段、
+  `docs/roadmap.md` Phase 92、`.csiv/evidence/s287-3d-attention-fused.md`。
+
 ## [0.1.441] - 2026-12-30
 
 ### 性能 —— prefill（`T > 1`）4-D 注意力走 no-grad 融合快路

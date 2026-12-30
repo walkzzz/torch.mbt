@@ -29,10 +29,10 @@ fn sdpa_4d_prefill_check_bool_rows(
 }
 
 ///|
-/// Inference-only fast path for prefill shapes (`T > 1`, `S > 0`, no recording
-/// and no input requires gradients): computes each head straight into the final
-/// output buffer, without per-head `reshape`/`narrow` copies, a transposed K
-/// copy, temporary score/prob/mask tensors, or the final `concat`.
+/// Shared inference-only fused SDPA core used by both the 3-D and 4-D entries.
+/// Computes each head straight into the final output buffer, without per-head
+/// `reshape`/`narrow` copies, a transposed K copy, temporary score/prob/mask
+/// tensors, or the final `concat`.
 ///
 /// Every arithmetic boundary reproduces the composed path bit for bit: QK uses
 /// the same 8-term dot chain as `matmul`'s row path for `T <= 64` and the same
@@ -41,26 +41,25 @@ fn sdpa_4d_prefill_check_bool_rows(
 /// blocking, softmax, and `P @ V` apply the same casts in the same order; the
 /// `P @ V` row path calls `matvec_into`, and the tiled path transposes V once
 /// per KV head and calls the shared tiled kernel.
-fn sdpa_4d_prefill_fused(
-  query : @tensor.Tensor,
-  key : @tensor.Tensor,
-  value : @tensor.Tensor,
+fn sdpa_fused_core(
+  out_shape : Array[Int32],
+  b : Int32,
+  heads : Int32,
+  kv_heads : Int32,
+  t : Int32,
+  dh : Int32,
+  s : Int32,
+  dv : Int32,
+  dtype : @core.DType,
+  device : @core.Device,
+  qd : Array[Double],
+  kd : Array[Double],
+  vd : Array[Double],
   mask : @tensor.Tensor?,
   causal : Bool,
   sc : Double,
 ) -> @tensor.Tensor raise @core.TorchError {
-  let b = query.shape[0]
-  let heads = query.shape[1]
-  let kv_heads = key.shape[1]
-  let t = query.shape[2]
-  let dh = query.shape[3]
-  let s = key.shape[2]
-  let dv = value.shape[3]
   let n_rep = heads / kv_heads
-  let dtype = query.dtype
-  let qd = query.data
-  let kd = key.data
-  let vd = value.data
   let has_mask = match mask {
     Some(_) => true
     None => false
@@ -242,10 +241,79 @@ fn sdpa_4d_prefill_fused(
     }
     bi = bi + 1
   }
-  @tensor.Tensor::from_buffer(
-    data,
+  @tensor.Tensor::from_buffer(data, out_shape, dtype~, device~)
+}
+
+///|
+/// Inference-only fast path for 4-D prefill shapes (`T > 1`, `S > 0`, no
+/// recording and no input requires gradients). See `sdpa_fused_core` for the
+/// arithmetic and mask contract.
+fn sdpa_4d_prefill_fused(
+  query : @tensor.Tensor,
+  key : @tensor.Tensor,
+  value : @tensor.Tensor,
+  mask : @tensor.Tensor?,
+  causal : Bool,
+  sc : Double,
+) -> @tensor.Tensor raise @core.TorchError {
+  let b = query.shape[0]
+  let heads = query.shape[1]
+  let kv_heads = key.shape[1]
+  let t = query.shape[2]
+  let dh = query.shape[3]
+  let s = key.shape[2]
+  let dv = value.shape[3]
+  sdpa_fused_core(
     [b, heads, t, dv],
-    dtype~,
-    device=query.device,
+    b,
+    heads,
+    kv_heads,
+    t,
+    dh,
+    s,
+    dv,
+    query.dtype,
+    query.device,
+    query.data,
+    key.data,
+    value.data,
+    mask,
+    causal,
+    sc,
+  )
+}
+
+///|
+/// Inference-only fast path for the 3-D entry (`S > 0`, no recording and no
+/// input requires gradients). A 3-D call is one head per batch, no mask and no
+/// causal block, so it shares `sdpa_fused_core` and writes `[B, T, D]` directly
+/// instead of copying each batch slice and concatenating the results.
+fn sdpa_3d_fused(
+  query : @tensor.Tensor,
+  key : @tensor.Tensor,
+  value : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  let b = query.shape[0]
+  let t = query.shape[1]
+  let d = query.shape[2]
+  let s = key.shape[1]
+  let sc = 1.0 / d.to_double().sqrt()
+  sdpa_fused_core(
+    [b, t, d],
+    b,
+    1,
+    1,
+    t,
+    d,
+    s,
+    d,
+    query.dtype,
+    query.device,
+    query.data,
+    key.data,
+    value.data,
+    None,
+    false,
+    sc,
   )
 }

@@ -244,6 +244,75 @@ fn measure_prefill(
 }
 
 ///|
+fn old_attention_3d(
+  query : @tensor.Tensor,
+  key : @tensor.Tensor,
+  value : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  let b = query.shape[0]
+  let t = query.shape[1]
+  let d = query.shape[2]
+  let s = key.shape[1]
+  let scale = 1.0 / d.to_double().sqrt()
+  let heads : Array[@tensor.Tensor] = []
+  let mut i = 0
+  while i < b {
+    let q = @ops.narrow(query, 0, i, 1).reshape([t, d])
+    let k = @ops.narrow(key, 0, i, 1).reshape([s, d])
+    let v = @ops.narrow(value, 0, i, 1).reshape([s, d])
+    let scores = @ops.mul_scalar(@ops.matmul(q, k.transpose(0, 1)), scale)
+    let probs = @ops.softmax(scores, dim=-1)
+    heads.push(@ops.matmul(probs, v).reshape([1, t, d]))
+    i = i + 1
+  }
+  let mut acc = heads[0]
+  let mut j = 1
+  while j < b {
+    acc = @ops.concat(acc, heads[j], dim=0)
+    j = j + 1
+  }
+  acc
+}
+
+///|
+fn measure_3d(
+  b : Int32,
+  t : Int32,
+  s : Int32,
+  d : Int32,
+  dtype : @core.DType,
+) -> Unit raise @core.TorchError {
+  let qd = Array::makei(b * t * d, i => ((i * 7 % 19).to_double() - 9.0) * 0.125)
+  let kd = Array::makei(b * s * d, i => ((i * 5 % 23).to_double() - 11.0) * 0.1)
+  let vd = Array::makei(b * s * d, i => ((i * 3 % 17).to_double() - 8.0) * 0.15)
+  let q = @tensor.Tensor::from_data(qd, [b, t, d], dtype~)
+  let k = @tensor.Tensor::from_data(kd, [b, s, d], dtype~)
+  let v = @tensor.Tensor::from_data(vd, [b, s, d], dtype~)
+  let old_out = @core.no_grad(fn() raise @core.TorchError {
+    old_attention_3d(q, k, v)
+  })
+  let new_out = @core.no_grad(fn() raise @core.TorchError {
+    @ops.scaled_dot_product_attention(q, k, v)
+  })
+  let mut mismatches = 0
+  for i in 0..<old_out.numel() {
+    if old_out.data[i] != new_out.data[i] {
+      mismatches = mismatches + 1
+    }
+  }
+  let old_ms = best_ms_prefill(fn() raise @core.TorchError {
+    ignore(old_attention_3d(q, k, v))
+  })
+  let new_ms = best_ms_prefill(fn() raise @core.TorchError {
+    ignore(@ops.scaled_dot_product_attention(q, k, v))
+  })
+  let dtype_name = if dtype == @core.F64 { "f64" } else { "f32" }
+  println(
+    "attn3d B=\{b} T=\{t} S=\{s} D=\{d} \{dtype_name}: old=\{old_ms} ms new=\{new_ms} ms speedup=\{old_ms / new_ms} mismatches=\{mismatches}",
+  )
+}
+
+///|
 fn main {
   try {
     measure(1, 8, 4, 32, 64, 64, @core.F32)
@@ -254,6 +323,10 @@ fn main {
     measure_prefill(1, 8, 4, 64, 64, 64, 64, @core.F32)
     measure_prefill(1, 8, 4, 128, 128, 64, 64, @core.F32)
     measure_prefill(1, 4, 2, 32, 32, 64, 64, @core.F64)
+    measure_3d(4, 32, 32, 64, @core.F32)
+    measure_3d(4, 64, 64, 64, @core.F32)
+    measure_3d(2, 128, 128, 64, @core.F32)
+    measure_3d(2, 1, 64, 64, @core.F64)
   } catch {
     e => println("bench failed: \{e.to_string()}")
   }

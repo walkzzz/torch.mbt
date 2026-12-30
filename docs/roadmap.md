@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.441
+版本：0.1.442
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,33 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 92 — 3-D `scaled_dot_product_attention` no-grad 融合快路（0.1.442 / S287，src）
+
+0.1.440/0.1.441 的融合快路只覆盖 4-D 入口；3-D 入口仍逐 batch `narrow`/`reshape`
+拷贝 Q/K/V、转置 K、分配 score/probs 中间张量并最终 `concat`。本版把
+`ops/attention_prefill_fused.mbt` 的主体抽成共享 `sdpa_fused_core`（输出形状、维度、
+原始缓冲、mask/causal/scale 作为参数），4-D prefill 包装保持不变，新增 `sdpa_3d_fused`
+以 `heads = 1`、`kv_heads = 1`、`mask = None`、`causal = false`、`dv = dh` 复用同一核心，
+输出直接写 `[B,T,D]`。3-D 入口在 `B == 0` 早退后仅对 `T > 0 && S > 0`、无需梯度且
+浮点 dtype 分流；先 `check_compatible(query,key)` 再 `check_compatible(query,value)`
+保持错误顺序，非浮点回退组合路径让 `softmax` 抛原错误，`T == 0`、`S == 0` 与需梯度
+保持组合路径。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 批处理行内核逐位一致 | F64 `B=2,T=3,S=5,D=4`，query 需梯度强制组合 vs `no_grad` 快路逐位相等，快路叶子 `graph_size == 1` | 完成 |
+| F32 取整逐位一致 | `B=3,T=2,S=6,D=7` 逐位一致 | 完成 |
+| tiled 路径逐位一致 | `B=2,T=66,S=68,D=3` F64 逐位一致，覆盖 K 直读与每 batch V 转置 | 完成 |
+| 单点与空形状回退 | `B=2,T=1,S=1,D=1` 逐位且输出为叶子；`S=0` 全零 `[2,3,4]`、`T=0` 空 `[2,0,4]` 保持组合结果 | 完成 |
+| 拒绝文案保持 | 全 `I32` 仍抛 `softmax expects a float dtype, got i32`；query/key 与 query/value dtype 不匹配仍抛 `DTypeMismatch` | 完成 |
+| 梯度路径不误入 | `query.requires_grad=true` 时输出 `requires_grad`、`graph_size > 1`，backward 后 query 收到非零梯度 | 完成 |
+| 同进程 A/B | `cmd/attnbench` 4 个 3-D 形状连续 3 次运行 1.41–27.6×，每次 `mismatches=0` | 完成 |
+
+改动在 `ops/attention.mbt`（3-D 分流）与 `ops/attention_prefill_fused.mbt`（抽出共享
+核心、新增 3-D 包装）；新增 `ops/attention_3d_fused_sprint287_wbtest.mbt`（7 条）。
+`ops` 457 → 464，全仓 native 1733 → 1740。`.csiv/evidence/s287-3d-attention-fused.md`
+记录实现口径、对拍与基准数据。
 
 ## Phase 91 — 预填充 `T > 1` 的 4-D 注意力 no-grad 融合快路（0.1.441 / S286，src）
 
