@@ -147,7 +147,7 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `RMSNorm needs at least one axis` | `RMSNorm::apply` 收到 rank 0 的标量（0.1.403 起） | 标量没有「最后一个轴」，归一化无从谈起。先 `reshape([1])` | `nn/rmsnorm.mbt` |
 | `RoPE needs an even dim of at least 2, got` | `rope_theta` / `rope_table` 的 `dim` 为奇数或 < 1（0.1.403 起） | 旋转是**成对**的，奇维度最后一个槽没有搭档；参考实现同样拒绝，而不是让一个坐标不转、悄悄破坏相对位置性质 | `nn/rope.mbt` |
 | `RoPE length must be non-negative, got` | `rope_table` 的 `len` 为负（0.1.403 起） | 负长度会让 `Array::make` 先炸在下游；这条把「长度是多少」直接报出来 | `nn/rope.mbt` |
-| `RoPE offset must be non-negative, got` | `rope_table` / `apply_rope` 的 `offset` 为负（0.1.403 起） | 负位置不是「从前面接」而是笔误；KV 缓存续写只用非负偏移 | `nn/rope.mbt` |
+| `RoPE offset must be non-negative, got` | `rope_table` / `apply_rope` 的 `offset` 为负（0.1.403 起；0.1.447 起 `apply_rope_fused` 同文案） | 负位置不是「从前面接」而是笔误；KV 缓存续写只用非负偏移 | `nn/rope.mbt`、`nn/rope_fused.mbt` |
 | `RoPE expects at least a [T, dim] tensor, got` | `apply_rope` 收到 rank < 2 的输入（0.1.403 起） | `[T, dim]` 是下限：再往前的轴（batch / heads）会广播，秩不足以区分「序列」和「特征」 | `nn/rope.mbt` |
 | `MultiheadAttention expects a [B, T, D] input, got` | `MultiheadAttention::apply` 收到 rank ≠ 3 的输入（0.1.403 起；此前文案是 `[1, T, D]` 且 `B > 1` 也被拒） | `[T, D]` 分不清 `T` 是批次还是序列，所以要求显式 `[1, T, D]`；`B` 现在随便给。老文案把「只支持单样本」当成契约说出去了，改文案就是在撤这条契约 | `nn/attention.mbt` |
 | `MultiheadAttention expects a last axis of` | 输入最后一维 ≠ `heads * head_dim`（0.1.403 起单独成一条） | 这条以前混在形状插值里，读者只看到「形状不对」；点明期望宽度后，改 `embed_dim` 还是换输入一眼可分 | `nn/attention.mbt` |

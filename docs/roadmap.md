@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.446
+版本：0.1.447
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,29 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 97 — `apply_rope` no-grad 融合快路（0.1.447 / S292，src）
+
+`nn/rope.mbt::apply_rope` 此前纯由原语组合：`rope_table` 建两张 `[T, dim]` F32 表，
+再依次 `mul(x, cos)`、旋转半转 `narrow`/`narrow`/`mul_scalar`/`concat`、
+`mul(rot, sin)`、`add`，全程多张整张量中间分配。本版新增 `nn/rope_fused.mbt` 的
+`apply_rope_fused`，在秩校验之后、建表之前仅对无梯度需求且输入为 F32 分流：按与
+`rope_table` 相同的角度表达式与 F32 取整构建平铺 cos/sin 表，逐元素一趟写输出缓冲并
+按组合路径取整点逐位复刻；有梯度、F64/F16/BF16/整型与其他拒绝情况仍走组合路径，保留
+错误顺序、文案与自动微分建图。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| F32 组合逐位一致 | `[1,2,4]` 在 `offset=0/5`、`base=10000/500000` 下旧组合 vs `no_grad` 快路逐元素 `==`；rank-2 `[9,64]`、rank-4 `[2,3,5,16]` 多 offset 逐位 | 完成 |
+| 解码与最小宽度 | `[1,4,1,32]`（`offset=0/37`）、`dim=2` 的 `[2,2]` 与 `[1,3,2]` 逐位一致 | 完成 |
+| NaN/±Inf/±0 保持一致 | 特殊值输入下 NaN 位置一致、非 NaN 值相等且 `1/x` 符号一致 | 完成 |
+| 空序列与叶子 | `T=0` 的 `[2,0,4]` 返回同形空张量、`requires_grad=false`、`graph_size == 1` | 完成 |
+| 梯度路径不误入 | `x.requires_grad=true` 时 `graph_size > 1`，backward 后 `x` 梯度非零 | 完成 |
+| 回退保留原拒绝 | 秩不足、奇数 `dim`、负 `offset` 文案不变；F64 输入保留 `DTypeMismatch` | 完成 |
+| 同进程 A/B | `cmd/ropebench` 4 配置连续 3 次运行 7.01–13.4×，每次 `mismatches=0` | 完成 |
+
+新增 `nn/rope_fused_sprint292_wbtest.mbt`（6 条）。全仓 native 1765 → 1771。
+`.csiv/evidence/s292-rope-fused.md` 记录实现口径、对拍与基准数据。
 
 ## Phase 96 — `RMSNorm` no-grad 融合快路（0.1.446 / S291，src）
 

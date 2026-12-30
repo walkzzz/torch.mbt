@@ -129,6 +129,13 @@ pub fn apply_rope(
   }
   let dim = x.shape[rank - 1]
   let len = x.shape[rank - 2]
+  // The table is F32, so only F32 inputs have a composed path to match; with
+  // no graph to build a single pass over the buffer replaces the table tensors,
+  // the rotate-half copy and the three full-size broadcast passes.
+  let needs_grad = @core.is_grad_enabled() && x.requires_grad
+  if !needs_grad && x.dtype == @core.F32 {
+    return apply_rope_fused(x, base, offset)
+  }
   let (cos, sin) = rope_table(len, dim, base~, offset~)
   // `[T, dim]` -> `[1, ..., T, dim]` so the product broadcasts over batch/heads.
   let cos_shape : Array[Int32] = Array::make(rank, 1)

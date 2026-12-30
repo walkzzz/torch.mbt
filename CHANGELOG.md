@@ -14,6 +14,39 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.447] - 2026-12-30
+
+### 性能 —— `apply_rope` no-grad 融合快路，逐位复刻组合路径
+
+- **背景。** `nn/rope.mbt::apply_rope` 此前纯由原语组合：先 `rope_table` 建两张
+  `[T, dim]` F32 表并 reshape 广播，再依次执行 `mul(x, cos)`、旋转半转
+  `narrow`/`narrow`/`mul_scalar`/`concat`、`mul(rot, sin)` 与 `add`，每一步都是
+  整张张量的中间分配与遍历。
+- **实现。** 新增 `nn/rope_fused.mbt` 的 `apply_rope_fused`：在 `offset` 校验与
+  `rope_theta` 之后，按与 `rope_table` 相同的角度表达式 `pos * theta[j % half]` 与
+  相同的 F32 取整构建一份平铺 cos/sin 表（不放回张量），再按元素一趟写输出缓冲，
+  逐取整点复刻组合路径：`first = cast(x * cos)`，`rh = cast(-x[j + half])`（前半）
+  或 `x[j - half]`（后半），`second = cast(rh * sin)`，`out = cast(first + second)`；
+  返回 `Tensor::from_buffer(...)` 无梯度叶子。任意前导轴按行号取 `t = row % len`。
+- **分流边界。** `nn/rope.mbt::apply_rope` 在秩校验之后、建表之前判断
+  `!needs_grad && x.dtype == F32`（`needs_grad = is_grad_enabled() &&
+  x.requires_grad`）。表固定为 F32，因此 F64/F16/BF16/整型输入仍走组合路径并保留
+  原有 `DTypeMismatch` 拒绝；秩不足、`dim` 为奇数或小于 2、`offset < 0` 仍由同一组
+  检查抛同一文案；有梯度需求时保持建图。
+- **测试**：新增 `nn/rope_fused_sprint292_wbtest.mbt` 6 条，覆盖 F32
+  `[1,2,4]` 在 `offset=0/5`、`base=10000/500000` 下与同进程实现的旧组合路径逐元素
+  `==`，rank-2 `[9,64]`、rank-4 `[2,3,5,16]` 含 `offset=0/7/11`，解码形状
+  `[1,4,1,32]` 含 `offset=0/37`，最小 `dim=2` 的 `[2,2]` 与 `[1,3,2]`，NaN/±Inf/±0
+  的位置与符号一致，`[2,0,4]` 空序列返回同形空张量叶子 `graph_size == 1`，无梯度
+  叶子与梯度路径建图并回传 `x` 非零梯度，以及秩不足、奇数 `dim`、负 `offset`、
+  F64 输入保留原文案与 `DTypeMismatch`。全仓 native 1765 → **1771** 全部通过。
+- **基准**：新增 `cmd/ropebench`，同进程旧组合路径作参照，先逐元素对拍再计时
+  （5 轮 × 20 次取最快，连续 3 次，每次 `mismatches=0`）：
+  `[1,8,64,64]` offset=0：3.20–3.82 → 0.272–0.405 ms（9.44–12.1×）；
+  `[4,32,128,64]` offset=0：94.4–94.9 → 8.61–10.46 ms（9.02–11.0×）；
+  `[1,8,1,128]` offset=37：0.0896–0.103 → 0.0125–0.0128 ms（7.01–8.13×）；
+  `[2,12,32,128]` offset=5：8.63–9.55 → 0.683–0.936 ms（9.35–13.4×）。
+
 ## [0.1.446] - 2026-12-30
 
 ### 性能 —— `RMSNorm` no-grad 融合快路，逐位复刻组合路径

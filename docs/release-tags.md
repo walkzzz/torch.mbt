@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.447 |
-| line | src |
-| at | 2026-12-30T13:16:46Z |
-| next | 0.1.447 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.448 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.447 | src | apply_rope no-grad 融合快路：新增 nn/rope_fused.mbt 的 apply_rope_fused，用与 rope_table 相同角度表达式与 F32 取整构建平铺 cos/sin 表后逐元素一趟写输出，逐取整点复刻 mul/narrow/mul_scalar/concat/mul/add 组合路径；入口仅对无梯度需求且 F32 输入分流，其余回退组合保留 DTypeMismatch 与拒绝文案、保持梯度建图；新增6条逐位对拍（F32 多 shape/base/offset、rank2/4、解码T=1、dim=2、NaN/±0、T=0 空序列、梯度、秩/奇数dim/负offset/DTypeMismatch），全仓 native 1765->1771；cmd/ropebench 4配置连续3次7.01-13.4x 0位差；docs limits、benchmarks、roadmap Phase97、evidence s292；S292 |
 | 0.1.446 | src | RMSNorm no-grad 融合快路：新增 nn/rmsnorm_fused.mbt 的 rmsnorm_fused，按 (row,j) 一趟写最终缓冲并逐位复刻组合路径 mul/mean_dim/add_scalar/sqrt/div/mul 的取整点与列升序累加；入口仅对无梯度需求、浮点输入、weight 同 dtype/device 且形状恰为 [dim] 分流，其余回退组合保留错误/广播语义；新增6条逐位对拍（F32 两 eps/F64/F16/BF16/秩1与解码768/d=1/全零行NaN/梯度建图/[1,d]回退/DTypeMismatch/ShapeMismatch），全仓 native 1759->1765；cmd/rmsnormbench 4形状连续3次16.6-22.9x 0位差；docs limits、benchmarks、roadmap Phase96、evidence s291；S291 |
 | 0.1.445 | src | BatchNorm2d eval no-grad 融合快路，逐位复刻组合路径（S290） |
 | 0.1.444 | src | group_norm no-grad 融合快路：新增 ops/group_norm_fused.mbt 的 group_norm_fused，按归一化行逐行一趟写最终缓冲并逐位复刻组合取整点与升序累加，可选gamma/beta按通道映射直接读取；入口仅对无梯度需求、浮点输入、affine同dtype/device分流，其余回退组合保留错误/广播语义；新增6条逐位对拍（F32四affine组合/rank3/4/F64/单元素/空批/梯度/dtype拒绝）ops534->540、native1747->1753；cmd/groupnormbench 4形状连续3次24.0-34.9x 0位差；docs limits、benchmarks、roadmap Phase94、evidence s289；S289 |
