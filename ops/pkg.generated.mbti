@@ -161,6 +161,8 @@ pub fn repeat(@tensor.Tensor, Array[Int32]) -> @tensor.Tensor raise @core.TorchE
 
 pub fn resolve_dim(Int32, Int32) -> Int32 raise @core.TorchError
 
+pub fn rms_norm(@tensor.Tensor, @tensor.Tensor, eps? : Double) -> @tensor.Tensor raise @core.TorchError
+
 pub fn round(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn scaled_dot_product_attention(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
