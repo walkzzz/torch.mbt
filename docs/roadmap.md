@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.444
+版本：0.1.445
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,28 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 95 — `BatchNorm2d` eval no-grad 融合快路（0.1.445 / S290，src）
+
+`BatchNorm2d::apply` 的 eval 分支此前纯由原语组合：`sub -> add_scalar -> sqrt ->
+div -> mul -> add`，每个算子都分配与输入同形的中间张量并走一次广播索引映射。本版新增
+`nn/batch_norm_eval_fused.mbt` 的 `batch_norm_eval_fused`，在 eval 模式、无梯度需求、
+输入浮点且非空、四个参数/运行统计与输入同 dtype/device 且 `numel == C` 时一趟写最终
+缓冲，按组合路径顺序复刻每步 `cast_value` 取整与 `sqrt` 负数转 NaN 规则；其余情况
+（训练模式、需建图、空输入、非浮点、dtype/device/通道数不匹配）回退组合路径以保留
+错误顺序、文案与自动微分建图。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| F32 组合逐位一致 | `[2,3,4,4]` 在 `eps=1e-5`/`0.0` 下，`requires_grad=true` 强制组合 vs `no_grad` 快路逐元素 `==` | 完成 |
+| F64/F16/BF16 逐位一致 | `[2,4,3,5]` F64 与 `[1,4,2,3]` F16/BF16 逐元素 `==` | 完成 |
+| 负方差 NaN 语义保持 | `running_var = -4`、`eps = 0` 时快路与组合路径同位置为 NaN | 完成 |
+| 无梯度叶子与梯度建图 | `no_grad` 调用输出 `requires_grad=false` 且 `graph_size == 1`；默认 eval 路径 `graph_size > 1`，backward 后 `x`/`gamma`/`beta` 梯度非零 | 完成 |
+| 回退保留错误语义 | `[2,3,0,4]` 空批同形空张量；F64 输入 + F32 参数抛 `DTypeMismatch`；通道数不匹配抛 `ShapeMismatch` | 完成 |
+| 同进程 A/B | `cmd/batchnormbench` 4 形状连续 3 次运行 17.0–24.9×，每次 `mismatches=0` | 完成 |
+
+新增 `nn/batch_norm_eval_fused_sprint290_wbtest.mbt`（6 条）。全仓 native 1753 → 1759。
+`.csiv/evidence/s290-batch-norm-eval-fused.md` 记录实现口径、对拍与基准数据。
 
 ## Phase 94 — `group_norm` no-grad 融合快路（0.1.444 / S289，src）
 

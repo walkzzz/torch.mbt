@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.445 |
-| line | src |
-| at | 2026-12-30T12:43:10Z |
-| next | 0.1.445 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.446 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.445 | src | BatchNorm2d eval no-grad 融合快路，逐位复刻组合路径（S290） |
 | 0.1.444 | src | group_norm no-grad 融合快路：新增 ops/group_norm_fused.mbt 的 group_norm_fused，按归一化行逐行一趟写最终缓冲并逐位复刻组合取整点与升序累加，可选gamma/beta按通道映射直接读取；入口仅对无梯度需求、浮点输入、affine同dtype/device分流，其余回退组合保留错误/广播语义；新增6条逐位对拍（F32四affine组合/rank3/4/F64/单元素/空批/梯度/dtype拒绝）ops534->540、native1747->1753；cmd/groupnormbench 4形状连续3次24.0-34.9x 0位差；docs limits、benchmarks、roadmap Phase94、evidence s289；S289 |
 | 0.1.443 | src | layer_norm no-grad 融合快路：新增 ops/norm_fused.mbt 的 layer_norm_fused，逐行一趟写最终缓冲并逐位复刻组合路径取整点与升序累加；入口仅对 d>0、无梯度需求、浮点输入、gamma/beta 同 dtype/device 且形状[d]或[1,d]分流，其余回退组合保留错误/广播语义；新增7条逐位对拍（F32/F64/F16/BF16/解码768/空批/梯度/回退）ops534、native1740->1747；cmd/layernormbench 4形状连续3次20.9-34.9x 0位差；docs limits、benchmarks、roadmap Phase93、evidence s288；S288 |
 | 0.1.442 | src | 3-D scaled_dot_product_attention no-grad 融合快路：attention_prefill_fused 抽出共享 sdpa_fused_core，新增 sdpa_3d_fused 以单头无mask无causal复用行/tiled内核直写[B,T,D]；入口仅对 T>0/S>0/无需梯度/浮点dtype分流并保持dtype/device错误顺序，非浮点回退softmax拒绝、T=0/S=0/需梯度保持组合路径；7用例逐位覆盖行/tiled/F32/F64/单点/空形状/拒绝文案/梯度回退，ops457->464、native1733->1740；cmd/attnbench attn3d 4形状连续3次1.41-27.6x 0位差；docs/limits、benchmarks、roadmap Phase92、evidence s287；S287 |

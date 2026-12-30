@@ -14,6 +14,40 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.445] - 2026-12-30
+
+### 性能 —— `BatchNorm2d` eval no-grad 融合快路，逐位复刻组合路径
+
+- **背景。** `BatchNorm2d::apply` 的 eval 分支此前纯由原语组合：`reshape` 出
+  `[1,C,1,1]` 视图后依次 `sub -> add_scalar -> sqrt -> div -> mul -> add`，每步都分配
+  一张与输入同形的中间张量并走一次广播索引映射。
+- **实现。** 新增 `nn/batch_norm_eval_fused.mbt` 的 `batch_norm_eval_fused`：按
+  `(c, n, hw)` 顺序一趟写最终缓冲，先按组合路径顺序复刻每通道
+  `denom[c] = cast(sqrt(cast(running_var[c] + eps)))`（保留负数转 NaN 的原语规则），
+  再逐元素依次取整 `centered = cast(x - running_mean[c])`、
+  `normed = cast(centered / denom[c])`、`scaled = cast(normed * gamma[c])`、
+  `out = cast(scaled + beta[c])`，返回无梯度叶子。
+- **分流边界。** 仅在 eval 模式、无梯度需求（`grad` 关闭或 `x`/`gamma`/`beta`/
+  `running_mean`/`running_var` 均 `requires_grad=false`）、输入为浮点、非空、四个参数
+  与运行统计和输入同 dtype/device 且各自 `numel == C` 时走快路；训练模式、需建图、
+  非浮点、dtype/device 不匹配、通道数不匹配、空输入一律回退原组合路径，保留原错误
+  顺序与文案。
+- **测试**：新增 `nn/batch_norm_eval_fused_sprint290_wbtest.mbt` 6 条，覆盖 F32
+  `[2,3,4,4]` 在 `eps=1e-5`/`0.0` 下与 `requires_grad=true` 强制组合路径逐元素 `==`、
+  F64 `[2,4,3,5]` 与 F16/BF16 `[1,4,2,3]` 逐位、负方差 NaN 语义一致、无梯度调用返回
+  叶子 `graph_size == 1`、梯度路径保持建图并回传 `x`/`gamma`/`beta` 非零梯度、空批
+  与 dtype/通道数不匹配保留 `DTypeMismatch`/`ShapeMismatch` 拒绝。全仓 native
+  1753 → **1759** 全部通过。
+- **同进程 A/B**（新增 `cmd/batchnormbench`，把旧组合 eval 路径留在同进程作参照；
+  先逐元素对拍再计时；5 轮 × 20 次取最快，2026-12-30 本机 native release 连续 3 次
+  运行范围，每次 `mismatches=0`）：
+  - `[2,8,16,16] F32`：old 0.528–0.583 ms → new 0.0212–0.0322 ms，**18.1–24.9×**；
+  - `[4,32,8,8] F32`：old 1.107–1.140 ms → new 0.0497–0.0510 ms，**22.1–22.3×**；
+  - `[2,16,32,32] F32`：old 4.177–4.291 ms → new 0.178–0.180 ms，**23.5–23.9×**；
+  - `[8,64,4,4] F32`：old 1.098–1.140 ms → new 0.0613–0.0649 ms，**17.0–18.6×**。
+- **文档**：`docs/limits.md` eval 融合边界行、`docs/benchmarks.md` BatchNorm2d eval 段、
+  `docs/roadmap.md` Phase 95、`.csiv/evidence/s290-batch-norm-eval-fused.md`。
+
 ## [0.1.444] - 2026-12-30
 
 ### 性能 —— `group_norm` no-grad 融合快路，逐位复刻组合路径

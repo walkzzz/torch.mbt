@@ -96,6 +96,40 @@ pub fn BatchNorm2d::apply(
     y
   } else {
     let c = x.shape[1]
+    let needs_grad = @core.is_grad_enabled() &&
+      (
+        x.requires_grad ||
+        self.gamma.requires_grad ||
+        self.beta.requires_grad ||
+        self.running_mean.requires_grad ||
+        self.running_var.requires_grad
+      )
+    let shapes_ok = self.gamma.numel() == c &&
+      self.beta.numel() == c &&
+      self.running_mean.numel() == c &&
+      self.running_var.numel() == c
+    let meta_ok = self.gamma.dtype == x.dtype &&
+      self.beta.dtype == x.dtype &&
+      self.running_mean.dtype == x.dtype &&
+      self.running_var.dtype == x.dtype &&
+      self.gamma.device == x.device &&
+      self.beta.device == x.device &&
+      self.running_mean.device == x.device &&
+      self.running_var.device == x.device
+    if !needs_grad &&
+      x.dtype.is_float() &&
+      x.numel() > 0 &&
+      shapes_ok &&
+      meta_ok {
+      return batch_norm_eval_fused(
+        x,
+        self.gamma,
+        self.beta,
+        self.running_mean,
+        self.running_var,
+        self.eps,
+      )
+    }
     let rm = self.running_mean.reshape([1, c, 1, 1])
     let rv = self.running_var.reshape([1, c, 1, 1])
     let gamma = self.gamma.reshape([1, c, 1, 1])

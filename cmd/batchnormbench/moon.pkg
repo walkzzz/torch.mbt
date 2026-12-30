@@ -1,0 +1,10 @@
+// Recorded BatchNorm2d eval benchmark: composed primitive path vs fused no-grad eval fast path.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/nn",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")
