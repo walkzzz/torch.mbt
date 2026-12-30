@@ -266,6 +266,36 @@ pub fn group_norm(
       "group_norm normalizes over an empty set: \{c} channels into \{num_groups} groups over \{rest} trailing elements",
     )
   }
+  let gamma_requires = match gamma {
+    Some(g) => g.requires_grad
+    None => false
+  }
+  let beta_requires = match beta {
+    Some(b) => b.requires_grad
+    None => false
+  }
+  let needs_grad = @core.is_grad_enabled() &&
+    (input.requires_grad || gamma_requires || beta_requires)
+  let gamma_ok = match gamma {
+    Some(g) => g.dtype == input.dtype && g.device == input.device
+    None => true
+  }
+  let beta_ok = match beta {
+    Some(b) => b.dtype == input.dtype && b.device == input.device
+    None => true
+  }
+  if !needs_grad && input.dtype.is_float() && gamma_ok && beta_ok {
+    return group_norm_fused(
+      input,
+      gamma,
+      beta,
+      eps,
+      n * num_groups,
+      num_groups,
+      cg,
+      rest,
+    )
+  }
   let original = input.shape
   let flat = input.reshape([n * num_groups, cg * rest])
   let mu = mean_dim(flat, 1, keepdim=true)

@@ -14,6 +14,37 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.444] - 2026-12-30
+
+### 性能 —— `group_norm` no-grad 融合快路，逐位复刻组合路径
+
+- **背景。** `ops.group_norm` 此前纯由原语组合：`reshape -> mean_dim -> sub -> mul ->
+  mean_dim -> add_scalar -> sqrt -> div -> reshape`，再按可选 `gamma`/`beta` 做
+  `reshape` 广播后的 `mul`/`add`，每次调用分配多块中间张量。
+- **实现。** 新增 `ops/group_norm_fused.mbt` 的 `group_norm_fused`：按归一化行
+  `[N*G, C/G * rest]` 逐行一趟写最终缓冲，按通道分组映射直接读 `gamma`/`beta`，
+  逐位复刻组合路径的每个取整点与升序累加（行和、平方和均从 `0.0` 起整块取整一次，
+  `/ width` 取整，`+ eps`、`sqrt` 负数转 NaN，`/ denom`、可选 `* gamma`、可选
+  `+ beta` 逐次取整）。`ops/norm.mbt` 入口在所有既有校验与空集拒绝之后分流：仅当无梯度
+  需求、输入浮点、可选 `gamma`/`beta` 与输入同 dtype/device（形状不限，组合路径本来
+  就按 `numel == C` reshape 到 `[1,C,1,...]`）时走快路并返回无梯度叶子；其余情况回退
+  组合路径，保留错误顺序与文案。
+- **测试**：新增 `ops/group_norm_fused_sprint289_wbtest.mbt` 6 条，输入
+  `requires_grad=true` 强制组合路径与 `no_grad` 快路逐元素 `==`，覆盖 F32 有/无
+  `gamma`/`beta` 四种组合、rank-3 与 rank-4 多通道分组、任意 `numel == C` 的 affine
+  形状 `[2,4]`/`[4,2]`、F64 逐位、单元素分组与 `[0,4,3]` 空批、梯度路径保持建图并回传
+  三者非零梯度、affine dtype 不匹配保留 `DTypeMismatch` 拒绝。`moon test -p ops`
+  534 → **540**；全仓 native 1747 → **1753** 全部通过。
+- **同进程 A/B**（新增 `cmd/groupnormbench`，把旧组合路径留在同进程作参照；先逐元素
+  对拍再计时；5 轮 × 20 次取最快，2026-12-30 本机 native release 连续 3 次运行范围，
+  每次 `mismatches=0`）：
+  - `[1,32,16,16] G=8 F32`：old 2.582–3.239 ms → new 0.0753–0.1141 ms，**24.0–34.9×**；
+  - `[2,64,8,8] G=16 F32`：old 2.431–2.675 ms → new 0.0769–0.0819 ms，**31.6–32.7×**；
+  - `[1,16,32,32] G=4 F32`：old 4.640–5.299 ms → new 0.141–0.177 ms，**26.2–33.4×**；
+  - `[2,32,8,8] G=8 F64`：old 1.239–1.463 ms → new 0.0414–0.0463 ms，**30.0–31.6×**。
+- **文档**：`docs/limits.md` `group_norm` 融合边界行、`docs/benchmarks.md` group_norm 段、
+  `docs/roadmap.md` Phase 94、`.csiv/evidence/s289-group-norm-fused.md`。
+
 ## [0.1.443] - 2026-12-30
 
 ### 性能 —— `layer_norm` no-grad 融合快路，逐位复刻组合路径

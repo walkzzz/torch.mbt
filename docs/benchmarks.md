@@ -713,6 +713,28 @@ moon run --release --target native cmd/layernormbench
 收益来自省掉 `reshape`/`mean_dim`/`sub`/`mul`/`sqrt`/`div`/`add` 等中间缓冲分配与多趟
 遍历；算术与取整顺序不变，训练路径仍走组合建图，非快路 affine 形状回退组合。
 
+## group_norm：原语组合 vs no-grad 融合快路
+
+0.1.444 起 `ops.group_norm` 在无梯度需求、浮点输入、可选 `gamma`/`beta` 同
+dtype/device 时，按归一化行逐行一趟写入最终缓冲并直接按通道映射 affine。新增
+`cmd/groupnormbench` 把原语组合留在同进程作参照，先逐元素比较再计时。5 轮 × 20 次取
+最快，2026-12-30 本机 native release 连续 3 次运行范围；每次 `mismatches=0`：
+
+```
+moon run --release --target native cmd/groupnormbench
+```
+
+| 形状，G | dtype | old 组合 ms | new 快路 ms | 快路倍数 |
+| --- | --- | --- | --- | --- |
+| `[1,32,16,16]`, G=8 | F32 | 2.582–3.239 | 0.0753–0.1141 | 24.0–34.9× |
+| `[2,64,8,8]`, G=16 | F32 | 2.431–2.675 | 0.0769–0.0819 | 31.6–32.7× |
+| `[1,16,32,32]`, G=4 | F32 | 4.640–5.299 | 0.141–0.177 | 26.2–33.4× |
+| `[2,32,8,8]`, G=8 | F64 | 1.239–1.463 | 0.0414–0.0463 | 30.0–31.6× |
+
+收益来自省掉 `reshape`/`mean_dim`/`sub`/`mul`/`sqrt`/`div`/两次 `reshape`/`mul`/`add`
+的中间张量分配与多趟遍历；取整顺序不变，训练路径仍走组合建图，非兼容 affine 回退组合。
+
+
 
 
 

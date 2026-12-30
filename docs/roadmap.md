@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.443
+版本：0.1.444
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,29 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 94 — `group_norm` no-grad 融合快路（0.1.444 / S289，src）
+
+`ops.group_norm` 此前与 `layer_norm` 一样纯组合：`reshape -> mean_dim -> sub -> mul ->
+mean_dim -> add_scalar -> sqrt -> div -> reshape`，再按可选 `gamma`/`beta` reshape 广播
+`mul`/`add`。本版新增 `ops/group_norm_fused.mbt` 的 `group_norm_fused`，在既有校验与
+空集拒绝之后，仅当无梯度需求、输入浮点、可选 affine 与输入同 dtype/device 时走逐行
+一趟写最终缓冲的快路，按通道映射读取 affine，逐位复刻组合路径取整点与升序累加；其余
+情况回退组合路径以保留错误顺序、文案与任意 `numel == C` 的 affine reshape 语义。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| F32 四种 affine 组合逐位一致 | `[2,4]` G=2，有/无 `gamma`/`beta` 四种组合，输入需梯度强制组合 vs `no_grad` 快路逐元素 `==` | 完成 |
+| rank-3 / rank-4 分组逐位一致 | `[2,6,5]` G=3 与 `[1,8,3,4]` G=4 逐位；affine 形状 `[2,4]`/`[4,2]` 亦逐位 | 完成 |
+| F64 逐位一致 | `[2,4,7]` G=2 逐元素 `==`，快路叶子 `graph_size == 1` | 完成 |
+| 单元素分组与空批 | `[2,2]` G=2 逐位；`[0,4,3]` G=2 返回空张量且为叶子 | 完成 |
+| 梯度路径不误入 | `input/gamma/beta` 均 `requires_grad=true`，输出 `graph_size > 1`，backward 后三者梯度非零 | 完成 |
+| affine dtype 不匹配拒绝保持 | 输入 F32 + gamma F64 抛 `DTypeMismatch: operands have different dtypes: f32 vs f64` | 完成 |
+| 同进程 A/B | `cmd/groupnormbench` 4 形状连续 3 次运行 24.0–34.9×，每次 `mismatches=0` | 完成 |
+
+新增 `ops/group_norm_fused_sprint289_wbtest.mbt`（6 条）。`moon test -p ops` 534 → 540，
+全仓 native 1747 → 1753。`.csiv/evidence/s289-group-norm-fused.md` 记录实现口径、对拍
+与基准数据。
 
 ## Phase 93 — `layer_norm` no-grad 融合快路（0.1.443 / S288，src）
 
