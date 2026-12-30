@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.423
+版本：0.1.424
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1912,6 +1912,23 @@ RNG 不可定位也不可查表 —— 差异只存在于测度为零的事件�
 **退出**：bump 前 quality-only 37/37；`check_probe_tests` 481 文件 / 1545 条用例；本版不动
 主模块源码，只动工具（`bump_version` / `check_release_ready` / `check_probe_tests`）、
 CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
+
+## Phase 74 — 钉住的东西自己不会跟上（0.1.424 / S269，perf/gate）
+
+外部测试套件的版本是一个**钉**：`testing/moon.mod` 里那行 `walkzzz/mtest@x.y.z`。它不像
+`walkzzz/torch@…` 那样会被 `bump_version.mjs` 对齐，也没有任何门禁看着它——上游发布 0.1.91
+之后，这边仍钉 0.1.90，CI 照样全绿。
+
+本版只做一件事：升钉，并且**先用新版本跑一遍再升**。判据不是「注册表说 success」，而是
+`node tools/mtest.mjs` 的 `total=28 passed=28` 加 manifest 指纹不变——注册表的 success 只保证
+它自己能编译，不保证 MTorch 的公开 API 仍被它认得。
+
+| 条目 | 判据 | 状态 |
+|---|---|---|
+| 升钉前先跑 | 0.1.91 下 `total=28 passed=28`、manifest `shape=[2, 2] lr=0.1 grad=on registered=0` | 完成 |
+| 六处同钉 | `testing/moon.mod` + `docs/mtest.md` 五处 + `tools/mtest.mjs` 当前钉一处 | 完成 |
+| 历史不动 | `release-tags.md` 的 0.1.416 行、`roadmap.md` 的 Phase 71、`tools/mtest.mjs` 里讲 0.1.90 编译器限制的注释 | 完成 |
+| 盲区留档 | `check_release_ready` 只核 torch 钉、不核 mtest 钉 → 登记为 minor，`mtestPinProblem()` 留作下一版 | 完成 |
 
 ## Phase 73 — 名字要由拥有它的那一层给（0.1.423 / S268，G13 + G06）
 

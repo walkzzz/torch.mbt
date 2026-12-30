@@ -11,7 +11,7 @@
 //     并进 moon.mod 会让那三个目标直接失效，CI 的 `moon check --target all` 变红。
 //   * 所以 mtest 套件放在独立模块 testing/（walkzzz/torch.testing），主模块
 //     moon.mod 零改动；脚本生成一个临时 moon.work 把「主模块 + testing」联起来
-//     （testing 的 walkzzz/mtest@0.1.90 仍从 registry 解析，不注入本地源码），
+//     （testing 的 walkzzz/mtest@0.1.91 仍从 registry 解析，不注入本地源码），
 //     跑完（无论成败）都删掉 moon.work —— moon.work 留在仓库里会把整个 workspace
 //     拉进主目录的 moon check/test，与 CI 口径不一致。
 //

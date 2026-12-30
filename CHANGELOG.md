@@ -14,6 +14,25 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.424] - 2026-12-30
+
+Sprint 269（perf/gate）：外部测试套件的 mtest 钉从 `0.1.90` 升到 `0.1.91`（该版本在注册表
+`build_status=success`）。升钉前先用新版本跑过一遍：`node tools/mtest.mjs` 得 `total=28 passed=28`、
+manifest 指纹不变（`shape=[2, 2] lr=0.1 grad=on registered=0`），说明 `0.1.90 → 0.1.91` 对 MTorch
+的公开 API 没有破坏性变化。主模块源码零改动，四目标口径不变。
+
+### 变更
+
+- `testing/moon.mod` 钉 `walkzzz/mtest@0.1.91`；`docs/mtest.md` 五处、`tools/mtest.mjs` 的当前钉
+  一处同步。`tools/mtest.mjs` 里「moonc 2026-11-26 rc1 处理不了 0.1.90 的旧式方法语法」讲的是那一版
+  的事实，保留原文；`docs/release-tags.md` 与 `docs/roadmap.md` 的 0.1.416 记录是历史，也不动。
+
+### 未做（已登记为 minor）
+
+- `check_release_ready` 的 `testingPin` 只核 `walkzzz/torch@<当前版本>`，**不核 mtest 钉**：
+  上游发了 0.1.91、这边仍钉 0.1.90 时门禁照样绿，升级只能靠人记得。补一个 `mtestPinProblem()`
+  （钉与 `docs/mtest.md` / `tools/mtest.mjs` 的当前钉三方一致）留作下一版。
+
 ## [0.1.423] - 2026-12-30
 
 Sprint 268（缺口 G13 + G06）：参数按名枚举，模型状态与单个张量有了二进制编解码。`nn` 增加

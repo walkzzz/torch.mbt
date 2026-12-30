@@ -14,5 +14,5 @@ preferred_target = "native"
 
 import {
   "walkzzz/torch@0.1.423",
-  "walkzzz/mtest@0.1.90",
+  "walkzzz/mtest@0.1.91",
 }

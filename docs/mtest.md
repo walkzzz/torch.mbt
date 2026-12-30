@@ -14,7 +14,7 @@ node tools/mtest.mjs
 [mtest] workspace 成员：
   .
   ./testing
-Using cached walkzzz/mtest@0.1.90
+Using cached walkzzz/mtest@0.1.91
 [mtest] manifest: shape=[2, 2] lr=0.1 grad=on registered=0
 [mtest] total=28 passed=28 failed=0
 Total tests: 2, passed: 2, failed: 0.
@@ -22,21 +22,21 @@ Total tests: 2, passed: 2, failed: 0.
 
 ## 1. 为什么是独立模块
 
-`walkzzz/mtest@0.1.90` **目前只能 native 编译**：模块级依赖 `hongweifei/lua`，自测包又用到
+`walkzzz/mtest@0.1.91` **目前只能 native 编译**：模块级依赖 `hongweifei/lua`，自测包又用到
 `fs` / `process`。主模块 `walkzzz/torch` 的 `moon.mod` 要覆盖 `wasm` / `wasm-gc` / `js` 三个
 目标（`vendor/wasm`、`vendor/wasm_gc`、`vendor/js` 与四目标 CI 门禁都依赖它）——把 mtest 并进
 主模块，那三个目标会立刻失效。因此：
 
 - 主模块 `moon.mod` **零改动**，不依赖 mtest；
 - 套件单独成模块 `testing/`：`moon.mod`（名称 `walkzzz/torch.testing`，`preferred_target = "native"`，
-  依赖 `walkzzz/torch@<当前版本>` 与 `walkzzz/mtest@0.1.90`）+ 单文件 `moon.pkg`（import 五个公开包
+  依赖 `walkzzz/torch@<当前版本>` 与 `walkzzz/mtest@0.1.91`）+ 单文件 `moon.pkg`（import 五个公开包
   与 `walkzzz/mtest`）+ 三个 `.mbt` 文件；
 - `tools/mtest.mjs` 每次运行时在仓库根写一个**临时** `moon.work`（成员只有 `.` 与 `./testing`），
   让 `testing/` 的 `walkzzz/torch` 依赖解析到**本地主模块源码**而不是注册表快照；`try/finally`
   保证跑完即删（`--keep` 可保留现场）。`moon.work` 已写进 `.gitignore`——留在仓库里会把整个
   workspace 拉进主目录的 `moon check` / `moon test`，与 CI 口径不一致。
 
-`moon.work` 只有两行成员，mtest 本身仍从注册表解析（`Using cached walkzzz/mtest@0.1.90`），
+`moon.work` 只有两行成员，mtest 本身仍从注册表解析（`Using cached walkzzz/mtest@0.1.91`），
 **不注入任何本地源码或补丁**。只要工具链与 CI 同档（`setup-moonbit` 装 latest），注册表里
 0.1.90 的源码可直接编译通过（实测 `moon check --target native` 0 errors）；更早的 `moonc`
 （`2026-11-26 rc1`）会把它的旧式 `fn f(self : T)` 方法定义判成 4 处 Error 4021，那是工具链
@@ -61,7 +61,7 @@ CI 里对应一个独立作业 `mtest`（`.github/workflows/ci.yml`，`needs: qu
 
 | 文件 | 作用 |
 | --- | --- |
-| `testing/moon.mod` | 独立模块 `walkzzz/torch.testing` 0.1.0，依赖 `walkzzz/torch@<当前版本>`（随 `bump_version.mjs` 自动对齐，`check_release_ready` 的 `testingPin` 核对）+ `walkzzz/mtest@0.1.90` |
+| `testing/moon.mod` | 独立模块 `walkzzz/torch.testing` 0.1.0，依赖 `walkzzz/torch@<当前版本>`（随 `bump_version.mjs` 自动对齐，`check_release_ready` 的 `testingPin` 核对）+ `walkzzz/mtest@0.1.91` |
 | `testing/moon.pkg` | import `walkzzz/torch/{core,nn,ops,optim,tensor}` 与 `walkzzz/mtest`（moon.pkg 没有 test-only 依赖键，六个 import 都要被真实引用，否则 `unused_package` 在 `--deny-warn` 下变红） |
 | `testing/suite.mbt` | `suite_manifest()`：一次最小前向 + 优化器构造 + 注册表长度，产出指纹字符串；`test "manifest fingerprint"` 断言指纹四段（shape / lr / grad / registered） |
 | `testing/suite_cases_test.mbt` | 28 条 mtest 用例的登记：`register_torch_suite(registry, fixtures)` 串起十组表驱动 `register_*` |
@@ -118,3 +118,10 @@ conv2d 的 (stride, padding, kernel) 组合表、三个优化器在同一问题�
   `moon test --target all [--release]`、覆盖率门、基准门的口径**一律不变**；
 - 根目录 `moon test --target native` 实测 1612/1612，通过输出中不含 `torch.testing` 任何用例；
 - 套件是「额外一层」，不替代主模块的门禁；它红了说明公开 API 的行为表变了，而不是覆盖率或基准退化。
+
+## 钉与门禁的关系
+
+`testing/moon.mod` 的 `walkzzz/mtest@x.y.z` 是一个**手动钉**：`bump_version.mjs` 只对齐
+`walkzzz/torch@…`，`check_release_ready` 的 `testingPin` 也只看那一行。所以 mtest 升级不会让门禁
+变红，也不会被自动跟上——升钉时先用 `node tools/mtest.mjs` 跑一遍（`total=28 passed=28`），
+再把钉与本文件、`tools/mtest.mjs` 的当前钉一起改。
