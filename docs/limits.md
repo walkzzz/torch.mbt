@@ -142,6 +142,7 @@
 | 训练文档的嵌入与重包装（已消除） | 同一件事的第二处登记。0.1.288 起 `save` 不再把曲线与调度器序列化成字符串再解析回来，两条 `catch` 连同它们要防的往返一起删掉了；`_checkpoint_of` 改为接收已取到的 tensor 列表，缺列表只剩 `document_tensors` 一个拒绝点，由 `peek` 的既有用例走到 | `train/training_state_sections_sprint67_wbtest.mbt` |
 | 空批次守卫 | `train_epoch` / `train_epoch_accum` / `train_epoch_mse_accum` 里「批次为空则跳过」的分支不可达：批次由 `epoch_batches` 产出，只在 `start < stop` 时压入，空批次不会出现；守卫留给未来的批次来源 | `train/accum_epoch_run_sprint54_wbtest.mbt` |
 | einsum 零维分解 | `einsum_decompose` 里「某一维为 0 时坐标取 0」的分支不可达：任一无量纲为 0 都会让收缩或输出的连乘结果为 0，调用前的循环不进入 | `ops/einsum_norm_guard_sprint53_wbtest.mbt` |
+| 单行 `matmul` 是带宽受限 | `m = 1` 走不转置的 `matvec` 路线：`[1,768] @ [768,768]` 实测 0.52 ms，对应 9.0 GB/s，而同机纯 `Σ` 扫描同尺寸缓冲区是 11.0 GB/s（82%）。这条形状的耗时是**读权重**的耗时，不是算术的：再快要么 SIMD，要么把存贮换成 `f32`（N-G11 的「f32 不赚」讲的是计算内核位宽，与这条带宽受限的读不是同一件事） | `ops/matvec_sprint270_wbtest.mbt`、`.csiv/evidence/s270-decode-matvec.md` |
 | 性能门禁的判定分辨率 | PC-3 的逐项阈值是 `max(1.35, 该项实测重复性)`，重复性 = 同次采集 N 份输出的 `max/min`，封顶 `2.0`。本机 0.1.221 录到的重复性 native 1.27–1.86×、wasm 1.15–1.45×，所以**比这更细的单项绝对回归在这台机器上测不出来**；要卡更细只能噪声受控环境或双版本同机 A/B。超天花板、半数以上同时超预算、采样数与基线不一致三种情况一律判「不可判定」而不是「通过」 | `scripts/check_perf_commit.mjs --self-test`（14 例）、`docs/perf-commitment.md` §0/§3 |
 
 ## 5. 文档与示例
