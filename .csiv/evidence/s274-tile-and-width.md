@@ -116,4 +116,17 @@ API 与内核之差 `-0.88 ms` 在噪声内——**公开路径没有隐藏拷�
   的语义变化）。
 - 本地门禁 `pwsh -NoProfile -File scripts/quality_gate.ps1 -QualityOnly` 两轮；
   `moon check --deny-warn`（默认 + `--target native`）干净。
-- 发版后的 CI / Release / 注册表数字见本节末的回填。
+- 本地门禁 37/37（feat 提交后与 used 行后各一轮，两轮都是首轮全绿）；
+  `check_release_tags` 首轮 RT-5 红（`moon.mod` 已 `0.1.429`、已用表最大仍是 `0.1.428`，
+  这正是那道门的设计意图），插 used 行后 `used=143`、`next=0.1.430`、`claimed=—`。
+
+## 8. 发版回填
+
+| 项 | 值 |
+|---|---|
+| tag | `v0.1.429`，main `3bbee06..b73ab8b` |
+| CI | `52679166853`，9 job 全 `success` |
+| Release | `52679167147`，verify / gh-release / publish / install 四 job 全 `success` |
+| 注册表 | `walkzzz/torch` `latest_version=0.1.429`、`build_status=success`、`versions=421` |
+| 全仓用例 | 1674（默认 wasm-gc）/ 1675（native） |
+| 定向破坏 | 3/3 杀，`PATCH-MISS` 一次（M1 锚点在两个函数里各出现一次），无存活 |

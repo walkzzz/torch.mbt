@@ -359,3 +359,6 @@
 {"severity": "minor", "stage": "S273", "summary": "0.1.425 的「82% 带宽」结论建立在偏小的分母上（单链扫描 11.0 GB/s），真实上限是四路累加器的 24.7 GB/s", "target": "project", "found_at": "2026-12-30T03:44:16Z", "found_phase": null, "detail": ""}
 {"severity": "minor", "stage": "S273", "summary": "批量分支的 m<=64 阈值单独改动只能让性能退化、没有任何用例会红（两条路线数学等价，批量形状没有第二个入口可对拍）", "target": "project", "found_at": "2026-12-30T03:44:17Z", "found_phase": null, "detail": ""}
 {"severity": "minor", "stage": "S273", "summary": "同一形状的前向与反向现在可能不共用一条路线（m<=64 前向逐行 matvec、反向 tiled），两者数学等价但求和顺序不同", "target": "project", "found_at": "2026-12-30T03:44:17Z", "found_phase": null, "detail": ""}
+{"severity": "minor", "stage": "RELEASE", "summary": "causal_mask/causal_forbid_mask 的 0 长度语义翻转对下游可见，回执还没发", "target": "ops/index_add.mbt", "found_at": "2026-12-30T04:35:34Z", "found_phase": null, "detail": ""}
+{"severity": "minor", "stage": "VERIFY", "summary": "同一形状的内核本体 34.16 ms 与走完整 API 的 27.5 ms 差 24%，未归因", "target": "ops/matmul.mbt", "found_at": "2026-12-30T04:35:35Z", "found_phase": null, "detail": ""}
+{"severity": "nit", "stage": "VERIFY", "summary": "s259 的负长度用例只断言消息，M3 的红是进程终止而不是断言失败", "target": "ops/mask_semantics_sprint259_wbtest.mbt", "found_at": "2026-12-30T04:35:35Z", "found_phase": null, "detail": ""}
