@@ -24,6 +24,23 @@ pub fn layer_norm(
       "layer_norm affine parameters must match the last dim",
     )
   }
+  let needs_grad = @core.is_grad_enabled() &&
+    (input.requires_grad || gamma.requires_grad || beta.requires_grad)
+  // The fused path only takes the shapes the affine parameters are normally
+  // built with (`[d]` or `[1, d]`), on matching float dtype/device. Every other
+  // case, including all mismatches and refusals, stays on the composition so
+  // its error order and wording are unchanged.
+  if d > 0 &&
+    !needs_grad &&
+    input.dtype.is_float() &&
+    gamma.dtype == input.dtype &&
+    beta.dtype == input.dtype &&
+    gamma.device == input.device &&
+    beta.device == input.device &&
+    (gamma.shape == [d] || gamma.shape == [1, d]) &&
+    (beta.shape == [d] || beta.shape == [1, d]) {
+    return layer_norm_fused(input, gamma, beta, eps, input.numel() / d, d)
+  }
   let original = input.shape
   let flat = input.reshape([-1, d])
   let mu = mean_dim(flat, 1, keepdim=true)

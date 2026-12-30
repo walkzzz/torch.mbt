@@ -13,6 +13,6 @@ keywords = [ "moonbit", "testing", "mtest", "torch", "table-driven" ]
 preferred_target = "native"
 
 import {
-  "walkzzz/torch@0.1.442",
+  "walkzzz/torch@0.1.443",
   "walkzzz/mtest@0.1.91",
 }

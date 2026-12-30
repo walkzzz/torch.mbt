@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.443 |
-| line | src |
-| at | 2026-12-30T11:23:32Z |
-| next | 0.1.443 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.444 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.443 | src | layer_norm no-grad 融合快路：新增 ops/norm_fused.mbt 的 layer_norm_fused，逐行一趟写最终缓冲并逐位复刻组合路径取整点与升序累加；入口仅对 d>0、无梯度需求、浮点输入、gamma/beta 同 dtype/device 且形状[d]或[1,d]分流，其余回退组合保留错误/广播语义；新增7条逐位对拍（F32/F64/F16/BF16/解码768/空批/梯度/回退）ops534、native1740->1747；cmd/layernormbench 4形状连续3次20.9-34.9x 0位差；docs limits、benchmarks、roadmap Phase93、evidence s288；S288 |
 | 0.1.442 | src | 3-D scaled_dot_product_attention no-grad 融合快路：attention_prefill_fused 抽出共享 sdpa_fused_core，新增 sdpa_3d_fused 以单头无mask无causal复用行/tiled内核直写[B,T,D]；入口仅对 T>0/S>0/无需梯度/浮点dtype分流并保持dtype/device错误顺序，非浮点回退softmax拒绝、T=0/S=0/需梯度保持组合路径；7用例逐位覆盖行/tiled/F32/F64/单点/空形状/拒绝文案/梯度回退，ops457->464、native1733->1740；cmd/attnbench attn3d 4形状连续3次1.41-27.6x 0位差；docs/limits、benchmarks、roadmap Phase92、evidence s287；S287 |
 | 0.1.441 | src | prefill T>1 no-grad 4-D attention 融合快路 sdpa_4d_prefill_fused：直接读Q/K/V写最终输出免逐头copy/中间张量/concat；T<=64行内核8项块+matvec_into，T>64直读K走matmul_kernel_into且每KV头只转置一次V；rank2/4浮点加性、BOOL/causal、softmax与cast逐位一致；新增8用例覆盖GQA/错误行号/梯度回退，ops449->457、全仓native1725->1733；cmd/attnbench prefill 4形状连续3次1.87-2.87x 0位差；docs/limits、benchmarks、roadmap Phase 91、evidence s286；S286 |
 | 0.1.440 | src | T=1 no-grad 4-D 注意力融合解码快路 sdpa_4d_decode_fused：直接按头扫 Q/K/V 原始缓冲，单趟完成 QK 8项块点积、两次cast写回取整、float加性/BOOL掩码与causal、同序softmax、P@V 8行块并写入输出，免逐头copy/转置/中间张量/concat；训练或任一输入/浮点mask需梯度、T!=1/S==0/空BH回退原组合路径；新用例5条逐位对拍F64/F32/GQA/causal/rank2&4 BOOL/float mask与错误文案，ops 444->449、全仓 native 1720->1725；cmd/attnbench 同进程4形状连续3次22-38x 0位差；docs/limits、benchmarks、roadmap Phase 90、.csiv/evidence/s285-decode-attention-fused.md；S285 |

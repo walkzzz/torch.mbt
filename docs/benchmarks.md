@@ -692,5 +692,27 @@ moon run --release --target native cmd/attnbench
 `T > 64` 走同一个 4×4 tiled 内核，`T <= 64` 走 8 项块行内核。需要梯度与非浮点 dtype
 的调用仍走组合路径，空 key / 空 query 也回退。
 
+## layer_norm：原语组合 vs no-grad 融合快路
+
+0.1.443 起 `ops.layer_norm` 在无梯度需求、浮点同 dtype/device 且 `gamma`/`beta` 形状为
+`[d]` 或 `[1, d]` 时，逐行一趟写入最终缓冲，按组合路径的每个取整点逐位复刻。新增
+`cmd/layernormbench` 把原语组合保留在同进程作参照，先逐元素比较再计时。5 轮 × 20 次取
+最快，2026-12-30 本机 native release 连续 3 次运行范围；每次 `mismatches=0`：
+
+```
+moon run --release --target native cmd/layernormbench
+```
+
+| rows × d | dtype | old 组合 ms | new 快路 ms | 快路倍数 |
+| --- | --- | --- | --- | --- |
+| 1 × 768 | F32 | 0.221–0.250 | 0.00826–0.00879 | 26.8–28.4× |
+| 8 × 768 | F32 | 1.977–2.068 | 0.0592–0.0620 | 32.7–34.9× |
+| 64 × 768 | F32 | 14.494–15.895 | 0.508–0.607 | 23.9–31.3× |
+| 8 × 768 | F64 | 1.939–2.313 | 0.0700–0.0999 | 20.9–27.7× |
+
+收益来自省掉 `reshape`/`mean_dim`/`sub`/`mul`/`sqrt`/`div`/`add` 等中间缓冲分配与多趟
+遍历；算术与取整顺序不变，训练路径仍走组合建图，非快路 affine 形状回退组合。
+
+
 
 

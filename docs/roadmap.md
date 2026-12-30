@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.442
+版本：0.1.443
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,30 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 93 — `layer_norm` no-grad 融合快路（0.1.443 / S288，src）
+
+`ops.layer_norm` 此前纯组合：`reshape -> mean_dim -> sub -> mul -> mean_dim ->
+add_scalar -> sqrt -> div -> mul -> add -> reshape`，每次分配多个中间张量。本版新增
+`ops/norm_fused.mbt` 的 `layer_norm_fused`，逐行一趟写最终缓冲，并在 `ops/norm.mbt`
+入口仅在 `d > 0`、无梯度需求、浮点输入、`gamma`/`beta` 与输入同 dtype/device 且形状为
+`[d]` 或 `[1,d]` 时分流；其余情况回退组合路径以保留错误顺序、文案与广播语义。融合路
+按组合路径顺序复刻每个 `cast_value` 取整点与升序累加，返回无梯度叶子。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| F32 组合逐位一致 | `[2,3,8]`，输入 `requires_grad=true` 强制组合 vs `no_grad` 快路逐元素 `==`；`[d]`/`[1,d]` 混合 affine 形状各一组 | 完成 |
+| F64 非平凡宽度逐位一致 | `[5,7,96]` 逐元素 `==`，快路叶子 `graph_size == 1` | 完成 |
+| 解码形状逐位一致 | `[1,1,768]` F32 逐元素 `==` | 完成 |
+| F16/BF16 逐位一致 | `[3,9]` F16、BF16 逐元素 `==` | 完成 |
+| 边界与空批 | `d=1` 逐位一致；`[0,5]` 空批返回空张量且为叶子 | 完成 |
+| 梯度路径不误入 | `input/gamma/beta` 均 `requires_grad=true`，输出 `graph_size > 1`，backward 后三者梯度非零 | 完成 |
+| 非快路广播回退 | `[d,1]` affine 形状不进快路，仍按组合路径广播并得到正确数值 | 完成 |
+| 同进程 A/B | `cmd/layernormbench` 4 形状连续 3 次运行 20.9–34.9×，每次 `mismatches=0` | 完成 |
+
+新增 `ops/norm_fused_sprint288_wbtest.mbt`（7 条）。本轮 `moon test -p ops` 534/534，
+全仓 native 1740 → 1747。`.csiv/evidence/s288-layer-norm-fused.md` 记录实现口径、对拍与
+基准数据。
 
 ## Phase 92 — 3-D `scaled_dot_product_attention` no-grad 融合快路（0.1.442 / S287，src）
 

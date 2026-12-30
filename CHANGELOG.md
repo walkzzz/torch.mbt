@@ -14,6 +14,38 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.443] - 2026-12-30
+
+### 性能 —— `layer_norm` no-grad 融合快路，逐位复刻组合路径
+
+- **背景。** `ops.layer_norm` 此前纯由原语组合：`reshape -> mean_dim -> sub ->
+  mul -> mean_dim -> add_scalar -> sqrt -> div -> mul -> add -> reshape`，每次调用分配
+  多个与输入/行同形的中间张量，`T=1` 解码每层每步都要付这笔固定开销。
+- **实现。** 新增 `ops/norm_fused.mbt` 的 `layer_norm_fused`：逐行一趟写入最终缓冲，
+  同时在 `ops/norm.mbt` 入口分流。仅当 `d > 0`、无梯度需求（`is_grad_enabled()` 为假
+  或 `input/gamma/beta` 均 `requires_grad=false`）、输入为浮点、`gamma`/`beta` 与输入
+  dtype/device 相同且形状为 `[d]` 或 `[1, d]` 时走融合路；其余情况（含 dtype/device
+  不匹配、非浮点、罕见广播形状、`d == 0`）一律留在组合路径，错误顺序与文案不变。
+- **逐位口径。** 融合路按原语顺序复刻每个取整点：行和从 `0.0` 起按列升序累加并整张量
+  取整一次（`sum_dim` 的 `tracked_output`）、`/ d` 再取整、中心化后 `x*x` 取整、平方和
+  再整块取整一次、`/ d`、`+ eps`、`sqrt`（保留负数转 NaN 的原语规则）、`/ denom`、
+  `* gamma`、`+ beta`，最终写入 `dtype.cast_value` 后的缓冲；无梯度调用返回叶子
+  （`graph_size == 1`）。有梯度需求时不进快路，走原组合建图。
+- **测试**：新增 `ops/norm_fused_sprint288_wbtest.mbt` 7 条，以输入 `requires_grad=true`
+  强制组合路径与 `no_grad` 快路逐元素 `==` 对拍，覆盖 F32 `[2,3,8]` 及 `[d]`/`[1,d]`
+  混合 affine 形状、F64 `[5,7,96]`、解码形状 `[1,1,768]`、F16/BF16 取整、`d=1` 与
+  `[0,5]` 空批、梯度路径保持建图并回传非零梯度、非快路的 `[d,1]` 广播仍按组合语义。
+  新增后 `moon test -p ops` **534/534**；全仓 native **1740 → 1747** 全部通过。
+- **同进程 A/B**（新增 `cmd/layernormbench`，把旧组合路径留在同进程作参照；先逐元素
+  对拍再计时；5 轮 × 20 次取最快，2026-12-30 本机 native release 连续 3 次运行范围，
+  每次 `mismatches=0`）：
+  - `rows=1, d=768 F32`：old 0.221–0.250 ms → new 0.00826–0.00879 ms，**26.8–28.4×**；
+  - `rows=8, d=768 F32`：old 1.977–2.068 ms → new 0.0592–0.0620 ms，**32.7–34.9×**；
+  - `rows=64, d=768 F32`：old 14.494–15.895 ms → new 0.508–0.607 ms，**23.9–31.3×**；
+  - `rows=8, d=768 F64`：old 1.939–2.313 ms → new 0.0700–0.0999 ms，**20.9–27.7×**。
+- **文档**：`docs/limits.md` 归一化融合边界行、`docs/benchmarks.md` layer_norm 段、
+  `docs/roadmap.md` Phase 93、`.csiv/evidence/s288-layer-norm-fused.md`。
+
 ## [0.1.442] - 2026-12-30
 
 ### 性能 —— 3-D `scaled_dot_product_attention` no-grad 融合快路复用 4-D 核心

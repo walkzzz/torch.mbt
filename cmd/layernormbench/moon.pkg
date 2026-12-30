@@ -1,0 +1,9 @@
+// Recorded layer_norm benchmark: composed primitive path vs fused no-grad fast path.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")
