@@ -42,6 +42,10 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `backward seed of shape` | `backward_with(seed)` 的 seed 元素数或秩与输出不同；完整文案形如 `backward seed of shape {s} does not fit output of shape {y}`（`{s}` / `{y}` 是两边形状） | 让 seed 的形状等于输出形状（`ones(y.shape)` / `zeros(y.shape)`）；形状对不上时不会做隐式广播，因为广播后的 VJP 等于悄悄换了求和权重 | `tensor/autograd.mbt` |
 | `matmul expects two rank-2 inputs` | IR 形状推断收到 rank ≠ 2 的 `matmul` | 高维批量乘法先用 `Reshape` 摊平，或改用 `Linear` | `ir/shape_infer.mbt` |
 | `linear expects [..., in] and [in, out]` | `Linear` 权重不是 2 秩或末维不匹配 | 权重形状写 `[in, out]`；模块内部会转置 | `ir/shape_infer.mbt` |
+| `linear_transposed needs a rank-2 weight, got rank` | `@ops.linear_transposed` 的权重不是 2 秩（0.1.431 起） | 这个入口把权重当 `[out, in]` **逐行顺序读**，靠「行连续」省掉一次物化转置；秩 3 的批量权重没有这样的行，读下去就是按错的步长爬内存，结果不对还不报错。要乘批量权重请摊平后走 `matmul` | `ops/matmul.mbt` |
+| `linear_transposed needs at least one input axis` | 输入是 0 秩标量（0.1.431 起） | 末维就是被收缩的那一维；0 秩输入没有末维，取 `shape[-1]` 会越界，所以先拒。标量乘矩阵走 `matmul` 的广播，不走这条线性入口 | `ops/matmul.mbt` |
+| `linear_transposed expects last dim` | 输入末维与权重 `[out, in]` 的 `in` 不符（0.1.431 起） | 行内积要求两边长度相等；不等时 `linear_row_into` 会读到行尾之外（`p < k` 只看权重那一侧），所以必须在进去之前挡住 | `ops/matmul.mbt` |
+| `linear_transposed bias must be [` | 偏置不是 1 秩、或长度不等于 `out`（0.1.431 起） | 偏置按末轴广播；形状不对时 `add` 的广播会拒绝，但那时已经算完整个乘积——先把错误参数挡在 O(1) 的检查里，别让一次 typo 付一次 4.7 MB 的乘 | `ops/matmul.mbt` |
 | `conv2d expects NCHW input and OIHW weight` | 卷积输入或核布局不是 NCHW / OIHW | 输入 `[N,C,H,W]`，核 `[O,I,kH,kW]` | `ir/shape_infer.mbt` |
 | `max_pool2d kernel and stride must be >= 1` | 池化窗口或步长为 0 / 负数 | 窗口与步长都取正整数；要「不缩小」时用窗口 1 | `ir/shape_infer.mbt` |
 | `narrow [` | `narrow` 的窗口越界：`start < 0`、`length < 0`，或 `start + length` 超过该轴长度。消息形如 `narrow [{start}, {end}) out of range for size {dim}`，其中 `{end}` 是 `start + length` 在 `Int64` 里的真值 | `start + length` 曾在 `Int32` 里算：`narrow(t, 0, 2147483647, 1)` 的上界回绕成 `-2^31`，判据通过，随后 `xdata[start * dim_stride]` 是越界读——`PanicError` 而不是 `TorchError`，调用方的 `try` 救不了。形状推断那侧抄的是同一句，两边**一起**放行（0.1.364 起两侧都用 `Int64`，消息里的上界也随之是真值 `2147483648`） | `ops/index.mbt`、`ir/shape_infer.mbt` |
