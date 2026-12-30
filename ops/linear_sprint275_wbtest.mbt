@@ -95,6 +95,38 @@ test "s275 linear_transposed falls back to the traced route and keeps the tape" 
 }
 
 ///|
+test "s275 one row with a tracking weight still records" {
+  // 这一条钉的是**入口条件的那个 `!tracks`**：只有一行的输入形状与解码完全一样，
+  // 是全仓唯一可能出现「为了快把 tape 丢掉」的地方。去掉 `!tracks` 时这行会红。
+  let k : Int32 = 5
+  let n : Int32 = 2
+  let w = @tensor.Tensor::from_data(
+    Array::makei(n * k, i => (i.to_double() - 2.0) * 0.25),
+    [n, k],
+    dtype=@core.F64,
+    device=@core.CPU,
+    requires_grad=true,
+  )
+  let x = s275_tensor([1, k], [1.0, -1.0, 0.5, 0.0, 2.0])
+  let y = linear_transposed(x, w, None)
+  assert_eq(y.shape, [1, n])
+  assert_eq(y.data, [0.75, 3.875])
+  assert_true(y.requires_grad)
+  sum(y).backward()
+  let grad = match w.grad {
+    Some(g) => g
+    None => fail("a one-row call must still record the weight's gradient")
+  }
+  // dW[j, p] = 1 * x[p]，与行内积的顺序无关，所以这里是闭式答案
+  assert_eq(grad.length(), n * k)
+  for j in 0..<n {
+    for p in 0..<k {
+      assert_eq(grad[j * k + p], x.data[p])
+    }
+  }
+}
+
+///|
 test "s275 linear_transposed keeps rank-1 and rank-3 shapes" {
   let k : Int32 = 3
   let n : Int32 = 2
