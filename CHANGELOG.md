@@ -14,6 +14,27 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.439] - 2026-12-30
+
+### 修复 —— 4-D 注意力的浮点掩码真正按加性偏置处理，并与 causal 正确组合
+
+- **根因。** `scaled_dot_product_attention_4d` 的 rank-2 共享掩码分支不看 dtype 一律走
+  `combined_block`，把浮点偏置当成 BOOL keep/block：`0.0` 偏置被当「屏蔽」、非零偏置被当
+  「保留」。rank-4 逐头浮点掩码虽然走了 `add`，但在 `causal=true` 时只加偏置、完全跳过
+  因果 blocker——未来 key 上的大偏置会直接泄漏进注意力输出。
+- **修法。** causal blocker 独立成 `causal_only`，与 BOOL 共用的 `combined_block` 分开：
+  rank-2 浮点掩码按 `add(scores, mask)` 加到每个头；rank-4 浮点掩码按头 `add` 后再套
+  `causal_only`；BOOL mask 继续走原 keep/block 与空行守卫。dtype/rank 校验、GQA 映射与
+  数值口径不变。
+- **用例 4 条**（`ops/attention_additive_mask_sprint284_wbtest.mbt`）：rank-2 浮点偏置
+  非零/零项都参与加权而非开关；rank-2 加性+causal（未来 key 给 +100 仍被 causal 压掉、
+  零偏置 key0 不被误屏蔽）；rank-4 逐头加性+causal 每头分别对拍；rank-4 与广播 rank-2
+  加性掩码逐位一致。修复前 4 条全部失败（其中 causal 组合直接抛
+  `attention mask leaves query row 0 with no key`），修复后 4/4 通过；ops 440→444，
+  全仓 native 1716→1720。
+- 文档：`docs/limits.md` 加性掩码行、`docs/roadmap.md` Phase 89、
+  `.csiv/evidence/s284-attention-additive-mask.md`。
+
 ## [0.1.438] - 2026-12-30
 
 ### 性能 / 自动微分 —— `linear_transposed` 记录路径成为独立图节点，训练前向不再物化 `w.t()`

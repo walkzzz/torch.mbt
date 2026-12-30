@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.438
+版本：0.1.439
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,27 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 89 — 4-D 注意力的浮点掩码真正按加性偏置走，并与 causal 分开组合（0.1.439 / S284，src）
+
+文档从 0.1.396 起就写着 `[T,S]` / `[B,H,T,S]` 掩码可以是 BOOL（非零保留）或与分数同 dtype
+的浮点加性偏置，但实现里 rank-2 分支不看 dtype 一律调 `combined_block`：零偏置被当成
+「屏蔽」、非零偏置被当成「保留」；rank-4 逐头分支虽然对浮点掩码调了 `add`，却把
+`causal=true` 整个跳过，未来 key 上的大偏置能直接泄漏进输出。两处是同一类错误——把
+「加性偏置」误当成「开关掩码」。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| rank-2 浮点偏置按加性处理 | `[2,3]` 偏置里 `0.0` 是合法零偏置、非零是权重；输出等于 `softmax(qkᵀ*scale + bias) @ v` | 完成 |
+| rank-2 加性 + causal | 未来 key 偏置 +100 仍被 causal 覆盖为 `-1e30`；零偏置 key0 不被误当屏蔽而清空第 0 行 | 完成 |
+| rank-4 逐头加性 + causal | 两个头各有独立偏置；`causal=true` 仍把 `j > i` 压掉，逐头对拍各自参考值 | 完成 |
+| rank-4 与广播 rank-2 一致性 | 同一偏置按头广播成 rank-4 与 `[T,S]` 共享形式逐位一致（`1e-12`） | 完成 |
+
+改动在 `ops/attention.mbt`：causal-only blocker 独立成 `causal_only`，BOOL 的
+`combined_block`（保留与 causal 的合取及空行守卫）保持不变；浮点 rank-2 在每个头
+`scores = add(scores, mask)`，浮点 rank-4 按头 `add`，随后统一套 `causal_only`。
+`.csiv/evidence/s284-attention-additive-mask.md` 记录修复前 4 条全红与修复后 4/4 通过；
+`ops` 440 → 444，全仓 native 1716 → 1720。
 
 ## Phase 88 — `linear_transposed` 记录路径独立图节点：训练前向不再物化 `w.t()`（0.1.438 / S283，src）
 

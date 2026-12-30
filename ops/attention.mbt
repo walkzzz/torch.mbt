@@ -224,14 +224,25 @@ pub fn scaled_dot_product_attention_4d(
   let qf = query.reshape([b * heads, t, dh])
   let kf = key.reshape([b * kv_heads, s, dh])
   let vf = value.reshape([b * kv_heads, s, dv])
-  // A block shared by every head is built once: causal-only and `[T, S]` masks
-  // are the two common cases, and rebuilding them per head is `B * H` copies of
-  // the same `T * S` loop.
+  // A block shared by every head is built once: causal-only and `[T, S]` BOOL
+  // masks are the two common cases, and rebuilding them per head is `B * H` copies
+  // of the same `T * S` loop. A float `[T, S]` mask is an additive bias, not a
+  // keep/block mask: it is added to every head below, and causal stays a separate
+  // blocker applied after the bias.
+  let causal_only = if causal {
+    Some(causal_block(t, s, query.dtype))
+  } else {
+    None
+  }
   let shared_block = match mask {
-    None => if causal { Some(causal_block(t, s, query.dtype)) } else { None }
+    None => causal_only
     Some(m) =>
       if m.rank() == 2 {
-        Some(combined_block(m, causal, t, s, query.dtype))
+        if bool_mask {
+          Some(combined_block(m, causal, t, s, query.dtype))
+        } else {
+          causal_only
+        }
       } else {
         None
       }
@@ -246,26 +257,23 @@ pub fn scaled_dot_product_attention_4d(
     let k = narrow(kf, 0, kv_idx, 1).reshape([s, dh])
     let v = narrow(vf, 0, kv_idx, 1).reshape([s, dv])
     let mut scores = mul_scalar(matmul(q, k.transpose(0, 1)), sc)
-    let block : @tensor.Tensor? = match shared_block {
-      Some(blk) => Some(blk)
-      None =>
-        match mask {
-          None => None
-          Some(m) =>
-            if per_head_mask {
-              let mh = narrow(narrow(m, 0, i / heads, 1), 1, i % heads, 1).reshape([
-                  t, s,
-                ],
-              )
-              if bool_mask {
-                Some(combined_block(mh, causal, t, s, query.dtype))
-              } else {
-                scores = add(scores, mh)
-                None
-              }
-            } else {
-              None
-            }
+    let mut block : @tensor.Tensor? = shared_block
+    match mask {
+      None => ()
+      Some(m) =>
+        if per_head_mask {
+          let mh = narrow(narrow(m, 0, i / heads, 1), 1, i % heads, 1).reshape([
+            t, s,
+          ])
+          if bool_mask {
+            block = Some(combined_block(mh, causal, t, s, query.dtype))
+          } else {
+            scores = add(scores, mh)
+            block = causal_only
+          }
+        } else if !bool_mask {
+          scores = add(scores, m)
+          block = causal_only
         }
     }
     match block {
