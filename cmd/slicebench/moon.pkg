@@ -1,0 +1,8 @@
+// Temporary bench: KV append via concat vs preallocated slice_assign (N-G14 / #8).
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

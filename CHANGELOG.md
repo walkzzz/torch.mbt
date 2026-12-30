@@ -14,6 +14,37 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.458] - 2026-12-31
+
+### 新增 —— `Tensor::slice_assign`：按 dim + offset 就地写切片
+
+增量解码的 KV cache 只有一条路可走：每步 `concat(past, new, dim=2)`，每次都分配并整块重拷
+历史，而真正要写进去的数据只有一行。`narrow` 返回的是物化副本、`masked_fill` 只能填常数、
+`scatter_add` 按索引而非连续切片，于是消费侧要么每步 O(S) 拷贝，要么自己持有裸
+`Array[Double]` 绕过张量（等于放弃 autograd 与全部算子）。
+
+`Tensor::slice_assign(dst, src, dim, offset) -> dst` 补上这条，契约：
+
+- 两侧同秩；除 `dim` 外每维必须相等，`src.shape[dim] <= dst.shape[dim]`；`dim` 可负。
+- 写入区必须落在界内（`0 <= offset`、`offset + src.shape[dim] <= dst.shape[dim]`），
+  任何一条不满足都在**写入之前**抛 `ShapeMismatch` / `IndexOutOfBounds`，不留半截写入。
+- 两侧 dtype 相同时走纯拷贝，不同时按 `dst` 的 dtype 逐元素取整。
+- **不建 autograd 边，也不允许把图悄悄切断**：任一侧 `requires_grad` 就直接抛
+  `InvalidArgument`（N-G12 的教训），需要梯度的路径继续用 `concat`。
+- 写入走 `mark_modified` 推版本计数，已读过这块缓冲的 `backward` 会拒绝旧图。
+
+实测（`cmd/slicebench`，B=1、n_kv=4、8 层、k/v 各一份 = 16 次/步，native release，
+best of 5）：
+
+| 形状 | `concat`/步 | `slice_assign`/步 | 倍数 |
+|---|---|---|---|
+| hd=96, S=22（minimind-3 稳态） | 12.59 ms | 0.0076 ms | 1662x |
+| hd=64, S=12（小形状） | 5.16 ms | 0.0053 ms | 973x |
+
+每次 `concat` 拷 1×4×(S+1)×hd×8B（S=22、hd=96 时约 70 KB），`slice_assign` 只写
+1×4×1×hd×8B = 3 KB —— 差额就是这条改动省下的全部。移山侧 `kv_concat` 桶
+（0.1.432 实测 14.5 ms/token，占 decode 20%，调用 16 次/步）应随之落进 0.1 ms 量级。
+
 ## [0.1.457] - 2026-12-31
 
 ### 性能 —— 索引类核 `permute` / `narrow` / `gather` / `take_rows` 去掉逐元素逐轴除法
