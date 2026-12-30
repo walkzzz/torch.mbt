@@ -108,6 +108,39 @@ fn permute_data(
   // 而多算一遍本身就是 bug 的来源（形状乘积在 Int32 里会回绕）。
   let n = data.length()
   let out = Array::make(n, 0.0)
+  // 秩 2 的换轴就是矩阵转置，走分块而不是逐元素的 div/mod：`nn.Linear` 的前向每调
+  // 一次 `.t()` 就要转置一整张 `[out, in]` 权重，768x768 上朴素版 12.3 ms、去掉
+  // div/mod 后 3.62 ms、分块后 1.77 ms（0.1.431 实测，见 `ops/matmul.mbt` 的
+  // `transpose2d_into` 同一组数字）。分块版必须与逐元素版逐位相同——转置只搬元素。
+  // 这里不能复用 `ops` 那一份：`ops` 依赖 `tensor`，反向调用会成环。
+  if rank == 2 && d0 != d1 {
+    let rows = shape[0]
+    let cols = shape[1]
+    let block : Int32 = 16
+    let mut r0 = 0
+    while r0 < rows {
+      let r_end = if r0 + block < rows { r0 + block } else { rows }
+      let mut c0 = 0
+      while c0 < cols {
+        let c_end = if c0 + block < cols { c0 + block } else { cols }
+        let mut r = r0
+        while r < r_end {
+          let base = r * cols
+          let mut c = c0
+          // Bounds: `r < r_end <= rows`、`c < c_end <= cols` 把读锁在 `rows x cols`
+          // 里；写下标是同一对坐标换位，落在 `cols x rows` 的目标块内。
+          while c < c_end {
+            out.unsafe_set(c * rows + r, data.unsafe_get(base + c))
+            c = c + 1
+          }
+          r = r + 1
+        }
+        c0 = c_end
+      }
+      r0 = r_end
+    }
+    return out
+  }
   let mut flat = 0
   while flat < n {
     let mut src = 0

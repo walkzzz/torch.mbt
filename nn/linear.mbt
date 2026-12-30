@@ -61,17 +61,16 @@ pub fn Linear::apply(
     )
   }
   let flat = x.reshape([-1, self.in_features])
-  let y = @ops.matmul(flat, self.weight.t())
-  let out = match self.bias {
-    Some(b) => @ops.add(y, b)
-    None => y
-  }
+  // `linear_transposed` takes the weight in the layout this layer stores it, so the
+  // decode route never materialises `self.weight.t()`; see that function for the
+  // measurement and for the two rules that keep it bit-for-bit the same answer.
+  let y = @ops.linear_transposed(flat, self.weight, self.bias)
   let out_shape = Array::make(x.rank(), 0)
   for i in 0..<(x.rank() - 1) {
     out_shape[i] = x.shape[i]
   }
   out_shape[x.rank() - 1] = self.out_features
-  out.reshape(out_shape)
+  y.reshape(out_shape)
 }
 
 ///|

@@ -99,6 +99,8 @@ pub fn less_equal(@tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.
 
 pub fn linear(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?) -> @tensor.Tensor raise @core.TorchError
 
+pub fn linear_transposed(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?) -> @tensor.Tensor raise @core.TorchError
+
 pub fn log(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn log_softmax(@tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
