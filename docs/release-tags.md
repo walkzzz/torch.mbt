@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.422 |
-| line | src |
-| at | 2026-12-30T00:26:56Z |
-| next | 0.1.422 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.423 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.422 | src | `ir.OpKind` 59 -> 61：`Cumsum` / `OneHot` 进词汇表 —— 两个算子都只有一个操作数，所以轴与类数只能走属性（attr 0，默认 `-1` / 必填）；`cumsum` 形状恒等（只判轴存在），rank 0 先单独拒一句`cumsum needs at least one axis`（`dim_of` 在 rank 0 上只会说「dimension … out of range for rank 0」，读起来像轴号写错）；`one_hot` 输出 = 输入 shape `++ [num_classes]`，是继 `gather` 之后第二个「输出秩 ≠ 输入秩」的节点，`num_classes < 1` 与 `ops.one_hot` 同句拒绝；下标**值**形状推断看不见，越界（`IndexOutOfBounds`）与浮点下标（`DTypeMismatch`）都只在执行时报，用例两处都钉住；两项都算 wasm 子集**内**（`cumsum` 是有序加法扫描、`one_hot` 是数据移动，不需要新 kernel）→ wasm 声明 50 -> 52、排除仍 9；两处硬编码计数（`ir/wasm_subset_wbtest.mbt` 的`claimed`、`ir/backend_contract_sprint15_wbtest.mbt` 的测试名与三条断言）随扩容同步改，穷举清单 `every_op()` 与拼写清单`sprint29_all_ops()` 各加两条；`ir` 232 -> 234、全仓 1640 -> 1642（native 目标 1643）、`ops` 99 不变；10 处定向破坏 9 杀 + 1 等价变异（`shape_infer` 里把 `cumsum` 的默认轴 fallback `-1` 改成 `0`：形状恒等所以推断结果不变，执行侧自读 `-1.0`，rank 1/2 上两个值都合法 —— 这条 fallback 只参与范围检查）；`Nonzero` 因需「属性给上界 + 运行期裁」留 0.1.423；G12 第六切片，S267 |
 | 0.1.421 | src | `ops.conv1d` 与 `ops.group_norm`（G11 收口：`norm` / `conv1d` / `group_norm` 三项全部落地）：`conv1d` 是组合实现 —— `L` 轴先 `pad`、再看作 `[N,C,1,L']` 交给 `conv2d`（`padding = 0`），因为 `conv2d` 的 `padding` 对 `H`/`W` 同时生效，透传会把唯一的行撑成 `2p+1`（判据：`padding = 2` 时形状 `[1,1,7]`、首元素 `-1`）；反向即「裁剪 + 卷积反向」，补出来的位置无梯度（`padding = 1` 时 `dX = [1,0,0,0,-1]`、`dW = [10,15,14]`）；`group_norm` 是组合实现 —— `[N*G, (C/G)*rest]` 上逐行归一化 + 仿射摊成 `[1,C,1,...]`（`gamma` 按 `[C]` 广播在 rank 3 报错、rank 2 恰好算对，所以判据同时给 rank 3 的三格手算值与「rank 2 + G=1 与 layer_norm 逐元素一致」的交叉判据）；`dGamma` 是逐通道 `Σ normed`（`c2 = -1.6329…` / `c3 = +1.6329…`，只有组级别相消），`dB` 每通道 `= 2`，组内 `grad_x` 之和 `~0`；拒绝面各报自己的名字（`conv1d` 五句、`group_norm` 六句，含空集拒绝）；`ops` 97 -> 99 个公开函数、376 -> 385 条用例、全仓 1631 -> 1640；图词汇表 59 / wasm 50 不变（两项未进 `ir`）；13 处定向破坏 13 杀（M10 首轮 PATCH-MISS 是锚点撞上 `layer_norm` 的同名行，换锚后 3 红；M3 杀掉的是「措辞」而非「守卫」——`conv2d` 自己也会拒，这条守卫存在的意义是调用方看到 `conv1d` 而不是被委托的那一层）；G11 收口，S266 |
 | 0.1.420 | src | `ops.norm` 沿一个轴的 p-范数（`p = 1` / `2` / `+inf` / 任意有限 `p > 1`，可反传；`dim` 支持负轴、`keepdim` 保槽）：`p = 2` 走 `sqrt`，`norm([3,4])` **逐位**等于 `5.0`；全零行梯度 `0`（组合式 `sqrt(sum(x*x))` 在那儿给 `0/0 = NaN`，那个 NaN 会被 `clip_grad_norm` 摊到每个参数上）；`p = inf` 的平局对半分（与 `maximum` / `minimum` 同一条规矩，不给第一个最大值全拿）；含 NaN 的行前向 NaN、梯度 0，`p = inf` 也不把 NaN 咽成有限的最大值；`p < 1`（含 `p = 0` 与 `-inf`）与 `p = NaN` 具名拒绝，`p = inf` 空轴拒绝、有限 `p` 空轴给 `0`；`ops` 96 -> 97 个公开函数、369 -> 376 条用例、全仓 1624 -> 1631；图词汇表 59 / wasm 50 不变；13 处定向破坏 12 杀 + 1 等价变异（`sqrt` 换 `pow(s,0.5)` 在 wasm 上同样精确 5.0，换成 `exp(0.5 ln s)` 立刻 3 红——判据抓的是组合式实现）；G11 `norm`，S265 |
 | 0.1.419 | src | `ops` 补六个一元算子（G11 第一批）：`floor` / `ceil`（NaN 与 ±inf 穿出）、`round`（**半到偶**：`0.5→0`、`2.5→2`、`-2.5→-2`，与 `torch.round` 一致；用例同时断言 `@math.round(2.5)==3` 以示两条口径不同）、`sin` / `cos`（弧度，kernel 按目标分派：native `libm`、wasm/js `numerics` turns 版）、`erf`（A&S 7.1.26，`1.5e-7` 绝对误差，`erf(0)` 与 `±inf` 单列取真值，梯度 `2/sqrt(π) e^{-x²}`）；三个舍入算子的梯度为 0（分段常数）；`ops` 90 -> 96 个公开函数、362 -> 369 条用例、全仓 1617 -> 1624；图词汇表 59 / wasm 50 不变；11 处定向破坏 10 杀（默认目标）+ M11 只在 `--target native` 上红（native kernel 分支在 wasm 目标被编译掉，这一条正是「定向破坏要看目标」的实例）；G11 第一批，S264 |
