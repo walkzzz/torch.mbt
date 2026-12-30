@@ -14,6 +14,27 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.435] - 2026-12-30
+
+### 性能 —— `linear_transposed` 在 65 行以上也免转置，大批量 prefill 直接走 tiled 内核
+
+- **0.1.433 的边界。** `1 <= rows <= 32` 的无记录推理已经不物化 `weight.t()`，但
+  prefill 常见的 65/128 行仍回退 `matmul(x, weight.t())`，每次先把 `[n, k]` 权重整块转置。
+- **修法。** 权重按 `[n, k]` 行主序存放，正好就是 `matmul_kernel_into` 期待的转置右操作数
+  布局（`btd[j, p]`）。无记录且 `rows >= 65` 时直接对 `weight.data` 调 4x4 tiled 内核，
+  跳过转置副本与中间缓冲；`1 <= rows <= 32` 仍走八输出一组的行内核。`33..64` 继续回退：
+  该区间 `matmul` 走 `matvec` 行路，其 8 项一组更新与 tiled 内核会在末位重新结合（实测差
+  1 ulp），且 0.1.433 已测 wasm 64 行行内核慢于已转置 `matvec`；需要建图时照旧回退保留 tape。
+- **同会话实测（768x768，`no_grad`，对 `add(matmul(x, w.t()), b)`，6 轮最快）。** native
+  `rows = 65/96/128/256` 分别 1.31×/1.25×/1.13×/1.07×；wasm 分别 1.34×/1.14×/1.09×/1.16×；
+  两侧最大绝对差均为 `0`。
+- **用例 4 条**（`ops/linear_tiled_rows_sprint280_wbtest.mbt`）：`rows = 64/65/80/96/129`
+  带 bias 与 `matmul(x, w.t()) + b` 逐位相同；`rows = 67, k = 19, n = 37` 非整除 tile 逐位
+  相同；rank-3 `[8, 9, 7]` 恢复 `[8, 9, 13]` 逐位相同；`rows = 80` 且权重需梯度时仍记录并
+  按闭式精确回填 `dX`/`dW`。ops 用例 487 → 491，全仓 native 1700 → 1704。
+- 文档：`docs/limits.md` 解码行、`docs/architecture.md`、`docs/benchmarks.md`、
+  `docs/roadmap.md` Phase 85、`.csiv/evidence/s280-linear-tiled-rows.md`。
+
 ## [0.1.434] - 2026-12-30
 
 ### 修复 —— `Tensor::contiguous()` 不再在图中间断链（issue #6 / N-G12）

@@ -519,10 +519,14 @@ tiled 内核的 4×4 分块高度是量出来的：5×4（20 个累加器）与 
 
 `nn.Linear::apply` 走 `ops.linear_transposed(x, weight, bias)`：权重按 `[out, in]` 直接读，
 不物化 `weight.t()`。仅当本次调用不建图（`@core.is_grad_enabled()` 为假或两个操作数都不要求
-梯度）且输入行数在 `1..32` 时走拷贝免费路——`linear_row_into` 一次处理八个输出行（八个独立
-累加器，`p` 升序），多行则逐行调用；`rows >= 33` 或需要记录时回退 `matmul(x, weight.t())`，
-保留原 tape。快路输出与 `matmul(x, weight.t())` 逐位相同；阈值 32 是 native 与 wasm 都赢的
-最大二次幂（wasm 64 行是 0.84×）。判据在 `ops/linear_transposed_rows_sprint278_wbtest.mbt`。
+梯度）时走拷贝免费路：输入行数在 `1..32` 时逐行调用八输出一组的 `linear_row_into`（八个独立
+累加器，`p` 升序）；`rows >= 65` 时直接把 `[out, in]` 权重交给 4x4 `matmul_kernel_into`
+（该布局就是它期待的转置右操作数 `btd`），跳过转置副本与中间缓冲；`rows == 0`、`33..64`
+或需要记录时回退 `matmul(x, weight.t())`，保留原 tape。快路输出与 `matmul(x, weight.t())`
+逐位相同；`33..64` 留在回退是因为 `matvec` 的 8 项更新与 tiled 内核末位会重新结合（差
+1 ulp），且 wasm 64 行行内核慢于已转置 `matvec`（0.84×）。判据在
+`ops/linear_transposed_rows_sprint278_wbtest.mbt` 与
+`ops/linear_tiled_rows_sprint280_wbtest.mbt`。
 
 ## 10. 测试矩阵
 

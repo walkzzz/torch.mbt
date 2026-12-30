@@ -305,7 +305,26 @@ A/B（同会话、同口径，3–5 个进程取最小，ms/iter）：
 "Windows x86_64"，读起来像是 native。本次补测 native 并双列呈现；`cmd/bench`
 开头也会打印一行提示，说明数字只在同一构建目标内可比。
 
-### 最新一轮：`linear_transposed` 多行推理免转置 + 八输出行内核（0.1.433，native + wasm）
+### 最新一轮：`linear_transposed` 65 行起也免转置（0.1.435，native + wasm）
+
+0.1.433 只放行 `1..32` 行；`65+` 行的 prefill 仍回退 `matmul(x, w.t())`，每次先物化
+`[n, k]` 权重转置。权重行主序就是 `matmul_kernel_into` 期待的转置右操作数布局，本版在
+无记录时把 `rows >= 65` 直接交给 4x4 tiled 内核；`33..64` 因 `matvec` 8 项更新的末位结合
+差异继续回退。探针：768x768 权重 + bias，`no_grad`，同会话比较
+`linear_transposed(x, w, Some(b))` 与旧内联 `add(matmul(x, w.t()), b)`，6 轮最快：
+
+| 行数 m | native 旧回退 | native 新快路 | native 倍数 | wasm 旧回退 | wasm 新快路 | wasm 倍数 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 65 | 16.51 ms | 12.56 ms | 1.31× | 20.17 ms | 15.01 ms | 1.34× |
+| 96 | 22.18 ms | 17.76 ms | 1.25× | 25.22 ms | 22.19 ms | 1.14× |
+| 128 | 27.06 ms | 23.98 ms | 1.13× | 32.72 ms | 29.88 ms | 1.09× |
+| 256 | 51.32 ms | 48.13 ms | 1.07× | 67.52 ms | 58.06 ms | 1.16× |
+
+两后端、全部形状最大绝对差为 0。行数越大，省下的固定转置成本被 tiled 计算摊薄，倍数回落
+到 1.07–1.16×；但 65 行的边界两端都赢。判据：`ops/linear_tiled_rows_sprint280_wbtest.mbt`
+四条用例。
+
+### 0.1.433：`linear_transposed` 多行推理免转置 + 八输出行内核（native + wasm）
 
 0.1.432 只让 `nn.Linear` 的单行推理免掉 `weight.t()`。本版把 `linear_row_into` 从
 「一次一个输出、单累加链」改成「一次八个输出行、八个独立累加器」（否则逐行调用比

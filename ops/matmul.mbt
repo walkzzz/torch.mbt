@@ -691,12 +691,23 @@ pub fn linear_transposed(
   let recording = @core.is_grad_enabled()
   let tracks = (x.requires_grad && recording) ||
     (weight.requires_grad && recording)
-  let y = if rows >= 1 && rows <= 32 && !tracks {
+  let y = if rows >= 1 && (rows <= 32 || rows >= 65) && !tracks {
     let data = Array::make(rows * n, 0.0)
-    let mut r = 0
-    while r < rows {
-      linear_row_into(weight.data, 0, k, n, x.data, r * k, data, r * n)
-      r = r + 1
+    if rows <= 32 {
+      let mut r = 0
+      while r < rows {
+        linear_row_into(weight.data, 0, k, n, x.data, r * k, data, r * n)
+        r = r + 1
+      }
+    } else {
+      // `weight` is stored `[n, k]` row-major, which is exactly the transposed
+      // right-operand layout `matmul_kernel_into` already expects (`btd[j, p]`).
+      // Writing straight into `data` therefore skips the `weight.t()` copy for
+      // rows >= 65 too, and uses the same tiled accumulation the old fallback's
+      // `m >= 65` route produced. Rows 33..64 stay on `matmul`'s `matvec` route:
+      // that path's 8-term update reassociates differently (last-bit differences),
+      // and 0.1.433 measured the row kernel losing on wasm at 64 rows.
+      matmul_kernel_into(x.data, 0, rows, k, weight.data, 0, k, n, data, 0)
     }
     let y_shape = if rows == 1 { [n] } else { [rows, n] }
     @tensor.Tensor::from_owned(data, y_shape, dtype=x.dtype, device=x.device)

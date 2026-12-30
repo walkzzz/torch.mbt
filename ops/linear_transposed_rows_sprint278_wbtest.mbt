@@ -11,7 +11,8 @@
 ///   于 wasm 上已转置权重的 `matvec`），32 是两个后端都赢的最大二次幂。
 ///
 /// 判据：所有形状与 `matmul(x, w.t())`（+ bias）**逐位**相同；32 / 33 边界两侧一致；
-/// 需要梯度时仍走回退并保留 tape（多行输入的梯度要能回到 `x` 与 `w`）。
+/// 需要梯度时仍走回退并保留 tape（多行输入的梯度要能回到 `x` 与 `w`）。0.1.435 起
+/// rows > 32 改走直接 tiled 内核，这里只保留两侧逐位一致的控制组。
 
 ///|
 fn s278_tensor(
@@ -48,10 +49,9 @@ test "s278 multi-row linear_transposed matches matmul plus bias bit for bit acro
 }
 
 ///|
-test "s278 the row threshold is 32: row 32 is on the fast path and row 33 falls back, both exact" {
-  // Both sides must agree with matmul bit for bit; 33 must not silently keep the
-  // 32-row assumption. The rows are distinct (the linear ramp in row index) so a
-  // row offset off by one changes values.
+test "s278 rows 1/32/33/64 all agree with matmul bit for bit across the row cutoff" {
+  // Both sides must agree with matmul bit for bit; 33 and 64 are fallback controls
+  // while the new direct tiled route starts at 65 (S280).
   let k : Int32 = 5
   let n : Int32 = 9
   let wd = Array::makei(n * k, i => (i * 5 % 11).to_double() * 0.25 - 0.9)

@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.435 |
-| line | src |
-| at | 2026-12-30T07:24:59Z |
-| next | 0.1.435 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.436 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.435 | src | 大批量 prefill 免转置：linear_transposed 在无记录且 rows >= 65 时直接对 [n,k] 权重调 4x4 tiled 内核（权重行主序即 btd 布局），跳过 weight.t() 副本；1..32 仍走八输出行内核，33..64 或需记录回退（matvec 8 项重组差 1 ulp 且 wasm 64 行 0.84x）。同会话 768x768 no_grad 对 add(matmul(x,w.t()),b) 6 轮最快：native 65/96/128/256 行 1.31x/1.25x/1.13x/1.07x，wasm 1.34x/1.14x/1.09x/1.16x，max diff 0。新用例 4 条（ops/linear_tiled_rows_sprint280_wbtest.mbt）；ops 487->491、全仓 native 1700->1704；docs/limits.md、architecture、benchmarks、roadmap Phase 85、.csiv/evidence/s280-linear-tiled-rows.md；S280 |
 | 0.1.434 | src | 修复 issue #6（N-G12）：`Tensor::contiguous()` 改为复用 `Tensor::copy()`，不再裸 `from_data(self.data.copy())`；保留 `requires_grad`、登记 parent、`grad_fn` 把上游梯度累加回源、保留独立缓冲，`no_grad` 下不记录。修复 `matmul(w, x.t()).transpose(0,1).contiguous()` 断图（结果从 `requires_grad=false` 恢复 true）。新用例 4 条（`ops/contiguous_grad_sprint279_wbtest.mbt`：issue #6 探针链含 `w.grad=[6,8,10,12]×3` 与 `graph_size=5`、矩形转置视图非 1 权重 `dX=[10,30,50,20,40,60]`、`no_grad` 下不记录、副本独立缓冲），ops 483 → 487、全仓 native 1696 → 1700；`docs/limits.md` 副本与链路行、`docs/roadmap.md` Phase 84、`.csiv/evidence/s279-contiguous-grad.md`；S279 |
 | 0.1.433 | src | 多行解码也免转置：`linear_row_into` 改为一次八个输出行、八个独立累加器（`p` 升序单链不变，输出与 `matmul(x, w.t())` 逐位相同，最大绝对差 0），`ops.linear_transposed` 的无记录快路从仅 `rows == 1` 扩到 `1 <= rows <= 32`（`rows >= 33`、`rows == 0` 或需记录时回退保留 tape；阈值 32 因 wasm 64 行仅 0.84×、native 64 行 1.26×）。768x768 同会话探针对旧内联 `matmul(x, w.t())`：native `m=1/2/4/8/16/32` 13.7×/15.1×/5.2×/4.6×/2.2×/1.37×，wasm 4.8×/2.5×/5.6×/3.5×/1.6×/1.57×。新用例 4 条（`ops/linear_transposed_rows_sprint278_wbtest.mbt`：多行带 bias 逐位、1/32/33/64 阈值两侧逐位、`rows=4` 双操作数需梯度时 `dX`/`dW` 闭式逐位、rank-3 `[2,3,7]` 多行形状与值逐位），ops 479 → 483、全仓 native 1692 → 1696；`docs/limits.md` 解码行更新、`docs/architecture.md` 补段、`docs/benchmarks.md` 新节、`.csiv/evidence/s278-linear-rows.md`；S278 |
 | 0.1.432 | src | 解码投影不再复制权重：`nn.Linear::apply` 改走新的 `ops.linear_transposed`（权重按 `[out, in]` 逐行读，不物化转置），`Tensor::t()` 的秩 2 换轴改 16x16 分块。768x768 同会话 A/B：`Linear::apply` 8.64 → 2.74 ms（记录开着）/ 9.27 → 0.266 ms（`no_grad`，34.8x），与 `matmul(x, w.t())` 逐位相同（最大绝对差 0）；`w.t()` 8.47 → 2.28 ms |
