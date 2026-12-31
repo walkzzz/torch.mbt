@@ -76,13 +76,15 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `BatchNorm2d running statistics need a 4-D tensor` | 直接调 `BatchNorm2d::update_running` 时输入不是 4 秩（0.1.238 起拒） | 这个函数是公开的，且直接读 `shape[1]`..`shape[3]`：此前传 rank-1 会越界读，在 wasm 上是 `RuntimeError: unreachable`，整进程崩。`apply` 会先查秩，但护不住直接调用 | `nn/norm.mbt` |
 | `batch_norm expects a 4-D tensor` | `BatchNorm2d` 收到非 4 秩输入 | 一维特征用 `BatchNorm1d`，它内部补轴 | `ops/norm.mbt` |
 | `layer_norm expects at least a rank-1 tensor` | `LayerNorm` 收到 rank-0 输入 | 至少给一维；标量没有「末维」可归一 | `ops/norm.mbt` |
-| `topk needs at least one axis` | rank-0 张量上调用 `topk` | `topk` 只在末轴取值，rank-0 没有末轴 | `ops/topk.mbt` |
-| `topk k=\{k} out of range for size \{size}` | `topk` 的 `k` 不在 `[1, size]`；`k = size + 1` 也被拒（0.1.402 起这条校验收进统一入口，并补了边界用例） | 多要一个不存在的元素时不要靠截断，先按 `t.shape[axis]` 夹紧 `k`；`k = 0` 同样是越界，需要空结果请自己造空张量 | `ops/topk.mbt` |
+| `topk needs at least one axis` | rank-0 张量上调用 `topk` | `topk` 只在末轴取值，rank-0 没有末轴 | `ops/topk.mbt`、`ops/stack_index_select_topk_sprint305_wbtest.mbt` |
+| `topk k=\{k} out of range for size \{size}` | `topk` 的 `k` 不在 `[1, size]`；`k = size + 1` 也被拒（0.1.402 起这条校验收进统一入口，并补了边界用例） | 多要一个不存在的元素时不要靠截断，先按 `t.shape[axis]` 夹紧 `k`；`k = 0` 同样是越界，需要空结果请自己造空张量 | `ops/topk.mbt`、`ops/stack_index_select_topk_sprint305_wbtest.mbt` |
+| `transpose dimension out of range` | `Tensor::transpose` 的轴号不在 `[-rank, rank)`（rank 0 的任何轴也落在这条） | 先按 `t.rank()` 归一化负轴，再取 `[0, rank)` 内的两条不同轴；标量没有可交换的轴 | `tensor/view.mbt`、`tensor/transpose_odometer_sprint305_wbtest.mbt` |
 | `repeat count \{r} is negative` | `repeat` 的计数列表里出现负数 | 平铺次数不能为负；不想复制就写 `1` | `ops/repeat.mbt`、`ops/repeat_fast_sprint296_wbtest.mbt` |
 | `repeat needs at least \{rank} counts, got \{out_rank}` | `repeat` 的计数列表短于输入秩 | 少一个计数是 `reshape` 的语义，不是「补 1」。按右对齐补足计数：`[6]` 平铺成 `[2, 6]` 写 `[2, 1]` | `ops/repeat.mbt`、`ops/repeat_fast_sprint296_wbtest.mbt` |
 | `expand cannot drop axes: source has` | `expand` 的目标形状秩小于输入秩 | `expand` 只加轴或拉伸 1，从不删轴；要减秩用 `reshape` / `squeeze` | `ops/repeat.mbt`、`ops/expand_fast_sprint299_wbtest.mbt` |
 | `expand cannot widen axis \{k} from \{have} to \{want}` | 目标轴既不是源轴、也不能由 1 拉伸（`2 → 3`） | 只有长度 1 的轴可以变宽；`2 → 3` 需要采样规则，本库不提供 | `ops/repeat.mbt`、`ops/expand_fast_sprint299_wbtest.mbt` |
-| `stack requires equal ranks` | `stack` 的元素秩不同 | 先对齐形状，或改用 `concat` | `ops/index.mbt` |
+| `stack requires equal ranks` | `stack` 的元素秩不同 | 先对齐形状，或改用 `concat` | `ops/index.mbt`、`ops/stack_index_select_topk_sprint305_wbtest.mbt` |
+| `stack expects at least one tensor` | `stack` 收到空的张量列表 | 没有元素可堆叠；空输出请直接构造零长张量 | `ops/index.mbt`、`ops/stack_index_select_topk_sprint305_wbtest.mbt` | | `stack requires equal dtypes` | `stack` 的输入 dtype 不一致 | 先 `cast` 到同一 dtype 再堆叠 | `ops/index.mbt`、`ops/stack_index_select_topk_sprint305_wbtest.mbt` | | `stack input \{i} has shape \{@core.shape_to_str(t.shape)}, expected \{@core.shape_to_str(first.shape)}` | `stack` 的第 `i` 个输入形状与首输入不同 | 形状一致才能沿新轴堆叠；需要拼接不同形状请先 reshape 或用 `concat` | `ops/index.mbt`、`ops/stack_index_select_topk_sprint305_wbtest.mbt` |
 | `gather needs at least one axis` | rank-0 张量上调用 `gather` | 索引算子需要维度；用 `at([])` 取标量 | `ops/gather.mbt` |
 | `dropout probability must be in [0, 1)` | `Dropout` 的 `p` 取 1 或负数 | 取 `[0, 1)`；要「全丢」请显式乘 0 | `nn/dropout.mbt` |
 | `BatchNorm2d momentum must be in [0, 1], got` | `BatchNorm2d::new` / `BatchNorm1d::new` 的 `momentum` 越界（`1.5`、`-0.1`）或为 `NaN` | `momentum` 只在 `[0, 1]` 内有「滑动平均」的语义：`2.0` 是 `-old + 2 * new`，会一边变号一边发散；`-0.5` 把估计指向数据的反方向；`NaN` 一步就污染 `running_mean`（0.1.231 起构造即拒绝，此前每步都静默算出数据里没有的均值） | `nn/norm.mbt` |
@@ -239,7 +241,7 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `nonzero needs at least one axis` | `ops.nonzero` 收到 rank-0 张量（0.1.415 起） | 标量没有坐标可报：返回 `[]` 是「一个没人能据此行动的问题的合法答案」，形状上却与 `[0, 0]` 混淆。坐标算子在入口拒，与 `index_select` / `index_add` 的 `needs at least one axis` 同一条判据 | `ops/nonzero.mbt` |
 | `nonzero_indices needs at least one axis` | `ops.nonzero_indices` 收到 rank-0 张量（0.1.415 起） | 同 `nonzero`：下标列表为空与「没有轴」是两件事，先拒再谈取值 | `ops/nonzero.mbt` |
 | `nonzero_indices needs a 1-D tensor or a [n, 1] column, got rank \{rank} with last axis \{t.shape[rank - 1]}` | `ops.nonzero_indices` 收到比单列更宽的张量（0.1.415 起） | 接受 `[n, 1]` 是因为 `narrow(mask, 1, j, 1)` 的真实形状如此，而非零正好是行号；`[n, e]` 若也接受就只能在「扁平下标」与「行号」之间猜一个，猜错的值仍然指向某个真实位置，读起来完全像对的。消息报 rank 与末轴长，而不是打印形状：数组 `Show` 在本仓是 deprecated 项 | `ops/nonzero.mbt` |
-| `index_select needs at least one axis` | `ops.index_select` 收到 rank-0 张量（0.1.415 起） | 沿轴取片需要一根轴；标量上「取第 0 片」只有约定能定义，而约定会静默决定结果是标量还是长度 1 的向量 | `ops/nonzero.mbt` |
+| `index_select needs at least one axis` | `ops.index_select` 收到 rank-0 张量（0.1.415 起） | 沿轴取片需要一根轴；标量上「取第 0 片」只有约定能定义，而约定会静默决定结果是标量还是长度 1 的向量 | `ops/nonzero.mbt`、`ops/stack_index_select_topk_sprint305_wbtest.mbt` |
 | `index_select index \{raw} outside [0, \{limit}) on axis \{d}` | `ops.index_select` 的下标解析负号后仍越界（0.1.415 起） | 负下标先按轴长解析（`-1` 是最后一片），再判范围；消息引用调用方写的值，`-3` 越界时报 `-3` 而非解析后的 `-1`——否则读者会去找一个自己没写过的数。判据在写入之前，坏下标不会变成越界写 | `ops/nonzero.mbt` |
 
 | `index_select expects a rank-1 index tensor, got rank \{index.length()}` | 图里 `IndexSelect` 的索引张量秩不是 1（0.1.417 起） | 索引是「取哪些片」的列表；rank 2 就变成「按二维索引取片」，而它往哪个方向取没有定义，硬解释出来的结果仍指向真实位置，读起来完全像对的。形状规则里先拒，执行侧不会走到那条读形状的路径。与 `take_rows` 的同一条判据同一种句式，两条各报自己的名字 | `ir/shape_infer.mbt` |
