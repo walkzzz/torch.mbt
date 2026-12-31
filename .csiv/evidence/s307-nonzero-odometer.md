@@ -65,3 +65,11 @@
 - 所有张量在 V0.1 均物化，`strides` 始终等于 `contiguous_strides(shape)`；里程表的源偏移维护与逻辑坐标输出在连续步长下等价，跨步读法保留。
 - 0.1.461 由并行线（S306 `rms_norm`）发布，tag `v0.1.461`（对象 `a30e3eb`）→ commit `c9007ca`；本版占号 `9f1f273` 已推送。
 - 发布链：本地门禁 → `v0.1.462` tag → 原子 push → CI / Release / mooncakes 注册表核验（见回填）。
+
+## 发布回填
+
+- 本地门禁：`pwsh -NoProfile -File scripts\quality_gate.ps1 -QualityOnly` 首跑 36/37，失败 `check_errors.mjs`（基准里的 `old_nonzero` 触发 `nonzero needs at least one axis` 未登记 `cmd/nonzerobench/main.mbt` 来源）；修复提交 `2172116`（`docs(errors): register S307 nonzero test and bench sources`），二跑 37/37 ALL GATES PASSED。
+- 提交：实现 + bump + 文档 `b97578c`（`perf(ops): replace per-axis divisions in both nonzero scans with a coordinate odometer (0.1.462)`），错误登记 `2172116`；tag `v0.1.462` → `2172116`，`git push --atomic origin main refs/tags/v0.1.462` 成功（`9f1f273..2172116`）。
+- CI run `52893844667`：9/9 success（Quality gates、Bench + memory probe、Test windows debug/release、Test ubuntu debug/release、mtest external suite、Local mirror、Coverage gate）。
+- Release run `52893844702`：4/4 success（Verify release candidate、GitHub Release、Publish to mooncakes.io、Install the published module）。
+- mooncakes 注册表 `https://mooncakes.io/api/v0/modules/walkzzz/torch`：`latest_version=0.1.462`、`build_status=success`（先 queued，约 25 秒后 success）。
