@@ -55,36 +55,50 @@ pub fn sum_dim(
   keepdim~ : Bool = false,
 ) -> @tensor.Tensor raise @core.TorchError {
   let d = resolve_dim(dim, t.rank())
+  let rank = t.shape.length()
   let out_shape = reduced_shape(t.shape, d, keepdim)
   let out_strides = @core.contiguous_strides(out_shape)
   let n = t.numel()
   let data = Array::make(numel_of(out_shape), 0.0)
   let out_map = Array::make(n, 0)
+  // 0.1.468: walk the input as a coordinate odometer and carry the output
+  // offset `o` incrementally, instead of calling `coords_of` (which allocates
+  // one coordinate array per element and does `rank` divisions per axis).
+  // `delta[k]` is how much `o` changes when input axis `k` steps by one: the
+  // reduce axis `d` never changes the output coordinate (0), every other axis
+  // maps to its own output axis (`k`, or `k - 1` past `d` when `keepdim` is
+  // false). The output position of each element is the same number as the
+  // old `sum coords[k] * out_strides[...]`, and the addition order per output
+  // slot is still ascending `flat`, so the result is bit-for-bit identical.
+  let delta = Array::make(rank, 0)
+  for k in 0..<rank {
+    if k != d {
+      let ok = if keepdim { k } else if k < d { k } else { k - 1 }
+      delta[k] = out_strides[ok]
+    }
+  }
+  let coords = Array::make(rank, 0)
+  let mut o = 0
   let mut flat = 0
   while flat < n {
-    let coords = coords_of(flat, t.shape, t.strides)
-    let mut o = 0
-    if keepdim {
-      let mut od = 0
-      while od < out_shape.length() {
-        let c = if od == d { 0 } else { coords[od] }
-        o = o + c * out_strides[od]
-        od = od + 1
-      }
-    } else {
-      let mut od = 0
-      let mut di = 0
-      while di < t.shape.length() {
-        if di != d {
-          o = o + coords[di] * out_strides[od]
-          od = od + 1
-        }
-        di = di + 1
-      }
-    }
     out_map[flat] = o
     data[o] = data[o] + t.data[flat]
     flat = flat + 1
+    if flat < n {
+      let mut k = rank - 1
+      while k >= 0 {
+        let next = coords[k] + 1
+        if next == t.shape[k] {
+          coords[k] = 0
+          o = o - (t.shape[k] - 1) * delta[k]
+          k = k - 1
+        } else {
+          coords[k] = next
+          o = o + delta[k]
+          break
+        }
+      }
+    }
   }
   @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
     let gt = Array::make(n, 0.0)

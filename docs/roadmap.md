@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.467
+版本：0.1.468
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1954,6 +1954,25 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
 
+## Phase 117 — `sum_dim` / `norm` 的坐标分解退出热点：输出偏移里程表（0.1.468 / S314，src）
+
+0.1.455–0.465 的里程表系列（`gather` / `pad` / `stack` / `nonzero` / `index_select` /
+`topk` / `transpose` / `einsum`）之后，归约线上还有两处生产热点对每个输入元素调
+`coords_of(flat, shape, strides)`：每个元素分配一个 `rank` 长的坐标数组、每条轴做一次
+除法与取模，再按 `keepdim` 与否把坐标乘 `out_strides` 加权求和得到输出槽位 `o`。
+Tensor 的 `strides` 恒为 `contiguous_strides(shape)`、`data` 恒连续，所以这串计算等价于
+标准行主序的行槽位，可以增量维护：先算 `delta[k] = 0`（归约轴 `k == d`）或
+`out_strides[ok]`（其余轴，`keepdim` 时 `ok = k`、否则 `k < d ? k : k - 1`），`coords`
+全零起走里程表，逐元素把 `o` 写入 `out_map`，进位 `o += delta[k]`、回绕
+`o -= (shape[k] - 1) * delta[k]`。累加顺序仍是升序 `flat`，因此前向与梯度逐位不变。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| `sum_dim` 槽位逐位对拍与梯度 | `[5]`、`[3,4]`、`[2,3,4]`、`[2,3,2,4]`、`[2,2,3,2,2]`、`[1,3,1,4]`、`[3,0,4]`、`[0]`、`[2,0]` 全部合法轴 × `keepdim` 真假：输出与 `coords_of` 旧映射参考逐位相同；非均匀上游权重下 `g[flat] == weights[out_map[flat]]`（`ops/reduce_odometer_sprint314_wbtest.mbt`） | 完成 |
+| `norm` 前向与梯度逐位对拍 | 3 组形状 × 4 种数据（一般值 / 含 NaN / 造全零行 / `p = inf` 并列）× 全部轴 × `keepdim` 真假 × `p ∈ {1, 2, 3, inf}`：输出与带权叶子梯度同 `coords_of` 旧映射参考逐位相同（NaN 同槽位两边都是 NaN 计相同）；三重手写循环钉住 `[2,3,4] dim=1` 的行主序槽位与 `keepdim=true` 同槽值 | 完成 |
+| 性能 A/B | `cmd/reducebench` 同进程旧 `coords_of` 路由 vs 新实现，native release 连续 3 次 8 组配置每次 `mismatches=0`：`sum_dim` 19.80–33.36×、`norm(p=2)` 14.07–20.46×；`[512,768] dim=1` 的 `sum_dim` 34.73–36.11 → 1.55–1.71 ms、`norm` 33.30–37.61 → 2.23–2.63 ms（`docs/benchmarks.md`） | 完成 |
+
+定向破坏 2 处 2 杀：`delta[k] = out_strides[ok]` 改成 `1`（`sum_dim` 与 `norm` 各一次）→ 各 2 条红，回滚后 `ops` 620/620 绿。
 ## Phase 116 — 4-D 注意力的掩码按 KV 组共享（0.1.467 / S313，src）
 
 0.1.466 把 4-D 掩码的 batch 轴与 head 轴放开到 `1` 或实际长度，但 GQA（`H_kv < H`）里

@@ -1,0 +1,11 @@
+// Recorded reduce benchmark (S314): the pre-0.1.468 element-by-element
+// `coords_of` row mapping of `sum_dim` and `norm` kept in this process as
+// reference against 0.1.468's output-offset odometer.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

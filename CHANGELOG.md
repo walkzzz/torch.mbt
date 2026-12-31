@@ -14,6 +14,15 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.468] - 2026-12-31
+
+### 性能 —— `sum_dim` / `norm` 的输出槽位改由里程表增量维护：热路径快 14–33x
+
+0.1.455–0.465 的里程表系列之后，`ops/reduce.mbt::sum_dim` 与 `ops/norm_p.mbt::norm` 仍对每个输入元素调用 `coords_of(flat, shape, strides)`：每个元素分配一个 `rank` 长的 `Array[Int32]`，每条轴做一次除法与取模，再按 `keepdim` 与否把坐标乘 `out_strides` 加权求和得到输出槽位 `o`。本版把两处改成输出偏移里程表：一次性算 `delta[k]`（归约轴 `k == d` 为 `0`，其余轴映射到 `out_strides[ok]`，`ok` 在 `keepdim` 时是 `k`、否则是 `k < d ? k : k - 1`）与全零 `coords` 数组，逐元素只维护 `o`；`flat` 前进时右侧轴进位 `o += delta[k]`，回绕时 `coords[k] = 0; o -= (shape[k] - 1) * delta[k]` 并向左继续进位。前向按 `flat` 升序累加的顺序、写入 `out_map` 的槽位都与旧映射逐位相同；`norm` 的 NaN 行、全零行、`p = 1` / `p = 2` / 一般有限 `p` / `p = inf` 并列均分（`share`）与反向闭包逻辑未改。公开签名未变，结果与梯度逐位不变。
+
+- 新增 `ops/reduce_odometer_sprint314_wbtest.mbt`（3 条）：以 `coords_of` 旧映射为参照，对 `sum_dim` 在 `[5]`、`[3,4]`、`[2,3,4]`、`[2,3,2,4]`、`[2,2,3,2,2]`、`[1,3,1,4]`、`[3,0,4]`、`[0]`、`[2,0]` 全部合法轴 × `keepdim` 真假做前向逐位对拍，并用非均匀上游权重验证梯度 `g[flat] == weights[out_map[flat]]`；对 `norm` 在 3 组形状 × 4 种数据（一般值 / 含 NaN / 造全零行 / `p = inf` 并列）× 全部轴 × `keepdim` 真假 × `p ∈ {1, 2, 3, inf}` 与旧映射参考实现的前向及带权梯度逐位相同（NaN 按同槽位两边都是 NaN 计相同）；另用三重手写循环钉住 `[2,3,4]` 归约 `dim=1` 的行主序槽位与 `keepdim=true` 同槽值。
+- 新增 `cmd/reducebench`（同进程保留 `coords_of` 旧路由，先比 `mismatches` 再计时；5 轮 × 10 次取最快，2026-12-31 native release 连续 3 次，8 组配置每次 `mismatches=0`，数字写入 `docs/benchmarks.md`）：`sum_dim` 加速 19.80–33.36×，`norm(p=2)` 加速 14.07–20.46×；最热的 `[512,768] dim=1, keepdim=false` 上 `sum_dim` 34.73–36.11 ms → 1.55–1.71 ms（20.33–23.26×），`norm(p=2)` 33.30–37.61 ms → 2.23–2.63 ms（14.23–15.52×）。
+- 判据：`ops` 617 → 620（+3）、全仓 native 1873 → 1876（+3）。定向破坏 2 处 2 杀：`sum_dim` 的 `delta[k] = out_strides[ok]` 改成 `1` → 2 条红（手写行主序对拍 `3 != 2.5` 等）；`norm` 同样改 `delta[k] = 1` → 2 条红（`4.0620… != 3.0413…` 等）。破坏后均已回滚并复跑 `ops` 620/620 绿。
 ## [0.1.467] - 2026-12-31
 
 ### 修复 —— `scaled_dot_product_attention_4d` 的 4-D 掩码在 GQA 下接受 `H_kv` 头轴：一个 KV 组共享一块掩码

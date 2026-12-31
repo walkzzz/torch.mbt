@@ -47,6 +47,7 @@ pub fn norm(
   }
   let out_shape = reduced_shape(t.shape, d, keepdim)
   let out_strides = @core.contiguous_strides(out_shape)
+  let rank = t.shape.length()
   let n = t.numel()
   let m = numel_of(out_shape)
   let data = Array::make(m, 0.0)
@@ -56,28 +57,23 @@ pub fn norm(
   // reason `extremum` materialises `share_a`.
   let nan_row = Array::make(m, false)
   let share = Array::make(n, 0.0)
+  // 0.1.468: same output-offset odometer as `sum_dim` — `delta[k]` is the
+  // change in the row slot `o` when input axis `k` steps by one (`0` on the
+  // reduce axis, the mapped output stride elsewhere), so the per-element
+  // coordinate array and its `rank` divisions are gone. Row mapping and the
+  // ascending-`flat` accumulation order are unchanged, so values and gradients
+  // stay bit-for-bit where they were.
+  let delta = Array::make(rank, 0)
+  for k in 0..<rank {
+    if k != d {
+      let ok = if keepdim { k } else if k < d { k } else { k - 1 }
+      delta[k] = out_strides[ok]
+    }
+  }
+  let coords = Array::make(rank, 0)
+  let mut o = 0
   let mut flat = 0
   while flat < n {
-    let coords = coords_of(flat, t.shape, t.strides)
-    let mut o = 0
-    if keepdim {
-      let mut od = 0
-      while od < out_shape.length() {
-        let c = if od == d { 0 } else { coords[od] }
-        o = o + c * out_strides[od]
-        od = od + 1
-      }
-    } else {
-      let mut od = 0
-      let mut di = 0
-      while di < t.shape.length() {
-        if di != d {
-          o = o + coords[di] * out_strides[od]
-          od = od + 1
-        }
-        di = di + 1
-      }
-    }
     out_map[flat] = o
     let x = t.data[flat]
     let ax = x.abs()
@@ -98,6 +94,21 @@ pub fn norm(
       data[o] = data[o] + pow_kernel(ax, p)
     }
     flat = flat + 1
+    if flat < n {
+      let mut k = rank - 1
+      while k >= 0 {
+        let next = coords[k] + 1
+        if next == t.shape[k] {
+          coords[k] = 0
+          o = o - (t.shape[k] - 1) * delta[k]
+          k = k - 1
+        } else {
+          coords[k] = next
+          o = o + delta[k]
+          break
+        }
+      }
+    }
   }
   // `p = 2` takes the square root directly: `pow(s, 0.5)` is `sqrt` on some
   // targets and `fast_pow` on others, and `sqrt(25)` must answer exactly `5.0`
