@@ -94,4 +94,9 @@ test "fast sweep is bit-identical to the reference on every production shape" {
   assert_true(sweep_check("bik,bjk->bij", [2, 2, 3], [2, 2, 3]))
   // 单元素退化
   assert_true(sweep_check("i,i->", [3], [3]))
+  // 单收缩轴不是 a 的末轴：`j` 在 a 里的步长是第二维长度（4），不是 1。
+  // 缺这条时「步长写死成 1」的变异能活下来（M1，实测 SURVIVED）。
+  assert_true(sweep_check("jk,jk->k", [3, 4], [3, 4]))
+  // 同上但两侧都不是末轴：`j` 在 a 里步长 4、在 b 里步长 3
+  assert_true(sweep_check("jk,kj->k", [3, 4], [4, 3]))
 }
