@@ -100,7 +100,7 @@ fn sdpa_fused_core(
       if bool_mask && per_head_mask {
         sdpa_4d_prefill_check_bool_rows(
           mask_data,
-          sdpa_4d_mask_block_offset(mask_shape, bi, h, t, s),
+          sdpa_4d_mask_block_offset(mask_shape, bi, h, heads, kv_heads, t, s),
           causal,
           t,
           s,
@@ -161,7 +161,7 @@ fn sdpa_fused_core(
       }
       if has_mask || causal {
         let mask_head_base = if per_head_mask {
-          sdpa_4d_mask_block_offset(mask_shape, bi, h, t, s)
+          sdpa_4d_mask_block_offset(mask_shape, bi, h, heads, kv_heads, t, s)
         } else {
           0
         }

@@ -1,14 +1,38 @@
 ///|
+/// Source head index of a 4-D mask for query head `h`. Three head axis lengths
+/// are legal (validated at entry): `1` broadcasts to every head, `heads` is a
+/// per-query-head mask, and `kv_heads` (under grouped-query attention, when it
+/// differs from both) shares one block per KV group — query head `h` reads the
+/// block of KV head `h / (heads / kv_heads)`, the same mapping the KV slices
+/// use.
+fn sdpa_4d_mask_head_source(
+  m_heads : Int32,
+  h : Int32,
+  heads : Int32,
+  kv_heads : Int32,
+) -> Int32 {
+  if m_heads == 1 {
+    0
+  } else if m_heads == heads {
+    h
+  } else {
+    h / (heads / kv_heads)
+  }
+}
+
+///|
 /// Element offset of the `[T, S]` mask block read by query head `h` of batch
 /// `bi`. Rank-2 masks are shared by every head (offset 0); a 4-D mask whose
-/// batch axis or head axis is 1 broadcasts over that axis, so a size-1 axis
-/// contributes offset 0 instead of asking the caller to materialise `B * H`
-/// copies of one block. `t` is always the mask's own row count (the decode path
-/// passes 1).
+/// batch axis is 1 broadcasts over batch, and its head axis is read through
+/// `sdpa_4d_mask_head_source` (`1`, `heads`, or `kv_heads`), so one shared
+/// block never has to be materialised `B * H` times. `t` is always the mask's
+/// own row count (the decode path passes 1).
 fn sdpa_4d_mask_block_offset(
   mask_shape : Array[Int32],
   bi : Int32,
   h : Int32,
+  heads : Int32,
+  kv_heads : Int32,
   t : Int32,
   s : Int32,
 ) -> Int32 {
@@ -17,7 +41,7 @@ fn sdpa_4d_mask_block_offset(
   }
   let m_heads = mask_shape[1]
   let b_src = if mask_shape[0] == 1 { 0 } else { bi }
-  let h_src = if m_heads == 1 { 0 } else { h }
+  let h_src = sdpa_4d_mask_head_source(m_heads, h, heads, kv_heads)
   (b_src * m_heads + h_src) * (t * s)
 }
 
@@ -120,10 +144,12 @@ pub fn scaled_dot_product_attention(
 /// `mask` takes the following shapes and two dtypes, and the combination is the
 /// point:
 ///
-///   - `[T, S]` shared by every head, `[B, H, T, S]` per head, or a 4-D mask
-///     whose batch axis and/or head axis is `1` (`[1, 1, T, S]`, `[B, 1, T, S]`,
-///     `[1, H, T, S]`) — a size-1 axis broadcasts over that axis, so one mask
-///     shared by all heads never has to be materialised `H` times;
+///   - `[T, S]` shared by every head, `[B, H, T, S]` per head, `[B, H_kv, T, S]`
+///     per KV head under grouped-query attention (each KV block is shared by
+///     its `H / H_kv` query heads), or a 4-D mask whose batch axis and/or head
+///     axis is `1` (`[1, 1, T, S]`, `[B, 1, T, S]`, `[1, H, T, S]`) — a size-1
+///     axis broadcasts over that axis, so one mask shared by all heads never
+///     has to be materialised `H` times;
 ///   - `BOOL`, where a non-zero entry means **attend** and a zero excludes that
 ///     key (PyTorch's polarity, and the opposite of `masked_fill`'s "non-zero
 ///     means replace" — the two are bridged below rather than left to the
@@ -212,16 +238,25 @@ pub fn scaled_dot_product_attention_4d(
         }
         false
       } else if m.rank() == 4 {
-        // A size-1 batch or head axis broadcasts: `[1, 1, T, S]` is the mask a
-        // caller actually holds when every head shares one pattern, and forcing
-        // it into `[B, H, T, S]` used to make the caller materialise `B * H`
-        // copies of the same `T * S` block.
+        // A size-1 batch axis broadcasts over batch. The head axis may be `1`
+        // (all heads share one block), `H` (one block per query head), or
+        // `H_kv` under GQA (one block per KV group, read by the query heads
+        // that share that KV head). Accepting `[1, 1, T, S]` and `[B, H_kv, T, S]`
+        // keeps a caller from materialising `B * H` copies of one block.
+        let head_ok = m.shape[1] == 1 ||
+          m.shape[1] == heads ||
+          m.shape[1] == kv_heads
         if (m.shape[0] != 1 && m.shape[0] != b) ||
-          (m.shape[1] != 1 && m.shape[1] != heads) ||
+          !head_ok ||
           m.shape[2] != t ||
           m.shape[3] != s {
+          let head_desc = if kv_heads == heads || kv_heads == 1 {
+            "\{heads} or 1"
+          } else {
+            "\{heads} or \{kv_heads} or 1"
+          }
           raise @core.ShapeMismatch(
-            "attention mask shape \{@core.shape_to_str(m.shape)} must be [\{t}, \{s}] or [\{b} or 1, \{heads} or 1, \{t}, \{s}]",
+            "attention mask shape \{@core.shape_to_str(m.shape)} must be [\{t}, \{s}] or [\{b} or 1, \{head_desc}, \{t}, \{s}]",
           )
         }
         true
@@ -320,10 +355,16 @@ pub fn scaled_dot_product_attention_4d(
       None => ()
       Some(m) =>
         if per_head_mask {
-          // A 4-D mask may broadcast its batch axis and/or its head axis when
-          // that axis is 1, so the slice index is clamped to 0 there.
+          // A 4-D mask may broadcast its batch axis (length 1) and may share a
+          // head block across a KV group (head axis = H_kv), so both indices go
+          // through the same mapping the fused paths use.
           let m_batch = if m.shape[0] == 1 { 0 } else { i / heads }
-          let m_head = if m.shape[1] == 1 { 0 } else { i % heads }
+          let m_head = sdpa_4d_mask_head_source(
+            m.shape[1],
+            i % heads,
+            heads,
+            kv_heads,
+          )
           let mh = narrow(narrow(m, 0, m_batch, 1), 1, m_head, 1).reshape([t, s])
           if bool_mask {
             block = Some(combined_block(mh, causal, t, s, query.dtype))
@@ -410,7 +451,9 @@ fn sdpa_4d_decode_fused(
       let q_off = flat * dh
       let k_base = kv * s * dh
       let v_base = kv * s * dv
-      let mask_base = sdpa_4d_mask_block_offset(mask_shape, bi, h, 1, s)
+      let mask_base = sdpa_4d_mask_block_offset(
+        mask_shape, bi, h, heads, kv_heads, 1, s,
+      )
       let scores = Array::make(s, 0.0)
       let mut kept = 0
       let mut j = 0

@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.466
+版本：0.1.467
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,32 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 116 — 4-D 注意力的掩码按 KV 组共享（0.1.467 / S313，src）
+
+0.1.466 把 4-D 掩码的 batch 轴与 head 轴放开到 `1` 或实际长度，但 GQA（`H_kv < H`）里
+head 轴仍只有 `1` 或 `H` 两档：想让每个 KV 组共享一块掩码，`[B, H_kv, T, S]` 还是被
+`ShapeMismatch` 拒，调用方得先 `repeat` 出 `H` 份。这一版把 head 轴再放开到 `H_kv`，
+映射与 KV 切片一致（查询头 `h` 读 KV 头 `h / (H / H_kv)` 的块）；`H_kv == H` 时这一档就是
+`H`、`H_kv == 1` 时就是 `1`，两种配置的接受集合与 0.1.466 逐项相同。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 三段前向逐位对拍 | `[1, H_kv, T, S]` / `[B, H_kv, T, S]` × BOOL / F64 / F32 偏置 × `causal` 真假（`H = 4, H_kv = 2`）：组合路（带梯度）、prefill 融合路（`T > 1`）与 decode 融合路（`T = 1`）与展开后的 `[B, H, T, S]` 掩码逐位相同；`H_kv == H` 的 MHA 对照仍逐头（`ops/attention_mask_kv_group_sprint313_wbtest.mbt`） | 完成 |
+| 梯度按组累加 | `[1, H_kv, T, S]` F64 偏置掩码带 `requires_grad`：`mask.grad` 长度 `H_kv · T · S`，每元素等于物化掩码梯度沿 batch 与该组 `H / H_kv` 个查询头求和（差 `< 1e-11`） | 完成 |
+| 拒绝文案 | GQA 下 head 轴给 `3`（`H = 4, H_kv = 2`）、batch 给 `3`、`T` 少 1 被 `must be [T, S] or [B or 1, H or H_kv or 1, T, S]` 拒绝；`H_kv == H` 与 `H_kv == 1` 时文案仍只列 `H or 1`（同一句里不再出现重复档） | 完成 |
+| 整行屏蔽 | `[1, 2, 3, 4]` BOOL 的 KV 组 1 第 1 行全零：组合路与 prefill 融合路报 `attention mask leaves query row 1 with no key`；decode 形状下组 1 全零报 row 0；放开该行的对照组三条路逐位相同 | 完成 |
+
+实现：新增 `sdpa_4d_mask_head_source(m_heads, h, heads, kv_heads)`（`1 → 0`、`H → h`、
+`H_kv → h / (H / H_kv)`），`sdpa_4d_mask_block_offset` 与组合路的 `narrow` 下标都改调它，
+decode / prefill 融合路把 `heads, kv_heads` 传进偏移函数；校验 `head_ok` 加入
+`m.shape[1] == kv_heads`。0.1.466 的 S312 拒绝用例 `[1, 2, 3, 4]` 在本配置下成为合法 KV 组
+掩码，换成 `[1, 3, 3, 4]` 并把四条文案的 head 槽同步为 `4 or 2 or 1`。
+
+定向破坏 4 处 4 杀（组映射退化成查询头号 → 4 条红；改成交错取模 `h % kv_heads` → 3 条红；
+校验拿掉 `H_kv` → 4 条红；组合路退回旧的 `i % heads` → 4 条红）。公开签名未变，
+`ops` 612→617、全仓 native 1868→1873。`.csiv/evidence/s313-sdpa-kv-mask.md` 记录实现口径、
+对拍与破坏记录。
 
 ## Phase 115 — 4-D 注意力的掩码沿 batch / head 轴广播（0.1.466 / S312，src）
 

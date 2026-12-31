@@ -385,22 +385,25 @@ test "s312 a 4D mask with a non-broadcastable batch or head axis is refused by n
   let q = @tensor.zeros([2, 4, 3, 2], dtype=@core.F64)
   let k = @tensor.zeros([2, 2, 4, 2], dtype=@core.F64)
   let v = @tensor.zeros([2, 2, 4, 2], dtype=@core.F64)
+  // 0.1.467 起 head 轴还可以是 `H_kv`（GQA 组共享），本组 `H = 4`、`H_kv = 2`：
+  // 旧用例里的 `[1, 2, 3, 4]` 现在是合法的 KV 组掩码，换 `[1, 3, 3, 4]`（3 不在
+  // `{1, 2, 4}` 里）；四条文案的 head 槽随之写成 `4 or 2 or 1`。
   let cases : Array[(Array[Int32], String)] = [
     (
-      [1, 2, 3, 4],
-      "attention mask shape [1, 2, 3, 4] must be [3, 4] or [2 or 1, 4 or 1, 3, 4]",
+      [1, 3, 3, 4],
+      "attention mask shape [1, 3, 3, 4] must be [3, 4] or [2 or 1, 4 or 2 or 1, 3, 4]",
     ),
     (
       [3, 1, 3, 4],
-      "attention mask shape [3, 1, 3, 4] must be [3, 4] or [2 or 1, 4 or 1, 3, 4]",
+      "attention mask shape [3, 1, 3, 4] must be [3, 4] or [2 or 1, 4 or 2 or 1, 3, 4]",
     ),
     (
       [1, 1, 2, 4],
-      "attention mask shape [1, 1, 2, 4] must be [3, 4] or [2 or 1, 4 or 1, 3, 4]",
+      "attention mask shape [1, 1, 2, 4] must be [3, 4] or [2 or 1, 4 or 2 or 1, 3, 4]",
     ),
     (
       [1, 1, 3, 5],
-      "attention mask shape [1, 1, 3, 5] must be [3, 4] or [2 or 1, 4 or 1, 3, 4]",
+      "attention mask shape [1, 1, 3, 5] must be [3, 4] or [2 or 1, 4 or 2 or 1, 3, 4]",
     ),
   ]
   for c in cases {

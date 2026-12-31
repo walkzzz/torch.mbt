@@ -14,6 +14,18 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.467] - 2026-12-31
+
+### 修复 —— `scaled_dot_product_attention_4d` 的 4-D 掩码在 GQA 下接受 `H_kv` 头轴：一个 KV 组共享一块掩码
+
+0.1.466 放开了 4-D 掩码的 batch 轴与 head 轴广播（`1` 或实际长度），但 head 轴只有 `1` 或 `H` 两档：分组查询注意力（`H_kv < H`）里若想让每个 KV 组的查询头共享一块掩码（按 KV 头的滑窗 / 分块模式），`[B, H_kv, T, S]` 仍被 `ShapeMismatch` 拒绝，只能先把掩码沿 head 轴 `repeat` 成 `[B, H, T, S]`（`H / H_kv` 倍内存与拷贝）。本版让 head 轴再接受 `H_kv`：第 `kv` 块由查询头 `kv * (H / H_kv) .. kv * (H / H_kv) + H / H_kv - 1` 共享，与 KV 切片的 `h / n_rep` 分组是同一个映射；`H_kv == H`（MHA）时该档等于 `H`、`H_kv == 1` 时等于 `1`，这两种配置的规则与 0.1.466 完全一致。
+
+三条执行路仍共用 `sdpa_4d_mask_block_offset`：新增 `sdpa_4d_mask_head_source(m_heads, h, heads, kv_heads)` 决定源 head 下标（`1 → 0`、`H → h`、`H_kv → h / (H / H_kv)`）；组合路按它 `narrow` 取块，decode 融合路（`T = 1`）与 prefill 融合路（`T > 1`，含逐头 BOOL 空行检查）按它算块基址读数。拒绝文案的 head 槽随之写成 `... [B or 1, H or H_kv or 1, T, S]`（GQA 时，例如 `... must be [3, 4] or [2 or 1, 4 or 2 or 1, 3, 4]`）；MHA 或 `H_kv == 1` 时仍是 `H or 1`。rank-2 `[T, S]`、`[1, 1, T, S]` / `[B, 1, T, S]` / `[1, H, T, S]` / `[B, H, T, S]` 的语义与秩 3 文案不变；`[1, H_kv, T, S]`（batch 广播 + KV 组）也接受。公开签名未变。
+
+- 新增 `ops/attention_mask_kv_group_sprint313_wbtest.mbt`（5 条）：`[1, H_kv, T, S]` / `[B, H_kv, T, S]` × BOOL / F64 偏置 / F32 偏置 × `causal` 真假，在组合路、prefill 融合路与 decode 融合路上与展开成 `[B, H, T, S]` 的参照逐位相同（`H = 4, H_kv = 2`）；`H_kv == H` 的 MHA 对照仍逐头；KV 组加性掩码的梯度按组累加与物化参照差 `< 1e-11`；head 轴既非 `1` 又非 `H` 也非 `H_kv`（`3`）、batch 错位、`T` 错位在两条路被同一句 `must be [3, 4] or [2 or 1, 4 or 2 or 1, 3, 4]` 拒绝，MHA / `H_kv = 1` 的文案仍是 `H or 1`；KV 组 1 的第 1 行整行零在组合路与 prefill 融合路报 `attention mask leaves query row 1 with no key`，decode 全零组报 row 0，对照组放开时三条路结果相同。
+- 顺带把 0.1.466 的 `ops/attention_mask_broadcast_sprint312_wbtest.mbt` 拒绝用例里的 `[1, 2, 3, 4]`（`H = 4, H_kv = 2`，本版起它是合法 KV 组掩码）换成 `[1, 3, 3, 4]`，四条文案的 head 槽同步为 `4 or 2 or 1`。
+- 判据：`ops` 617/617、全仓 native 1873/1873（0.1.466 后 1868，本轮 +5）；定向破坏 4 处 4 杀（组映射退化成查询头号 → 4 条红；组映射改成交错取模 → 3 条红；校验拿掉 `H_kv` → 4 条红；组合路退回旧的 `i % heads` → 4 条红）。
+
 ## [0.1.466] - 2026-12-31
 
 ### 修复 —— `scaled_dot_product_attention_4d` 的 4-D 掩码支持 batch / head 轴广播：`[1, 1, T, S]` 不再被拒

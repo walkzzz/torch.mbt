@@ -194,7 +194,7 @@
 | 参数键 | 键来自 `Module::parameter_names`（路径，如 `0.weight`）；`Tensor::name` 只是调试标签，不参与键，也不要求唯一 | `nn/named.mbt` |
 | 状态内容 | `save_state` 存的是 `parameters()`：`BatchNorm` 的 `running_mean` / `running_var` 不在其中（既有口径，训练期更新、推理期读取） | `nn/checkpoint.mbt` |
 | `Module` trait | `parameter_names` 无默认实现（MoonBit trait 不支持），外部实现者需要补这一个方法；本仓 26 个实现随版本同步 | `nn/module.mbt` |
-| 4-D 注意力掩码的广播轴 | `scaled_dot_product_attention_4d` 的 4-D 掩码只广播 batch 轴（`shape[0]` 为 `1` 或 `B`）与 head 轴（`shape[1]` 为 `1` 或 `H`），`T` / `S` 必须逐项相等；`[1, H_kv, T, S]` 不按 GQA 组展开（要按 KV 头共享请用 rank-2 `[T, S]`，或把掩码 `repeat` 到 `H` 头）；head 轴既非 `1` 也非 `H`（如 `H = 4` 时给 `2`）仍抛 `ShapeMismatch`；广播只省显存/拷贝，不改变数值（与物化后的 `[B, H, T, S]` 逐位相同） | `ops/attention_mask_broadcast_sprint312_wbtest.mbt` |
+| 4-D 注意力掩码的广播轴与 KV 组共享 | `scaled_dot_product_attention_4d` 的 4-D 掩码 batch 轴取 `shape[0] ∈ {1, B}`（`1` 广播），head 轴取 `shape[1] ∈ {1, H, H_kv}`：`1` 全体头共享、`H` 逐查询头、`H_kv` 按 GQA KV 组共享（查询头 `h` 读 KV 头 `h / (H / H_kv)` 的块，0.1.467 起；`H_kv == H` 或 `H_kv == 1` 时该档与 `H` / `1` 重合），`T` / `S` 必须逐项相等；head 轴不在这个集合里（如 `H = 4, H_kv = 2` 时给 `3`）仍抛 `ShapeMismatch`，文案的 head 槽写成 `H or H_kv or 1`（MHA 或 `H_kv == 1` 时为 `H or 1`）；广播与组共享只省显存/拷贝，不改变数值（与物化后的 `[B, H, T, S]` 逐位相同） | `ops/attention_mask_broadcast_sprint312_wbtest.mbt`、`ops/attention_mask_kv_group_sprint313_wbtest.mbt` |
 
 ## 6. 明确不做
 
