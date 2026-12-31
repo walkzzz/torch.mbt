@@ -72,6 +72,10 @@ fn sdpa_fused_core(
     Some(m) => m.rank() == 4
     None => false
   }
+  let mask_shape : Array[Int32] = match mask {
+    Some(m) => m.shape
+    None => []
+  }
   let mask_data : Array[Double] = match mask {
     Some(m) => m.data
     None => []
@@ -94,7 +98,13 @@ fn sdpa_fused_core(
       let flat = bi * heads + h
       let kv = bi * kv_heads + h / n_rep
       if bool_mask && per_head_mask {
-        sdpa_4d_prefill_check_bool_rows(mask_data, flat * t * s, causal, t, s)
+        sdpa_4d_prefill_check_bool_rows(
+          mask_data,
+          sdpa_4d_mask_block_offset(mask_shape, bi, h, t, s),
+          causal,
+          t,
+          s,
+        )
       }
       let q_off = flat * t * dh
       let k_base = kv * s * dh
@@ -150,7 +160,11 @@ fn sdpa_fused_core(
         }
       }
       if has_mask || causal {
-        let mask_head_base = if per_head_mask { flat * t * s } else { 0 }
+        let mask_head_base = if per_head_mask {
+          sdpa_4d_mask_block_offset(mask_shape, bi, h, t, s)
+        } else {
+          0
+        }
         let mut row = 0
         while row < t {
           let mut col = 0

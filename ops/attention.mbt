@@ -1,4 +1,27 @@
 ///|
+/// Element offset of the `[T, S]` mask block read by query head `h` of batch
+/// `bi`. Rank-2 masks are shared by every head (offset 0); a 4-D mask whose
+/// batch axis or head axis is 1 broadcasts over that axis, so a size-1 axis
+/// contributes offset 0 instead of asking the caller to materialise `B * H`
+/// copies of one block. `t` is always the mask's own row count (the decode path
+/// passes 1).
+fn sdpa_4d_mask_block_offset(
+  mask_shape : Array[Int32],
+  bi : Int32,
+  h : Int32,
+  t : Int32,
+  s : Int32,
+) -> Int32 {
+  if mask_shape.length() != 4 {
+    return 0
+  }
+  let m_heads = mask_shape[1]
+  let b_src = if mask_shape[0] == 1 { 0 } else { bi }
+  let h_src = if m_heads == 1 { 0 } else { h }
+  (b_src * m_heads + h_src) * (t * s)
+}
+
+///|
 /// Scaled dot-product attention over `[B, T, D]` query/key/value tensors.
 ///
 /// Implemented as a composition of existing tracked operators
@@ -94,9 +117,13 @@ pub fn scaled_dot_product_attention(
 /// PyTorch's `enable_gqa`). With `H_kv == H` every head keeps its own KV slice
 /// and the computation is unchanged.
 ///
-/// `mask` takes two shapes and two dtypes, and the combination is the point:
+/// `mask` takes the following shapes and two dtypes, and the combination is the
+/// point:
 ///
-///   - `[T, S]` shared by every head, or `[B, H, T, S]` per head;
+///   - `[T, S]` shared by every head, `[B, H, T, S]` per head, or a 4-D mask
+///     whose batch axis and/or head axis is `1` (`[1, 1, T, S]`, `[B, 1, T, S]`,
+///     `[1, H, T, S]`) — a size-1 axis broadcasts over that axis, so one mask
+///     shared by all heads never has to be materialised `H` times;
 ///   - `BOOL`, where a non-zero entry means **attend** and a zero excludes that
 ///     key (PyTorch's polarity, and the opposite of `masked_fill`'s "non-zero
 ///     means replace" — the two are bridged below rather than left to the
@@ -185,12 +212,16 @@ pub fn scaled_dot_product_attention_4d(
         }
         false
       } else if m.rank() == 4 {
-        if m.shape[0] != b ||
-          m.shape[1] != heads ||
+        // A size-1 batch or head axis broadcasts: `[1, 1, T, S]` is the mask a
+        // caller actually holds when every head shares one pattern, and forcing
+        // it into `[B, H, T, S]` used to make the caller materialise `B * H`
+        // copies of the same `T * S` block.
+        if (m.shape[0] != 1 && m.shape[0] != b) ||
+          (m.shape[1] != 1 && m.shape[1] != heads) ||
           m.shape[2] != t ||
           m.shape[3] != s {
           raise @core.ShapeMismatch(
-            "attention mask shape \{@core.shape_to_str(m.shape)} must be [\{b}, \{heads}, \{t}, \{s}]",
+            "attention mask shape \{@core.shape_to_str(m.shape)} must be [\{t}, \{s}] or [\{b} or 1, \{heads} or 1, \{t}, \{s}]",
           )
         }
         true
@@ -289,9 +320,11 @@ pub fn scaled_dot_product_attention_4d(
       None => ()
       Some(m) =>
         if per_head_mask {
-          let mh = narrow(narrow(m, 0, i / heads, 1), 1, i % heads, 1).reshape([
-            t, s,
-          ])
+          // A 4-D mask may broadcast its batch axis and/or its head axis when
+          // that axis is 1, so the slice index is clamped to 0 there.
+          let m_batch = if m.shape[0] == 1 { 0 } else { i / heads }
+          let m_head = if m.shape[1] == 1 { 0 } else { i % heads }
+          let mh = narrow(narrow(m, 0, m_batch, 1), 1, m_head, 1).reshape([t, s])
           if bool_mask {
             block = Some(combined_block(mh, causal, t, s, query.dtype))
           } else {
@@ -359,9 +392,9 @@ fn sdpa_4d_decode_fused(
     Some(m) => m.dtype == @core.BOOL
     None => false
   }
-  let per_head_mask = match mask {
-    Some(m) => m.rank() == 4
-    None => false
+  let mask_shape : Array[Int32] = match mask {
+    Some(m) => m.shape
+    None => []
   }
   let mask_data : Array[Double] = match mask {
     Some(m) => m.data
@@ -377,7 +410,7 @@ fn sdpa_4d_decode_fused(
       let q_off = flat * dh
       let k_base = kv * s * dh
       let v_base = kv * s * dv
-      let mask_base = if per_head_mask { flat * s } else { 0 }
+      let mask_base = sdpa_4d_mask_block_offset(mask_shape, bi, h, 1, s)
       let scores = Array::make(s, 0.0)
       let mut kept = 0
       let mut j = 0

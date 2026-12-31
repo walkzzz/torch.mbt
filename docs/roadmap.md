@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.465
+版本：0.1.466
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,30 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 115 — 4-D 注意力的掩码沿 batch / head 轴广播（0.1.466 / S312，src）
+
+入站 issue #16（N-G18）的下游硬限制：`scaled_dot_product_attention_4d` 的 `mask` 必须恰好是
+`[B, H, T, S]`，传 `[1, 1, 16, 16]` 直接 `ShapeMismatch: ... must be [1, 8, 16, 16]`，而
+`reshape` 不能广播扩容——调用方想给一份共享掩码，只能先物化 `H` 份（8× 内存 + 8× 拷贝）。
+这一版把 4-D 掩码的 batch 轴与 head 轴都变成可广播：各自取 `1` 或取实际长度，取 `1` 的轴
+复用偏移 0。
+
+做法是一条共用规则 `sdpa_4d_mask_block_offset`，按掩码**自身**的 head 轴长度做步长
+（`(b_src * shape[1] + h_src) * T * S`）：组合路按广播后的下标 `narrow` 取块，decode 融合路
+（`T = 1`）与 prefill 融合路（`T > 1`）按块基址直接读数据。第一版把步长写成了 query 的
+`heads`，`[B, 1, T, S]` 的融合路立刻在逐位对拍里对不上——用例里不同 batch / head 的掩码块
+本来就不同，广播轴取错就会暴露，而不是靠「对个大概」放行。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 前向逐位对拍 | 4 种形状 `[1,1,T,S]`/`[B,1,T,S]`/`[1,H,T,S]`/`[B,H,T,S]` × BOOL/F64/F32 偏置 × `causal` 真假，组合路（带梯度）、prefill 融合路（GQA，`T > 1`）与 decode 融合路（`T = 1`）与物化后的全长掩码逐位相同（`ops/attention_mask_broadcast_sprint312_wbtest.mbt`） | 完成 |
+| 梯度累加 | 浮点偏置掩码 `[1,1,T,S]` 带 `requires_grad`：`mask.grad` 形状 `[1·1·T·S]`，逐元素等于物化掩码梯度沿 batch/head 求和（差 `< 1e-11`） | 完成 |
+| 拒绝文案 | batch 轴给 `3`（`B = 2`）、head 轴给 `2`（`H = 4`）、`T` 少 1、`S` 多 1 四组在组合路与无梯度路都报 `attention mask shape [...] must be [T, S] or [B or 1, H or 1, T, S]`；秩 3 的 `attention mask must be [T, S] or [B, H, T, S], got rank 3` 不变 | 完成 |
+| 整行屏蔽 | 广播 BOOL 掩码第 1 行全零：组合路与 prefill 融合路都报 `attention mask leaves query row 1 with no key`；decode（`T = 1`）全零掩码报 row 0 | 完成 |
+
+公开签名未变。`ops` 607→612、全仓 native 1863→1868。`.csiv/evidence/s312-sdpa-mask-broadcast.md`
+记录实现口径、对拍与 issue #16 另一半（端到端 prefill）的本仓核对。
 
 ## Phase 114 — `einsum` 的坐标分解退出热点：里程表接手（0.1.465 / S310，src）
 

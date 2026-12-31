@@ -14,6 +14,19 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.466] - 2026-12-31
+
+### 修复 —— `scaled_dot_product_attention_4d` 的 4-D 掩码支持 batch / head 轴广播：`[1, 1, T, S]` 不再被拒
+
+入站 issue #16（下游 moonmind / N-G18）报的硬限制：`mask` 必须恰好是 `[B, H, T, S]`，传 `[1, 1, 16, 16]` 直接 `ShapeMismatch: attention mask shape [1, 1, 16, 16] must be [1, 8, 16, 16]`，而 `reshape` 不能广播扩容，调用方想给共享掩码只能先物化 `H` 份（8× 内存 + 8× 拷贝）。本版允许 4-D 掩码的 batch 轴与 head 轴各自取 `1` 或等于实际长度：`[1, 1, T, S]`、`[B, 1, T, S]`、`[1, H, T, S]` 与 `[B, H, T, S]` 都接受，取 `1` 的轴广播到全部 batch / head；其他组合仍按原名拒绝（完整文案形如 `attention mask shape [1, 2, 3, 4] must be [3, 4] or [2 or 1, 4 or 1, 3, 4]`）。rank-2 `[T, S]` 的语义与秩 3 的拒绝文案不变。
+
+三条执行路共用同一个块偏移规则 `sdpa_4d_mask_block_offset`（按掩码自身的 head 轴长度做步长，取 `1` 的轴偏移恒为 0）：组合路（带梯度/训练）按广播后的下标 `narrow` 取块；decode 融合路（`T = 1`）与 prefill 融合路（`T > 1`）直接按块基址读掩码数据。加性偏置与 `BOOL` 两种掩码都生效；`BOOL` 整行屏蔽的拒绝仍按行号报 `attention mask leaves query row <row> with no key`。对广播掩码求梯度时，梯度沿广播轴累加回原来的形状（与先物化再按轴求和的对照在 `1e-11` 内一致）。公开签名未变。
+
+- 新增 `ops/attention_mask_broadcast_sprint312_wbtest.mbt`（5 条）：4 种形状 × BOOL / F64 / F32 偏置 × `causal` 真假，在组合路、prefill 融合路与 decode 融合路上与物化后的 `[B, H, T, S]` 掩码逐位相同；广播掩码的梯度沿 batch/head 累加与物化对照一致；非 `1` 又不等长的 batch/head 轴、错位的 `T`/`S`、秩 3 掩码的拒绝文案逐字钉住；整行屏蔽的广播 BOOL 掩码在三条路上都报原行号。
+- 判据：`ops` 612/612、全仓 native 1868/1868（0.1.465 后 1863，本轮 +5）。
+
+边界说明：issue #16 的另一半是端到端 prefill 慢 ~130 ms 的怀疑（causal 掩码每次调用重新物化、VJP 图登记、输出 `permute` + `reshape` 物化）。本仓核对：无梯度推理走 `sdpa_4d_prefill_fused`，它不构造 `[B, H, T, S]` 掩码张量（`causal` 是块内分支判定），因此「每次调用重新物化掩码」在无梯度 prefill 路上不成立；余下两条与下游 `attention_cached` 的调用方式（是否带梯度、随后是否 `permute` + `reshape`）有关，需下游用真实权重与自身 `cmd/prof` 复测，本仓不据此宣称端到端提速。
+
 ## [0.1.465] - 2026-12-31
 
 ### 性能 —— `einsum` 不再逐元素分解坐标：注意力 `scores` / `attn@v` 单次快 29~31x（采纳 PR #12）
