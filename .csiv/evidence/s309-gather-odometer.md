@@ -90,4 +90,9 @@ for flat in 0..<n {
 
 ## 发布回填
 
-（待发布完成后回填。）
+- 本地门禁：`pwsh -NoProfile -File scripts\quality_gate.ps1 -QualityOnly` 首跑 36/37，失败 `node scripts/check_errors.mjs`：新基准 `cmd/gatherbench/main.mbt` 的旧路由文案（「is not an integer」「gather index」）与新测试 `ops/gather_odometer_sprint309_wbtest.mbt` 重放的拒绝文案（「gather needs at least one axis」「must equal data rank」「, wider than the data's」）未登记来源；修复提交 `58c9232`（`docs(errors): register S309 gather test and bench sources`，`docs/errors.md` 补来源与「gather index」登记行），二跑 **37/37 ALL GATES PASSED**。
+- 提交：占号 `2168566`（`chore(release): claim 0.1.464 (src line)`）；实现 + bump + 文档 `0a14aad`（`perf(ops): replace per-axis divisions in gather's non-last-axis route with a full-rank odometer (0.1.464)`，18 files changed 874 insertions 44 deletions）；错误登记 `58c9232`；tag `v0.1.464` → `58c9232`，`git push --atomic origin main refs/tags/v0.1.464` 成功（`2168566..58c9232`）。
+- CI run `52903660895`：9/9 success（Quality gates (fmt / check / mbti / release-ready)、mtest external suite (ubuntu, native)、Bench + memory probe (ubuntu)、Coverage gate (native)、Test ubuntu debug/release、Local mirror (windows)、Test windows debug/release）。
+- Release run `52903661389`：4/4 success（Verify release candidate、GitHub Release、Publish to mooncakes.io、Install the published module）。
+- mooncakes 注册表 `https://mooncakes.io/api/v0/modules/walkzzz/torch`：`latest_version=0.1.464`、`build_status=success`（先 queued，约 40 秒后 success）。
+- 证据回填提交：`docs(csiv): S309 backfill CI, Release and registry results for 0.1.464`（本段所在提交，已推 origin/main）。
