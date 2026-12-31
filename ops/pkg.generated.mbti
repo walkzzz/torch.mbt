@@ -203,7 +203,11 @@ pub fn tanh(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn topk(@tensor.Tensor, Int32, dim? : Int32, largest? : Bool) -> TopKResult raise @core.TorchError
 
+pub fn tril(@tensor.Tensor, diagonal? : Int32) -> @tensor.Tensor raise @core.TorchError
+
 pub fn tril_mask(@tensor.Tensor, diagonal? : Int32) -> @tensor.Tensor raise @core.TorchError
+
+pub fn triu(@tensor.Tensor, diagonal? : Int32) -> @tensor.Tensor raise @core.TorchError
 
 pub fn where_(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 

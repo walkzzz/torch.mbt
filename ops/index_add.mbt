@@ -118,10 +118,15 @@ pub fn index_add(
 /// `tril_mask(t, diagonal=0)`：`[.., R, C]` 的最后两维上取 `c - r <= diagonal`
 /// 的布尔掩码。
 ///
-/// 返回 `BOOL` 而不是「把 `t` 的下三角置零」的那个 `tril`：本库的掩码消费方
+/// 返回 `BOOL` 而不是「把 `t` 的下三角置零」的张量：本库的掩码消费方
 /// （`masked_fill` / `select` / `sdpa_4d`）一律吃布尔掩码，直接给布尔省掉一次
-/// `t * mask` 的乘法和一次精度损失；也给不出「`tril` 的 dtype 跟随输入」这种
-/// 需要 `tril(BOOL)` 的怪情形。
+/// `t * mask` 的乘法和一次精度损失。值的版本是 `ops.tril`，它就是在这里取的
+/// 掩码（`select(mask, t, zeros_like(t))`），不是另写一遍判据。
+///
+/// 0.1.463 修两处：**末轴为 0 时除以零**（旧写法用 `numel / (rows * cols)` 算批数，
+/// `[2, 0]` 直接除零 panic）与**平面尺寸的 `Int32` 乘积**（`rows * cols` 在
+/// `[65536, 65536]` 上回绕成 0）。现在按扁平下标算 `(r, c)`，平面尺寸与
+/// `c - r` 的比较都在 `Int64` 里，空平面直接返回空掩码。
 pub fn tril_mask(
   t : @tensor.Tensor,
   diagonal~ : Int32 = 0,
@@ -130,17 +135,21 @@ pub fn tril_mask(
   if rank < 2 {
     raise @core.InvalidArgument("tril_mask needs at least two axes")
   }
-  let rows = t.shape[rank - 2]
-  let cols = t.shape[rank - 1]
-  let batch = @core.numel(t.shape) / (rows * cols)
-  let data = Array::make(rows * cols * batch, 0.0)
-  for b in 0..<batch {
-    for r in 0..<rows {
-      for c in 0..<cols {
-        let keep = c.to_int64() - r.to_int64() <= diagonal.to_int64()
-        data[(b * rows + r) * cols + c] = if keep { 1.0 } else { 0.0 }
-      }
-    }
+  let rows = t.shape[rank - 2].to_int64()
+  let cols = t.shape[rank - 1].to_int64()
+  // A zero last axis (or zero rows) makes `plane == 0` and `n == 0`: the loop
+  // below never runs, so there is no modulo by zero to guard. The old nested form
+  // could not say that — it computed the batch count as `numel / (rows * cols)`
+  // *before* the loop, which is where `[2, 0]` divided by zero.
+  let plane = rows * cols
+  let n = @core.numel(t.shape)
+  let data = Array::make(n, 0.0)
+  for k in 0..<n {
+    let in_plane = k.to_int64() % plane
+    let r = in_plane / cols
+    let c = in_plane % cols
+    let keep = c - r <= diagonal.to_int64()
+    data[k] = if keep { 1.0 } else { 0.0 }
   }
   @tensor.Tensor::from_owned(
     data,
