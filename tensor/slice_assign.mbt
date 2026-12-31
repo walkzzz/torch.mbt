@@ -79,7 +79,10 @@ pub fn Tensor::slice_assign(
       "slice_assign: src writes \{len} rows on dim \{d}, dst only holds \{self.shape[d]}",
     )
   }
-  if offset < 0 || offset + len > self.shape[d] {
+  // 界内判定用 Int64 算 `offset + len`：`offset` 是 `Int32`，`2^31 - 1 + 3` 在 `Int32`
+  // 里回绕成负数，`offset + len > self.shape[d]` 于是为假，越界写就走了进去。这个入口是
+  // 就地写，判定比错误消息重要得多。
+  if offset < 0 || offset.to_int64() + len.to_int64() > self.shape[d].to_int64() {
     raise @core.IndexOutOfBounds(
       "slice_assign: offset \{offset} plus \{len} exceeds dim \{d} of size \{self.shape[d]}",
     )

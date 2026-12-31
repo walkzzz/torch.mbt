@@ -97,7 +97,15 @@ test "slice assign refuses out of range writes and shape drift" {
     @core.IndexOutOfBounds(m) => cases.push(m)
     other => fail("unexpected: \{other.to_string()}")
   }
-  assert_eq(cases.length(), 6)
+  // `offset + len` 在 Int32 里回绕：`2^31 - 1 + 3` 变负数，`> shape[d]` 为假。
+  // 用 Int64 判之后必须在写入前拒掉（此前会带着回绕后的下标进拷贝循环）。
+  let _ = try {
+    let _ = dst.slice_assign(ok, 2, 2147483647)
+  } catch {
+    @core.IndexOutOfBounds(m) => cases.push(m)
+    other => fail("unexpected: \{other.to_string()}")
+  }
+  assert_eq(cases.length(), 7)
   // 拒绝发生在任何写入之前：dst 仍是全 0
   let mut i = 0
   while i < dst.numel() {

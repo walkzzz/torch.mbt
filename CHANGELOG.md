@@ -33,17 +33,22 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
   `InvalidArgument`（N-G12 的教训），需要梯度的路径继续用 `concat`。
 - 写入走 `mark_modified` 推版本计数，已读过这块缓冲的 `backward` 会拒绝旧图。
 
-实测（`cmd/slicebench`，B=1、n_kv=4、8 层、k/v 各一份 = 16 次/步，native release，
-best of 5）：
+实测（`moon run cmd/slicebench --target native --release`，B=1、n_kv=4、8 层、k/v 各一份 =
+16 次/步，在 0.1.457 的 ops 上重测，best of 5）：
 
 | 形状 | `concat`/步 | `slice_assign`/步 | 倍数 |
 |---|---|---|---|
-| hd=96, S=22（minimind-3 稳态） | 12.59 ms | 0.0076 ms | 1662x |
-| hd=64, S=12（小形状） | 5.16 ms | 0.0053 ms | 973x |
+| hd=96, S=22（minimind-3 稳态） | 0.266 ms | 0.0057 ms | 46× |
+| hd=64, S=12（小形状） | 0.118 ms | 0.0042 ms | 28× |
 
-每次 `concat` 拷 1×4×(S+1)×hd×8B（S=22、hd=96 时约 70 KB），`slice_assign` 只写
-1×4×1×hd×8B = 3 KB —— 差额就是这条改动省下的全部。移山侧 `kv_concat` 桶
-（0.1.432 实测 14.5 ms/token，占 decode 20%，调用 16 次/步）应随之落进 0.1 ms 量级。
+每次 `concat` 拷 1×4×(S+1)×hd×8B（S=22、hd=96 时约 70 KB，16 次/步共约 1.1 MB），
+`slice_assign` 只写 1×4×1×hd×8B = 3 KB（16 次/步共 48 KB）——差额就是这条改动省下的全部。
+
+**一处更正（本版发布前复核时发现）**：这条分支最初的登记数字是 `12.59 ms → 0.0076 ms`、
+1662×。在同一台机器、同一个 bench 上重测只得到 `0.266 ms → 0.0057 ms`、46×：`concat` 的
+绝对耗时在 0.1.444–0.1.457 的索引/拷贝内核改动里已经降了一个量级，倍数因此被压缩。
+倍数会说谎，字节不会 —— 两个数都与「1.1 MB vs 48 KB」一致，而 12.59 ms 那个值对应约
+47× 的额外开销，是旧构建上的数字。对外陈述用重测值。
 
 ## [0.1.457] - 2026-12-31
 

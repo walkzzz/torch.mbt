@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.457
+版本：0.1.458
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -2013,6 +2013,29 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 
 新增 `ops/broadcast_odometer_sprint300_wbtest.mbt`（5 条）。全仓 native 1812 → 1817。
 `.csiv/evidence/s300-broadcast-odometer.md` 记录实现口径、对拍与基准数据。
+
+## Phase 105 — KV cache 追加不再重拷历史：`slice_assign`（0.1.458 / S299，src）
+
+增量解码每步都要把新的一行写进 `[B, n_kv, max_seq, hd]` 的缓存。0.1.457 之前只有一条路：
+`concat(past, new, dim=2)`，每步分配并整块重拷历史（`S = 22`、`hd = 96` 时 16 次/步约 1.1 MB），
+而真正新增的数据是 48 KB。`narrow` 给的是物化副本，`masked_fill` 只能填常数，`scatter_add`
+按索引而非连续切片 —— 消费侧只能自己拿裸 `Array[Double]`，等于放弃张量与全部算子。
+
+| 条目 | 判据（哪条用例会红） | 状态 |
+|---|---|---|
+| 就地写一段 | 预分配缓存 + `slice_assign` 逐步写入，与每步 `concat` 的结果逐步逐位相同（`ops/slice_assign_concat_wbtest.mbt`；两次追加后两行都在） | 完成 |
+| 写入前判界 | 六条拒绝（越界 / 负 offset / 秩不同 / 非 dim 维不一致 / src 更宽 / dim 越界）各一条，且拒绝后 `dst` 逐元素仍是 0；`dim` 可负、dtype 不同时按 `dst` 取整 | 完成 |
+| 不切断图 | 任一侧 `requires_grad` → `InvalidArgument`，不是静默断 tape（N-G12） | 完成 |
+| 版本计数 | 写入推 `mark_modified`，`backward` 拒绝旧图 | 完成 |
+| 实测 | `moon run cmd/slicebench --target native --release`：`hd=96, S=22` 0.266 ms → 0.0057 ms/步（46×）、`hd=64, S=12` 0.118 → 0.0042 ms/步（28×） | 完成 |
+
+方法论记录：**倍数会说谎，字节不会。** 这条分支最初的登记数字是 12.59 ms → 0.0076 ms（1662×）。
+在 0.1.457 上重测只有 0.266 ms → 0.0057 ms（46×）：`concat` 的绝对耗时在 0.1.444–0.1.457 的
+索引/拷贝内核改动里降了一个量级，倍数随之压缩。两个数都能被「1.1 MB vs 48 KB」解释，而
+12.59 ms 对应约 47× 的额外开销，只可能是旧构建的读数。发布前复核的意义就在这里：分支里写下
+的数字不会自己更新。
+
+**退出**：`moon test` 全仓 1835/1835；`moon check --deny-warn` 两 target 干净；门禁 37/37。
 
 ## Phase 104 — `expand` 里程表构建源映射（0.1.454 / S299，src）
 
