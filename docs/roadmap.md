@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.463
+版本：0.1.464
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,20 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 113 — `gather` 非末轴分支改全秩坐标里程表（0.1.464 / S309，src）
+
+0.1.455–0.1.457、0.1.459、0.1.460、0.1.462 把广播族、索引拷贝类、`pad`、`stack`/`index_select`/`topk`/`transpose`、`nonzero` 的逐元素逐轴除法清掉之后，`ops` 与 `tensor` 生产代码里仍在逐元素逐轴做 `flat / out_stride % out_dim` 的只剩 `ops/gather.mbt::gather` 的非末轴分支（`dim != rank - 1`）。0.1.457 的基准把这条分支记为「未改、与参照持平」——那是拿同一条未改的路由自己比自己，并没有测过里程表版本；本版补上真正的 A/B。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 全秩对拍 | rank 1–5 覆盖各非末轴（含 rank 5 进位、size-1 轴 `[1,4,1,3]`、负 `dim`、零长索引 `[0,4]` 与零长输入轴 `[2,0,3]`、重复下标），前向值/形状/dtype 与叶子梯度逐位等于旧逐轴除法路由（`ops/gather_odometer_sprint309_wbtest.mbt`） | 完成 |
+| 直接位置与拒绝顺序 | 手算行主序位置 `[2,2,2]` dim1 与 `[3,2]` dim0、含回绕进位用例；多条非法下标同时存在时报行主序第一个（`flat` 升序不变），零长 `dim`、标量/秩/宽度/坏轴拒绝文案不变 | 完成 |
+| 同进程 A/B | `cmd/gatherbench` 连续 3 次：九组配置 1.14–2.00×，每次 `mismatches=0` | 完成 |
+
+实现：删除每元素的轴循环与除法，`walk_coords = Array::make(rank, 0)`，`base` 维护除 `dim` 外所有轴的源偏移贡献；`k != d` 前进 `base += in_strides[k]`、回绕 `base -= (out_shape[k] - 1) * in_strides[k]` 并向左进位，`k == d` 前进/回绕都不动 `base`；源地址 `base + raw.to_int() * dim_stride`。校验逐元素内联、顺序不变；`offsets` 一次解析、反向仍复用同一张表升序 scatter-add。末轴 slab 路径未动。
+
+新增 `ops/gather_odometer_sprint309_wbtest.mbt`（2 条）。全仓 native 实测 1862/1862（0.1.463 后 1860，本轮 +2）；`ops` 604→606。`.csiv/evidence/s309-gather-odometer.md` 记录实现口径、对拍与基准数据。
 
 ## Phase 112 — 值版本与掩码版本的分工：`ops.tril` / `ops.triu`（0.1.463 / S308，src）
 

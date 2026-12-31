@@ -1,0 +1,9 @@
+// Recorded gather benchmark (S309): the pre-0.1.464 per-axis-division route of `gather`'s non-last-axis branch kept in this process as reference against the 0.1.464 full-rank coordinate odometer.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

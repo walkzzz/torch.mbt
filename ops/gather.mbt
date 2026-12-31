@@ -49,10 +49,9 @@ pub fn gather(
   // hot `gather(..., dim=-1)` case (vocabulary / feature lookup, KV decode)
   // while keeping the single pass that fills `offsets` and `data` together — the
   // 0.1.457 benchmark showed both a separate coordinate pass and an out-of-line
-  // validation helper turn the win into a loss. On any other axis the ascending
-  // flat scan with the division coordinates stays as it was: the same benchmark
-  // measured that route at parity, so there is no reason to carry a second
-  // odometer for it.
+  // 0.1.464: the non-last-axis route also moved off the per-element divisions
+  // (see the comment on that branch); it walks a full-rank odometer in
+  // ascending flat order so refusal order is unchanged.
   let offsets = Array::make(n, 0)
   let data = Array::make(n, 0.0)
   let dim_stride = in_strides[d]
@@ -113,30 +112,51 @@ pub fn gather(
       }
     }
   } else {
-    let out_strides = @core.contiguous_strides(out_shape)
-    for flat in 0..<n {
-      let mut src = 0
-      let mut picked = 0
-      for k in 0..<rank {
-        let coord = flat / out_strides[k] % out_shape[k]
-        if k == d {
-          let raw = selector[flat]
-          if raw != raw.floor() {
-            raise @core.InvalidArgument("gather index \{raw} is not an integer")
+    // 0.1.464: the non-last-axis route keeps scanning flat indices in
+    // ascending order (so the first offending element a refusal quotes is the
+    // same one as before), but walks a coordinate odometer over all `rank`
+    // axes instead of dividing `flat / out_strides[k] % out_shape[k]` per axis
+    // per element. `base` is the contribution of every axis except `dim`; when
+    // the odometer wraps an axis `k != dim` its contribution is reset from
+    // `(out_shape[k] - 1) * in_strides[k]` to 0, and stepping `k == dim` leaves
+    // `base` alone because that axis' offset comes from `selector[flat]`.
+    let walk_coords = Array::make(rank, 0)
+    let mut base = 0
+    let mut flat = 0
+    while flat < n {
+      let raw = selector[flat]
+      if raw != raw.floor() {
+        raise @core.InvalidArgument("gather index \{raw} is not an integer")
+      }
+      // Same `Double`-domain range rule as the last-axis route above.
+      if raw < 0.0 || raw >= limit.to_double() {
+        raise @core.IndexOutOfBounds(
+          "gather index \{raw} outside [0, \{limit}) on axis \{d}",
+        )
+      }
+      let src = base + raw.to_int() * dim_stride
+      offsets[flat] = src
+      data[flat] = t.data[src]
+      flat = flat + 1
+      if flat < n {
+        let mut k = rank - 1
+        while k >= 0 {
+          let next = walk_coords[k] + 1
+          if next == out_shape[k] {
+            walk_coords[k] = 0
+            if k != d {
+              base = base - (out_shape[k] - 1) * in_strides[k]
+            }
+            k = k - 1
+          } else {
+            walk_coords[k] = next
+            if k != d {
+              base = base + in_strides[k]
+            }
+            break
           }
-          // Same `Double`-domain range rule as the last-axis route above.
-          if raw < 0.0 || raw >= limit.to_double() {
-            raise @core.IndexOutOfBounds(
-              "gather index \{raw} outside [0, \{limit}) on axis \{d}",
-            )
-          }
-          picked = raw.to_int()
-        } else {
-          src = src + coord * in_strides[k]
         }
       }
-      offsets[flat] = src + picked * dim_stride
-      data[flat] = t.data[offsets[flat]]
     }
   }
   @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {

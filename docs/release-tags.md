@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.464 |
-| line | src |
-| at | 2026-12-31T04:24:19Z |
-| next | 0.1.464 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.465 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.464 | src | `gather` 非末轴分支（`dim != rank - 1`）由逐元素逐轴 `flat / out_strides[k] % out_shape[k]` 改全秩坐标里程表：`base` 维护除 `dim` 外各轴的源偏移贡献（`k != d` 前进加 `in_strides[k]`、回绕减 `(out_shape[k] - 1) * in_strides[k]` 并向左进位，`k == d` 进位不动 `base`），索引校验仍随 `flat` 升序内联；rank 1–5 各非末轴、size-1 轴、零长 `[2,0,3]`/`[0,4]`、重复下标、负 dim 与旧路由前向/梯度逐位对拍，另加手算行主序位置与拒绝顺序用例；`cmd/gatherbench` 连续 3 次九组 1.14–2.00×、每次 `mismatches=0`；新增 2 条测试，ops 604→606、全仓 native 1860→1862；docs limits/benchmarks/roadmap Phase 113/evidence s309；S309 |
 | 0.1.463 | src | `ops.tril` / `ops.triu`（S308）：末两轴取带、前面的轴是批，`diagonal` 收任何 `Int32`（越过远角即全留/全删，`Int64` 判界不回绕，`Int32::min` 在 `triu` 里保持不减）；实现是 `tril_mask` + `select` 的组合而非第二个内核——带判据 `j - i <= d` 只有 `tril_mask` 一个主人，反向由 `select` 的 VJP 给出（带外结构零），dtype 跟随输入；顺带修 `tril_mask` 两处真缺陷：末轴为 0 时按 `numel / (rows * cols)` 算批数会除零 panic、`rows * cols` 的 `Int32` 乘积在 `[65536, 65536]` 上回绕成 0；口径 `tril(x,d) + triu(x,d+1) == x`（同 `d` 时 `j == i + d` 被两边都留）；新增 9 条测试，ops 541、全仓 1859/1860，定向破坏 7 处 7 杀（`tril_mask` 空平面守卫首轮存活 → 判死代码删除，旧 body 回填复现 `divide by zero`）；另修 `CHANGELOG.md` 与 `docs/errors.md` 里 0.1.461 变基留下的重复段落；docs errors/limits/usage 8.17/README/CHANGELOG/roadmap Phase 112；S308 |
 | 0.1.462 | src | `nonzero` 两趟扫描（数数 + 填坐标）由逐元素逐轴 `flat / logical[k] % shape[k]` 改坐标里程表：最右轴前进 `src += in_strides[k]`、坐标加一，回绕 `src -= (dim - 1) * in_strides[k]` 并向左进位；跨越 rank 1–5、size-1 轴、零长 `[2,0,3]`/`[0]`/`[3,0]`/`[0,2,0]`、全零/全非零/转置/`narrow`/`expand` 与旧除法路由逐位对拍（含 `NaN`/`-0.0`、形状 `[count, rank]`、rank 0 拒绝文案），另加直接行主序坐标期望用例；`cmd/nonzerobench` 连续 3 次七组配置 1.51–2.22×、每次 `mismatches=0`；新增 2 条测试，全仓 native 1852、ops 596；docs limits/benchmarks/roadmap Phase 111/evidence s307；S307 |
 | 0.1.461 | src | `ops.rms_norm`（G-03）：组合型算子按「要不要图」分两条路——需要梯度走 `mul/mean_dim/add_scalar/sqrt/div/mul` 六步组合（VJP 交给自动微分），不需要梯度（含 `no_grad` 作用域内入参 `requires_grad`）走一趟扫描，要求与组合式**逐位相同**（`atol = 0` 对拍钉住每个取整点：`x*x` 逐项取整、和对整张量取整一次、`/d`、`+eps`、`sqrt`、`x/denom`、`*weight`，行内升序累加）；三条守卫收在 op 入口上、与走哪条路无关——非浮点拒、权重 dtype 与输入不一致拒、权重形状必须是 `[d]` 或 `[1, d]`（`[d, 1]` 拒，`numel` 不再是判据；合入前探针实测：修前 bool/i32 输入融合路静默返回 0/1 量级、f32×f64 权重静默 cast、`[d, 1]` 权重两条路语义不同且都不报错，同一个调用会因「要不要梯度」而成功或失败）；`RMSNorm::apply` 改为直接调它、删掉 `nn/rmsnorm_fused.mbt`（同一取整序列此前两份实现两份等价声明）；新增 6 条 ops 用例（五形状逐位对拍、全 1 权重、梯度落两侧、七条拒绝 + 三条守卫、`[1,d]` 与 `[d]` 等价、转置输入），ops 525->531、nn 274、tensor 169、全仓 1849；7 个定向破坏 6 杀，M7（去 `!is_contiguous()` 回退）判等价变异（`strides` 恒等于 `contiguous_strides(shape)`）；`cmd/rmsnormbench` native release best-of-5×20 实测 rows=1/d=768 0.0546->0.0041 ms（13.4×）、rows=8 0.480->0.0573（8.4×）、rows=64 3.45->0.226（15.3×）、rows=2/d=2048 0.318->0.0417（7.6×），每次 mismatches=0；docs errors 5 条、limits 2 条、architecture、usage 8.9、roadmap Phase 110（并把 0.1.458 的 Phase 105 撞号改回 103）、evidence s306；S306 |
