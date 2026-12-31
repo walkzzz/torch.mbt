@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.462 |
-| line | src |
-| at | 2026-12-31T03:18:19Z |
-| next | 0.1.462 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.463 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.462 | src | `nonzero` 两趟扫描（数数 + 填坐标）由逐元素逐轴 `flat / logical[k] % shape[k]` 改坐标里程表：最右轴前进 `src += in_strides[k]`、坐标加一，回绕 `src -= (dim - 1) * in_strides[k]` 并向左进位；跨越 rank 1–5、size-1 轴、零长 `[2,0,3]`/`[0]`/`[3,0]`/`[0,2,0]`、全零/全非零/转置/`narrow`/`expand` 与旧除法路由逐位对拍（含 `NaN`/`-0.0`、形状 `[count, rank]`、rank 0 拒绝文案），另加直接行主序坐标期望用例；`cmd/nonzerobench` 连续 3 次七组配置 1.51–2.22×、每次 `mismatches=0`；新增 2 条测试，全仓 native 1852、ops 596；docs limits/benchmarks/roadmap Phase 111/evidence s307；S307 |
 | 0.1.461 | src | `ops.rms_norm`（G-03）：组合型算子按「要不要图」分两条路——需要梯度走 `mul/mean_dim/add_scalar/sqrt/div/mul` 六步组合（VJP 交给自动微分），不需要梯度（含 `no_grad` 作用域内入参 `requires_grad`）走一趟扫描，要求与组合式**逐位相同**（`atol = 0` 对拍钉住每个取整点：`x*x` 逐项取整、和对整张量取整一次、`/d`、`+eps`、`sqrt`、`x/denom`、`*weight`，行内升序累加）；三条守卫收在 op 入口上、与走哪条路无关——非浮点拒、权重 dtype 与输入不一致拒、权重形状必须是 `[d]` 或 `[1, d]`（`[d, 1]` 拒，`numel` 不再是判据；合入前探针实测：修前 bool/i32 输入融合路静默返回 0/1 量级、f32×f64 权重静默 cast、`[d, 1]` 权重两条路语义不同且都不报错，同一个调用会因「要不要梯度」而成功或失败）；`RMSNorm::apply` 改为直接调它、删掉 `nn/rmsnorm_fused.mbt`（同一取整序列此前两份实现两份等价声明）；新增 6 条 ops 用例（五形状逐位对拍、全 1 权重、梯度落两侧、七条拒绝 + 三条守卫、`[1,d]` 与 `[d]` 等价、转置输入），ops 525->531、nn 274、tensor 169、全仓 1849；7 个定向破坏 6 杀，M7（去 `!is_contiguous()` 回退）判等价变异（`strides` 恒等于 `contiguous_strides(shape)`）；`cmd/rmsnormbench` native release best-of-5×20 实测 rows=1/d=768 0.0546->0.0041 ms（13.4×）、rows=8 0.480->0.0573（8.4×）、rows=64 3.45->0.226（15.3×）、rows=2/d=2048 0.318->0.0417（7.6×），每次 mismatches=0；docs errors 5 条、limits 2 条、architecture、usage 8.9、roadmap Phase 110（并把 0.1.458 的 Phase 105 撞号改回 103）、evidence s306；S306 |
 | 0.1.460 | src | 索引映射改坐标里程表：stack（前向 + 单趟反向）/ index_select / topk 索引映射 / permute_data rank≠2 回退去逐轴除法；新增 5 条对拍测试，全仓 native 1845、ops 589、tensor 169；cmd/indexmapbench 连续 3 次 stack 7.53–12.16×（前向）/14.76–26.37×（含反向）、index_select 1.36–1.81×、transpose 1.75–3.84×、topk 0.93–1.25× 噪声不宣称加速，每次 mismatches=0；docs limits/benchmarks/roadmap Phase 109/evidence s305；S305 |
 | 0.1.459 | src | pad 改行游走：外轴坐标里程表增量维护行源基址与越界计数，存活行按前缀填充 / 输入区间拷贝 / 后缀填充三段执行（rank 0 直拷、末轴 0 长时 0 行），前向值、叶子梯度、任意步长（转置 / narrow 视图 / expand 0 步长）与 5 条拒绝文案逐位等于旧逐轴除法路由；新增 4 条对拍测试，全仓 native 1840、ops 586；cmd/padbench 连续 3 次 2.01–3.88×、每次 mismatches=0；docs limits（并拆回 0.1.457 行被并进去的换行）、benchmarks、roadmap Phase 108、evidence s304；S304 |

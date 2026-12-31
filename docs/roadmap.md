@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.461
+版本：0.1.462
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1954,6 +1954,18 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
 
+## Phase 111 — `nonzero` 两趟扫描改坐标里程表（0.1.462 / S307，src）
+
+0.1.455–0.1.457 清掉广播族与索引拷贝类的逐元素逐轴除法、0.1.459 清掉 `pad`、0.1.460 清掉 `stack` / `index_select` / `topk` / `transpose` 之后，`ops/nonzero.mbt::nonzero` 还在前向的两趟扫描（数数、填坐标）里对每个元素、每条轴重算 `flat / logical[k] % shape[k]`。本版把两趟都换成坐标里程表：源偏移按 `in_strides` 增量维护，坐标 `coords[k]` 同步进位，回绕时坐标归零、`src -= (dim - 1) * in_strides[k]` 并向左进位。`n == 0` 两趟均不执行、`count == 0` 第二趟不执行；`NaN` 计非零、`-0.0` 计零、形状 `[count, rank]` 与标量拒绝文案不变。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 全秩对拍 | rank 1–5 多形状（含 size-1 轴、零长 `[2,0,3]`/`[0]`/`[3,0]`/`[0,2,0]`）及全零/全非零/转置/`narrow`/`expand`，形状与数据逐位等于旧逐轴除法路由（`ops/nonzero_odometer_sprint307_wbtest.mbt`） | 完成 |
+| 直接坐标期望 | `[2,3,4]` 的非零在 flat 0/7/23（含 `NaN`）→ 行 `(0,0,0)`、`(0,1,3)`、`(1,2,3)`；空掩码形状 `[0, rank]`；标量拒绝文案不变 | 完成 |
+| 同进程 A/B | `cmd/nonzerobench` 连续 3 次：七组配置 1.51–2.22×，每次 `mismatches=0` | 完成 |
+
+新增 `ops/nonzero_odometer_sprint307_wbtest.mbt`（2 条）。全仓 native 实测 1852/1852（0.1.461 后 1850，本轮 +2）；`ops` 594→596。
+`.csiv/evidence/s307-nonzero-odometer.md` 记录实现口径、对拍与基准数据。
 ## Phase 109 — 索引映射改坐标里程表：`stack` / `index_select` / `topk` / `permute_data`（0.1.460 / S305，src）
 
 0.1.455–0.1.457 清掉广播族与索引拷贝类的逐元素逐轴除法、0.1.459 清掉 `pad` 之后，`ops` 与 `tensor` 里仍在逐元素逐轴算 `flat / out_stride % out_dim` 的四个入口——`stack`（前向 + 反向闭包）、`index_select`、`topk` 的 `indices` 映射、`tensor/view.mbt::permute_data` 的 rank ≠ 2 回退（`Tensor::transpose` 走它）——本版一并换成坐标里程表。`stack` 反向顺带从「每个输入各全扫一遍输出」改为单趟写入各输入的梯度缓冲再逐个 `acc_grad`；`index_select` 的校验/解析仅在 `n > 0` 时先做、轴 `d` 的坐标变化按差值乘步长增量更新；rank 2 分块路径未动。前向值、叶子梯度、空/标量/负维/越界拒绝文案与旧路由逐位一致。

@@ -24,7 +24,6 @@ pub fn nonzero(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
     // answer to a question nobody can act on, so the call is refused instead.
     raise @core.InvalidArgument("nonzero needs at least one axis")
   }
-  let logical = @core.contiguous_strides(t.shape)
   let in_strides = t.strides
   let n = t.numel()
   // Two passes, one rule: the first counts, the second places. Both read
@@ -38,29 +37,73 @@ pub fn nonzero(t : @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError {
   // weight kept on a hunch: it is the form that stays correct the day a padded
   // view appears, and it costs one multiply per axis. What is *not* defensible
   // is claiming the test suite proves it.
+  //
+  // 0.1.462: both passes walk the coordinates as an odometer instead of
+  // recomputing `flat / logical[k] % shape[k]` per axis of every element (two
+  // divisions per axis per pass). The rightmost axis advances `src` by
+  // `in_strides[k]` and the coordinate by one; a wrap resets the coordinate,
+  // subtracts `(dim - 1) * in_strides[k]` and carries left. The coordinates
+  // themselves are the same `coords[k]` the division form produced (the
+  // odometer counts from zero in row-major order), so the output data is the
+  // same numbers in the same row-major order and the strided read keeps its
+  // multiply-per-axis form for a future padded view.
   let mut count = 0
-  for flat in 0..<n {
+  if n > 0 {
+    let coords = Array::make(rank, 0)
     let mut src = 0
-    for k in 0..<rank {
-      src = src + flat / logical[k] % t.shape[k] * in_strides[k]
-    }
-    if t.data[src] != 0.0 {
-      count = count + 1
+    let mut flat = 0
+    while flat < n {
+      if t.data[src] != 0.0 {
+        count = count + 1
+      }
+      flat = flat + 1
+      if flat < n {
+        let mut k = rank - 1
+        while k >= 0 {
+          let next = coords[k] + 1
+          if next == t.shape[k] {
+            coords[k] = 0
+            src = src - (t.shape[k] - 1) * in_strides[k]
+            k = k - 1
+          } else {
+            coords[k] = next
+            src = src + in_strides[k]
+            break
+          }
+        }
+      }
     }
   }
   let out_shape : Array[Int32] = [count, rank]
   let data = Array::make(count * rank, 0.0)
-  let mut row = 0
-  for flat in 0..<n {
+  if count > 0 {
+    let coords = Array::make(rank, 0)
     let mut src = 0
-    for k in 0..<rank {
-      src = src + flat / logical[k] % t.shape[k] * in_strides[k]
-    }
-    if t.data[src] != 0.0 {
-      for k in 0..<rank {
-        data[row * rank + k] = (flat / logical[k] % t.shape[k]).to_double()
+    let mut row = 0
+    let mut flat = 0
+    while flat < n {
+      if t.data[src] != 0.0 {
+        for k in 0..<rank {
+          data[row * rank + k] = coords[k].to_double()
+        }
+        row = row + 1
       }
-      row = row + 1
+      flat = flat + 1
+      if flat < n {
+        let mut k = rank - 1
+        while k >= 0 {
+          let next = coords[k] + 1
+          if next == t.shape[k] {
+            coords[k] = 0
+            src = src - (t.shape[k] - 1) * in_strides[k]
+            k = k - 1
+          } else {
+            coords[k] = next
+            src = src + in_strides[k]
+            break
+          }
+        }
+      }
     }
   }
   @tensor.Tensor::from_owned(data, out_shape, dtype=@core.I32, device=t.device)
