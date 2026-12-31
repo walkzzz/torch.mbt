@@ -130,6 +130,7 @@ triu(t, d) = select(tril_mask(t, d - 1), zeros_like(t), t)
   Publish to mooncakes.io、Install the published module。
 - 注册表 `walkzzz/torch`：`latest_version = 0.1.463`、`build_status = success`、该版本
   `yanked = false`（同查 0.1.462 / 0.1.461 均未撤回）。
+- 台帐 commit `a86dc28` 后的 CI **52898187679** success（37/37 门禁在 `Quality gates` 里复跑通过）。
 
 ## 判据清单（下游可据此使用）
 
