@@ -14,30 +14,6 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
-## [0.1.460] - 2026-12-31
-
-### 性能 —— `stack` / `index_select` / `topk` 索引映射与 `permute_data` 非 rank-2 回退改坐标里程表
-
-继 0.1.455–0.1.457（广播族与索引拷贝类）与 0.1.459（`pad` 行游走）之后，`ops` 与 `tensor` 中剩余的逐轴除法入口本版一并收口：
-
-- `ops/index.mbt::stack`：删除私有 `stack_index` 与 `out_strides`；按轴步长表 `axis_stride`（`k == d` 处为 0，其余取自 `first.strides`，保持旧口径只读首输入步长）在输出上走坐标里程表，前进只累加变化轴步长，进位回退 `(dim - 1) * axis_stride[k]`。反向闭包先单趟 `n` 写各输入自身的梯度缓冲（`grads[coords[d]][inner] = g[flat]`，保持旧赋值语义），再逐输入 `acc_grad`，取代旧的 `count × n` 全表扫描。
-- `ops/nonzero.mbt::index_select`：校验与解析只在 `n > 0` 时按 caller 的 `indices` 顺序先做完（`raw` 原值进入越界文案），输出遍历用里程表维护源偏移，轴 `d` 上的坐标变化按 `(new - old) * in_strides[d]` 增量更新，其余轴按步长前进或回退；`n == 0` 仍不校验任何索引，反向 `offsets` 复用路径不动。
-- `ops/topk.mbt`：`indices` 映射改走源张量里程表，`values` 仍由 `narrow(sorted.values, axis, 0, k)` 给出，排序与全部拒绝检查不变。
-- `tensor/view.mbt::permute_data`：rank 2 分块路径不动；rank ≠ 2 的通用回退删除 `out_strides`，按 `view_strides[d] = in_strides[swap(d)]` 走坐标里程表（rank 0 仍直拷单元素），`Tensor::transpose` 的拒绝文案与正向/反向与旧除法路由逐位一致。
-
-新增 `ops/stack_index_select_topk_sprint305_wbtest.mbt` 3 条与 `tensor/transpose_odometer_sprint305_wbtest.mbt` 2 条（均自带旧除法路由作参照，前向逐位 + 共享种子 `backward_with` 后叶子梯度逐位，另含拒绝文案）。`cmd/indexmapbench` 同进程 A/B（5 轮 × 20 次取最快，连续 3 次，每次 `mismatches=0`）：`stack` 8×`[64,128]` dim0 前向 3.13–3.74 → 0.30–0.36 ms（10.49–12.16×）、含反向 29.69–33.55 → 1.13–1.84 ms（18.20–26.37×），4×`[32,64,48]` dim1 前向 19.80–26.05 → 2.47–3.46 ms（7.53–8.53×）、含反向 96.60–132.27 → 5.84–8.96 ms（14.76–16.54×）；`index_select` 1.36–1.81×；rank ≥ 3 `transpose` 1.75–3.84×；`topk` 的 `indices` 映射被 `sort` 主导，0.93–1.25×，处于噪声区间，不宣称加速。全仓 native 实测 1845/1845（0.1.459 为 1840，本轮 +5）；`ops` 包 586→589，`tensor` 包 167→169。
-## [0.1.459] - 2026-12-31
-
-### 性能 —— `pad` 改行游走：外轴里程表 + 末轴三段填充/拷贝
-
-0.1.455–0.1.457 清掉广播族与索引拷贝类的逐元素逐轴除法之后，`ops/pad.mbt::pad` 仍在前向拷贝与反向散射两处对每个输出元素、每条轴算 `flat / out_stride % out_dim`。本版把输出按末轴切成行：
-
-- 外轴（`0..<rank-1`）走坐标里程表：每行进位只更新发生变化的轴，增量维护该行源基址 `src_base = sum((coord_k - left_k) * in_strides[k])` 与越界填充外轴计数 `bad`；`bad == 0` 的行整行存活，否则整行填 `value`。
-- 存活行只剩三段纯循环：前缀 `[0, left)` 填 `value`，输入区间 `[left, left + in_shape[last])` 按 `in_strides[last]` 步进拷贝，后缀填 `value`。反向在同一行游走上只保留输入区间，逐元素 `gt[s] = gt[s] + g[o]`（`expand` 的 0 步长重复行仍正确累加）。
-- rank 0 标量直接拷单元素；末轴输出长为 0 时 0 行；`pads = []` 也走同一条路（`left = 0`、`bad = 0`）。全流程不再有逐元素或逐轴除法，唯一的 `n / inner_out` 只把总元素数换成行数。
-- 前向值、共享种子的叶子梯度、输出形状与全部拒绝文案（奇数 pads / 轴数超秩 / 负填充 / 逐轴上限 / 和触上限）与旧路由逐位一致；输入为转置、`narrow` 视图或 `expand` 的 0 步长张量同样成立。
-
-新增 `ops/pad_rowwalk_sprint304_wbtest.mbt` 4 条，自带旧除法路由 `s304_old_pad` 作独立参照（前向逐位、共享种子 `backward_with` 后叶子梯度逐位）。`cmd/padbench` 同进程 A/B（5 轮 × 20 次取最快，连续 3 次，每次 `mismatches=0`）：`[256,512]` 内轴 `[1,1]` 1.31–1.73 → 0.61–0.86 ms（2.01–2.15×），`[64,128,96]` 两轴 `[2,2,2,2]` 12.07–13.76 → 4.34–4.83 ms（2.58–2.92×），rank 4 `[32,64,32,16]` 四轴 22.03–25.78 → 6.65–6.85 ms（3.21–3.88×），转置输入 `[256,512]` 1.42–1.79 → 0.59–0.67 ms（2.40–2.68×）。全仓 native 实测 1840/1840（0.1.458 实际为 1836，本轮 +4）；`ops` 包 586/586。
 ## [0.1.461] - 2026-12-31
 
 ### 新增 —— `ops.rms_norm`：组合型算子的「逐位等价融合路」
@@ -104,6 +80,30 @@ q/k 归一化再一次）。本版把它收成一个算子，并按「是否需�
 （`tensor/tensor.mbt:4-6` 的结构体注释与 `transpose`/`permute` 的探针都是这个结论），
 那条分支在当前张量模型下不可达。
 
+## [0.1.460] - 2026-12-31
+
+### 性能 —— `stack` / `index_select` / `topk` 索引映射与 `permute_data` 非 rank-2 回退改坐标里程表
+
+继 0.1.455–0.1.457（广播族与索引拷贝类）与 0.1.459（`pad` 行游走）之后，`ops` 与 `tensor` 中剩余的逐轴除法入口本版一并收口：
+
+- `ops/index.mbt::stack`：删除私有 `stack_index` 与 `out_strides`；按轴步长表 `axis_stride`（`k == d` 处为 0，其余取自 `first.strides`，保持旧口径只读首输入步长）在输出上走坐标里程表，前进只累加变化轴步长，进位回退 `(dim - 1) * axis_stride[k]`。反向闭包先单趟 `n` 写各输入自身的梯度缓冲（`grads[coords[d]][inner] = g[flat]`，保持旧赋值语义），再逐输入 `acc_grad`，取代旧的 `count × n` 全表扫描。
+- `ops/nonzero.mbt::index_select`：校验与解析只在 `n > 0` 时按 caller 的 `indices` 顺序先做完（`raw` 原值进入越界文案），输出遍历用里程表维护源偏移，轴 `d` 上的坐标变化按 `(new - old) * in_strides[d]` 增量更新，其余轴按步长前进或回退；`n == 0` 仍不校验任何索引，反向 `offsets` 复用路径不动。
+- `ops/topk.mbt`：`indices` 映射改走源张量里程表，`values` 仍由 `narrow(sorted.values, axis, 0, k)` 给出，排序与全部拒绝检查不变。
+- `tensor/view.mbt::permute_data`：rank 2 分块路径不动；rank ≠ 2 的通用回退删除 `out_strides`，按 `view_strides[d] = in_strides[swap(d)]` 走坐标里程表（rank 0 仍直拷单元素），`Tensor::transpose` 的拒绝文案与正向/反向与旧除法路由逐位一致。
+
+新增 `ops/stack_index_select_topk_sprint305_wbtest.mbt` 3 条与 `tensor/transpose_odometer_sprint305_wbtest.mbt` 2 条（均自带旧除法路由作参照，前向逐位 + 共享种子 `backward_with` 后叶子梯度逐位，另含拒绝文案）。`cmd/indexmapbench` 同进程 A/B（5 轮 × 20 次取最快，连续 3 次，每次 `mismatches=0`）：`stack` 8×`[64,128]` dim0 前向 3.13–3.74 → 0.30–0.36 ms（10.49–12.16×）、含反向 29.69–33.55 → 1.13–1.84 ms（18.20–26.37×），4×`[32,64,48]` dim1 前向 19.80–26.05 → 2.47–3.46 ms（7.53–8.53×）、含反向 96.60–132.27 → 5.84–8.96 ms（14.76–16.54×）；`index_select` 1.36–1.81×；rank ≥ 3 `transpose` 1.75–3.84×；`topk` 的 `indices` 映射被 `sort` 主导，0.93–1.25×，处于噪声区间，不宣称加速。全仓 native 实测 1845/1845（0.1.459 为 1840，本轮 +5）；`ops` 包 586→589，`tensor` 包 167→169。
+## [0.1.459] - 2026-12-31
+
+### 性能 —— `pad` 改行游走：外轴里程表 + 末轴三段填充/拷贝
+
+0.1.455–0.1.457 清掉广播族与索引拷贝类的逐元素逐轴除法之后，`ops/pad.mbt::pad` 仍在前向拷贝与反向散射两处对每个输出元素、每条轴算 `flat / out_stride % out_dim`。本版把输出按末轴切成行：
+
+- 外轴（`0..<rank-1`）走坐标里程表：每行进位只更新发生变化的轴，增量维护该行源基址 `src_base = sum((coord_k - left_k) * in_strides[k])` 与越界填充外轴计数 `bad`；`bad == 0` 的行整行存活，否则整行填 `value`。
+- 存活行只剩三段纯循环：前缀 `[0, left)` 填 `value`，输入区间 `[left, left + in_shape[last])` 按 `in_strides[last]` 步进拷贝，后缀填 `value`。反向在同一行游走上只保留输入区间，逐元素 `gt[s] = gt[s] + g[o]`（`expand` 的 0 步长重复行仍正确累加）。
+- rank 0 标量直接拷单元素；末轴输出长为 0 时 0 行；`pads = []` 也走同一条路（`left = 0`、`bad = 0`）。全流程不再有逐元素或逐轴除法，唯一的 `n / inner_out` 只把总元素数换成行数。
+- 前向值、共享种子的叶子梯度、输出形状与全部拒绝文案（奇数 pads / 轴数超秩 / 负填充 / 逐轴上限 / 和触上限）与旧路由逐位一致；输入为转置、`narrow` 视图或 `expand` 的 0 步长张量同样成立。
+
+新增 `ops/pad_rowwalk_sprint304_wbtest.mbt` 4 条，自带旧除法路由 `s304_old_pad` 作独立参照（前向逐位、共享种子 `backward_with` 后叶子梯度逐位）。`cmd/padbench` 同进程 A/B（5 轮 × 20 次取最快，连续 3 次，每次 `mismatches=0`）：`[256,512]` 内轴 `[1,1]` 1.31–1.73 → 0.61–0.86 ms（2.01–2.15×），`[64,128,96]` 两轴 `[2,2,2,2]` 12.07–13.76 → 4.34–4.83 ms（2.58–2.92×），rank 4 `[32,64,32,16]` 四轴 22.03–25.78 → 6.65–6.85 ms（3.21–3.88×），转置输入 `[256,512]` 1.42–1.79 → 0.59–0.67 ms（2.40–2.68×）。全仓 native 实测 1840/1840（0.1.458 实际为 1836，本轮 +4）；`ops` 包 586/586。
 ## [0.1.461] - 2026-12-31
 
 ### 新增 —— `ops.rms_norm`：组合型算子的「逐位等价融合路」
@@ -2921,8 +2921,6 @@ survivor 是假象；`-p` 指别的包 → 本包自己的用例根本没跑，`
   `「) out of range for size」（登记行要同时含锚点和源文件「ir/shape_infer.mbt」）`；`git checkout` 还原即绿。
 - `check_local_mirror` ok、`check_release_ready --verify-gates` ok（`mixingChecked: true`）、本地门禁 37/37。
 - 测试基线不变（1365/1365）——这一版改的是门禁自身，没有新增 `test`。
-
-
 
 ## [0.1.364] - 2026-12-26
 
@@ -9870,7 +9868,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
 
 ## [0.1.129]
 
-
 ### 文档
 
 - `docs/usage.md` 第 2 节补「形状编辑」：`reshape` / `unsqueeze` / `squeeze` / `cat` 四个
@@ -10877,7 +10874,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
 
 ## [0.1.84]
 
-
 ### 新增
 
 - `tensor.Tensor::max_abs_diff(other)` / `Tensor::allclose(other, atol~, rtol~)`：
@@ -10891,7 +10887,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
 
 ## [0.1.83]
 
-
 ### 变更
 
 - `examples.plateau_resume` 的中断续训改用 `train.resume_run` 一次完成权重、动量、调度器与曲线
@@ -10900,7 +10895,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
   `reductions 1 vs 1`、`rate matched: true`、`curve rows 12`）。
 
 ## [0.1.82]
-
 
 ### 新增
 
@@ -10913,7 +10907,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
   元数据一致）；可选段缺省可用、缺段即报错且失败后调度器未被半恢复；曲线被完整替换。
 
 ## [0.1.81]
-
 
 ### 新增
 
@@ -10931,7 +10924,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
 
 ## [0.1.80]
 
-
 ### 变更
 
 - `gradcheck.ops_check` 里 7 行（relu / leaky_relu / gelu / softmax / log_softmax /
@@ -10944,7 +10936,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
 - 新增 1 条：softmax 同一探针下 `check_vjp` 与手写包装逐位一致（`max_abs_error` 与点数均相等）。
 
 ## [0.1.79]
-
 
 ### 新增
 
@@ -10961,7 +10952,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
   余切悄悄截断。
 
 ## [0.1.78]
-
 
 ### 新增
 
@@ -10981,7 +10971,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
 
 ## [0.1.77]
 
-
 ### 新增
 
 - 示例 `examples.plateau_resume`（`PlateauResumeReport` + `cmd/main` 的 `resume a plateau run`
@@ -10996,7 +10985,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
 
 ## [0.1.76]
 
-
 ### 新增
 
 - `train.save` 增加可选 `plateau~`，`train.load_plateau` 就地恢复调度器：中断续训要带走三样
@@ -11005,7 +10993,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
   对象（而不是返回新的），文档没记调度器时明确报错且不动对象。
 
 ## [0.1.75]
-
 
 ### 新增
 
@@ -11016,7 +11003,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
 
 ## [0.1.74]
 
-
 ### 新增
 
 - `optim.ReduceLROnPlateau`：其余调度都是纯 `epoch -> lr` 函数，这一个必须按运行时指标降速，
@@ -11024,7 +11010,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
   会在毫无证据时先降一次）、新最优提前结束 `cooldown`、`min_lr` 为地板且在地板处不再虚报降速。
 
 ## [0.1.73]
-
 
 ### 新增
 
@@ -11034,7 +11019,6 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
   「没训练」。
 
 ## [0.1.72]
-
 
 ### 新增
 
