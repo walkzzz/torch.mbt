@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.460
+版本：0.1.461
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1982,6 +1982,23 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 
 新增 `ops/pad_rowwalk_sprint304_wbtest.mbt`（4 条）。全仓 native 实测 1840/1840（0.1.458 实际 1836，本轮 +4）。
 `.csiv/evidence/s304-pad-rowwalk.md` 记录实现口径、对拍与基准数据。
+## Phase 110 — 组合型算子的融合路，以及「一条规则一个主人」（0.1.461 / S306，src）
+
+`ops.rms_norm` 落地时把「是否需要梯度」拆成两条路：需要梯度走六步组合（反向交给自动微分），
+不需要梯度走一趟扫描，并且要求逐位相同（`atol = 0` 的对拍用例钉住每一个取整点）。
+
+真正被这版修掉的不是性能，而是**同一个取整序列有两份实现**：`nn/rmsnorm_fused.mbt` 与新增的
+`ops.rms_norm` 各写一遍、各自声明「逐位等价」。改一处忘另一处，两份就会悄悄分开，而两份都有
+用例、都绿。做法是把内核收到 `ops.rms_norm`，`RMSNorm::apply` 直接调用它。
+
+第二件事是入口守卫的位置。两条路的「合法输入集合」必须相同，否则同一个调用会因为「要不要图」
+而成功或失败。探针在合入前抓到三处分歧（非浮点输入、跨 dtype 权重、`[d, 1]` 形状的权重），
+于是守卫从「融合路前置条件」变成「op 的入口条件」：`numel` 不再是判据，形状必须是 `[d]` 或
+`[1, d]`。
+
+判据：`ops` 524/524、`nn` 274/274、全仓 1840/1840；定向破坏 7 处 6 杀，M7 判等价变异
+（`strides` 恒等于 `contiguous_strides(shape)`，`!is_contiguous()` 不可达）。
+
 ## Phase 107 — 索引类核去逐元素逐轴除法（`strided_offsets` 与末轴 slab）（0.1.457 / S302，src）
 
 0.1.455–0.1.456 清掉广播族的逐元素除法映射之后，`permute`、`narrow`、`gather`、`take_rows`
@@ -2042,7 +2059,7 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 新增 `ops/broadcast_odometer_sprint300_wbtest.mbt`（5 条）。全仓 native 1812 → 1817。
 `.csiv/evidence/s300-broadcast-odometer.md` 记录实现口径、对拍与基准数据。
 
-## Phase 105 — KV cache 追加不再重拷历史：`slice_assign`（0.1.458 / S299，src）
+## Phase 103 — KV cache 追加不再重拷历史：`slice_assign`（0.1.458 / S303，src）
 
 增量解码每步都要把新的一行写进 `[B, n_kv, max_seq, hd]` 的缓存。0.1.457 之前只有一条路：
 `concat(past, new, dim=2)`，每步分配并整块重拷历史（`S = 22`、`hd = 96` 时 16 次/步约 1.1 MB），

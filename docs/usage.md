@@ -349,6 +349,17 @@ let ctx = mha.apply(h, causal=true)
 let padded = mha.apply(h, mask=Some(pad_mask))   // BOOL: 1 = 保留，0 = 屏蔽
 ```
 
+归一化本身也能单独调（`RMSNorm` 内部就是它，编排自建层时不必再拼六个算子）：
+
+```moonbit
+let y = @ops.rms_norm(x, weight, eps=1.0e-6)   // x / sqrt(mean(x²) + eps) * weight
+```
+
+- 走哪条路只看**要不要图**：入参 `requires_grad`（且在 `no_grad` 之外）走六步组合，
+  反向照旧由自动微分传播；否则一趟扫描，结果与组合式**逐位相同**（测试用 `atol = 0`）。
+- 三条入口守卫与走哪条路无关：输入必须是浮点、权重与输入同 `dtype`、权重形状是 `[d]`
+  或 `[1, d]`（`[d, 1]` 会被拒——它 `numel` 也对，但广播语义是另一层的意思）。
+
 三件里有两点容易写错，单测已经钉住：
 
 - `RoPE` 是**成对**旋转（slot `j` 与 `j + dim/2` 共用角度）。写成「前后半各转一次」

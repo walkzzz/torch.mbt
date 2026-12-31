@@ -76,9 +76,21 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `BatchNorm2d running statistics need a 4-D tensor` | 直接调 `BatchNorm2d::update_running` 时输入不是 4 秩（0.1.238 起拒） | 这个函数是公开的，且直接读 `shape[1]`..`shape[3]`：此前传 rank-1 会越界读，在 wasm 上是 `RuntimeError: unreachable`，整进程崩。`apply` 会先查秩，但护不住直接调用 | `nn/norm.mbt` |
 | `batch_norm expects a 4-D tensor` | `BatchNorm2d` 收到非 4 秩输入 | 一维特征用 `BatchNorm1d`，它内部补轴 | `ops/norm.mbt` |
 | `layer_norm expects at least a rank-1 tensor` | `LayerNorm` 收到 rank-0 输入 | 至少给一维；标量没有「末维」可归一 | `ops/norm.mbt` |
-| `rms_norm eps must be finite and non-negative, got` | 直接调 `ops.rms_norm` 时 `eps` 为 `NaN`、负数或 `+inf`（0.1.434 起拒；`eps = 0.0` 仍合法） | 同 `layer_norm` 的理由：`eps` 进 `sqrt(mean(x²) + eps)`，`NaN` 与负值让整层 `NaN`，`+inf` 把整层除成 0 而看起来正常 | `ops/rms_norm.mbt` |
+| `rms_norm eps must be finite and non-negative, got` | 直接调 `ops.rms_norm` 时 `eps` 为 `NaN`、负数或 `+inf`（0.1.461 起拒；`eps = 0.0` 仍合法） | 同 `layer_norm` 的理由：`eps` 进 `sqrt(mean(x²) + eps)`，`NaN` 与负值让整层 `NaN`，`+inf` 把整层除成 0 而看起来正常 | `ops/rms_norm.mbt` |
+| `rms_norm eps must be finite and non-negative, got` | 直接调 `ops.rms_norm` 时 `eps` 为 `NaN`、负数或 `+inf`（0.1.461 起拒；`eps = 0.0` 仍合法） | 同 `layer_norm` 的理由：`eps` 进 `sqrt(mean(x²) + eps)`，`NaN` 与负值让整层 `NaN`，`+inf` 把整层除成 0 而看起来正常 | `ops/rms_norm.mbt` |
 | `rms_norm expects at least a rank-1 tensor` | `ops.rms_norm` 收到 rank-0 输入 | 标量没有「末维」可归一；把它 reshape 成 `[1]` 再送 | `ops/rms_norm.mbt` |
-| `rms_norm weight must match the last dim: got \{n} weights for dim \{d}` | 权重长度与输入末维不一致（0.1.434 起拒，比较的是 `numel` 而不是形状） | 长度不对会被广播成「只缩放前几个通道」，训练照样跑、损失照样降，只是模型少了一半参数——与 `layer_norm` 的 affine 守卫同一条理由。权重按一维长度比较，`[d]` 与 `[1, d]` 都合法 | `ops/rms_norm.mbt` |
+| `rms_norm needs a float tensor, got` | `ops.rms_norm` 收到 `BOOL` / `I32` 等非浮点输入（0.1.461 起拒） | 融合路不查 dtype 时会静默返回 0/1 量级的值，而组合路在 `mul` 处就报，同一个调用会因「要不要梯度」而成功或失败；先 `to_dtype(f32)` | `ops/rms_norm.mbt` |
+| `rms_norm weight must share the input dtype:` | 权重 dtype 与输入不同（`F32` 输入 × `F64` 权重等，0.1.461 起拒） | `nn.Linear` 的权重总与输入同 dtype，混用通常来自手工构造；融合路会把乘积 cast 回输入 dtype、组合路报 `DTypeMismatch` | `ops/rms_norm.mbt` |
+| `rms_norm weight must be one row of` | 权重形状不是 `[d]` 或 `[1, d]`（`[d, 1]` 也被拒，0.1.461 起按形状判而不是按 `numel`） | 三个形状的 `numel` 都等于 `d`，但 `[d, 1]` 在组合路里会广播到**行**上——那是另一个层的意思；写形状，不写长度 | `ops/rms_norm.mbt` |
+| `rms_norm needs a float tensor, got` | `ops.rms_norm` 收到 `BOOL` / `I32` 等非浮点输入（0.1.461 起拒） | 融合路不查 dtype 时会静默返回 0/1 量级的值，而组合路在 `mul` 处就报，同一个调用会因「要不要梯度」而成功或失败；先 `to_dtype(f32)` | `ops/rms_norm.mbt` |
+| `rms_norm weight must share the input dtype:` | 权重 dtype 与输入不同（`F32` 输入 × `F64` 权重等，0.1.461 起拒） | `nn.Linear` 的权重总与输入同 dtype，混用通常来自手工构造；融合路会把乘积 cast 回输入 dtype、组合路报 `DTypeMismatch` | `ops/rms_norm.mbt` |
+| `rms_norm weight must be one row of` | 权重形状不是 `[d]` 或 `[1, d]`（`[d, 1]` 也被拒，0.1.461 起按形状判而不是按 `numel`） | 三个形状的 `numel` 都等于 `d`，但 `[d, 1]` 在组合路里会广播到**行**上——那是另一个层的意思；写形状，不写长度 | `ops/rms_norm.mbt` |
+| `rms_norm expects at least a rank-1 tensor` | `ops.rms_norm` 收到 rank-0 输入 | 标量没有「末维」可归一；把它 reshape 成 `[1]` 再送 | `ops/rms_norm.mbt` |
+| `rms_norm eps must be finite and non-negative, got` | 直接调 `ops.rms_norm` 时 `eps` 为 `NaN`、负数或 `+inf`（0.1.461 起拒；`eps = 0.0` 仍合法） | 同 `layer_norm` 的理由：`eps` 进 `sqrt(mean(x²) + eps)`，`NaN` 与负值让整层 `NaN`，`+inf` 把整层除成 0 而看起来正常 | `ops/rms_norm.mbt` |
+| `rms_norm expects at least a rank-1 tensor` | `ops.rms_norm` 收到 rank-0 输入 | 标量没有「末维」可归一；把它 reshape 成 `[1]` 再送 | `ops/rms_norm.mbt` |
+| `rms_norm needs a float tensor, got` | `ops.rms_norm` 收到 `BOOL` / `I32` 等非浮点输入（0.1.461 起拒） | 融合路不查 dtype 时会静默返回 0/1 量级的值，而组合路在 `mul` 处就报，同一个调用会因「要不要梯度」而成功或失败；先 `to_dtype(f32)` | `ops/rms_norm.mbt` |
+| `rms_norm weight must share the input dtype:` | 权重 dtype 与输入不同（`F32` 输入 × `F64` 权重等，0.1.461 起拒） | `nn.Linear` 的权重总与输入同 dtype，混用通常来自手工构造；融合路会把乘积 cast 回输入 dtype、组合路报 `DTypeMismatch` | `ops/rms_norm.mbt` |
+| `rms_norm weight must be one row of` | 权重形状不是 `[d]` 或 `[1, d]`（`[d, 1]` 也被拒，0.1.461 起按形状判而不是按 `numel`） | 三个形状的 `numel` 都等于 `d`，但 `[d, 1]` 在组合路里会广播到**行**上——那是另一个层的意思；写形状，不写长度 | `ops/rms_norm.mbt` |
 | `topk needs at least one axis` | rank-0 张量上调用 `topk` | `topk` 只在末轴取值，rank-0 没有末轴 | `ops/topk.mbt`、`ops/stack_index_select_topk_sprint305_wbtest.mbt` |
 | `topk k=\{k} out of range for size \{size}` | `topk` 的 `k` 不在 `[1, size]`；`k = size + 1` 也被拒（0.1.402 起这条校验收进统一入口，并补了边界用例） | 多要一个不存在的元素时不要靠截断，先按 `t.shape[axis]` 夹紧 `k`；`k = 0` 同样是越界，需要空结果请自己造空张量 | `ops/topk.mbt`、`ops/stack_index_select_topk_sprint305_wbtest.mbt` |
 | `transpose dimension out of range` | `Tensor::transpose` 的轴号不在 `[-rank, rank)`（rank 0 的任何轴也落在这条） | 先按 `t.rank()` 归一化负轴，再取 `[0, rank)` 内的两条不同轴；标量没有可交换的轴 | `tensor/view.mbt`、`tensor/transpose_odometer_sprint305_wbtest.mbt` |

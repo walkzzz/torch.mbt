@@ -164,7 +164,8 @@ moon run --target native cmd/memcheck # 内存峰值（仅 native）
 创建 `zeros` `ones` `full` `arange`；逐元素 `add` `sub` `mul` `div` `neg`；
 线性代数 `matmul` `linear` `transpose` `reshape`；归约 `reduce_sum` `reduce_mean`
 `reduce_max`（`sum` `mean` `max` 及 `sum_dim/mean_dim`）；激活 `softmax` `relu`
-`sigmoid` `tanh`；卷积 `conv2d` `max_pool2d`；归一化 `batch_norm` `layer_norm`；
+`sigmoid` `tanh`；卷积 `conv2d` `max_pool2d`；归一化 `batch_norm` `layer_norm`
+`rms_norm`；
 损失 `cross_entropy`。全部算子均带反向实现，并由有限差分校验覆盖。
 
 在 MVP 之外还提供形状/索引类算子：`clamp`（标量上下界）、`permute`（任意轴置换，
