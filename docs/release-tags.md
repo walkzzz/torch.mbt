@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.465 |
-| line | src |
-| at | 2026-12-31T05:25:47Z |
-| next | 0.1.465 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.466 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.465 | src | `einsum` 采纳 PR #12：把「每个输出位置分解一次坐标、每个收缩项再分解一次、每个标签线性扫一遍」换成「步长一次算好、之后只做进位」的里程表，收缩轴只有一个时走定步长内层循环并 `unsafe_get`/`unsafe_set` 去越界检查，多轴才进位；刻意保住加法顺序（输出位置升序、收缩项升序），与旧实现逐位相同，`ops/einsum_sweep_wbtest.mbt` 10 组形状 `atol=0, rtol=0` 对拍（前向与两侧梯度），参考实现只留 oracle `einsum_impl(..., reference=true)`，公开 `einsum` 签名不变；同机 native 实测 `bgrtd,bgsd->bgrts` 9572→330 us（29.0x）、`bgrts,bgsd->bgrtd` 12002→391 us（30.7x），按 8 层折算 scores+attn@v 172.6→5.77 ms/token；定向破坏 5 处先 4 杀 1 存（「单收缩轴步长写死成 1」存活，原用例 a 的收缩轴全是末轴），补 `jk,jk->k` / `jk,kj->k` 后 5/5；ops 544、全仓 1862/1863；`cmd/einsumbench` 新增，docs limits/roadmap Phase 114；S310 |
 | 0.1.464 | src | `gather` 非末轴分支（`dim != rank - 1`）由逐元素逐轴 `flat / out_strides[k] % out_shape[k]` 改全秩坐标里程表：`base` 维护除 `dim` 外各轴的源偏移贡献（`k != d` 前进加 `in_strides[k]`、回绕减 `(out_shape[k] - 1) * in_strides[k]` 并向左进位，`k == d` 进位不动 `base`），索引校验仍随 `flat` 升序内联；rank 1–5 各非末轴、size-1 轴、零长 `[2,0,3]`/`[0,4]`、重复下标、负 dim 与旧路由前向/梯度逐位对拍，另加手算行主序位置与拒绝顺序用例；`cmd/gatherbench` 连续 3 次九组 1.14–2.00×、每次 `mismatches=0`；新增 2 条测试，ops 604→606、全仓 native 1860→1862；docs limits/benchmarks/roadmap Phase 113/evidence s309；S309 |
 | 0.1.463 | src | `ops.tril` / `ops.triu`（S308）：末两轴取带、前面的轴是批，`diagonal` 收任何 `Int32`（越过远角即全留/全删，`Int64` 判界不回绕，`Int32::min` 在 `triu` 里保持不减）；实现是 `tril_mask` + `select` 的组合而非第二个内核——带判据 `j - i <= d` 只有 `tril_mask` 一个主人，反向由 `select` 的 VJP 给出（带外结构零），dtype 跟随输入；顺带修 `tril_mask` 两处真缺陷：末轴为 0 时按 `numel / (rows * cols)` 算批数会除零 panic、`rows * cols` 的 `Int32` 乘积在 `[65536, 65536]` 上回绕成 0；口径 `tril(x,d) + triu(x,d+1) == x`（同 `d` 时 `j == i + d` 被两边都留）；新增 9 条测试，ops 541、全仓 1859/1860，定向破坏 7 处 7 杀（`tril_mask` 空平面守卫首轮存活 → 判死代码删除，旧 body 回填复现 `divide by zero`）；另修 `CHANGELOG.md` 与 `docs/errors.md` 里 0.1.461 变基留下的重复段落；docs errors/limits/usage 8.17/README/CHANGELOG/roadmap Phase 112；S308 |
 | 0.1.462 | src | `nonzero` 两趟扫描（数数 + 填坐标）由逐元素逐轴 `flat / logical[k] % shape[k]` 改坐标里程表：最右轴前进 `src += in_strides[k]`、坐标加一，回绕 `src -= (dim - 1) * in_strides[k]` 并向左进位；跨越 rank 1–5、size-1 轴、零长 `[2,0,3]`/`[0]`/`[3,0]`/`[0,2,0]`、全零/全非零/转置/`narrow`/`expand` 与旧除法路由逐位对拍（含 `NaN`/`-0.0`、形状 `[count, rank]`、rank 0 拒绝文案），另加直接行主序坐标期望用例；`cmd/nonzerobench` 连续 3 次七组配置 1.51–2.22×、每次 `mismatches=0`；新增 2 条测试，全仓 native 1852、ops 596；docs limits/benchmarks/roadmap Phase 111/evidence s307；S307 |
