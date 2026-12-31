@@ -51,13 +51,12 @@ pub fn pad(
     axis = axis - 1
     i = i + 2
   }
+  let in_shape = t.shape
   let in_strides = t.strides
-  let out_strides = @core.contiguous_strides(out_shape)
   let n = numel_of(out_shape)
   let xdata = t.data
   let data = Array::make(n, 0.0)
-  // Per-axis left pad, aligned to the input axes; a negative sentinel means
-  // "this axis is not padded".
+  // Per-axis left pad, aligned to the input axes; an unpadded axis keeps 0.
   let left = Array::make(rank, 0)
   let padded = Array::make(rank, false)
   let mut axis2 = rank - 1
@@ -68,44 +67,157 @@ pub fn pad(
     axis2 = axis2 - 1
     j = j + 2
   }
-  for flat in 0..<n {
-    let mut src = 0
-    let mut inside = true
-    for k in 0..<rank {
-      let coord = flat / out_strides[k] % out_shape[k]
+  // 0.1.459: the old copy loop recomputed `flat / out_strides[k] % out_shape[k]`
+  // for every axis of every output element, in the forward copy and again in the
+  // backward scatter. The output is now walked as rows along the trailing axis:
+  // the outer axes advance as an odometer that maintains the row's source base
+  // (`src_base`) and how many padded outer axes are out of range (`bad`)
+  // incrementally, and each surviving row is three plain runs -- fill prefix,
+  // copy the span that lands inside the input (stepping by `in_strides[last]`),
+  // fill suffix. No division per element and none per axis; the one `n /
+  // inner_out` only turns the total into a row count.
+  if rank == 0 {
+    data[0] = xdata[0]
+  } else {
+    let last = rank - 1
+    let last_stride = in_strides[last]
+    let inner_out = out_shape[last]
+    let inner_in = in_shape[last]
+    let left_in = if padded[last] { left[last] } else { 0 }
+    let rows = if inner_out == 0 { 0 } else { n / inner_out }
+    let outer = last
+    let coords = Array::make(outer, 0)
+    // Coordinate 0 on a padded outer axis is inside only when the axis has no
+    // left pad and a non-empty input; its contribution to `src_base` is 0.
+    let mut src_base = 0
+    let mut bad = 0
+    for k in 0..<outer {
       if padded[k] {
-        let c = coord - left[k]
-        if c < 0 || c >= t.shape[k] {
-          inside = false
-        } else {
-          src = src + c * in_strides[k]
+        if left[k] != 0 || in_shape[k] == 0 {
+          bad = bad + 1
         }
-      } else {
-        src = src + coord * in_strides[k]
       }
     }
-    data[flat] = if inside { xdata[src] } else { value }
+    for r in 0..<rows {
+      let row_out = r * inner_out
+      if bad == 0 {
+        for c in 0..<left_in {
+          data[row_out + c] = value
+        }
+        let mut s = src_base
+        let mut o = row_out + left_in
+        for _ in 0..<inner_in {
+          data[o] = xdata[s]
+          o = o + 1
+          s = s + last_stride
+        }
+        for c in (left_in + inner_in)..<inner_out {
+          data[row_out + c] = value
+        }
+      } else {
+        for c in 0..<inner_out {
+          data[row_out + c] = value
+        }
+      }
+      if r + 1 < rows {
+        let mut k = outer - 1
+        while k >= 0 {
+          let old = coords[k]
+          let wrapped = old + 1 >= out_shape[k]
+          let next = if wrapped { 0 } else { old + 1 }
+          if padded[k] {
+            let lo = left[k]
+            let hi = lo + in_shape[k]
+            let was_in = old >= lo && old < hi
+            let is_in = next >= lo && next < hi
+            if was_in {
+              src_base = src_base - (old - lo) * in_strides[k]
+            }
+            if is_in {
+              src_base = src_base + (next - lo) * in_strides[k]
+            }
+            if was_in && !is_in {
+              bad = bad + 1
+            } else if !was_in && is_in {
+              bad = bad - 1
+            }
+          } else {
+            src_base = src_base + (next - old) * in_strides[k]
+          }
+          coords[k] = next
+          if !wrapped {
+            break
+          }
+          k = k - 1
+        }
+      }
+    }
   }
   @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
     let gt = Array::make(t.numel(), 0.0)
-    for flat in 0..<n {
-      let mut src = 0
-      let mut inside = true
-      for k in 0..<rank {
-        let coord = flat / out_strides[k] % out_shape[k]
+    if rank == 0 {
+      gt[0] = gt[0] + g[0]
+    } else {
+      let last = rank - 1
+      let last_stride = in_strides[last]
+      let inner_out = out_shape[last]
+      let inner_in = in_shape[last]
+      let left_in = if padded[last] { left[last] } else { 0 }
+      let rows = if inner_out == 0 { 0 } else { n / inner_out }
+      let outer = last
+      let coords = Array::make(outer, 0)
+      let mut src_base = 0
+      let mut bad = 0
+      for k in 0..<outer {
         if padded[k] {
-          let c = coord - left[k]
-          if c < 0 || c >= t.shape[k] {
-            inside = false
-          } else {
-            src = src + c * in_strides[k]
+          if left[k] != 0 || in_shape[k] == 0 {
+            bad = bad + 1
           }
-        } else {
-          src = src + coord * in_strides[k]
         }
       }
-      if inside {
-        gt[src] = gt[src] + g[flat]
+      for r in 0..<rows {
+        let row_out = r * inner_out
+        if bad == 0 {
+          let mut s = src_base
+          let mut o = row_out + left_in
+          for _ in 0..<inner_in {
+            gt[s] = gt[s] + g[o]
+            o = o + 1
+            s = s + last_stride
+          }
+        }
+        if r + 1 < rows {
+          let mut k = outer - 1
+          while k >= 0 {
+            let old = coords[k]
+            let wrapped = old + 1 >= out_shape[k]
+            let next = if wrapped { 0 } else { old + 1 }
+            if padded[k] {
+              let lo = left[k]
+              let hi = lo + in_shape[k]
+              let was_in = old >= lo && old < hi
+              let is_in = next >= lo && next < hi
+              if was_in {
+                src_base = src_base - (old - lo) * in_strides[k]
+              }
+              if is_in {
+                src_base = src_base + (next - lo) * in_strides[k]
+              }
+              if was_in && !is_in {
+                bad = bad + 1
+              } else if !was_in && is_in {
+                bad = bad - 1
+              }
+            } else {
+              src_base = src_base + (next - old) * in_strides[k]
+            }
+            coords[k] = next
+            if !wrapped {
+              break
+            }
+            k = k - 1
+          }
+        }
       }
     }
     @tensor.acc_grad(t, gt)
