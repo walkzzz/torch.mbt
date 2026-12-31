@@ -46,16 +46,38 @@ pub fn topk(
   let out_shape = t.shape.copy()
   out_shape[axis] = k
   let n = numel_of(out_shape)
-  let out_strides = @core.contiguous_strides(out_shape)
   let src_strides = @core.contiguous_strides(t.shape)
   let indices = Array::make(n, 0)
-  for flat in 0..<n {
+  // 0.1.460: the output window `[..., 0..k, ...]` is a prefix along `axis`, so
+  // its element at output coordinate `c` reads input coordinate `c` with
+  // `out_shape[axis] = k`. Walking the output as a coordinate odometer adds
+  // `src_strides[d]` on each inner step and rolls back
+  // `(dim - 1) * src_strides[d]` on wrap -- replacing the per-element
+  // `flat / out_strides[d] % out_shape[d]` loop that ran per axis.
+  if n > 0 {
+    let coords = Array::make(rank, 0)
     let mut src_flat = 0
-    for d in 0..<rank {
-      let coord = flat / out_strides[d] % out_shape[d]
-      src_flat = src_flat + coord * src_strides[d]
+    let mut flat = 0
+    while flat < n {
+      indices[flat] = sorted.indices[src_flat]
+      flat = flat + 1
+      if flat < n {
+        let mut d = rank - 1
+        while d >= 0 {
+          let dim = out_shape[d]
+          let next = coords[d] + 1
+          if next == dim {
+            coords[d] = 0
+            src_flat = src_flat - (dim - 1) * src_strides[d]
+            d = d - 1
+          } else {
+            coords[d] = next
+            src_flat = src_flat + src_strides[d]
+            break
+          }
+        }
+      }
     }
-    indices[flat] = sorted.indices[src_flat]
   }
   { values, indices, }
 }

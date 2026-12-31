@@ -14,6 +14,18 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.460] - 2026-12-31
+
+### 性能 —— `stack` / `index_select` / `topk` 索引映射与 `permute_data` 非 rank-2 回退改坐标里程表
+
+继 0.1.455–0.1.457（广播族与索引拷贝类）与 0.1.459（`pad` 行游走）之后，`ops` 与 `tensor` 中剩余的逐轴除法入口本版一并收口：
+
+- `ops/index.mbt::stack`：删除私有 `stack_index` 与 `out_strides`；按轴步长表 `axis_stride`（`k == d` 处为 0，其余取自 `first.strides`，保持旧口径只读首输入步长）在输出上走坐标里程表，前进只累加变化轴步长，进位回退 `(dim - 1) * axis_stride[k]`。反向闭包先单趟 `n` 写各输入自身的梯度缓冲（`grads[coords[d]][inner] = g[flat]`，保持旧赋值语义），再逐输入 `acc_grad`，取代旧的 `count × n` 全表扫描。
+- `ops/nonzero.mbt::index_select`：校验与解析只在 `n > 0` 时按 caller 的 `indices` 顺序先做完（`raw` 原值进入越界文案），输出遍历用里程表维护源偏移，轴 `d` 上的坐标变化按 `(new - old) * in_strides[d]` 增量更新，其余轴按步长前进或回退；`n == 0` 仍不校验任何索引，反向 `offsets` 复用路径不动。
+- `ops/topk.mbt`：`indices` 映射改走源张量里程表，`values` 仍由 `narrow(sorted.values, axis, 0, k)` 给出，排序与全部拒绝检查不变。
+- `tensor/view.mbt::permute_data`：rank 2 分块路径不动；rank ≠ 2 的通用回退删除 `out_strides`，按 `view_strides[d] = in_strides[swap(d)]` 走坐标里程表（rank 0 仍直拷单元素），`Tensor::transpose` 的拒绝文案与正向/反向与旧除法路由逐位一致。
+
+新增 `ops/stack_index_select_topk_sprint305_wbtest.mbt` 3 条与 `tensor/transpose_odometer_sprint305_wbtest.mbt` 2 条（均自带旧除法路由作参照，前向逐位 + 共享种子 `backward_with` 后叶子梯度逐位，另含拒绝文案）。`cmd/indexmapbench` 同进程 A/B（5 轮 × 20 次取最快，连续 3 次，每次 `mismatches=0`）：`stack` 8×`[64,128]` dim0 前向 3.13–3.74 → 0.30–0.36 ms（10.49–12.16×）、含反向 29.69–33.55 → 1.13–1.84 ms（18.20–26.37×），4×`[32,64,48]` dim1 前向 19.80–26.05 → 2.47–3.46 ms（7.53–8.53×）、含反向 96.60–132.27 → 5.84–8.96 ms（14.76–16.54×）；`index_select` 1.36–1.81×；rank ≥ 3 `transpose` 1.75–3.84×；`topk` 的 `indices` 映射被 `sort` 主导，0.93–1.25×，处于噪声区间，不宣称加速。全仓 native 实测 1845/1845（0.1.459 为 1840，本轮 +5）；`ops` 包 586→589，`tensor` 包 167→169。
 ## [0.1.459] - 2026-12-31
 
 ### 性能 —— `pad` 改行游走：外轴里程表 + 末轴三段填充/拷贝

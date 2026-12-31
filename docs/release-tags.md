@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.460 |
-| line | src |
-| at | 2026-12-31T02:14:07Z |
-| next | 0.1.460 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.461 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.460 | src | 索引映射改坐标里程表：stack（前向 + 单趟反向）/ index_select / topk 索引映射 / permute_data rank≠2 回退去逐轴除法；新增 5 条对拍测试，全仓 native 1845、ops 589、tensor 169；cmd/indexmapbench 连续 3 次 stack 7.53–12.16×（前向）/14.76–26.37×（含反向）、index_select 1.36–1.81×、transpose 1.75–3.84×、topk 0.93–1.25× 噪声不宣称加速，每次 mismatches=0；docs limits/benchmarks/roadmap Phase 109/evidence s305；S305 |
 | 0.1.459 | src | pad 改行游走：外轴坐标里程表增量维护行源基址与越界计数，存活行按前缀填充 / 输入区间拷贝 / 后缀填充三段执行（rank 0 直拷、末轴 0 长时 0 行），前向值、叶子梯度、任意步长（转置 / narrow 视图 / expand 0 步长）与 5 条拒绝文案逐位等于旧逐轴除法路由；新增 4 条对拍测试，全仓 native 1840、ops 586；cmd/padbench 连续 3 次 2.01–3.88×、每次 mismatches=0；docs limits（并拆回 0.1.457 行被并进去的换行）、benchmarks、roadmap Phase 108、evidence s304；S304 |
 | 0.1.458 | src | `Tensor::slice_assign`（N-G14 / issue #8）：按 `dim` + `offset` 就地写一段，供 KV cache 追加——两侧同秩、除 `dim` 外逐维相等、`dim` 可负，写入区先判界（`offset + len` 用 **Int64** 求和，修掉 `Int32` 回绕使越界写进拷贝循环的口子），拒绝时不留半截写入，同 dtype 走纯拷贝 / 跨 dtype 按 `dst` 取整，任一侧 `requires_grad` 直接 `InvalidArgument`（不静默断图），写入推 `mark_modified`；新增 6 条 tensor 用例 + 2 条 concat 等价用例（预分配缓存逐步写入与每步 concat 逐位相同、越界/负 offset/秩/维/更宽/dim 越界/`2^31-1` 回绕共 7 条拒绝且 dst 全 0、跨 dtype 取整、版本计数），tensor 160->167、全仓 1829->1835；`cmd/slicebench` native release 重测 `hd=96,S=22` 0.266->0.0057 ms/步（46×）、`hd=64,S=12` 0.118->0.0042 ms/步（28×），分支原登记 1662× 系旧构建读数、已按重测值更正；5 个定向破坏全杀（M4 首轮存活：同 dtype 用例盖住了跨 dtype 分支，补一条 F64->F32 后杀掉）；docs errors 6 条、limits 1 条、roadmap Phase105、evidence s299；S299 |
 | 0.1.457 | src | 索引类核去逐元素逐轴除法：strided_offsets 偏移表（permute/narrow）与 gather 末轴 slab、take_rows 行内表（S302） |

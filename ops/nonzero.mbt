@@ -153,35 +153,66 @@ pub fn index_select(
   let out_shape = t.shape.copy()
   out_shape[d] = m
   let n = numel_of(out_shape)
-  let out_strides = @core.contiguous_strides(out_shape)
   let in_strides = t.strides
   let data = Array::make(n, 0.0)
   // Resolve every source offset once, for the reason `gather` states: the
   // backward pass reads the same list, and two independent derivations is how
   // the two directions come to disagree about what the forward pass saw.
   let offsets = Array::make(n, 0)
-  for flat in 0..<n {
-    let mut src = 0
-    for k in 0..<rank {
-      let coord = flat / out_strides[k] % out_shape[k]
-      if k == d {
-        let raw = indices[coord]
-        let idx = if raw < 0 { raw + limit } else { raw }
-        if idx < 0 || idx >= limit {
-          // Quote the caller's number, not the resolved one: `-3` on a
-          // length-2 axis is the thing they typed, and reporting `-1` here
-          // would send them looking for a `-1` they never wrote.
-          raise @core.IndexOutOfBounds(
-            "index_select index \{raw} outside [0, \{limit}) on axis \{d}",
-          )
+  // 0.1.460: the old loop recomputed `flat / out_strides[k] % out_shape[k]`
+  // for every axis of every output element. Now the selected indices are
+  // resolved (and range-checked, with the caller's own number quoted) once in
+  // index order, then the output is walked as a coordinate odometer: the axis
+  // at `d` steps by `(resolved[next] - resolved[old]) * in_strides[d]`, every
+  // other axis by its stride. An empty output stays untouched, so no index is
+  // consulted when the output has no elements -- same as the old loop.
+  if n > 0 {
+    let resolved = Array::make(m, 0)
+    for i in 0..<m {
+      let raw = indices[i]
+      let idx = if raw < 0 { raw + limit } else { raw }
+      if idx < 0 || idx >= limit {
+        // Quote the caller's number, not the resolved one: `-3` on a
+        // length-2 axis is the thing they typed, and reporting `-1` here
+        // would send them looking for a `-1` they never wrote.
+        raise @core.IndexOutOfBounds(
+          "index_select index \{raw} outside [0, \{limit}) on axis \{d}",
+        )
+      }
+      resolved[i] = idx
+    }
+    let coords = Array::make(rank, 0)
+    let mut src = resolved[0] * in_strides[d]
+    let mut flat = 0
+    while flat < n {
+      offsets[flat] = src
+      data[flat] = t.data[src]
+      flat = flat + 1
+      if flat < n {
+        let mut k = rank - 1
+        while k >= 0 {
+          let old = coords[k]
+          let next = old + 1
+          if next == out_shape[k] {
+            coords[k] = 0
+            if k == d {
+              src = src + (resolved[0] - resolved[old]) * in_strides[k]
+            } else {
+              src = src - (out_shape[k] - 1) * in_strides[k]
+            }
+            k = k - 1
+          } else {
+            coords[k] = next
+            if k == d {
+              src = src + (resolved[next] - resolved[old]) * in_strides[k]
+            } else {
+              src = src + in_strides[k]
+            }
+            break
+          }
         }
-        src = src + idx * in_strides[k]
-      } else {
-        src = src + coord * in_strides[k]
       }
     }
-    offsets[flat] = src
-    data[flat] = t.data[src]
   }
   @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
     let gt = Array::make(t.numel(), 0.0)

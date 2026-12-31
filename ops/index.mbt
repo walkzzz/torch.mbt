@@ -163,55 +163,84 @@ pub fn stack(
     }
   }
   let n = numel_of(out_shape)
-  let out_strides = @core.contiguous_strides(out_shape)
   let inner_strides = first.strides
+  // 0.1.460: `stack` used to call `stack_index` per output element in both the
+  // forward copy and every one of the `count` backward passes, each call
+  // running `flat / out_strides[k] % out_shape[k]` per axis (divisions, and
+  // `count` full scans of `g` in the backward pass). The output is now walked
+  // as one coordinate odometer: the axis at `d` contributes 0 to the source
+  // offset and only selects the input tensor, every other axis steps the inner
+  // offset by its input stride; the backward pass scatters into one gradient
+  // buffer per input in a single pass.
+  let axis_stride = Array::make(rank + 1, 0)
+  let mut sp = 0
+  for k in 0..<(rank + 1) {
+    if k == d {
+      axis_stride[k] = 0
+    } else {
+      axis_stride[k] = inner_strides[sp]
+      sp = sp + 1
+    }
+  }
   let data = Array::make(n, 0.0)
-  for flat in 0..<n {
-    let (slice, inner) = stack_index(
-      flat, out_shape, out_strides, d, inner_strides,
-    )
-    data[flat] = tensors[slice].data[inner]
+  if n > 0 {
+    let coords = Array::make(rank + 1, 0)
+    let mut inner = 0
+    let mut flat = 0
+    while flat < n {
+      data[flat] = tensors[coords[d]].data[inner]
+      flat = flat + 1
+      if flat < n {
+        let mut k = rank
+        while k >= 0 {
+          let dim = out_shape[k]
+          let next = coords[k] + 1
+          if next == dim {
+            coords[k] = 0
+            inner = inner - (dim - 1) * axis_stride[k]
+            k = k - 1
+          } else {
+            coords[k] = next
+            inner = inner + axis_stride[k]
+            break
+          }
+        }
+      }
+    }
   }
   @tensor.tracked_output(data, out_shape, first.dtype, first.device, tensors, fn(
     g,
   ) {
-    for idx in 0..<count {
-      let gt = Array::make(first.numel(), 0.0)
-      for flat in 0..<n {
-        let (slice, inner) = stack_index(
-          flat, out_shape, out_strides, d, inner_strides,
-        )
-        if slice == idx {
-          gt[inner] = g[flat]
+    let grads = Array::makei(count, _ => Array::make(first.numel(), 0.0))
+    if n > 0 {
+      let coords = Array::make(rank + 1, 0)
+      let mut inner = 0
+      let mut flat = 0
+      while flat < n {
+        grads[coords[d]][inner] = g[flat]
+        flat = flat + 1
+        if flat < n {
+          let mut k = rank
+          while k >= 0 {
+            let dim = out_shape[k]
+            let next = coords[k] + 1
+            if next == dim {
+              coords[k] = 0
+              inner = inner - (dim - 1) * axis_stride[k]
+              k = k - 1
+            } else {
+              coords[k] = next
+              inner = inner + axis_stride[k]
+              break
+            }
+          }
         }
       }
-      @tensor.acc_grad(tensors[idx], gt)
+    }
+    for idx in 0..<count {
+      @tensor.acc_grad(tensors[idx], grads[idx])
     }
   })
-}
-
-///|
-/// Split an output flat index of `stack` into (input index, input flat index).
-fn stack_index(
-  flat : Int32,
-  out_shape : Array[Int32],
-  out_strides : Array[Int32],
-  axis : Int32,
-  inner_strides : Array[Int32],
-) -> (Int32, Int32) {
-  let mut slice = 0
-  let mut inner = 0
-  let mut pos = 0
-  for k in 0..<out_shape.length() {
-    let coord = flat / out_strides[k] % out_shape[k]
-    if k == axis {
-      slice = coord
-    } else {
-      inner = inner + coord * inner_strides[pos]
-      pos = pos + 1
-    }
-  }
-  (slice, inner)
 }
 
 ///|

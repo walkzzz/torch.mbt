@@ -102,7 +102,6 @@ fn permute_data(
   let out_shape = shape.copy()
   out_shape[d0] = shape[d1]
   out_shape[d1] = shape[d0]
-  let out_strides = @core.contiguous_strides(out_shape)
   let in_strides = @core.contiguous_strides(shape)
   // 交换两轴不改变元素个数，所以答案就是 data 的长度——不必再算一遍形状乘积，
   // 而多算一遍本身就是 bug 的来源（形状乘积在 Int32 里会回绕）。
@@ -141,18 +140,46 @@ fn permute_data(
     }
     return out
   }
-  let mut flat = 0
-  while flat < n {
-    let mut src = 0
-    let mut d = 0
-    while d < rank {
-      let dim = if d == d0 { d1 } else if d == d1 { d0 } else { d }
-      let coord = flat / out_strides[d] % out_shape[d]
-      src = src + coord * in_strides[dim]
-      d = d + 1
+  // 0.1.460: the non-rank-2 fallback used to compute
+  // `flat / out_strides[d] % out_shape[d]` for every axis of every element.
+  // Here the swapped view's per-axis strides are `in_strides[swap(d)]`, and
+  // the output is walked as a coordinate odometer: an inner step adds that
+  // stride, a wrap rolls back `(dim - 1) * stride`.
+  if n > 0 {
+    if rank == 0 {
+      for flat in 0..<n {
+        out[flat] = data[0]
+      }
+    } else {
+      let view_strides = Array::make(rank, 0)
+      for d in 0..<rank {
+        let dim = if d == d0 { d1 } else if d == d1 { d0 } else { d }
+        view_strides[d] = in_strides[dim]
+      }
+      let coords = Array::make(rank, 0)
+      let mut src = 0
+      let mut flat = 0
+      while flat < n {
+        out[flat] = data[src]
+        flat = flat + 1
+        if flat < n {
+          let mut d = rank - 1
+          while d >= 0 {
+            let dim = out_shape[d]
+            let next = coords[d] + 1
+            if next == dim {
+              coords[d] = 0
+              src = src - (dim - 1) * view_strides[d]
+              d = d - 1
+            } else {
+              coords[d] = next
+              src = src + view_strides[d]
+              break
+            }
+          }
+        }
+      }
     }
-    out[flat] = data[src]
-    flat = flat + 1
   }
   out
 }

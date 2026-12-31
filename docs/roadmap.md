@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.459
+版本：0.1.460
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1954,6 +1954,20 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
 
+## Phase 109 — 索引映射改坐标里程表：`stack` / `index_select` / `topk` / `permute_data`（0.1.460 / S305，src）
+
+0.1.455–0.1.457 清掉广播族与索引拷贝类的逐元素逐轴除法、0.1.459 清掉 `pad` 之后，`ops` 与 `tensor` 里仍在逐元素逐轴算 `flat / out_stride % out_dim` 的四个入口——`stack`（前向 + 反向闭包）、`index_select`、`topk` 的 `indices` 映射、`tensor/view.mbt::permute_data` 的 rank ≠ 2 回退（`Tensor::transpose` 走它）——本版一并换成坐标里程表。`stack` 反向顺带从「每个输入各全扫一遍输出」改为单趟写入各输入的梯度缓冲再逐个 `acc_grad`；`index_select` 的校验/解析仅在 `n > 0` 时先做、轴 `d` 的坐标变化按差值乘步长增量更新；rank 2 分块路径未动。前向值、叶子梯度、空/标量/负维/越界拒绝文案与旧路由逐位一致。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| `stack` 前向/反向 | rank 0 标量、rank 1 dim 0/1/±、rank 2 全合法 dim 与负 dim、rank 3 含 size-1 轴、单张量、零长 `[0]/[2,0]/[0,3]`、4 条拒绝，前向与叶子梯度逐位等于旧除法路由（`ops/stack_index_select_topk_sprint305_wbtest.mbt`） | 完成 |
+| `index_select` | rank 1 乱序/重复/负索引、rank 2 两轴与负 dim、rank 3/4、空 indices、零长 `[2,0]/[0,3]`、3 条拒绝（文案引 caller 原始数字） | 完成 |
+| `topk` 索引映射 | rank 1/2/3/4 多 dim 与负 dim、`k=1`/`k=size`/`smallest`、并列与 NaN、`[0,3]` 空外轴、3 条拒绝（标量 / `k=0` / `k` 过大） | 完成 |
+| rank ≠ 2 `transpose` | rank 1/2/3/4/5 各交换对（含负轴、size-1 轴、空 `[2,0,3]`/`[0,3]`）前向与叶子梯度逐位等于旧除法路由；rank 0 与越界轴拒绝文案不变（`tensor/transpose_odometer_sprint305_wbtest.mbt`） | 完成 |
+| 同进程 A/B | `cmd/indexmapbench` 连续 3 次：`stack` 7.53–12.16×（前向）/14.76–26.37×（含反向）、`index_select` 1.36–1.81×、`transpose` 1.75–3.84×、`topk` 0.93–1.25×（噪声区间，不宣称加速），每次 `mismatches=0` | 完成 |
+
+新增 `ops/stack_index_select_topk_sprint305_wbtest.mbt`（3 条）与 `tensor/transpose_odometer_sprint305_wbtest.mbt`（2 条）。全仓 native 实测 1845/1845（0.1.459 为 1840，本轮 +5）；`ops` 586→589、`tensor` 167→169。
+`.csiv/evidence/s305-indexmap-odometer.md` 记录实现口径、对拍与基准数据。
 ## Phase 108 — `pad` 行游走：外轴里程表与末轴三段填充/拷贝（0.1.459 / S304，src）
 
 0.1.455–0.1.457 清掉广播族与索引拷贝类的逐元素逐轴除法后，`ops/pad.mbt::pad` 仍在前向与反向两处对每个输出元素、每条轴算 `flat / out_stride % out_dim`。本版把输出按末轴切行：外轴走坐标里程表，每行进位只更新变化的轴，增量维护行源基址 `src_base` 与越界填充外轴计数 `bad`；每行只剩三段——前缀填充 `value`、输入内区间按 `in_strides[last]` 步进拷贝、后缀填充 `value`；`bad != 0` 的整行填 `value`。rank 0 直拷单元素，末轴输出长为 0 时 0 行。前向值、共享种子的叶子梯度、任意步长（转置、narrow 视图、expand 的 0 步长重复行）与 5 条拒绝文案逐位不变。
