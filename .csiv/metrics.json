@@ -10,13 +10,13 @@
       "values": {
         "p": 1.0,
         "c": 0.7342,
-        "d": 11.32,
-        "e": 0.037,
+        "d": 11.34,
+        "e": 0.0364,
         "tau": 0.0,
-        "tfb": 4.38,
-        "f": 0.0667
+        "tfb": 4.03,
+        "f": 0.0714
       },
-      "H": 0.0837,
+      "H": 0.0847,
       "band": "alert",
       "risk": "internal",
       "samples": 1,
@@ -39,14 +39,14 @@
         "f": "gh run list --limit 20 --json conclusion"
       },
       "counts": {
-        "issues": 381,
-        "stamped": 208,
-        "spanDays": 5.71,
-        "pre": 104,
+        "issues": 383,
+        "stamped": 210,
+        "spanDays": 5.78,
+        "pre": 106,
         "post": 4,
-        "latencySamples": 170,
-        "recent30d": 208,
-        "ciRuns": 15,
+        "latencySamples": 172,
+        "recent30d": 210,
+        "ciRuns": 14,
         "ciFailed": 1
       },
       "formula": "H=0.15p̂+0.25ĉ-0.15d̂-0.25ê-0.10τ̂-0.05t̂-0.05f̂",
