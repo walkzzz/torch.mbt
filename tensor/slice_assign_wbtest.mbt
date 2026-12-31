@@ -48,6 +48,17 @@ test "slice assign honours negative dim and dtype rounding" {
   let _ = f32_dst.slice_assign(Tensor::from_data([0.1], [1]), 0, 1)
   assert_eq(f32_dst.data[1], @core.F32.cast_value(0.1))
   assert_true(f32_dst.data[1] != 0.1)
+  // 上面那条走的是「同 dtype 纯拷贝」分支：`from_data` 默认就是 F32，源里的 0.1 早已是
+  // f32 的那一份。跨 dtype 的分支要另一条用例，否则「拷贝时忘记取整」不会被任何断言看见
+  // （本版定向破坏 M4 就存活在这里）。
+  let cross = zeros([2], dtype=@core.F32)
+  let _ = cross.slice_assign(
+    Tensor::from_data([0.1], [1], dtype=@core.F64),
+    0,
+    0,
+  )
+  assert_eq(cross.data[0], @core.F32.cast_value(0.1))
+  assert_true(cross.data[0] != 0.1)
 }
 
 ///|
