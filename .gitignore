@@ -25,3 +25,6 @@ bisect.coverage
 
 # mtest 运行脚本的临时 workspace（tools/mtest.mjs 结束即删；残留也不该入库）
 moon.work
+
+# csiv-runtime 的运行账本（哈希链 + 每次 auto/gate 的决策记录）：可重跑即重建，不入库
+.csiv/runtime/

@@ -1,0 +1,44 @@
+{
+  "p": 1.0,
+  "c": 0.7342,
+  "d": 11.32,
+  "e": 0.037,
+  "tau": 0.0,
+  "tfb": 4.38,
+  "f": 0.0667,
+  "measuredAt": "2026-12-31T05:20:03Z",
+  "window": {
+    "repo": "walkzzz/torch.mbt",
+    "version": "0.1.464",
+    "head": "b7ff68d"
+  },
+  "definitions": {
+    "p": "最近一次 CI 覆盖率作业中 moon test --target native 的通过率 passed/total（1862/1862）",
+    "c": "最近一次 CI 的语句覆盖率 headline（check_coverage.mjs percent = 9639/13129）",
+    "d": "台账按实际跨度折算：全部带时间戳的缺陷 ÷ 台账跨度天数 × 30 ÷ 源码 KLOC（36.19，非测试 .mbt 行数）",
+    "e": "post-release ÷ (pre-release + post-release)，只算已标注发现阶段的条目",
+    "tau": "closed_at - found_at 的中位数（小时），只取两侧都标了的条目",
+    "tfb": "main 上 CI 运行 createdAt → updatedAt 的中位数（分钟），近 10 次",
+    "f": "近 20 次 main 上已完成的 CI 运行里首跑失败的比例"
+  },
+  "sources": {
+    "p": "gh api actions/jobs/<coverage job>/logs（run 52904448368, job 163786964049）",
+    "c": "同上 coverage-summary 与 check_coverage.mjs 输出",
+    "d": "issues.jsonl + measure_layers2.py",
+    "e": "issues.jsonl（found_phase）",
+    "tau": "issues.jsonl（found_at / closed_at）",
+    "tfb": "gh run list --json createdAt,updatedAt",
+    "f": "gh run list --limit 20 --json conclusion"
+  },
+  "counts": {
+    "issues": 381,
+    "stamped": 208,
+    "spanDays": 5.71,
+    "pre": 104,
+    "post": 4,
+    "latencySamples": 170,
+    "recent30d": 208,
+    "ciRuns": 15,
+    "ciFailed": 1
+  }
+}

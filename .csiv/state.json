@@ -1,9 +1,9 @@
 {
-  "task_id": "S308",
+  "task_id": "S310",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE（0.1.463 已 tag v0.1.463 → 39eb68c；git push --atomic origin HEAD:main refs/tags/v0.1.463 一次成功（main f1f06e1..39eb68c）；CI 52897256156（main 39eb68c）九 job 全 success、Release 52897256067（tag v0.1.463）四 job 全 success；注册表 latest_version 0.1.463、build_status success、yanked false）。S308 = `ops.tril` / `ops.triu`：末两轴取带、前面的轴是批，`diagonal` 收任何 Int32。第一版是自写融合内核 band_part（7 处定向破坏全杀），但把 `j - i <= d` 又写了一遍——正是 0.1.461 处理过的「一条规则两个主人」，因此改判成组合：tril = select(tril_mask(t, d), t, zeros_like(t))，triu = select(tril_mask(t, d-1), zeros_like(t), t)，反向由 select 的 VJP 给出（带外结构零），triu 的 d-1 只对 Int32::min 保持不减（否则回绕成 max 语义反转）。组合把 tril_mask 推到必经之路，顺带修掉它两处真缺陷：末轴为 0 时按 numel/(rows*cols) 算批数会除零 panic（旧 body 回填已复现 RuntimeError: divide by zero）、rows*cols 的 Int32 乘积在 [65536,65536] 上回绕成 0；改为扁平下标 + Int64 判界后，空平面守卫成死代码并删除（N5 存活 → 判死代码，N5′ 旧 body 回填KILLED）。另纠正一条自己写错的文案：tril(x,d)+triu(x,d) 不是 x（同 d 时两边都留 j == i + d），tril(x,d)+triu(x,d+1) 才是，两条都改成逐元素对拍断言。顺带删掉 CHANGELOG 与 docs/errors.md 里 0.1.461 变基留下的重复段落（前者两版各两份、后者 5 行各三份）。测试 ops 532->541、全仓 1859/1860（两个 target），check --deny-warn 两 target 干净；定向破坏 7 处，6 杀 + 1 判死代码 + 1 条旧 body 回填；门禁首轮 36/37（只差 check_errors 未登记新消息）→ 登记后 37/37。",
-  "rounds": 216,
+  "state": "RELEASE（0.1.465 已 tag v0.1.465 → 0897834；push --atomic origin HEAD:main refs/tags/v0.1.465 一次成功（main 35939e2..0897834）；CI 52908781434 success、Release 52908781215 success；注册表 latest_version=0.1.465、build_status=success、yanked=false）。S310 = 采纳外部 PR #12：`einsum` 从「每输出位置分解一次坐标、每收缩项再分解一次、每标签线性扫一遍」改成「步长一次算好、之后只做进位」的里程表；收缩轴只有一个时走定步长内层循环并 unsafe_get/unsafe_set 去越界检查，多轴才进位。刻意保住加法顺序（输出位置升序、收缩项升序），于是与旧实现逐位相同，判据是 atol=0 的对拍而不是容差。公开 `einsum(String, Tensor, Tensor)` 签名未变，参考实现只留 oracle `einsum_impl(..., reference=true)`。同机 native 实测：bgrtd,bgsd->bgrts 9572→330 us（29.0x）、bgrts,bgsd->bgrtd 12002→391 us（30.7x），按 8 层折算 scores+attn@v 172.6→5.77 ms/token。定向破坏 5 处先 4 杀 1 存：M1「单收缩轴步长写死成 1」存活，因为原有 8 组形状里 a 的收缩轴全是末轴（步长恰为 1）——不是等价变异而是用例缺口；补 `jk,jk->k`（a 步长 4）与 `jk,kj->k`（a 4 / b 3）后 5/5 全杀。测试 ops 544/544、全仓 1862/1862 与 1863/1863；门禁 37/37（bump 与台账提交后各复跑一次）。",
+  "rounds": 217,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
@@ -16,15 +16,15 @@
   },
   "dispositions": {},
   "evidence": {
-    "red": "round216(S308): ① 开发期自然红：triu(ints, diagonal=1) 的期望值手算成 [0,2,0,4]，实际 [0,2,0,0]（把 d=0 的结果套到 d=1 上）→ 改期望值转绿；② 文案错误由复核自然暴露：docstring 与测试名写「tril+triu=x 只在 d==0」，同 d 时两边都留 j==i+d，改成两条逐元素对拍断言；③ 旧 body 回填变异（把 tril_mask 的扁平下标循环换回 numel/(rows*cols) 的嵌套循环）→ ops/triangular_wbtest.mbt「tril_mask itself survives an empty last axis」红在 RuntimeError: divide by zero at ops.tril_mask.inner，证明该用例有牙；④ 首轮破坏的 M5 是 PATCH-MISS（moon fmt 把 raise 折成多行，锚点失效），修锚点后 KILLED。",
-    "green": "round216(S308): moon check --deny-warn 默认与 --target native 均干净；ops 541/541、全仓 moon test 1859/1859、--target native 1860/1860；check_errors problems []（两条新消息 tril/triu 的秩拒绝已登记，首列占位符与源码 \\{t.rank()} 逐字一致）、check_limits ok、check_roadmap_versions ok（Phase 112 + 顶部 0.1.463）、readme_sync bytes 22106、check_eol ok；quality_gate -QualityOnly 首轮 36/37（只差 check_errors）→ 登记后 37/37，bump 与台账提交后各复跑一次仍 37/37。",
-    "probe": "round216(S308): 破坏脚本 break463c.py（7 个变异，按组合版在 moon fmt 之后取锚点）与 break463d.py（旧 body 回填），判定一律走全包 moon test -p walkzzz/torch/ops；REPLACE 完成后逐次 os.utime(+9s) 让增量构建重编。N5（去掉 if plane>0）SURVIVED → 判为死代码并删除，N5′ 回填旧 body KILLED，两者合起来才构成「守卫多余且原缺陷真实」的结论。",
-    "gates": "round216(S308): fmt/info=0；check --deny-warn（默认 + native）=0；全仓 1859/1860；check_errors 两轮（首轮报「新增错误消息未登记」，补行后又报「首列占位符 \\{r} 与源码 \\{t.rank()} 不一致」，改后 ok）；check_roadmap_versions 两轮（首轮报「CHANGELOG 有 [0.1.463]，roadmap 里没有出处」——0.1.463 段被插到 0.1.459 之后，移到顶部后 ok）；check_release_tags ok（claim_version release 0.1.463 0.1.464 --line=src，claimed 清 —、next 0.1.464）；readme_sync bytes 22106；check_eol ok；quality_gate 37/37 ×3；tag v0.1.463 → 39eb68c，push --atomic 一次成功；CI 52897256156 9/9 success；Release 52897256067 4/4 success；注册表 latest_version=0.1.463 build_status=success yanked=false。",
-    "coverage": "round216(S308): 未本地重测覆盖率（新增 9 条用例、1 个新文件 ops/triangular.mbt，既有可执行行口径未变）；CI 的 Coverage gate (native) job success。",
-    "perf": "round216(S308): 未跑 PC 门（QualityOnly 跳过 check_perf_commit）；CI 的 Bench + memory probe (ubuntu) job success。本版不声称性能收益：tril 走的是「掩码 + 零缓冲 + 三趟」的组合，docstring 里写明了代价与「若 tril 进入逐元素热路径，先改这里」的提醒。"
+    "red": "round217(S310): ① M1（单收缩轴 `a_base + k * a_step` → `a_base + k`）SURVIVED，判定为用例缺口而非等价变异：原有 8 组形状里 a 的收缩轴全是末轴，步长恰好 1；② main 上 `35939e2` 的 CI 52908457778 红在 check_roadmap_versions —— 合并提交已把 `## [0.1.465] - 未发布` 放进 CHANGELOG，而 moon.mod 仍是 0.1.464；下一提交（bump + release 行）修复。",
+    "green": "round217(S310): moon check --deny-warn 干净（84 tasks）；ops 544/544；全仓 1862/1862（wasm-gc）与 1863/1863（native）；quality_gate -QualityOnly 37/37（bump 前 35/37，两红为设计内的 mbti VERSION 漂移与 release-tags RT-5，bump + release 行提交后 37/37）；check_readme_sync bytes 22106；check_eol ok。",
+    "probe": "round217(S310): mutate_einsum.py 对 ops/einsum.mbt 打 5 处变异（M1 步长、M2 进位判界、M3 回卷减一圈、M7 多轴梯度对调、M8 单轴梯度对调），每处跑全 ops 包后写回原文；判据 rc!=0 即 KILLED。首轮 4/5，补两条形状后重跑 5/5。基线对照在临时 worktree（$env:TEMP\\torchbase，main=0.1.464）里用临时 cmd/einsumbase 测，只调公开 @ops.einsum，不碰 oracle。",
+    "gates": "round217(S310): fmt/info=0；check --deny-warn=0；ops 544、全仓 1862/1863；check_roadmap_versions （Phase 114 + 顶部 0.1.465）；claim_version claim 0.1.465（src）→ release 0.1.465 0.1.466（src，--row 走 subprocess 避开 PowerShell 的反引号）；quality_gate 37/37；tag v0.1.465 → 0897834，push --atomic 一次成功；CI 52908781434 success、Release 52908781215 success、注册表 0.1.465 success。",
+    "coverage": "round217(S310): 未本地重测覆盖率；CI 的 Coverage gate (native) job 在 0897834 上 success（前一次 52904448368 的 headline 为 73.42%、lib 96.88%）。",
+    "perf": "round217(S310): 这是性能版，实测在 CHANGELOG 与 evidence 里：同机 native 两组形状 29.0x / 30.7x，按 8 层折算 scores+attn@v 172.6 → 5.77 ms/token；cmd/einsumbench 已入库作为可重跑判据。"
   },
-  "window_note": "下一版 0.1.464：① 文档重复段落没有门禁（本版已删净 CHANGELOG 两块与 errors.md 五行，但 37 项门禁不核重复）→ 补 `scripts/check_doc_dupes.mjs`（37 → 38 门），属 perf/gate 线写域，需协调；② `tril`/`triu` 只在 eager，IR 侧仍只有 `Tril` 掩码节点（docs/limits.md 已登记），若要图内值版本需另做 IR 接线；③ `cmd/rmsnormbench` 注释仍以 0.1.446 融合快路为参照（nit，遗留）；④ 0.1.458 的 `slice_assign` 在 docs/usage.md 里仍无用例（历史遗留）；⑤ `Module` trait 加 `buffers`（BatchNorm running 统计）等用户拍板，未动。",
-  "version": "0.1.463",
-  "round": 216,
+  "window_note": "下一版 0.1.466：① claim 必须早于合并（本版 claim 落在合并之后，`35939e2` 在 main 上留了一次红）；② PR #12 的 `einsum_impl(..., reference~)` 成了公开 API，若不想长期暴露可以改成私有 + 测试用 `#internal`，但要先解决 cmd/einsumbench 跨包调用；③ 文档重复段落仍没有门禁（`scripts/check_doc_dupes.mjs`，属 perf/gate 线写域）；④ inbox 8 条里 #14/#10/#9 已起草回复（.csiv/upstream/replies/），#15 G-04、#7 N-G13、#3 N-G11、#2 N-G7 仍未修，PR #12 已合入可在 PR 下回一条；⑤ `cmd/rmsnormbench` 注释与 docs/usage.md 的 slice_assign 用例两条历史遗留仍在。",
+  "version": "0.1.465",
+  "round": 217,
   "stage": "RELEASE"
 }

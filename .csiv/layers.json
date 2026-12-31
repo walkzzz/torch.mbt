@@ -1,0 +1,21 @@
+{
+  "measuredAt": "2026-12-31T05:20:00Z",
+  "repo": "walkzzz/torch.mbt",
+  "version": "0.1.464",
+  "head": "b7ff68d",
+  "unit": { "count": 1835, "asserts": 6580, "files": 415, "minutes": 0.35 },
+  "api": { "count": 1, "asserts": 2, "files": 3 },
+  "e2e": { "count": 0, "asserts": 0, "files": 0 },
+  "definitions": {
+    "unit": "白盒用例：401 个 `*_wbtest.mbt` 里 `test \"…\"` 块数（已排除 _build 与 .mooncakes 依赖缓存）",
+    "api": "黑盒用例：`*_test.mbt` 里的 test 块数",
+    "e2e": "本仓没有跨服务端到端层，真实为 0（不是 null：0 = 这层确实没有）",
+    "asserts": "assert_eq/assert_true/assert_false/assert_not_eq/assert_ne/inspect/debug_inspect 出现次数",
+    "minutes": "单测层墙钟：CI run 52904448368 的 Coverage 作业里 `moon test --enable-coverage --target native` 04:53:35→04:53:56"
+  },
+  "sources": {
+    "counts": "workspace/measure_layers2.py（本次实测）",
+    "minutes": "gh api actions/jobs/163786964049/logs"
+  },
+  "reconcile": "正则数到 1835+1=1836 个 test 块，同一次 CI 报 `Total tests: 1862`；差额 26 来自无名字的 `test {…}` 块与本脚本不数的 doc 测试。"
+}
