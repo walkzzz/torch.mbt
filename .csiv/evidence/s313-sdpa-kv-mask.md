@@ -77,4 +77,10 @@ BOOL / 加性偏置语义、`causal` 合取、GQA 的 KV 切片映射均不变�
 
 ## 发布核验
 
-（待 bump、门禁、tag、push 与 CI / Release / 注册表核验后回填）
+- 占号：`38bad72` `chore(release): claim 0.1.467 (src line)`（claim 输出 `ok=true, remoteChecked=true`，已推送；该提交 CI `52934393717` success）。
+- 实现 + bump + 文档：`3d233ab` `feat(ops): share 4-D attention mask per KV head under GQA (0.1.467)`，17 files changed, 767 insertions(+), 45 deletions(-)；tag `v0.1.467` → `3d233ab`；`git push --atomic origin main refs/tags/v0.1.467` 成功（`38bad72..3d233ab`）。
+- 本地门禁：`pwsh -NoProfile -File scripts\quality_gate.ps1 -QualityOnly` → `passed steps: 37 / 37`、`ALL GATES PASSED`（`check_errors`、`check_roadmap_versions`、`check_readme_sync` 预检均 `ok=true`）。
+- CI run `52935500591`（head `3d233ab`）：`completed/success`，9 job 全绿。
+- Release run `52935500926`（tag `v0.1.467`）：`completed/success`，Verify release candidate / GitHub Release / Publish to mooncakes.io / Install the published module 4/4 success。
+- mooncakes 注册表 `https://mooncakes.io/api/v0/modules/walkzzz/torch`：`latest_version=0.1.467`、`build_status=success`。
+- bump 变更文件：`moon.mod`、`testing/moon.mod`、`torch.mbt`、`README.mbt.md`、`docs/usage.md`（`bump_version.mjs 0.1.467`）+ `moon info` 刷新的 `pkg.generated.mbti`（仅 VERSION 行）；`claim_version.mjs release 0.1.467 0.1.468 --line src` 输出 `ok=true`，`docs/release-tags.md` next 推进到 `0.1.468`、claimed 清回 `—`。
