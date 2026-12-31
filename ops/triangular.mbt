@@ -52,8 +52,10 @@ pub fn tril(
 /// `tril_mask(t, d)` there keeps nothing, and the complement keeps all of `t`,
 /// which is what `triu(t, diagonal = Int32::min)` means.
 ///
-/// `tril(x, d) + triu(x, d)` is `x` only at `d == 0`; with `d != 0` the band
-/// `j == i + d .. j == i` is kept by both or by neither.
+/// The two are **not** complementary at the same `diagonal`: both keep the line
+/// `j == i + d`, so `tril(x, d) + triu(x, d)` is `x` plus that line again. The
+/// split that adds back to `x` exactly is `tril(x, d) + triu(x, d + 1)` — every
+/// cell kept by exactly one side.
 pub fn triu(
   t : @tensor.Tensor,
   diagonal~ : Int32 = 0,

@@ -35,7 +35,7 @@ test "tril keeps the band at, above and below the diagonal" {
 }
 
 ///|
-test "triu keeps the complementary halves, and only at diagonal 0 do they add back" {
+test "triu is the other half, and the halves add back only with a shifted diagonal" {
   let x = band_source()
   let at_zero = triu(x).data
   assert_eq(at_zero, [
@@ -55,16 +55,23 @@ test "triu keeps the complementary halves, and only at diagonal 0 do they add ba
      5.0, 6.0, 7.0, 8.0, //
      0.0, 10.0, 11.0, 12.0, //
   ])
-  // `tril(x) + triu(x)` is `x` at diagonal 0; at diagonal 1 the band `j == i`
-  // and `j == i + 1`... the two still cover everything here, but `j == i + 1`
-  // is kept by both, so the sum doubles it. Stated as numbers rather than as a
-  // claim about "complementary", which is only true for `d == 0`.
+  // The identity that actually holds: `tril(x, 0) + triu(x, 1)` is `x`, every cell
+  // kept by exactly one side.
+  let low0 = tril(x)
+  let high1 = triu(x, diagonal=1)
+  for i in 0..<12 {
+    assert_eq(low0.data[i] + high1.data[i], x.data[i])
+  }
+  // And the one that does not: at the *same* diagonal both keep the line
+  // `j == i + d`, so the sum is `x` plus that line again. Asserted as numbers,
+  // because "tril + triu = x" is the sentence a reader will otherwise assume.
   let low = tril(x, diagonal=1)
   let high = triu(x, diagonal=1)
-  assert_eq(low.data[1], 2.0)
-  assert_eq(high.data[1], 2.0)
-  assert_eq(low.data[5], 6.0)
-  assert_eq(high.data[5], 0.0)
+  for i in 0..<12 {
+    let on_line = i == 1 || i == 6 || i == 11
+    let want = if on_line { x.data[i] * 2.0 } else { x.data[i] }
+    assert_eq(low.data[i] + high.data[i], want)
+  }
 }
 
 ///|

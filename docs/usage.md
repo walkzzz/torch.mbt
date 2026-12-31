@@ -760,6 +760,35 @@ println("steps=\{report.batches()} forwards=\{report.slices()} loss=\{report.los
 与整批的损失差 1e-8、参数差 0；十二轮后 loss 1.3576 → 0.5865、eval 模式准确率 1.0，
 对应 `cmd/main` 的 `[an effective batch, assembled]`。
 
+## 8.17 取三角形：`tril` / `triu`
+
+```moonbit
+let lower        = @ops.tril(scores)                // j <= i
+let strict_upper = @ops.triu(scores, diagonal=1)    // j >= i + 1
+let band         = @ops.tril(scores, diagonal=2)    // 带宽 3：本行 + 两条上对角线
+let strict_lower = @ops.tril(embedding, diagonal=-1) // 不带对角线的那一半
+```
+
+`tril(t, diagonal=0)` 保留 `j <= i + d`，`triu(t, diagonal=0)` 保留 `j >= i + d`；末两轴是行列、
+前面的轴是批，`[B, T, S]` 的分数张量逐批各自取带，`[2, 0]` 与 `[0, 3]` 这类空末轴返回同形空张量。
+`d` 收任何 `Int32`：越过远角就是「全留」或「全删」，调用方不必先 clamp（`tril(x, 2147483647)`
+返回 `x` 本身——判界在 `Int64` 里，`Int32` 不会回绕）。
+
+三条约定：
+
+- **dtype 跟随输入**：`F32` / `F64` / `I32` / `BOOL` 都一样，零是同 dtype 的零，不在中间拿浮点字面量
+  去 cast；
+- **带外是结构零**：反向只在带内回流，带外那个位置的入梯度不会进入 `t`（`sum(tril(x))` 的梯度是
+  「带内 1、带外 0」）；
+- **同 diagonal 的两半不互补**：`tril(x) + triu(x)` 是 `x` 再加上对角线一遍，因为 `j == i + d`
+  这一条被两边都留。要「加起来正好是 `x`」用 `tril(x, d) + triu(x, d + 1)`。
+
+它们不是第二个内核：带判据由 `tril_mask` 给（`j - i <= d`，判在 `Int64`），选支由 `select` 给，
+所以只要掩码本身（配 `masked_fill` / `sdpa_4d`，见 8.13）就直接调 `tril_mask`——那一条返回 `BOOL`，
+省掉一次零缓冲与一次选支。反过来说，0.1.463 也顺着这条依赖修了 `tril_mask` 自身两处：末轴为 0 时
+旧写法按 `numel / (rows * cols)` 算批数会除零 panic，`rows * cols` 在 `[65536, 65536]` 上 `Int32`
+回乘会回绕成 0 而让整个掩码看起来「合法全零」。
+
 判据与流水线一一对应，见 [ci.md](ci.md)；三 OS 矩阵、发布流程与实测结论见
 [acceptance.md](acceptance.md)；设计取舍与约束见 [architecture.md](architecture.md)。
 完整示例都在 `examples/`（收敛训练、CNN 推理、注意力、断点续训、二分类、导出闭环），
