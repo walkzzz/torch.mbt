@@ -36,13 +36,40 @@ pub fn rms_norm(
   if input.rank() < 1 {
     raise @core.InvalidArgument("rms_norm expects at least a rank-1 tensor")
   }
-  let d = input.shape[input.rank() - 1]
-  if weight.numel() != d {
-    raise @core.ShapeMismatch(
-      "rms_norm weight must match the last dim: got \{weight.numel()} weights for dim \{d}",
+  // The same three guards `RMSNorm::apply` puts in front of its fused path, moved
+  // into the op so the two paths cannot disagree about what is legal. Without
+  // them the fused path silently accepts what the composition refuses:
+  //   - a bool input, where the composition raises "mul on a bool tensor is not
+  //     defined" and the fused scan would hand back `0/1`-ish values;
+  //   - a weight of another dtype, where the composition raises `DTypeMismatch`
+  //     and the fused scan casts the product back into the input dtype;
+  //   - a weight of the right length but the wrong shape, where `[d, 1]`
+  //     broadcasts over the *rows* in the composition but is read flat here.
+  if !input.dtype.is_float() {
+    raise @core.InvalidArgument(
+      "rms_norm needs a float tensor, got \{input.dtype.to_str()}; convert it with to_dtype(f32) first",
     )
   }
-  if input.requires_grad || weight.requires_grad || !input.is_contiguous() {
+  if weight.dtype != input.dtype {
+    raise @core.DTypeMismatch(
+      "rms_norm weight must share the input dtype: \{input.dtype.to_str()} vs \{weight.dtype.to_str()}",
+    )
+  }
+  let d = input.shape[input.rank() - 1]
+  // `[d]` and `[1, d]` broadcast to the same thing over rows, so both are legal and
+  // the flat scan reads them identically. `[d, 1]` does not: the composition
+  // broadcasts it over the **rows**, which is a different layer, so numel alone
+  // cannot be the judge.
+  if weight.shape != [d] && weight.shape != [1, d] {
+    raise @core.ShapeMismatch(
+      "rms_norm weight must be one row of \{d} (shape [\{d}] or [1, \{d}]): got shape \{@core.shape_to_str(weight.shape)}",
+    )
+  }
+  // A `requires_grad` tensor inside a `no_grad` scope builds no graph, so the
+  // composition there would only buy the slower path and the same numbers.
+  let tracked = @core.is_grad_enabled() &&
+    (input.requires_grad || weight.requires_grad)
+  if tracked || !input.is_contiguous() {
     return rms_norm_composed(input, weight, eps~)
   }
   rms_norm_fused(input, weight, eps)

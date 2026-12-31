@@ -144,9 +144,89 @@ test "rms_norm refuses bad eps, rank 0, a mismatched weight and an empty dim" {
       ignore(rms_norm(x, short, eps=1.0e-6))
       false
     } catch {
-      e => e.to_str().contains("weight must match the last dim")
+      e => e.to_str().contains("weight must be one row of")
     },
     msg="a weight of the wrong length must be refused",
+  )
+  // 长度对、形状不对的权重：`[d, 1]` 的 numel 也等于 d，但组合路径会把它广播到
+  // **行**上，融合路径却是按行读 `wd[j]` —— 两条路给出不同的结果，而且都不报错。
+  // 判据必须是形状而不是 numel（本版修正的就是这个口子）。`[1, d]` 则合法：
+  // 它和 `[d]` 广播出来的东西完全一样。
+  for
+    bad in [
+      @tensor.Tensor::from_data([1.0, 1.0], [2, 1]),
+      @tensor.Tensor::from_data([1.0, 1.0], [1, 1, 2]),
+    ] {
+    let msg = try {
+      ignore(rms_norm(x, bad, eps=1.0e-6))
+      ""
+    } catch {
+      e => e.to_str()
+    }
+    assert_true(
+      msg.contains("weight must be one row of"),
+      msg="a same-length weight of the wrong shape must be refused, got \{msg}",
+    )
+  }
+  let row = @tensor.Tensor::from_data([1.5, 0.5], [1, 2])
+  let row_got = rms_norm(x, row, eps=1.0e-6)
+  let row_want = rms_norm_by_hand(
+    x,
+    @tensor.Tensor::from_data([1.5, 0.5], [2]),
+    1.0e-6,
+  )
+  for i in 0..<row_got.numel() {
+    assert_eq(
+      row_got.data[i],
+      row_want.data[i],
+      msg="a [1, d] weight must match a [d] weight",
+    )
+  }
+  // 非浮点输入：组合路径会经 `mul` 报「bool 是掩码不是数」，融合路径若放行，
+  // 同一个调用就会因为「要不要梯度」而成功或失败。守卫必须落在 op 自己的入口上。
+  let flags = @tensor.Tensor::from_data(
+    [1.0, 0.0, 1.0, 1.0],
+    [2, 2],
+    dtype=@core.BOOL,
+  )
+  let flag_msg = try {
+    ignore(rms_norm(flags, w, eps=1.0e-6))
+    ""
+  } catch {
+    e => e.to_str()
+  }
+  assert_true(
+    flag_msg.contains("needs a float tensor"),
+    msg="a bool input must be refused, got \{flag_msg}",
+  )
+  let ints = @tensor.Tensor::from_data(
+    [1.0, 2.0, 3.0, 4.0],
+    [2, 2],
+    dtype=@core.I32,
+  )
+  let int_w = @tensor.Tensor::from_data([1.0, 1.0], [2], dtype=@core.I32)
+  let int_msg = try {
+    ignore(rms_norm(ints, int_w, eps=1.0e-6))
+    ""
+  } catch {
+    e => e.to_str()
+  }
+  assert_true(
+    int_msg.contains("needs a float tensor"),
+    msg="an i32 input must be refused, got \{int_msg}",
+  )
+  // 权重 dtype 与输入不同：组合路径在 `mul` 处报 DTypeMismatch，融合路径会悄悄
+  // 把乘积 cast 回输入 dtype —— 两条路的「合法输入集合」必须是一个。
+  let w64 = @tensor.Tensor::from_data([1.0, 1.0], [2], dtype=@core.F64)
+  let dtype_msg = try {
+    ignore(rms_norm(x, w64, eps=1.0e-6))
+    ""
+  } catch {
+    e => e.to_str()
+  }
+  assert_true(
+    dtype_msg.contains("must share the input dtype"),
+    msg="a weight of another dtype must be refused, got \{dtype_msg}",
   )
   let empty = @tensor.Tensor::from_data([], [2, 0])
   let empty_w = @tensor.Tensor::from_data([], [0])

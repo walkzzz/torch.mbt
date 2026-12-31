@@ -57,32 +57,11 @@ pub fn RMSNorm::apply(
       "RMSNorm expects a last axis of \{self.dim}, got \{@core.shape_to_str(x.shape)}",
     )
   }
-  // The fused path only takes a float input whose `weight` shares its dtype and
-  // device and is shaped exactly `[d]` (what `new` builds), and calls that do
-  // not need a graph. Every other case — gradient tracking, non-float inputs,
-  // dtype/device mismatches, any other weight shape — stays on the composition
-  // so its error order, wording and broadcast semantics are unchanged.
-  let needs_grad = @core.is_grad_enabled() &&
-    (x.requires_grad || self.weight.requires_grad)
-  if !needs_grad &&
-    x.dtype.is_float() &&
-    self.weight.dtype == x.dtype &&
-    self.weight.device == x.device &&
-    self.weight.shape == [self.dim] {
-    return rmsnorm_fused(
-      x,
-      self.weight,
-      self.eps,
-      x.numel() / self.dim,
-      self.dim,
-    )
-  }
-  // mean(x²) keeps the axis so the division broadcasts, instead of relying on
-  // the reader to see that `[3]` against `[2,3]` is the right pairing.
-  let squares = @ops.mul(x, x)
-  let ms = @ops.mean_dim(squares, rank - 1, keepdim=true)
-  let denom = @ops.sqrt(@ops.add_scalar(ms, self.eps))
-  @ops.mul(@ops.div(x, denom), self.weight)
+  // The fused no-grad path and its guards now live in `ops.rms_norm` (one kernel,
+  // one rounding sequence, one owner). `RMSNorm::apply` keeps only the two checks
+  // that are about *this* layer's shape contract, so the error a caller sees for a
+  // mismatched axis still names `RMSNorm` rather than the op.
+  @ops.rms_norm(x, self.weight, eps=self.eps)
 }
 
 ///|
