@@ -78,3 +78,19 @@ issue 原文列了三条嫌疑，本仓只读代码可以核对的：
 
 结论：本版只关闭可复现的 API 硬限制这一半；端到端 130 ms 需下游用真实权重、`cmd/prof` 与
 是否 `no_grad`、是否带 `permute/reshape` 分项复测，本仓不据此宣称端到端提速。
+
+## 发布与核验
+
+- 占号提交 `3ea6e57`（`chore(release): claim 0.1.466 (src line)`，已推）；实现 + bump + 文档提交
+  `636a5c7`（`fix(ops): broadcast 4-D attention mask over batch and head axes (0.1.466)`，16 个文件，
+  +685 / −35）；`docs/release-tags.md` 0.1.466 行已登记，next `0.1.467`、claimed `—`。
+- 本地门禁 `pwsh -NoProfile -File scripts\quality_gate.ps1 -QualityOnly`：**37 / 37 ALL GATES PASSED**
+  （`check_readme_sync --fix`、`check_eol --fix` 先跑过；`moon info` 已刷新 `pkg.generated.mbti`）。
+- tag `v0.1.466` → `636a5c729d130da5c51545c2b0ea67e257201667`；`git push --atomic origin main refs/tags/v0.1.466`
+  成功（`3ea6e57..636a5c7 main`）。
+- CI run `52914594154`（head `636a5c7`）：9 / 9 success（Quality gates、Bench + memory probe、
+  Coverage gate、Test ubuntu debug/release、Test windows debug/release、mtest external suite、Local mirror windows）。
+- Release run `52914594271`（head `636a5c7`）：4 / 4 success（Verify release candidate、GitHub Release、
+  Publish to mooncakes.io、Install the published module）。
+- mooncakes 注册表 `https://mooncakes.io/api/v0/modules/walkzzz/torch`：`latest_version=0.1.466`、
+  `build_status=success`（发布后 15 秒复读仍为 `success`）。
