@@ -137,10 +137,11 @@ fn einsum_scan(
 /// contracted axes, which keeps it obviously correct; the backward pass runs
 /// the same walk and scatters `g * other` into each operand, so gradients fall
 /// out of the definition instead of being hand-derived per pattern.
-pub fn einsum(
+pub fn einsum_impl(
   spec : String,
   a : @tensor.Tensor,
   b : @tensor.Tensor,
+  reference~ : Bool = false,
 ) -> @tensor.Tensor raise @core.TorchError {
   let (a_labels, b_labels, out_labels) = einsum_scan(spec)
   if a_labels.length() != a.rank() || b_labels.length() != b.rank() {
@@ -240,21 +241,38 @@ pub fn einsum(
   }
   let total_out = einsum_dim_product(out_dims)
   let out = Array::make(total_out, 0.0)
-  einsum_sweep(plan, ac.data, bc.data, out, [], [], [], false)
+  if reference {
+    einsum_sweep_reference(plan, ac.data, bc.data, out, [], [], [], false)
+  } else {
+    einsum_sweep(plan, ac.data, bc.data, out, [], [], [], false)
+  }
   @tensor.tracked_output(out, out_dims, a.dtype, a.device, [a, b], fn(g) {
     let grad_a = Array::make(ac.numel(), 0.0)
     let grad_b = Array::make(bc.numel(), 0.0)
-    einsum_sweep(plan, ac.data, bc.data, out, grad_a, grad_b, g, true)
+    if reference {
+      einsum_sweep_reference(
+        plan,
+        ac.data,
+        bc.data,
+        out,
+        grad_a,
+        grad_b,
+        g,
+        true,
+      )
+    } else {
+      einsum_sweep(plan, ac.data, bc.data, out, grad_a, grad_b, g, true)
+    }
     @tensor.acc_grad(a, grad_a)
     @tensor.acc_grad(b, grad_b)
   })
 }
 
 ///|
-/// Walks every output position and sums the contracted axes. With `want_grad`
-/// the same visit scatters `g * other` into the two gradient buffers, so the
-/// backward pass cannot drift away from the forward definition.
-fn einsum_sweep(
+/// 参考实现：每个输出位置都重新分解坐标、每个收缩项都重新查一次标签。
+/// 只被测试当作 oracle 用（`einsum_sweep_wbtest.mbt` 逐位对拍），生产路径走下面的
+/// `einsum_sweep`。
+fn einsum_sweep_reference(
   plan : EinsumPlan,
   ad : Array[Double],
   bd : Array[Double],
@@ -308,5 +326,196 @@ fn einsum_sweep(
       }
     }
     out[oi] = acc
+  }
+}
+
+///|
+/// Contracted tensor product (`torch.einsum`) for two operands; 语义与校验见 `einsum_impl`。
+pub fn einsum(
+  spec : String,
+  a : @tensor.Tensor,
+  b : @tensor.Tensor,
+) -> @tensor.Tensor raise @core.TorchError {
+  einsum_impl(spec, a, b)
+}
+
+///|
+/// 一次输出位置上的收缩：`sum_c a[c] * b[c]`，`want_grad` 时把 `g * 另一侧` 累进两个梯度缓冲。
+///
+/// 三个分支按收缩轴数走，因为这条内层循环就是全部热点：`c_dims` 只有一个轴时
+/// （矩阵乘、`bgrts...`/`bgrtd` 那类注意力收缩都是）用定步长直走，多轴才进位。
+fn einsum_contract(
+  ad : Array[Double],
+  bd : Array[Double],
+  a_base : Int32,
+  b_base : Int32,
+  a_cs : Array[Int32],
+  b_cs : Array[Int32],
+  c_dims : Array[Int32],
+  cidx : Array[Int32],
+  grad_a : Array[Double],
+  grad_b : Array[Double],
+  gval : Double,
+  want_grad : Bool,
+) -> Double {
+  let rank = c_dims.length()
+  if rank == 0 {
+    let av = ad[a_base]
+    let bv = bd[b_base]
+    if want_grad {
+      grad_a[a_base] = grad_a[a_base] + gval * bv
+      grad_b[b_base] = grad_b[b_base] + gval * av
+    }
+    return av * bv
+  }
+  if rank == 1 {
+    let n = c_dims[0]
+    let a_step = a_cs[0]
+    let b_step = b_cs[0]
+    // 无检查访问：`a_base + (n-1)*a_step` 与 `b_base + (n-1)*b_step` 都落在各自缓冲内，
+    // 因为步长与长度来自同一个连续张量的 shape（一侧缺标签时步长为 0，仍合法）。
+    let mut acc = 0.0
+    let mut k = 0
+    while k < n {
+      let ao = a_base + k * a_step
+      let bo = b_base + k * b_step
+      let av = ad.unsafe_get(ao)
+      let bv = bd.unsafe_get(bo)
+      acc = acc + av * bv
+      if want_grad {
+        grad_a.unsafe_set(ao, grad_a.unsafe_get(ao) + gval * bv)
+        grad_b.unsafe_set(bo, grad_b.unsafe_get(bo) + gval * av)
+      }
+      k = k + 1
+    }
+    return acc
+  }
+  // 多轴：进位遍历。`cidx` 由调用方复用，走满一轮后自己回到全 0，不必每次清空。
+  let mut a_off = a_base
+  let mut b_off = b_base
+  let mut acc = 0.0
+  let mut done = false
+  while !done {
+    let av = ad[a_off]
+    let bv = bd[b_off]
+    acc = acc + av * bv
+    if want_grad {
+      grad_a[a_off] = grad_a[a_off] + gval * bv
+      grad_b[b_off] = grad_b[b_off] + gval * av
+    }
+    let mut d = rank - 1
+    let mut carried_all = true
+    while d >= 0 {
+      cidx[d] = cidx[d] + 1
+      a_off = a_off + a_cs[d]
+      b_off = b_off + b_cs[d]
+      if cidx[d] < c_dims[d] {
+        carried_all = false
+        d = -1
+      } else {
+        a_off = a_off - a_cs[d] * c_dims[d]
+        b_off = b_off - b_cs[d] * c_dims[d]
+        cidx[d] = 0
+        d = d - 1
+      }
+    }
+    if carried_all {
+      done = true
+    }
+  }
+  acc
+}
+
+///|
+/// 生产路径：不分解坐标、不查标签，只按预计算好的步长进位。
+///
+/// 参考实现（`einsum_sweep_reference`）对每个输出位置做一次 `einsum_decompose`
+/// （分配一个坐标数组），对每个收缩项再做一次、并对每个标签线性查一次位置 —— 于是
+/// 「一次 8.4k MAC 的注意力收缩」要跑几十万次字符串扫描和上万次数组分配。移山
+/// （moonmind）的 `scores` / `attn@v` 两个桶合计 28.5 ms/token，而算术只有 0.1 MFLOP，
+/// 差额全在这里。
+///
+/// 累加顺序与参考实现完全一致（输出位置升序、收缩项升序），所以结果是逐位相同，
+/// 不是「接近」——`einsum_sweep_wbtest.mbt` 在两个实现之间做 `atol=0` 对拍。
+fn einsum_sweep(
+  plan : EinsumPlan,
+  ad : Array[Double],
+  bd : Array[Double],
+  out : Array[Double],
+  grad_a : Array[Double],
+  grad_b : Array[Double],
+  g : Array[Double],
+  want_grad : Bool,
+) -> Unit {
+  let out_rank = plan.out_dims.length()
+  let c_rank = plan.c_dims.length()
+  // 输出轴在两个操作数里的步长；标签不在该操作数里就是 0（广播/单向轴）。
+  let a_os = Array::make(out_rank, 0)
+  let b_os = Array::make(out_rank, 0)
+  for j, label in plan.a_labels {
+    let p = einsum_label_pos(plan.out_labels, label)
+    if p >= 0 {
+      a_os[p.to_int()] = plan.a_strides[j]
+    }
+  }
+  for j, label in plan.b_labels {
+    let p = einsum_label_pos(plan.out_labels, label)
+    if p >= 0 {
+      b_os[p.to_int()] = plan.b_strides[j]
+    }
+  }
+  // 收缩轴在两个操作数里的步长（收缩轴按定义两边都有）。
+  let a_cs = Array::make(c_rank, 0)
+  let b_cs = Array::make(c_rank, 0)
+  for j, label in plan.a_labels {
+    let p = einsum_label_pos(plan.contract, label)
+    if p >= 0 {
+      a_cs[p.to_int()] = plan.a_strides[j]
+    }
+  }
+  for j, label in plan.b_labels {
+    let p = einsum_label_pos(plan.contract, label)
+    if p >= 0 {
+      b_cs[p.to_int()] = plan.b_strides[j]
+    }
+  }
+  let oidx = Array::make(out_rank, 0)
+  let cidx = Array::make(c_rank, 0)
+  let total_out = einsum_dim_product(plan.out_dims)
+  let mut a_base = 0
+  let mut b_base = 0
+  let mut oi = 0
+  while oi < total_out {
+    let gval = if want_grad { g[oi] } else { 0.0 }
+    out[oi] = einsum_contract(
+      ad,
+      bd,
+      a_base,
+      b_base,
+      a_cs,
+      b_cs,
+      plan.c_dims,
+      cidx,
+      grad_a,
+      grad_b,
+      gval,
+      want_grad,
+    )
+    // 输出进位：升序推进，走满一轮后回到全 0。
+    let mut d = out_rank - 1
+    while d >= 0 {
+      oidx[d] = oidx[d] + 1
+      a_base = a_base + a_os[d]
+      b_base = b_base + b_os[d]
+      if oidx[d] < plan.out_dims[d] {
+        d = -1
+      } else {
+        a_base = a_base - a_os[d] * plan.out_dims[d]
+        b_base = b_base - b_os[d] * plan.out_dims[d]
+        oidx[d] = 0
+        d = d - 1
+      }
+    }
+    oi = oi + 1
   }
 }
