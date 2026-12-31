@@ -100,14 +100,23 @@ pub fn masked_select(
   check_mask_device(t, mask)
   let out_shape = @core.broadcast_shape(t.shape, mask.shape)
   let n = numel_of(out_shape)
-  let ti = broadcast_index_map(out_shape, t.shape)
-  let mi = broadcast_index_map(out_shape, mask.shape)
+  // 0.1.456: full-shape operands skip the identity index map (`k` directly).
+  let ti = optional_broadcast_index_map(out_shape, t.shape)
+  let mi = optional_broadcast_index_map(out_shape, mask.shape)
   // The positions are collected first so the backward pass does not have to
   // re-walk the mask and re-derive the broadcast mapping.
   let picked = Array(capacity=n)
   for k in 0..<n {
-    if mask.data[mi[k]] != 0.0 {
-      picked.push(ti[k])
+    let im = match mi {
+      Some(m) => m[k]
+      None => k
+    }
+    if mask.data[im] != 0.0 {
+      let it = match ti {
+        Some(m) => m[k]
+        None => k
+      }
+      picked.push(it)
     }
   }
   let m = picked.length()

@@ -1,0 +1,9 @@
+// Recorded identity-map benchmark: two division/modulus index maps vs skipping the identity map for full-shape operands in cmp_mask / extremum / select / masked_fill / masked_select.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

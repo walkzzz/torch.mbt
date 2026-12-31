@@ -14,6 +14,18 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.456] - 2026-12-31
+
+### 性能 —— 同形操作数免恒等映射推广到比较掩码、`maximum`/`minimum`、`select`、`masked_fill` 与 `masked_select`
+
+0.1.455 让 `ops.elementwise.binary_op` 广播分支不再为与 `out_shape` 同形的操作数分配恒等映射，但比较掩码 `cmp_mask`（`equal_mask` / `less` / `greater` / `less_equal` / `greater_equal`）、`ops.extremum`（`maximum` / `minimum`）、`ops.select` 的 `select` 与 `masked_fill`、`ops.where_like.masked_select` 仍对每个操作数（含同形、标量）各建一张 `broadcast_index_map`；`select(c, a, b)` 三操作数同形时要建三张长度为 `n` 的恒等表，`masked_select` 与 `masked_fill` 也要建两张。
+
+本版把这条规则收进 `ops/util.mbt::optional_broadcast_index_map(out_shape, target)`：`target == out_shape` 时返回 `None`、调用方以 `k` 直接取下标，否则返回 `Some(broadcast_index_map(out_shape, target))`（`binary_op` 也改调同一助手）。五个算子族的共七个入口在前向与反向闭包里都按 `match` 取 `k`；`None` 分支的越界前提与 0.1.455 相同（均先经 `broadcast_shape` 接受），`numel_of` / `check_compatible` / `check_mask_device` / `require_number` 的顺序与文案、NaN 与并列规则的半梯度分配、空输出与升序累加顺序均未动。
+
+同进程 A/B（`cmd/identitybench`，旧「每操作数一张除法映射 + `tracked_output`」路由作参照，先比 `mismatches` 再计时，5 轮 × 20 次取最快，连续 3 次，每次 `mismatches=0`）：`equal_mask [512,768] vs [512,768]` 2.90–2.98×、`less [512,768] vs [512,768]` 2.83–3.28×、`less [512,768] vs [768]` 1.64–1.75×、`maximum [512,768] vs [512,768]` 2.36–2.46×、`maximum [512,768] vs [768]` 1.55–1.60×、`select` 三操作数同形 3.65–4.38×、`select cond[512,768] a[512,768] b[768]` 2.43–2.81×、`masked_fill [512,768] mask[512,768]` 3.16–3.55×、`masked_fill [512,768] mask[512,1]` 2.30–2.42×、`masked_select [512,768] mask[512,768]` 3.31–3.59×、`masked_select [512,768] mask[1,768]` 2.08–2.36×。
+
+新增 `ops/identity_map_sprint301_wbtest.mbt` 7 条测试：`optional_broadcast_index_map` 仅在形状逐项相等时返回 `None`（含 rank 0、空输出、前置 1 轴不等形仍走映射）、`Some` 值与旧除法映射逐项一致；5 种比较 × F32/I32 × 15 组形状前向与旧双映射路由逐位一致，外加 `equal_mask(x, x)` 全 1 且 NaN 位为 0；`maximum`/`minimum` 各 13 组形状前向与反向双叶子梯度逐位一致，空输出保持为空；`select` 14 组形状（含 BOOL/标量）前向与双叶子梯度一致、空输出前向一致；`masked_fill` 11 组形状前向与梯度一致，空输出前向一致；`masked_select` 13 组形状输出与梯度一致，空输出 `[0]` 一致；特殊值（NaN 位置、并列半梯度、负值/NaN 条件为真）、`no_grad` 下 `graph_size == 1`、dtype 与 bool 拒绝文案均不变。全仓 native 1817 → 1824。
+
 ## [0.1.455] - 2026-12-30
 
 ### 性能 —— `broadcast_index_map` 改走里程表，`binary_op` 不再为同形操作数分配恒等映射

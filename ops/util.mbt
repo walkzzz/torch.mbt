@@ -64,6 +64,28 @@ pub fn broadcast_index_map(
 }
 
 ///|
+/// `Some` map for an operand shorter than the output, `None` when `target`
+/// already equals `out_shape`.
+///
+/// 0.1.455 introduced the "identity means no map" rule inside `binary_op`;
+/// 0.1.456 lifts it here so every broadcast pass (binary arithmetic, comparison
+/// masks, `maximum`/`minimum`, `select`, `masked_fill`, `masked_select`) reads
+/// the flat index directly when the operand already has the output shape —
+/// skipping one `n`-entry allocation and fill per full-shape operand. Callers
+/// only call this after `broadcast_shape` accepted the pair, so `target` is
+/// never wider than `out_shape` and the `None` arm's `k` is in bounds.
+fn optional_broadcast_index_map(
+  out_shape : Array[Int32],
+  target : Array[Int32],
+) -> Array[Int32]? raise @core.TorchError {
+  if target == out_shape {
+    None
+  } else {
+    Some(broadcast_index_map(out_shape, target))
+  }
+}
+
+///|
 /// Coordinates of a flat index within `shape` (row-major).
 pub fn coords_of(
   flat : Int32,

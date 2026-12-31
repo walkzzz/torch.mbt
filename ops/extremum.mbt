@@ -45,16 +45,26 @@ fn extremum(
   check_compatible(a, b)
   let out_shape = @core.broadcast_shape(a.shape, b.shape)
   let n = numel_of(out_shape)
-  let ai = broadcast_index_map(out_shape, a.shape)
-  let bi = broadcast_index_map(out_shape, b.shape)
+  // 0.1.456: full-shape operands need no index map — `k` indexes them directly
+  // in both the forward and the backward pass (same rule as `binary_op`).
+  let ai = optional_broadcast_index_map(out_shape, a.shape)
+  let bi = optional_broadcast_index_map(out_shape, b.shape)
   let data = Array::make(n, 0.0)
   // Share of the gradient that goes to `a` at each output position; `b` gets the
   // complement. Materialised in the forward pass so the backward pass does not
   // have to re-derive the broadcast mapping *and* re-compare.
   let share_a = Array::make(n, 0.0)
   for k in 0..<n {
-    let av = a.data[ai[k]]
-    let bv = b.data[bi[k]]
+    let ia = match ai {
+      Some(m) => m[k]
+      None => k
+    }
+    let ib = match bi {
+      Some(m) => m[k]
+      None => k
+    }
+    let av = a.data[ia]
+    let bv = b.data[ib]
     let no_winner = av != av || bv != bv || av == bv
     if no_winner {
       // NaN in `a` wins the value slot (NaN must not be replaced by a finite
@@ -72,9 +82,17 @@ fn extremum(
     let ga = Array::make(a.numel(), 0.0)
     let gb = Array::make(b.numel(), 0.0)
     for k in 0..<n {
+      let ia = match ai {
+        Some(m) => m[k]
+        None => k
+      }
+      let ib = match bi {
+        Some(m) => m[k]
+        None => k
+      }
       let to_a = g[k] * share_a[k]
-      ga[ai[k]] = ga[ai[k]] + to_a
-      gb[bi[k]] = gb[bi[k]] + (g[k] - to_a)
+      ga[ia] = ga[ia] + to_a
+      gb[ib] = gb[ib] + (g[k] - to_a)
     }
     @tensor.acc_grad(a, ga)
     @tensor.acc_grad(b, gb)

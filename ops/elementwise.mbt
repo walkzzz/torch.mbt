@@ -66,17 +66,11 @@ fn binary_op(
   // `n`-entry allocation and fill (and, for the common bias add `[rows, n] + [n]`,
   // leaves only the shorter operand's map to build, now with the odometer walk
   // in `broadcast_index_map`). Shapes stay checked before this point, so the map
-  // is only built after `broadcast_shape` accepted the pair.
-  let ai : Array[Int32]? = if a.shape == out_shape {
-    None
-  } else {
-    Some(broadcast_index_map(out_shape, a.shape))
-  }
-  let bi : Array[Int32]? = if b.shape == out_shape {
-    None
-  } else {
-    Some(broadcast_index_map(out_shape, b.shape))
-  }
+  // is only built after `broadcast_shape` accepted the pair. 0.1.456 moves the
+  // `None`/`Some` choice into `optional_broadcast_index_map` (shared with the
+  // comparison masks below).
+  let ai = optional_broadcast_index_map(out_shape, a.shape)
+  let bi = optional_broadcast_index_map(out_shape, b.shape)
   let ad = a.data
   let bd = b.data
   for k in 0..<n {
@@ -299,11 +293,22 @@ fn cmp_mask(
   check_compatible(a, b)
   let out_shape = @core.broadcast_shape(a.shape, b.shape)
   let n = numel_of(out_shape)
-  let ai = broadcast_index_map(out_shape, a.shape)
-  let bi = broadcast_index_map(out_shape, b.shape)
+  // 0.1.456: a full-shape operand compares against itself element by element —
+  // no index map, `k` is the index on both sides. `x < x` style shapes
+  // (`equal_mask(x, x)`) are now allocation-free.
+  let ai = optional_broadcast_index_map(out_shape, a.shape)
+  let bi = optional_broadcast_index_map(out_shape, b.shape)
   let data = Array::make(n, 0.0)
   for k in 0..<n {
-    data[k] = if tap(a.data[ai[k]], b.data[bi[k]]) { 1.0 } else { 0.0 }
+    let ia = match ai {
+      Some(m) => m[k]
+      None => k
+    }
+    let ib = match bi {
+      Some(m) => m[k]
+      None => k
+    }
+    data[k] = if tap(a.data[ia], b.data[ib]) { 1.0 } else { 0.0 }
   }
   materialise_cmp(data, out_shape, n, a.device, what)
 }

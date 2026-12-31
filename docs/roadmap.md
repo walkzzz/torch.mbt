@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.455
+版本：0.1.456
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1953,6 +1953,27 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
   并配四条分别覆盖整块、余数、反向与批量的边界用例。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
+
+## Phase 106 — 同形操作数免恒等映射推广到掩码/极值/选择/填充/筛选（0.1.456 / S301，src）
+
+0.1.455 只在 `binary_op` 里对与 `out_shape` 同形的操作数跳过恒等映射；`cmp_mask`、`extremum`、
+`select`/`masked_fill`、`masked_select` 仍为每个操作数各建一张映射。本版把判据收进
+`optional_broadcast_index_map(out_shape, target)`（同形返回 `None`，否则 `Some(map)`），
+五个算子族前向与反向闭包共用 `k` 直接取下标；输出、梯度、NaN/并列半梯度、`no_grad`
+与拒绝文案均与旧双映射路由逐位一致。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 判据边界 | `optional_broadcast_index_map` 仅形状逐项相等为 `None`（rank 0、空输出、仅前置 1 轴不同形仍为 `Some`），`Some` 值逐项等于旧除法映射 | 完成 |
+| 比较掩码 | 5 种比较 × F32/I32 × 15 组形状前向与旧双映射路由逐位一致；`equal_mask(x, x)` 全 1、NaN 位 0 | 完成 |
+| `maximum`/`minimum` | 13 组形状前向与双叶子梯度逐位一致；空输出保持为空 | 完成 |
+| `select` | 14 组形状（含 BOOL/标量）前向与双叶子梯度一致，空输出前向一致 | 完成 |
+| `masked_fill` / `masked_select` | 11/13 组形状前向（及可导路径梯度）一致，空输出前向与 `[0]` 一致 | 完成 |
+| 特殊值与拒绝 | NaN 位置、并列半梯度、负值/NaN 条件为真、`no_grad` 下 `graph_size == 1`、dtype/bool 拒绝文案不变 | 完成 |
+| 同进程 A/B | `cmd/identitybench` 11 配置连续 3 次：1.55–4.38×，每次 `mismatches=0` | 完成 |
+
+新增 `ops/identity_map_sprint301_wbtest.mbt`（7 条）。全仓 native 1817 → 1824。
+`.csiv/evidence/s301-identity-map-skip.md` 记录实现口径、对拍与基准数据。
 
 ## Phase 105 — 广播索引里程表与同形操作数免映射（0.1.455 / S300，src）
 
