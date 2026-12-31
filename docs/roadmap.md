@@ -1,6 +1,6 @@
 # 路线图与 Sprint 计划
 
-版本：0.1.456
+版本：0.1.457
 
 本文是申报范围之外的开发排期。判据只有一条：**每个 Sprint 结束时，仓库里多出一个可以被第三方复核的增量**——一条新断言的测试、一个真正跑通的示例、一次真发版后的 CI/注册表记录，而不是「计划完成度」。
 
@@ -1954,6 +1954,27 @@ CI `mtest` 作业、`testing/moon.mod` 版本钉与文档。
 - **口径修正：** 0.1.429 把 4.1–6.6 GFLOP/s 记为「标量核算术上限」，本版证明那是**带越界检查**
   的上限；同一批形状去掉检查后到 5.2–6.9 GFLOP/s，`docs/limits.md` §4 已改写。
 
+## Phase 107 — 索引类核去逐元素逐轴除法（`strided_offsets` 与末轴 slab）（0.1.457 / S302，src）
+
+0.1.455–0.1.456 清掉广播族的逐元素除法映射之后，`permute`、`narrow`、`gather`、`take_rows`
+仍在前向拷贝与反向散射两处各跑一遍 `flat / out_stride % out_dim`（`take_rows` 是每元素每条尾轴
+`rest / stride` 与 `rest % stride`）。本版新增私有里程表 `ops/util.mbt::strided_offsets(out_shape, strides)`：
+`permute`/`narrow` 前向与反向共用同一张偏移表（`narrow` 两侧加常量基址）；`gather` 在末轴按
+`out_shape[d]` 长度的 slab 走前置轴里程表、非末轴保留原除法路径（实测持平）；`take_rows`
+只为 `t.shape[1..]` 建 `row_size` 长度的行内表。前向值、梯度、空输出与全部拒绝文案逐位不变。
+
+| 条目 | 判据（哪条测试会红） | 状态 |
+|---|---|---|
+| 偏移表判据 | `strided_offsets` 与旧除法公式 20 组形状×步长逐项一致（含 rank 0、空输出、零步长、乱序步长、rank 5） | 完成 |
+| `permute` | rank 2/3 全 6 种排列/4（含负轴）/5、空输出、rank 0 前向逐位与叶子梯度一致；3 条拒绝文案不变 | 完成 |
+| `narrow` | rank 1–4、正负轴、边界 `start` 与 `length = 0` 前向与梯度一致；4 条拒绝文案不变 | 完成 |
+| `gather` | rank 1–4（末轴/非末轴/负轴/空索引）前向与梯度一致；8 条拒绝文案不变 | 完成 |
+| `take_rows` | rank 1–4（size-1 尾轴、重复索引、空索引、零行源、零尾元素）前向与梯度一致；3 条拒绝文案不变 | 完成 |
+| 同进程 A/B | `cmd/stridedbench` 连续 3 次：末轴/偏移表路径 1.09–1.71×，非末轴 `gather` 持平（同算法噪声），每次 `mismatches=0` | 完成 |
+| 被否决写法留档 | 整表 `n` 长度再单趟（0.88–1.04×）与跨元素校验函数调用（0.48–0.79×）均不进代码，记入 benchmarks | 完成 |
+
+新增 `ops/strided_offsets_sprint302_wbtest.mbt`（5 条）。全仓 native 1824 → 1829。
+`.csiv/evidence/s302-strided-offsets.md` 记录实现口径、对拍与基准数据。
 ## Phase 106 — 同形操作数免恒等映射推广到掩码/极值/选择/填充/筛选（0.1.456 / S301，src）
 
 0.1.455 只在 `binary_op` 里对与 `out_shape` 同形的操作数跳过恒等映射；`cmp_mask`、`extremum`、

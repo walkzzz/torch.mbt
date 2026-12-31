@@ -14,6 +14,20 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.457] - 2026-12-31
+
+### 性能 —— 索引类核 `permute` / `narrow` / `gather` / `take_rows` 去掉逐元素逐轴除法
+
+0.1.455–0.1.456 把广播族（`binary_op`、`cmp_mask`、`extremum`、`select`、`masked_fill`、`masked_select`）的逐元素除法映射清掉之后，索引拷贝类核仍在付费：`ops/index.mbt::permute`、`ops/index.mbt::narrow`、`ops/gather.mbt::gather`、`ops/take_rows.mbt::take_rows` 在前向拷贝和反向散射里各跑一遍 `flat / out_stride % out_dim`（`take_rows` 是每元素对每条尾轴做 `rest / stride` 与 `rest % stride`）。本版改动：
+
+- `ops/util.mbt::strided_offsets(out_shape, strides)`（私有）：按 `out_shape` 走坐标里程表，输出每个 flat 的源偏移 `sum coord_k * strides_k`；最内轴前进一步加 `strides[k]`，回绕减 `(out_dim - 1) * strides[k]` 并向左进位，均摊 O(1)。`permute`（以 `in_strides[order[d]]` 为步长）与 `narrow`（以 `in_strides` 为步长、两侧加常量 `start * in_strides[d]`）前向与反向共用同一张偏移表，替代原先两处各自重复的除法循环；`numel_of` 仍是唯一的形状判据。
+- `gather`：`dim` 为末轴时按 `out_shape[d]` 个连续 flat 索引为 slab 读取；slab 内只有 `dim` 坐标变化（来源 `selector[flat] * in_strides[d]`），其余坐标的偏移由前置轴里程表每 slab 进位一次。索引校验（非整数、`Double` 域范围、`inf`）仍逐元素内联保留；非末轴走原有除法路径，未改动。`gather` 仍在前向一次解析 `offsets` 表并由反向复用，重复索引的 scatter-add 顺序不变。
+- `take_rows`：行内源偏移只依赖列号 `j`、对每个被选行重复，因此对 `t.shape[1..]` 建一张 `row_size` 长度的 `strided_offsets` 表（不是 `n`），逐元素地址只剩 `row * in_strides[0] + tail[j]`；`offsets` 仍在一次前向中解析、反向复用，越界与标量拒绝文案不变。
+- 口径记录：`gather`/`take_rows` 曾先试「用 `strided_offsets` 整表（长度 `n`）再单趟拷贝」与「把索引校验抽成被每元素调用的函数」两种写法，`cmd/stridedbench` 实测两者都把收益抵消甚至倒退（0.72–0.96×），故按实测改为单趟 slab 循环与内联校验；该结论写入 `docs/benchmarks.md`。
+
+同进程 A/B（`cmd/stridedbench`，旧除法路由保留在同进程作参照，先比 `mismatches` 再计时，5 轮 × 20 次取最快，连续 3 次，每次 `mismatches=0`）：`permute [512,768] swap` 1.25–1.63×、`permute [64,128,96] (2,0,1)` 1.31–1.54×、`narrow [512,768] dim1 start=64 len=512` 1.13–1.36×、`narrow [64,128,96] dim1 start=16 len=80` 1.54–1.66×、`gather [512,768] dim1` 1.09–1.23×、`gather [64,128,96] dim2` 1.31–1.71×、`take_rows [2048,256] rows=512` 1.20–1.52×、`take_rows [64,128,96] rows=32` 1.16–1.46×；非末轴 `gather [512,768] dim0` 为 0.86–1.30×（两侧跑同一除法算法，波动即噪声，视为持平，本版未改该路径）。
+
+新增 `ops/strided_offsets_sprint302_wbtest.mbt` 5 条测试：`strided_offsets` 与旧除法公式在 20 组形状 × 步长（含 rank 0、空输出 `[2,0,3]`、零步长、乱序/置换步长、rank 5）逐项一致；`permute` 在 rank 2/3/6 种全排列/rank 4（含负轴）/rank 5、空输出、rank 0 标量上，前向逐位等于旧除法路由、共享同一确定性种子时叶子梯度逐位一致，三条拒绝文案不变；`narrow` 在 rank 1–4、正/负轴、`start` 在边界与 `length = 0` 时前向与梯度一致，越界/负长度/`start = 2^31 - 1` 的 Int64 域溢出/坏轴四条拒绝文案不变；`gather` 在 rank 1–4（末轴与非末轴、负轴、空索引）前向与梯度一致，标量/秩不等/轴过宽/坏轴/非整数/越界/负数/`inf` 八条拒绝文案不变；`take_rows` 在 rank 1–4（含 size-1 尾轴、重复索引、空索引、零行源与零尾元素）前向与梯度一致，越界/负数/标量三条拒绝文案不变。全仓 native 1824 → 1829。
 ## [0.1.456] - 2026-12-31
 
 ### 性能 —— 同形操作数免恒等映射推广到比较掩码、`maximum`/`minimum`、`select`、`masked_fill` 与 `masked_select`

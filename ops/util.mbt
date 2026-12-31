@@ -86,6 +86,53 @@ fn optional_broadcast_index_map(
 }
 
 ///|
+/// Source offset of every row-major flat index of `out_shape` when output axis
+/// `k` steps the source buffer by `strides[k]` (an arbitrary strided view: a
+/// permutation, a crop offset by the caller, a zero-stride axis masked out).
+///
+/// 0.1.457: walk an odometer over the output coordinates instead of recomputing
+/// `flat / out_stride % out_dim` and `coord * strides[k]` for every axis of
+/// every element. Advancing the rightmost axis adds `strides[k]`; a wrap resets
+/// that coordinate and subtracts `(out_dim - 1) * strides[k]` before carrying
+/// left. Amortised O(1) per element instead of O(rank) divisions, and the
+/// returned offsets are the same numbers in the same ascending order, so the
+/// forward copy and the backward scatter (which reads the same table) stay
+/// bit-for-bit where they were. `numel_of` is still the single shape judge.
+fn strided_offsets(
+  out_shape : Array[Int32],
+  strides : Array[Int32],
+) -> Array[Int32] raise @core.TorchError {
+  let rank = out_shape.length()
+  let n = numel_of(out_shape)
+  let offsets = Array::make(n, 0)
+  if n > 0 {
+    let coords = Array::make(rank, 0)
+    let mut s = 0
+    let mut flat = 0
+    while flat < n {
+      offsets[flat] = s
+      flat = flat + 1
+      if flat < n {
+        let mut k = rank - 1
+        while k >= 0 {
+          let next = coords[k] + 1
+          if next == out_shape[k] {
+            coords[k] = 0
+            s = s - (out_shape[k] - 1) * strides[k]
+            k = k - 1
+          } else {
+            coords[k] = next
+            s = s + strides[k]
+            break
+          }
+        }
+      }
+    }
+  }
+  offsets
+}
+
+///|
 /// Coordinates of a flat index within `shape` (row-major).
 pub fn coords_of(
   flat : Int32,

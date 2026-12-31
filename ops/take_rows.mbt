@@ -27,12 +27,28 @@ pub fn take_rows(
     out_shape.push(t.shape[k])
   }
   let row_size = if rows == 0 { 0 } else { t.numel() / rows }
-  let tail_strides = @core.contiguous_strides(out_shape)
   let in_strides = t.strides
   let n = indices.length() * row_size
   let data = Array::make(n, 0.0)
-  // Same reasoning as `gather`: resolve the offsets once and let the backward
-  // pass reuse them, so the two directions cannot disagree about what was read.
+  // 0.1.457: the within-row offset depends only on the column `j` and repeats
+  // for every picked row, so one odometer table over the trailing axes
+  // (`strided_offsets` on `t.shape[1..]`, `row_size` entries — not `n`) replaces
+  // the per-element `rest / stride` and `rest % stride` divisions of every tail
+  // axis. Adding `row * in_strides[0]` is then the whole per-element address
+  // computation. Same reasoning as `gather`: resolve the offsets once and let
+  // the backward pass reuse them, so the two directions cannot disagree about
+  // what was read.
+  let tail : Array[Int32] = if row_size > 0 {
+    let tail_shape = Array::make(rank - 1, 0)
+    let tail_strides = Array::make(rank - 1, 0)
+    for k in 1..<rank {
+      tail_shape[k - 1] = t.shape[k]
+      tail_strides[k - 1] = in_strides[k]
+    }
+    strided_offsets(tail_shape, tail_strides)
+  } else {
+    []
+  }
   let offsets = Array::make(n, 0)
   for r in 0..<indices.length() {
     let row = indices[r]
@@ -41,17 +57,12 @@ pub fn take_rows(
         "take_rows index \{row} outside [0, \{rows})",
       )
     }
+    let base = r * row_size
+    let row_base = row * in_strides[0]
     for j in 0..<row_size {
-      let mut src = row * in_strides[0]
-      let mut rest = j
-      for k in 1..<rank {
-        let stride = tail_strides[k]
-        let coord = rest / stride
-        rest = rest % stride
-        src = src + coord * in_strides[k]
-      }
-      offsets[r * row_size + j] = src
-      data[r * row_size + j] = t.data[src]
+      let src = row_base + tail[j]
+      offsets[base + j] = src
+      data[base + j] = t.data[src]
     }
   }
   @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {

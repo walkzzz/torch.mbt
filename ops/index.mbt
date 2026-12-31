@@ -53,28 +53,25 @@ pub fn permute(
     out_shape[i] = t.shape[order[i]]
   }
   let in_strides = t.strides
-  let out_strides = @core.contiguous_strides(out_shape)
   let n = t.numel()
   let xdata = t.data
+  // 0.1.457: one odometer offset table (`strided_offsets`) replaces the
+  // `flat / out_stride % out_dim` coordinate loop that both the forward copy
+  // and the backward scatter ran per element and per axis.
+  let view_strides = Array::make(rank, 0)
+  for d in 0..<rank {
+    view_strides[d] = in_strides[order[d]]
+  }
+  let offsets = strided_offsets(out_shape, view_strides)
   let data = Array::make(n, 0.0)
   for flat in 0..<n {
-    let mut src = 0
-    for d in 0..<rank {
-      let coord = flat / out_strides[d] % out_shape[d]
-      src = src + coord * in_strides[order[d]]
-    }
-    data[flat] = xdata[src]
+    data[flat] = xdata[offsets[flat]]
   }
   @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
     let gt = Array::make(n, 0.0)
     for flat in 0..<n {
-      let mut src = 0
-      for d in 0..<rank {
-        let coord = flat / out_strides[d] % out_shape[d]
-        src = src + coord * in_strides[order[d]]
-      }
       // A permutation is a bijection, so plain assignment cannot drop a value.
-      gt[src] = g[flat]
+      gt[offsets[flat]] = g[flat]
     }
     @tensor.acc_grad(t, gt)
   })
@@ -105,32 +102,25 @@ pub fn narrow(
       "narrow [\{start}, \{end}) out of range for size \{dim_size}",
     )
   }
-  let rank = t.rank()
   let out_shape = t.shape.copy()
   out_shape[d] = length
   let n = numel_of(out_shape)
   let in_strides = t.strides
-  let out_strides = @core.contiguous_strides(out_shape)
   let dim_stride = in_strides[d]
+  let base = start * dim_stride
   let xdata = t.data
+  // 0.1.457: the crop is a pure strided copy — the odometer offset table
+  // (`strided_offsets`) plus the constant `start` base replaces the per-element
+  // and per-axis `flat / out_stride % out_dim` loop in both directions.
+  let offsets = strided_offsets(out_shape, in_strides)
   let data = Array::make(n, 0.0)
   for flat in 0..<n {
-    let mut src = 0
-    for k in 0..<rank {
-      let coord = flat / out_strides[k] % out_shape[k]
-      src = src + coord * in_strides[k]
-    }
-    data[flat] = xdata[src + start * dim_stride]
+    data[flat] = xdata[offsets[flat] + base]
   }
   @tensor.tracked_output(data, out_shape, t.dtype, t.device, [t], fn(g) {
     let gt = Array::make(t.numel(), 0.0)
     for flat in 0..<n {
-      let mut src = 0
-      for k in 0..<rank {
-        let coord = flat / out_strides[k] % out_shape[k]
-        src = src + coord * in_strides[k]
-      }
-      gt[src + start * dim_stride] = g[flat]
+      gt[offsets[flat] + base] = g[flat]
     }
     @tensor.acc_grad(t, gt)
   })

@@ -1,0 +1,9 @@
+// Recorded strided-offset benchmark: the pre-0.1.457 division route (`flat / out_stride % out_dim` per element per axis, in both forward and backward) vs the odometer offset table (`strided_offsets`) in permute / narrow / gather / take_rows.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")
