@@ -77,4 +77,10 @@ F32 结果取整干扰 `mismatches` 比较），先比 `mismatches` 再计时；
 
 ## 发布核验
 
-（待发版后回填：commit / tag / 门禁 / CI / Release / 注册表）
+- 占号：`57bfc10` `chore(release): claim 0.1.468 (src line)`（`claim_version.mjs claim 0.1.468 --line src` 成功并推送；该提交 CI `52937812952` success）。
+- 实现 + bump + 文档：`e29d86f` `feat(ops): replace per-element coords_of with output-offset odometer in sum_dim and norm (0.1.468)`；tag `v0.1.468` → `e29d86f`；`git push --atomic origin main refs/tags/v0.1.468` 成功（`57bfc10..e29d86f`）。
+- 本地门禁：`pwsh -NoProfile -File scripts\quality_gate.ps1 -QualityOnly` → `passed steps: 37 / 37`、`ALL GATES PASSED`（`check_errors`、`check_roadmap_versions`、`check_readme_sync` 预检均 `ok=true`）。
+- CI run `52942153674`（head `e29d86f`）：`completed/success`，9 job 全绿（9/9）。
+- Release run `52942153685`（tag `v0.1.468`）：`completed/success`，Verify release candidate / GitHub Release / Publish to mooncakes.io / Install the published module 4/4 success。
+- mooncakes 注册表 `https://mooncakes.io/api/v0/modules/walkzzz/torch`：`latest_version=0.1.468`、`build_status=success`。
+- bump 变更文件：`moon.mod`、`testing/moon.mod`、`torch.mbt`、`README.mbt.md`、`docs/usage.md`（`bump_version.mjs 0.1.468`）+ `moon info` 刷新的 `pkg.generated.mbti`（仅 VERSION 行）+ `check_readme_sync.mjs --fix` 同步的 `README.md`；`claim_version.mjs release 0.1.468 0.1.469 --line src` 输出 `ok=true`，`docs/release-tags.md` next 推进到 `0.1.469`、claimed 清回 `—`。
