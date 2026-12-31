@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.458 |
-| line | src |
-| at | 2026-12-31T01:31:03Z |
-| next | 0.1.458 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.459 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.458 | src | `Tensor::slice_assign`（N-G14 / issue #8）：按 `dim` + `offset` 就地写一段，供 KV cache 追加——两侧同秩、除 `dim` 外逐维相等、`dim` 可负，写入区先判界（`offset + len` 用 **Int64** 求和，修掉 `Int32` 回绕使越界写进拷贝循环的口子），拒绝时不留半截写入，同 dtype 走纯拷贝 / 跨 dtype 按 `dst` 取整，任一侧 `requires_grad` 直接 `InvalidArgument`（不静默断图），写入推 `mark_modified`；新增 6 条 tensor 用例 + 2 条 concat 等价用例（预分配缓存逐步写入与每步 concat 逐位相同、越界/负 offset/秩/维/更宽/dim 越界/`2^31-1` 回绕共 7 条拒绝且 dst 全 0、跨 dtype 取整、版本计数），tensor 160->167、全仓 1829->1835；`cmd/slicebench` native release 重测 `hd=96,S=22` 0.266->0.0057 ms/步（46×）、`hd=64,S=12` 0.118->0.0042 ms/步（28×），分支原登记 1662× 系旧构建读数、已按重测值更正；5 个定向破坏全杀（M4 首轮存活：同 dtype 用例盖住了跨 dtype 分支，补一条 F64->F32 后杀掉）；docs errors 6 条、limits 1 条、roadmap Phase105、evidence s299；S299 |
 | 0.1.457 | src | 索引类核去逐元素逐轴除法：strided_offsets 偏移表（permute/narrow）与 gather 末轴 slab、take_rows 行内表（S302） |
 | 0.1.456 | src | 同形操作数免恒等映射推广到 cmp_mask/extremum/select/masked_fill/masked_select：ops/util.mbt optional_broadcast_index_map 仅在 target == out_shape 时为 None、否则 Some(broadcast_index_map)（binary_op 同调），5 个算子族前向与反向闭包直接以 k 取下标；新增7条对拍（判据18组=6同形None+12 Some、5比较×F32/I32×15形状前向、maximum/minimum 13形状前向反向、select 14组、masked_fill 11组、masked_select 13组、NaN/并列半梯度/no_grad/dtype与bool拒绝），全仓 native 1817->1824；cmd/identitybench 11配置连续3次1.55-4.38x、0位差；docs limits、benchmarks、roadmap Phase106、evidence s301；S301 |
 | 0.1.455 | src | 广播索引里程表与同形操作数免映射：ops/util.mbt broadcast_index_map 改为只追踪末尾 target 轴的输出坐标里程表（均摊O(1)，映射逐项与旧除法形式相同、numel_of超限拒绝不变），ops/elementwise.mbt binary_op 广播分支对与 out_shape 同形的操作数不再构建恒等映射（前向与反向闭包直接以k取下标，梯度仍按k升序累加）；新增5条对拍（26组形状映射逐项、4 dtype×4运算×13形状前向逐位含I32与空轴、4运算×10形状双叶子梯度逐位、NaN/±Inf/±0、no_grad叶子与dtype/超限拒绝），全仓 native 1812->1817；cmd/broadcastbench 7配置连续3次1.55-2.58x、0位差；docs limits、benchmarks、roadmap Phase105、evidence s300；S300 |
