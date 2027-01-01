@@ -10,7 +10,9 @@
 test "copy reproduces every value bit for bit" {
   let rows = 64
   let cols = 96
-  let flat = Array::makei(rows * cols, i => ((i * 7 % 23).to_double() - 11.0) / 13.0)
+  let flat = Array::makei(rows * cols, i => {
+    ((i * 7 % 23).to_double() - 11.0) / 13.0
+  })
   let x = Tensor::from_data(flat, [rows, cols], dtype=@core.F64)
   let c = x.copy()
   assert_eq(c.shape, [rows, cols])
@@ -52,7 +54,11 @@ test "copy keeps an f32 tensor's rounded values" {
 /// 直接构造必须自己把 `strides` 与 `name` 填对 —— 旧路是 `from_data` 里
 /// `contiguous_strides(shape)` 的副产物，绕开它就绕开了那次计算。
 test "copy keeps contiguous strides and the name" {
-  let x = Tensor::from_data([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3], dtype=@core.F64)
+  let x = Tensor::from_data(
+    [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+    [2, 3],
+    dtype=@core.F64,
+  )
   let c = x.copy()
   assert_eq(c.strides, @core.contiguous_strides([2, 3]))
   let named = x.set_name("w")

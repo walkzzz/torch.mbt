@@ -315,6 +315,7 @@ inputs, got \{c}` 没有够长的单一锚点，`expects` 与 `inputs, got` 合�
 | `module state is truncated: entry '\{name}' needs \{payload_len} bytes` | 条目载荷长度不够 | 报出条目名：一个坏条目不该让读者去数前面有几条 | `nn/checkpoint.mbt` |
 | `module state entry name is not valid utf-8` | 条目名不是合法 UTF-8 | 键要参与查表，坏串不能进表 | `nn/checkpoint.mbt` |
 | `module state has \{total - at} unused bytes after \{count} entries` | 条目读完后仍有剩余字节 | 多余尾字节通常意味着写入方版本不同或被拼接；静默忽略会让「读到哪」变得不可解释 | `nn/checkpoint.mbt` |
+| `copy: shape \{@core.shape_to_str(self.shape)} (= \{n}) does not match data length \{self.data.length()}` | `Tensor::copy` 收到的张量自身形状与缓冲区长度不一致 | 这条校验本来藏在 `from_data` 里；0.1.477 让 `copy` 直接构造、绕开 `from_data` 的第二份缓冲，于是把它原样搬到这里。正常张量不会触发——它是「为什么 `copy` 的签名还带 raise」的唯一答案 | `tensor/tensor.mbt` |
 
 ## 排查顺序
 
