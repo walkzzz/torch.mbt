@@ -1,0 +1,10 @@
+// Recorded matmul benchmark: rows-per-pass effect at prefill shapes
+// (`k = n = 768`, m = 2..64). Baseline numbers for the one-row-per-pass route are
+// in `.csiv/evidence/s317-matmul-route.md` §2.
+import {
+  "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/ops",
+  "walkzzz/torch/tensor",
+}
+
+pkgtype(kind: "executable")

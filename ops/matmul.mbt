@@ -312,8 +312,122 @@ fn matvec_into(
 }
 
 ///|
-/// `out = b @ x` for a single column: `b` is the `[rows, cols]` block at `b_off`
-/// with row stride `cols`, `x` has length `cols`, `out` has length `rows`.
+/// Two rows at a time: `out[row0] = b @ x[row0]`, `out[row1] = b @ x[row1]`, with the
+/// weight block `b` (`[kk, n]`, row stride `n`) walked **once** for both rows.
+///
+/// Why this exists: `matvec_into` runs one input row per pass, so `m` rows read the
+/// whole weight `m` times, and its inner step is 8 weight loads for 8 FMAs plus one
+/// read-modify-write of the output — close to the load port's limit. Pairing two rows
+/// turns the same 8 weight loads into 16 FMAs (the two input scalars are in registers),
+/// so the ratio goes from 9 loads : 8 FMAs to 10 loads : 16 FMAs.
+///
+/// Bit-identity is what makes this usable as a routing change: each output keeps its
+/// own `p`-ascending chain (`out + v0*b0 + v1*b1 + ... + v7*b7` per block, blocks in
+/// `p` order), exactly the expression `matvec_into` evaluates. The two rows share
+/// loads, never accumulators.
+fn matvec_pair_into(
+  bd : Array[Double],
+  b_off : Int32,
+  kk : Int32,
+  n : Int32,
+  x : Array[Double],
+  x_off : Int32,
+  x_row_stride : Int32,
+  out : Array[Double],
+  o_off : Int32,
+) -> Unit {
+  let o0 = o_off
+  let o1 = o_off + n
+  let mut j = 0
+  while j < n {
+    out.unsafe_set(o0 + j, 0.0)
+    out.unsafe_set(o1 + j, 0.0)
+    j = j + 1
+  }
+  let x1 = x_off + x_row_stride
+  let mut p = 0
+  // Bounds: `p + 8 <= kk` keeps the eight weight rows inside `bd`; `j < n` keeps
+  // every column inside both output rows and inside each weight row.
+  while p + 8 <= kk {
+    let v0 = x.unsafe_get(x_off + p)
+    let v1 = x.unsafe_get(x_off + p + 1)
+    let v2 = x.unsafe_get(x_off + p + 2)
+    let v3 = x.unsafe_get(x_off + p + 3)
+    let v4 = x.unsafe_get(x_off + p + 4)
+    let v5 = x.unsafe_get(x_off + p + 5)
+    let v6 = x.unsafe_get(x_off + p + 6)
+    let v7 = x.unsafe_get(x_off + p + 7)
+    let u0 = x.unsafe_get(x1 + p)
+    let u1 = x.unsafe_get(x1 + p + 1)
+    let u2 = x.unsafe_get(x1 + p + 2)
+    let u3 = x.unsafe_get(x1 + p + 3)
+    let u4 = x.unsafe_get(x1 + p + 4)
+    let u5 = x.unsafe_get(x1 + p + 5)
+    let u6 = x.unsafe_get(x1 + p + 6)
+    let u7 = x.unsafe_get(x1 + p + 7)
+    let b0 = b_off + p * n
+    let b1 = b0 + n
+    let b2 = b1 + n
+    let b3 = b2 + n
+    let b4 = b3 + n
+    let b5 = b4 + n
+    let b6 = b5 + n
+    let b7 = b6 + n
+    let mut j = 0
+    while j < n {
+      let w0 = bd.unsafe_get(b0 + j)
+      let w1 = bd.unsafe_get(b1 + j)
+      let w2 = bd.unsafe_get(b2 + j)
+      let w3 = bd.unsafe_get(b3 + j)
+      let w4 = bd.unsafe_get(b4 + j)
+      let w5 = bd.unsafe_get(b5 + j)
+      let w6 = bd.unsafe_get(b6 + j)
+      let w7 = bd.unsafe_get(b7 + j)
+      out.unsafe_set(
+        o0 + j,
+        out.unsafe_get(o0 + j) +
+        v0 * w0 +
+        v1 * w1 +
+        v2 * w2 +
+        v3 * w3 +
+        v4 * w4 +
+        v5 * w5 +
+        v6 * w6 +
+        v7 * w7,
+      )
+      out.unsafe_set(
+        o1 + j,
+        out.unsafe_get(o1 + j) +
+        u0 * w0 +
+        u1 * w1 +
+        u2 * w2 +
+        u3 * w3 +
+        u4 * w4 +
+        u5 * w5 +
+        u6 * w6 +
+        u7 * w7,
+      )
+      j = j + 1
+    }
+    p = p + 8
+  }
+  while p < kk {
+    let base = b_off + p * n
+    let v = x.unsafe_get(x_off + p)
+    let u = x.unsafe_get(x1 + p)
+    let mut j = 0
+    while j < n {
+      let w = bd.unsafe_get(base + j)
+      out.unsafe_set(o0 + j, out.unsafe_get(o0 + j) + v * w)
+      out.unsafe_set(o1 + j, out.unsafe_get(o1 + j) + u * w)
+      j = j + 1
+    }
+    p = p + 1
+  }
+}
+
+///|
+/// `out = b @ x` for a single column: `b` is the `[rows, cols]` block at `b_off`/// with row stride `cols`, `x` has length `cols`, `out` has length `rows`.
 ///
 /// This is `dA` of a one-row `matmul` (`dA = G @ Bᵀ` with `G` one row) and it
 /// reads `b`'s rows as they are, i.e. no transpose and no `[cols, rows]` scratch.
@@ -417,10 +531,17 @@ pub fn matmul(
     // whole-matrix updates, so re-reading `b` per row is the wrong trade.
     let data = if m <= 64 {
       let d = Array::make(m * n, 0.0)
+      // Two input rows share one pass over `b`: the weight block is read once for
+      // both rows instead of twice (see `matvec_pair_into`). An odd row count keeps
+      // one trailing single-row pass, and every output still keeps its own
+      // `p`-ascending chain, so the numbers are bit-identical to the row-by-row route.
       let mut r = 0
-      while r < m {
+      while r + 2 <= m {
+        matvec_pair_into(bd, 0, k, n, ad, r * k, k, d, r * n)
+        r = r + 2
+      }
+      if r < m {
         matvec_into(bd, 0, k, n, ad, r * k, d, r * n)
-        r = r + 1
       }
       d
     } else {
@@ -463,13 +584,27 @@ pub fn matmul(
         matvec_into(bd, b_off, k, n, ad, bi * k, data, bi * n)
       }
     } else if m <= 64 {
-      // Same trade as the rank-2 path: `m` row passes beat one transpose plus a
-      // tiled walk while `m` is small.
+      // Same trade as the rank-2 path, including the two-rows-per-pass kernel.
       for bi in 0..<abatch {
         let b_off = if br == 2 { 0 } else { bi * k * n }
         let a_off = bi * m * k
         let o_off = bi * m * n
-        for r in 0..<m {
+        let mut r = 0
+        while r + 2 <= m {
+          matvec_pair_into(
+            bd,
+            b_off,
+            k,
+            n,
+            ad,
+            a_off + r * k,
+            k,
+            data,
+            o_off + r * n,
+          )
+          r = r + 2
+        }
+        if r < m {
           matvec_into(bd, b_off, k, n, ad, a_off + r * k, data, o_off + r * n)
         }
       }
