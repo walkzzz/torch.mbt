@@ -745,6 +745,222 @@ fn linear_row_into(
 }
 
 ///|
+/// 两行输入共用一遍权重：`out[r, j]` 与 `out[r+1, j]` 各自对八行输出沿 `p` 升序累加，
+/// 所以每个输出元素的操作序列与 `linear_row_into` 完全相同——答案**逐位相同**，
+/// 也与 `matmul(x, w.t())` 逐位相同（那条等价关系 `linear_row_into` 的注释钉了）。
+///
+/// 换到的是权重复用：八个输出行的 `w[j, p]`（64 字节）原本只喂 8 次乘加，这里喂 16 次，
+/// 而两行输入只有 `2 * k` 个 double、常驻 L1。`matmul` 的 `m <= 64` 路上
+/// `matvec_pair_into` 已经按同一个理由做过（0.1.471），这里补上 `linear_transposed`
+/// 的那一半：它的 `rows <= 32` 分支此前是**逐行**调用 `linear_row_into`，
+/// 每多一行就把整块 `[n, k]` 权重从头再扫一遍。
+fn linear_row_pair_into(
+  wd : Array[Double],
+  w_off : Int32,
+  k : Int32,
+  n : Int32,
+  xd : Array[Double],
+  x_off : Int32,
+  out : Array[Double],
+  o_off : Int32,
+) -> Unit {
+  let x1 = x_off + k
+  let o1 = o_off + n
+  let mut j = 0
+  // Bounds: `j + 8 <= n` keeps the eight output rows inside `[0, n)` of `[n, k]`,
+  // `p < k` keeps the column inside each weight row, `x1 + p` stays inside the second
+  // input row, and `o1 + j + 7` stays inside the second output row.
+  while j + 8 <= n {
+    let w0 = w_off + j * k
+    let w1 = w0 + k
+    let w2 = w1 + k
+    let w3 = w2 + k
+    let w4 = w3 + k
+    let w5 = w4 + k
+    let w6 = w5 + k
+    let w7 = w6 + k
+    let mut b0 = 0.0
+    let mut b1 = 0.0
+    let mut b2 = 0.0
+    let mut b3 = 0.0
+    let mut b4 = 0.0
+    let mut b5 = 0.0
+    let mut b6 = 0.0
+    let mut b7 = 0.0
+    let mut c0 = 0.0
+    let mut c1 = 0.0
+    let mut c2 = 0.0
+    let mut c3 = 0.0
+    let mut c4 = 0.0
+    let mut c5 = 0.0
+    let mut c6 = 0.0
+    let mut c7 = 0.0
+    let mut p = 0
+    while p < k {
+      let va = xd.unsafe_get(x_off + p)
+      let vb = xd.unsafe_get(x1 + p)
+      b0 = b0 + va * wd.unsafe_get(w0 + p)
+      b1 = b1 + va * wd.unsafe_get(w1 + p)
+      b2 = b2 + va * wd.unsafe_get(w2 + p)
+      b3 = b3 + va * wd.unsafe_get(w3 + p)
+      b4 = b4 + va * wd.unsafe_get(w4 + p)
+      b5 = b5 + va * wd.unsafe_get(w5 + p)
+      b6 = b6 + va * wd.unsafe_get(w6 + p)
+      b7 = b7 + va * wd.unsafe_get(w7 + p)
+      c0 = c0 + vb * wd.unsafe_get(w0 + p)
+      c1 = c1 + vb * wd.unsafe_get(w1 + p)
+      c2 = c2 + vb * wd.unsafe_get(w2 + p)
+      c3 = c3 + vb * wd.unsafe_get(w3 + p)
+      c4 = c4 + vb * wd.unsafe_get(w4 + p)
+      c5 = c5 + vb * wd.unsafe_get(w5 + p)
+      c6 = c6 + vb * wd.unsafe_get(w6 + p)
+      c7 = c7 + vb * wd.unsafe_get(w7 + p)
+      p = p + 1
+    }
+    out.unsafe_set(o_off + j, b0)
+    out.unsafe_set(o_off + j + 1, b1)
+    out.unsafe_set(o_off + j + 2, b2)
+    out.unsafe_set(o_off + j + 3, b3)
+    out.unsafe_set(o_off + j + 4, b4)
+    out.unsafe_set(o_off + j + 5, b5)
+    out.unsafe_set(o_off + j + 6, b6)
+    out.unsafe_set(o_off + j + 7, b7)
+    out.unsafe_set(o1 + j, c0)
+    out.unsafe_set(o1 + j + 1, c1)
+    out.unsafe_set(o1 + j + 2, c2)
+    out.unsafe_set(o1 + j + 3, c3)
+    out.unsafe_set(o1 + j + 4, c4)
+    out.unsafe_set(o1 + j + 5, c5)
+    out.unsafe_set(o1 + j + 6, c6)
+    out.unsafe_set(o1 + j + 7, c7)
+    j = j + 8
+  }
+  while j < n {
+    let base = w_off + j * k
+    let mut s0 = 0.0
+    let mut s1 = 0.0
+    let mut p = 0
+    while p < k {
+      let wv = wd.unsafe_get(base + p)
+      s0 = s0 + xd.unsafe_get(x_off + p) * wv
+      s1 = s1 + xd.unsafe_get(x1 + p) * wv
+      p = p + 1
+    }
+    out.unsafe_set(o_off + j, s0)
+    out.unsafe_set(o1 + j, s1)
+    j = j + 1
+  }
+}
+
+///|
+/// 四行输入 × 四行输出一块：16 个累加器，每步读 4 个权重（32 字节）和 4 个输入，
+/// 做 16 次乘加。权重被四行输入复用，把「每多一行输入就重扫一遍整块权重」的流量
+/// 压成四分之一；`cmd/ltbench` 同进程交替量到 rows = 4/8/16/32 上 2.5x / 2.1x /
+/// 1.6x / 1.9x（逐行 9–11 GB/s，四行 18–20 GB/s）。
+///
+/// 每个累加器仍是各自输出上 `p` 升序的单链、每步 `x * w` 左加，所以答案与
+/// `linear_row_into` 逐位相同，也就与 `matmul(x, w.t())` 逐位相同。
+fn linear_row_quad_into(
+  wd : Array[Double],
+  w_off : Int32,
+  k : Int32,
+  n : Int32,
+  xd : Array[Double],
+  x_off : Int32,
+  out : Array[Double],
+  o_off : Int32,
+) -> Unit {
+  let mut j = 0
+  // Bounds: `j + 4 <= n` keeps the four output rows inside `[0, n)`, `p < k` keeps the
+  // column inside each weight row, and `x_off + 3 * k + p` stays inside the fourth
+  // input row (`3 * k + p < 4 * k`, the block the caller reserved).
+  while j + 4 <= n {
+    let w0 = w_off + j * k
+    let w1 = w0 + k
+    let w2 = w1 + k
+    let w3 = w2 + k
+    let mut a00 = 0.0
+    let mut a01 = 0.0
+    let mut a02 = 0.0
+    let mut a03 = 0.0
+    let mut a10 = 0.0
+    let mut a11 = 0.0
+    let mut a12 = 0.0
+    let mut a13 = 0.0
+    let mut a20 = 0.0
+    let mut a21 = 0.0
+    let mut a22 = 0.0
+    let mut a23 = 0.0
+    let mut a30 = 0.0
+    let mut a31 = 0.0
+    let mut a32 = 0.0
+    let mut a33 = 0.0
+    let mut p = 0
+    while p < k {
+      let v0 = xd.unsafe_get(x_off + p)
+      let v1 = xd.unsafe_get(x_off + k + p)
+      let v2 = xd.unsafe_get(x_off + 2 * k + p)
+      let v3 = xd.unsafe_get(x_off + 3 * k + p)
+      let c0 = wd.unsafe_get(w0 + p)
+      let c1 = wd.unsafe_get(w1 + p)
+      let c2 = wd.unsafe_get(w2 + p)
+      let c3 = wd.unsafe_get(w3 + p)
+      a00 = a00 + v0 * c0
+      a01 = a01 + v0 * c1
+      a02 = a02 + v0 * c2
+      a03 = a03 + v0 * c3
+      a10 = a10 + v1 * c0
+      a11 = a11 + v1 * c1
+      a12 = a12 + v1 * c2
+      a13 = a13 + v1 * c3
+      a20 = a20 + v2 * c0
+      a21 = a21 + v2 * c1
+      a22 = a22 + v2 * c2
+      a23 = a23 + v2 * c3
+      a30 = a30 + v3 * c0
+      a31 = a31 + v3 * c1
+      a32 = a32 + v3 * c2
+      a33 = a33 + v3 * c3
+      p = p + 1
+    }
+    out.unsafe_set(o_off + j, a00)
+    out.unsafe_set(o_off + j + 1, a01)
+    out.unsafe_set(o_off + j + 2, a02)
+    out.unsafe_set(o_off + j + 3, a03)
+    out.unsafe_set(o_off + n + j, a10)
+    out.unsafe_set(o_off + n + j + 1, a11)
+    out.unsafe_set(o_off + n + j + 2, a12)
+    out.unsafe_set(o_off + n + j + 3, a13)
+    out.unsafe_set(o_off + 2 * n + j, a20)
+    out.unsafe_set(o_off + 2 * n + j + 1, a21)
+    out.unsafe_set(o_off + 2 * n + j + 2, a22)
+    out.unsafe_set(o_off + 2 * n + j + 3, a23)
+    out.unsafe_set(o_off + 3 * n + j, a30)
+    out.unsafe_set(o_off + 3 * n + j + 1, a31)
+    out.unsafe_set(o_off + 3 * n + j + 2, a32)
+    out.unsafe_set(o_off + 3 * n + j + 3, a33)
+    j = j + 4
+  }
+  // `n` 不是 4 的倍数时剩下一到三列，四行各自补完；`j < n` 与 `r < 4` 把这些元素
+  // 锁在四行输入 × 剩余列的范围内。
+  while j < n {
+    let base = w_off + j * k
+    let mut r = 0
+    while r < 4 {
+      let mut acc = 0.0
+      let mut p = 0
+      while p < k {
+        acc = acc + xd.unsafe_get(x_off + r * k + p) * wd.unsafe_get(base + p)
+        p = p + 1
+      }
+      out.unsafe_set(o_off + r * n + j, acc)
+      r = r + 1
+    }
+    j = j + 1
+  }
+}
+
+///|
 /// `dX = G @ W` for `y = X @ Wᵀ`, with `G : [rows, n]` and `W : [n, k]` (the
 /// weight layout `linear_transposed` keeps). Each `dx[r, p]` is accumulated over
 /// `j` ascending in a single chain (`a * w` added left to right), which is the
@@ -936,10 +1152,21 @@ pub fn linear_transposed(
   let y = if is_fast {
     let data = Array::make(rows * n, 0.0)
     if rows <= 32 {
+      // 四行一块复用权重：`linear_row_into` 每调用一次就把整块 `[n, k]` 权重从头扫
+      // 一遍，逐行调用等于把 prefill（2..32 行）的权重读取重复了 `rows` 倍。
+      // 四行共用一遍后每步载入服务 16 次乘加（逐行 9–11 GB/s → 四行 18–20 GB/s）。
+      // 每个输出仍是自己的 `p` 升序链，答案逐位不变。尾部先退两行、再退一行。
       let mut r = 0
-      while r < rows {
+      while r + 4 <= rows {
+        linear_row_quad_into(weight.data, 0, k, n, x.data, r * k, data, r * n)
+        r = r + 4
+      }
+      while r + 2 <= rows {
+        linear_row_pair_into(weight.data, 0, k, n, x.data, r * k, data, r * n)
+        r = r + 2
+      }
+      if r < rows {
         linear_row_into(weight.data, 0, k, n, x.data, r * k, data, r * n)
-        r = r + 1
       }
     } else {
       // `weight` is stored `[n, k]` row-major, which is exactly the transposed

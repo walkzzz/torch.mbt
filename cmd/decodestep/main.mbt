@@ -114,6 +114,17 @@ fn main {
       _ => ()
     }
   })
+  // ⑧ 同样是 f64 权重、同参数量、同输入输出形状，只换**布局与入口**：
+  // `matmul(x, w_gate[768, 2048])` 吃 `[in, out]`，每个输出元素要被读改写 `k / 8` 次；
+  // `linear_transposed(x, w_down[2048, 768])` 吃 `[out, in]`，八行一组、累加在寄存器、
+  // 每个输出只写一次。两者逐位相同（`linear_row_into` 的注释钉了这条），
+  // 所以这一路和上面那路 f32 的差别只剩「布局 + 免读改写」，再往下才是字节数减半。
+  // 注意别拿 `linear(x, w)` 做这个对照：它内部就是 `matmul(x, w)`，同一条路。
+  let t_down_linear = step_best_us(50, 5, () => {
+    ignore(@ops.linear_transposed(x, w_down, None)) catch {
+      _ => ()
+    }
+  })
   println(
     "一层 decode 的分段耗时（单次微秒，hidden=768 / hd=96 / S=22 / ff=2048）：",
   )
@@ -123,7 +134,8 @@ fn main {
   println("  decode 注意力 (8 头 / 4 KV)\{t_attn}")
   println("  o 投影 [1,768]x[768,768]   \{t_o}")
   println("  mlp gate [1,768]x[768,2048]\{t_gate}")
-  println("     同一块权重换成 f32    \{t_down_f32}")
+  println("     同形状 [out,in] 布局   \{t_down_linear}")
+  println("     同上但权重存 f32       \{t_down_f32}")
   println("  mlp up                    \{t_up}")
   println("  mlp down [1,2048]x[2048,768]\{t_down}")
   println("  silu                      \{t_silu}")
@@ -147,6 +159,9 @@ fn main {
     "  mlp 三块占 \{((t_gate + t_up + t_down) / total * 100.0)}%，注意力占 \{(t_attn / total * 100.0)}%",
   )
   println(
-    "  f32 权重对同参数量的 down 块：\{t_down} us → \{t_down_f32} us，\{t_down / t_down_f32}x（字节数减半）",
+    "  gate 块（同参数量、同输入输出）三路：matmul [in,out] \{t_gate} us / linear_transposed [out,in] \{t_down_linear} us / f32 \{t_down_f32} us",
+  )
+  println(
+    "  换布局+免读改写 \{t_gate / t_down_linear}x，再减半字节 \{t_down_linear / t_down_f32}x",
   )
 }
