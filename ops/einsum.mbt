@@ -149,8 +149,15 @@ pub fn einsum_impl(
       "einsum spec \{spec} does not match ranks \{a.rank()} and \{b.rank()}",
     )
   }
-  let ac = a.contiguous()
-  let bc = b.contiguous()
+  // `contiguous()` is `copy()` unconditionally — it does not return `self` when the
+  // tensor is already contiguous. On the decode shapes that costs 65 of the 94 µs a
+  // `scores` call spends (8448 doubles copied twice: once by `data.copy()`, once by
+  // `from_data`'s `cast_value` loop), against 0.006 µs of actual arithmetic. So ask
+  // first. The copy still happens whenever a stride is non-trivial, because the
+  // kernels below index `data` with the plan's strides and would read the wrong
+  // elements otherwise.
+  let ac = if a.is_contiguous() { a } else { a.contiguous() }
+  let bc = if b.is_contiguous() { b } else { b.contiguous() }
   // Label hygiene: letters only, no repeats inside an operand or the output.
   for labels in [a_labels, b_labels, out_labels] {
     for i, label in labels {
