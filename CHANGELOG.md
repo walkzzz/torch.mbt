@@ -14,6 +14,26 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.470] - 2027-01-01
+
+### 判据 —— 4-D 掩码的 `1 × 1` 广播从「放开过」变成「与物化逐位相同」
+
+下游 `#16`（N-G18）报的是 `scaled_dot_product_attention_4d` 拒收 `[1, 1, 16, 16]`：
+
+```
+ShapeMismatch: attention mask shape [1, 1, 16, 16] must be [1, 8, 16, 16]
+reshape([1, 8, 16, 16]) → cannot reshape [16, 16] into [1, 8, 16, 16]
+```
+
+调用方因此只能自己物化 `nh` 份掩码（8× 内存 + 8× 拷贝）。`1` 的广播在 0.1.466（batch / head 轴）与 0.1.467（`H_kv` 头组）已经放开，但当时只判「不报错」，没有一条用例把「广播的结果与物化成 `nh` 份的结果」逐位对上——于是下游照旧按「必须物化」写代码，也就照旧付了那 8 份。
+
+本版补的是这条判据本身：`[1, 1, T, S]`、`[1, H, T, S]`（`b > 1` 时广播 batch 轴）以及 `[1, 1, T, S]` BOOL 掩码叠因果，四例都与「先物化 `b·H` 份、再原样传进去」**逐位相同**（`atol = 0`，不是容差）。
+
+- 新增 `ops/attention_mask_broadcast_sprint316_wbtest.mbt`（4 条）：head 轴 `1` 广播、batch 轴 `1` 广播（`b = 2`）、两轴同时 `1`、`[1,1,T,S]` BOOL 全 keep 叠 `causal=true`（与「不给掩码 + causal」逐位相同，证明 BOOL 与因果的叠加顺序没被广播路径改掉）。
+- 判据：`ops` 565 → 569（+4）、全仓 native 1884 → 1888（+4），全绿。定向破坏 1 处 **4 杀**：把 `sdpa_4d_mask_head_source` 的 `h / (heads / kv_heads)` 改成 `h`（`H_kv` 头组这条分支退化成每头各取一块）→ `attention_mask_kv_group_sprint313_wbtest.mbt` 四条红（`narrow [2, 3) out of range for size 2`，prefill / decode 融合 / 梯度 / BOOL 全行拒绝四路各一）。**新增的四条在这处破坏下是绿的**——它们只走 `m_heads == 1` 与 `m_heads == heads` 两条分支，这正好说明广播与头组是两件事，各自的判据不能互相代替。
+- 下游该改的一行：掩码传 `[1, 1, T, S]`（GQA 想按 KV 组不同，传 `[1, H_kv, T, S]`），不要再自己 `repeat` 成 `nh` 份。
+- **`#16` 的另一半仍开着**：端到端 prefill 慢 130 ms 不是掩码物化造成的——`causal=true` 时融合路径（`sdpa_fused_core`）根本不建掩码，因果在循环条件里判掉。真正的嫌疑是那份集成跑进了 `needs_grad` 的组合路径（任何输入 `requires_grad` 或有梯度的掩码都切走融合路），需要下游用 `no_grad` 复核一次再定。
+
 ## [0.1.469] - 2027-01-01
 
 ### 性能 —— decode 投影多了一条 f32 权重通路：同轮比值 1.25–2.11x，均值 1.56x
