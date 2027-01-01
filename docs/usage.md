@@ -143,6 +143,19 @@ one SGD step: loss 0.24483291804790497 -> 0.22196342051029205
   续训时该层从自己的起点重新抽取。
 - 参数保存：`save_parameters` / `load_parameters`（`mtorch-checkpoint/1`）；
   优化器状态 `state_json` / `load_state_json`（`mtorch-optimizer/1`），用于断点续训。
+- 推理用的 f32 权重层：`@nn.F32Linear::new(weight, bias~)` 或 `@nn.F32Linear::from_linear(trained)`
+  （0.1.472 起）。权重按 4 字节/元素存贮、**不在** `parameters()` 里，前向走
+  `@ops.linear_transposed_f32`（累加也在 f32，`in = 768` 时与 f64 路径相对差 ~1e-6）。
+  语义与形状规则和 `Linear` 完全一致（`[B, T, C] -> [B, T, out]`），所以替换只是换构造那一行：
+
+  ```
+  let infer = @nn.F32Linear::from_linear(trained_linear)
+  let y = infer.apply(x)          // 与 trained_linear.apply(x) 同形状，差在 f32 舍入
+  ```
+
+  两个边界：① 权重是常量，改 `trained_linear` 的权重不会反映到 `infer`（两层存贮宽度不同，
+  刻意不共享）；② `x.requires_grad` 且梯度启用时直接报
+  `linear_transposed_f32 needs a detached input`，不静默断链——这一层是推理专用。
 
 ## 5. 图：显式表达同一计算
 

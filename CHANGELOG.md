@@ -14,6 +14,39 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.472] - 2027-01-01
+
+### 功能 —— f32 权重通路接进模型层：`nn.F32Linear`，权重不进 `parameters()`
+
+0.1.469 的 f32 权重只能直接调 `@ops.linear_transposed_f32`，模型层拿不到：`Linear` 的权重是
+`Tensor`（`Array[Double]`，8 字节/元素，在 `parameters()` 里），而 `F32Weight` 不是 `Tensor`——
+`Module::parameters` 的类型是 `Array[@tensor.Tensor]`，硬塞就要在 `Tensor` 里换存贮容器（跨全仓的
+口径变更）。所以本版加的是**一层**，不是给 `Linear` 加开关：
+
+```moonbit
+let infer = @nn.F32Linear::from_linear(trained_linear)   // 或 F32Linear::new(weight, bias~)
+let y = infer.apply(x)                                    // 形状与 Linear 完全一致
+```
+
+- 形状规则逐条对齐 `Linear::apply`（同样 reshape 成 `[-1, in]`、算完再 reshape 回去），所以
+  `[B, T, C] -> [B, T, out]` 与 `[B, C] -> [B, out]` 都对；替换层只改构造那一行。
+- `parameters()` **只含 bias**：权重是常量存贮，`count_parameters` / `zeros_grad` / 优化器都不该
+  看见它；`parameter_names()` 与之对齐（`["bias"]`，无 bias 时为空）。
+- 精度口径沿用 0.1.469：权重只在建层那一次按 f32 舍入，累加全程 f32；`in = 768` 时与 f64 路径
+  相对差 ~1e-6。**不是逐位**——这是 f32 累加的固有差，别把这一层当作 `Linear` 的等价替换。
+- 两个边界都是**显式拒绝**而不是静默退化：`x.requires_grad` 且梯度启用 →
+  `linear_transposed_f32 needs a detached input`；bias 长度不对 → 构造期 `F32Linear bias must be [out]`。
+- `from_linear` 之后两层**不共享存贮**：改原层的权重不会反映到 f32 层（刻意的，否则「改了权重却
+  不变」会变成一个谜）。
+- 判据：`nn` 274 → 280（+6）、全仓 native 1892 → 1898（+6），全绿。新增
+  `nn/f32_linear_sprint319_wbtest.mbt` 六条：f32 可精确网格上**与 f64 路径逐位相同**（证明 nn 层
+  没有多舍入一次）、一般权重相对 5e-6、rank-3 形状一致、参数表只含 bias、需要梯度的输入被拒、
+  bias 长度在构造期报 + 字节数确为 4 字节/元素。
+- 定向破坏 2 处，**2 杀 / 3 杀**：① `from_linear` 把 bias 丢掉 → 2 条红（相对差 + 参数表）；
+  ② `out_shape` 末轴写成 `in_features` → 3 条红（`cannot reshape [1, 24] into [1, 16]` 等）。
+- 下游该改的一行：把推理路径上「每 token 读 8 字节/元素权重」的那个 `Linear` 换成
+  `F32Linear::from_linear`，其它不变；训练仍用 `Linear`。
+
 ## [0.1.471] - 2027-01-01
 
 ### 性能 —— 小行数 `matmul` 两行共享一遍权重读：同进程交替 A/B 1.01–1.18x，逐位不变

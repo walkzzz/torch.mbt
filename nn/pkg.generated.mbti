@@ -4,6 +4,7 @@ package "walkzzz/torch/nn"
 import {
   "moonbitlang/core/random",
   "walkzzz/torch/core",
+  "walkzzz/torch/ops",
   "walkzzz/torch/tensor",
 }
 
@@ -125,6 +126,22 @@ pub fn Embedding::new(Int32, Int32, seed? : Int32, padding_idx? : Int32) -> Self
 pub fn Embedding::padding(Self) -> Int32
 pub fn Embedding::table(Self) -> @tensor.Tensor
 pub impl Module for Embedding
+
+pub struct F32Linear {
+  weight : @ops.F32Weight
+  bias : @tensor.Tensor?
+  in_features : Int32
+  out_features : Int32
+}
+pub fn F32Linear::apply(Self, @tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
+pub fn F32Linear::bias_tensor(Self) -> @tensor.Tensor?
+pub fn F32Linear::from_linear(Linear) -> Self raise @core.TorchError
+pub fn F32Linear::in_features(Self) -> Int32
+pub fn F32Linear::new(@tensor.Tensor, bias? : @tensor.Tensor?) -> Self raise @core.TorchError
+pub fn F32Linear::out_features(Self) -> Int32
+pub fn F32Linear::weight_bytes(Self) -> Int32
+pub fn F32Linear::weight_tensor(Self) -> @tensor.Tensor raise @core.TorchError
+pub impl Module for F32Linear
 
 pub struct Flatten {
   start_dim : Int32
