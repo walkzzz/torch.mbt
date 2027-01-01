@@ -14,6 +14,63 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.477] - 2027-01-01
+
+### 性能 —— `Tensor::copy` 不再走 `from_data`：一份缓冲、一遍写，3.5x
+
+`Tensor::copy` 一直是 `from_data(self.data.copy())`。这句话看着像一次拷贝，实际是**两次**：
+`self.data.copy()` 分配并写一遍，`from_data` 再 `Array::make` 一份、逐元素 `cast_value`
+再写一遍。12 MiB 的张量上，同一块数据被分配两次、全量写两次。
+
+同进程探针（`cmd/f32prefill`，`[2048, 768]` = 1,572,864 个 `double` = 12 MiB）先把这个
+成本摊开：`Array::make` 只填零 **3.5–4.4 ms**，而 `Tensor::copy` 与 `transpose(0, 1)` 都在
+**10–16 ms**——也就是本机 12 MiB 级的「分配 + 全量写」本身就要 10 ms 以上，一次多余的全量
+写就是白烧一半时间。
+
+这一版让 `copy` 直接构造结构体：一份 `self.data.copy()`、`strides` 由
+`@core.contiguous_strides(shape)` 现算、形状一致性校验从 `from_data` 搬过来显式做。
+
+**逐位等价**：本仓每条构造路径（`from_data` / `from_data_unchecked`）在写入时都已经做过一次
+`dtype.cast_value`，所以 `self.data` 里存的就是 cast 之后的值，`cast_value` 再作用一次是**恒等**。
+省掉的只有那份多余缓冲，值不变——这一条由 `tensor/copy_identity_sprint324_wbtest.mbt` 逐位断言。
+
+同进程交替量（`cmd/ltbench`，两条路同权重、各 5 轮取最小；跨进程绝对值一概不采信）：
+
+| 张量 | 旧路 µs | 新路 µs | 新/旧 | 旧 GB/s | 新 GB/s |
+| --- | --- | --- | --- | --- | --- |
+| `[2048, 768]` f64 = 12 MiB | 11666 | **4557** | **0.39x** | 2.16 | 5.52 |
+
+产品路径同一台机器上的前后对照（`cmd/f32prefill` 的 `w.copy()` 探针）：**14964 → 4275 µs**，
+即 **3.5x**，带宽 1.6 → 5.5 GB/s。顺带看到一个反直觉的数：新的 `copy`（4275 µs）比
+`Tensor::from_data`（6178 µs）还快——后者要多跑一遍逐元素 `cast_value` 循环，而 `copy` 用的是
+`Array::copy` 的整块搬。
+
+### 这一版否证了一条路（如实记录）
+
+f32 权重的**四行共用**版没有落地：`cmd/ltbench` 里加了 f32 四行内核做同进程 A/B，rows =
+4 / 8 / 16 / 32 / 64 / 128 得到 0.92x / 1.27x / 0.96x / 0.89x / 1.79x / 0.75x，**方向完全
+不一致**。原因清楚：f32 权重只有 6.3 MB，整块驻在 L3 里，所以「每行重扫一遍」根本不是
+DRAM 流量问题，四行块省下的那点带宽没有东西可省。这也解释了 0.1.476 里 f32 两行版为什么在
+rows 8 / 32 上反而变慢（0.78x / 0.86x）。**f32 是 decode 的杠杆，不是 prefill 的杠杆。**
+
+### 判据与破坏
+
+`tensor/copy_identity_sprint324_wbtest.mbt` 4 条：整块逐位相同 / f32 张量的取整值原样保留
+（同时与「再 cast 一遍」对齐）/ `strides` 与 `name` 不被绕开的那次计算漏掉 / 一致形状不抛。
+`tensor` 169 → 173，全仓 native **1913 → 1917**。
+
+定向破坏 4 处，全杀：共享缓冲（`data: self.data`）杀 1 条；`strides` 换成
+`contiguous_strides([shape[1], shape[0]])` 直接 panic（rc=-1）、换成 `[]` 编译不过——这条是
+类型层 + 值层双守；校验条件取反杀 8 条；丢掉 `requires_grad` 继承杀 2 条。
+
+### 下游该做什么
+
+- 什么都不用改。`Tensor::copy` / `Tensor::contiguous()`（0.1.434 起复用它）在同一份值上快
+  3.5x，签名与语义未变。
+- 如果下游还在写 `matmul(x, w.t())`：那条路的 `w.t()` 是每块一次 **10–15 ms** 的全量重排，
+  换 `linear_transposed(x, w)` 即可（0.1.476 已量到 1.17x，且不损精度）。
+- **不要**指望 f32 权重在 prefill（rows ≥ 128）上帮忙，那一段它已经不占优。
+
 ## [0.1.476] - 2027-01-01
 
 ### 性能 —— `linear_transposed` 的短批次（rows 4..32）四行共用一遍权重：1.6x–2.5x

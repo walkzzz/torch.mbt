@@ -207,6 +207,8 @@
 | `weight.t()` 是 14.5 ms 的一次性税 | `[2048,768]`（12.6 MB）的 `transpose(0, 1)` 一次 **14.0–15.0 ms**（1.7 GB/s），占 `matmul(x, w.t())` 的 15.8 ms 里的 92%；0.1.431 的 16×16 分块已在其中，32×32 经 `tile` 中转实测 14.06 ms（噪声内，未采纳）。所以**每层每前向 `w.t()` 一次**是最贵的一种写法：`nn.Linear` 0.1.431 起已经走 `linear_transposed`（免转置），自定义权重也请存 `[out, in]` 后走同一条路 | `cmd/f32prefill`；成因见 `docs/roadmap.md` Phase 54 |
 | 短批次（rows 4..32）的权重复用已经吃掉 | `linear_transposed` 在 `rows <= 32` 走四行输入 × 四行输出一块（`linear_row_quad_into`），权重复用使带宽 9–10 GB/s → 18–20 GB/s，rows 4/8/16/32 上 2.5x/2.1x/1.6x/1.9x（同进程 A/B，`cmd/ltbench`），答案与 `matmul(x, w.t())` 逐位相同。再往上（rows ≥ 33）走的是另一条 tiled 路，`rows 33..64` 仍留在 `matmul` 的 `matvec` 路上（那里的八项更新重新结合出末位差，改它要动数值口径）。**关掉这条四行路 0 条测试红**——它是纯开销改动，判据只能来自 `cmd/ltbench` 的数字 | `ops/matmul.mbt`、`ops/linear_quad_sprint323_wbtest.mbt`、`cmd/ltbench` |
 | f32 是 decode 的杠杆，不是 prefill 的 | `linear_transposed_f32` 对所有 `rows` 都用同一个「每行扫一遍权重」的内核，所以行数一大，字节减半被重复扫描抵掉：`[2048,768]` 上 rows ≤ 64 是 1.1x–2.4x，rows = 128/512 只剩 **0.79x–1.03x**（反而慢）。批量（prefill）请留 f64 + `matmul`/`linear_transposed`，f32 只在 `rows` 小（decode）时用 | `cmd/f32prefill`；成因见 `docs/roadmap.md` Phase 54 |
+| 12 MiB 级的「分配 + 全量写」本身就要 10 ms 以上 | 本机 `Array::make(1,572,864, 0.0)` 只填零 **3.5–4.4 ms**，而 12 MiB 的整块拷贝 / 转置都在 **10–16 ms**。所以**一次多余的全量写就是白烧一半时间**——这条比任何 kernel 调优都先决 | `cmd/f32prefill` 分配探针；0.1.477 |
+| `f32` 四行共用权重没有收益 | f32 权重 6.3 MB 整块驻 L3，「每行重扫一遍」不是 DRAM 流量问题，四行块无东西可省：同进程 A/B 在 rows 4/8/16/32/64/128 上是 0.92/1.27/0.96/0.89/1.79/0.75x，**方向不一致**。f64 的四行版（0.1.476）则确实有效，因为 12.6 MB 装不进 L3 | `cmd/ltbench`；成因见 `docs/roadmap.md` Phase 55 |
 
 ## 6. 明确不做
 
