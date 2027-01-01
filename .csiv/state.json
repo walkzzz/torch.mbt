@@ -1,30 +1,30 @@
 {
-  "task_id": "S316",
+  "task_id": "S318",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE（0.1.470 已 tag v0.1.470 → 3b45cb7；push --atomic 一次成功（bc972f4..3b45cb7）；CI 53083662964 success、Release 53083663433 success；注册表 latest_version=0.1.470）。S316 = 入站 #16（N-G18）的掩码半边：`1` 的广播在 0.1.466/0.1.467 已经放开（batch 轴、head 轴、H_kv 头组），但当时只判「不报错」，下游因此照旧按「必须物化 nh 份」写代码、白付 8× 内存与拷贝。本版把「广播结果与物化结果」钉成 4 条 atol=0 的判据：head 轴 1、batch 轴 1（b=2）、两轴同时 1、[1,1,T,S] BOOL 全 keep 叠 causal。破坏试验顺带证明判据不能互相代替：把 sdpa_4d_mask_head_source 的 h/(heads/kv_heads) 改成 h，红的是 0.1.467 的四条（narrow 越界），新增四条全绿——它们只走 m_heads==1 与 m_heads==heads 两条分支。另一半（端到端 prefill 慢 130 ms）不在本版收：causal=true 的融合路径根本不建掩码，因果在循环条件里判，分配只有 out/scores/out_raw；嫌疑是 needs_grad 把集成交给了组合路径，需下游用 no_grad 复核。",
-  "rounds": 219,
+  "state": "RELEASE（0.1.471 已 tag v0.1.471 → 96d29e2；push --atomic 一次成功（96d29e2）；CI 53090395600 success、Release 53090395542 success；注册表 latest_version=0.1.471）。S318 = S317 否证之后的方案 1（用户选题）：小行数 matmul 从「每行一遍 matvec_into」改成两行共享一遍权重读（`matvec_pair_into`，9 读 : 8 FMA → 10 读 : 16 FMA，流量减半），每输出仍保留自己的 p 升序单链，所以结果与 0.1.470 逐位相同。同进程交替 A/B（k=n=768、两份二进制各 4 轮取最小）1.01–1.18x（m=16 最好 1.18，m=64 只有 1.01），有效算力稳定在 10.5 GFLOP/s，把「字节数是约束」这件事否掉了：真正的约束是每个输出那条串行加法链，块内 8 次加法互相依赖，载入端口与带宽都还有余量。要再突破只能 p 方向多链展开（改舍入顺序），留作下一版并需要先定容差口径。方法论修正：同一份代码半小时内 m=64 录到 7174/7860/7778/8623/8667 µs，跨进程比出来的 1.27x 在交替 A/B 下只剩 1.05x，此后一律用交替 A/B。",
+  "rounds": 220,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 46,
+      "minor": 48,
       "nit": 12
     }
   },
   "dispositions": {},
   "evidence": {
-    "red": "round219(S316): 新增用例的第一版 helper 自带 `raise InvalidArgument(\"…element {diff} differs…\")`，check_errors 判「新增错误消息没有写进 docs/errors.md」，而要登记的只是测试诊断串——按门禁口径这是对的（任何新消息都要有登记行），改判：helper 不再抛错，改成返回首个不同元素的下标，由调用方 assert_eq(…, -1)。",
-    "green": "round219(S316): moon check --deny-warn 干净；ops 569/569；全仓 native 1888/1888；quality_gate -QualityOnly 37/37（feat 后与 release 行后各一次）；check_errors / check_roadmap_versions / check_readme_sync / check_eol 全 ok。",
-    "probe": "round219(S316): 定向破坏 1 处 4 杀 —— ops/attention.mbt::sdpa_4d_mask_head_source 的 `h / (heads / kv_heads)` 改成 `h`，0.1.467 的四条红（prefill / decode 融合 / 梯度 / BOOL 全行拒绝，消息 `narrow [2, 3) out of range for size 2`），新增四条全绿（证明它们只覆盖 m_heads==1 与 m_heads==heads）；写回后 569/569。",
-    "gates": "round219(S316): claim 0.1.470（src，bc972f4，先于代码）；bump 0.1.470 + release 行 0.1.470→0.1.471（src）；quality_gate 37/37 两次；tag v0.1.470 → 3b45cb7，push --atomic 一次成功；CI 53083662964 success、Release 53083663433 success、注册表 0.1.470。",
-    "coverage": "round219(S316): 未本地重测覆盖率；CI 的 Coverage gate (native) job 在 3b45cb7（run 53083662964）上 success。",
-    "perf": "round219(S316): 本版不是性能版，但直接解掉下游一处 8× 物化（掩码传 [1,1,T,S] 即可）。端到端 130 ms 那半边仍开着，判据在 .csiv/evidence/s316-mask-broadcast.md §4。"
+    "red": "round220(S318): ① 第一版用例用 `for i in (0..<m) * n`，MoonBit 报「Range operators are currently only supported in for..in loops」+「Type Int has no method iter」——范围表达式不能参与算术；② helper 里直接 assert_eq 触发 4122「Function with error can only be used inside a function with error types」——改判：helper 返回 `Result[Unit, String]`，调用方 `assert_true(... is Ok(_))`；③ 第一版跑基准用两份源各自编译后分开跑，`git show HEAD:ops/matmul.mbt > ops/matmul.mbt` 配 `Set-Content -NoNewline` 把文件写坏，moon build 直接 failed（后续改用重定向 `>`，不带 -NoNewline）。",
+    "green": "round220(S318): moon check --deny-warn 干净（零 warning）；ops 573/573；全仓 native 1892/1892；quality_gate -QualityOnly 37/37 两次；check_errors / check_roadmap_versions / check_readme_sync / check_eol 全 ok。",
+    "probe": "round220(S318): 定向破坏 2 处 —— ① `matvec_pair_into` 的 `o1 = o_off + n` 改成 `o_off`（两行写同一行）→ ops 37 条红；② 尾循环第二行改回 `v * w` → ops 33 条红，新增四条里至少三条红。写回后 573/573。",
+    "gates": "round220(S318): claim 0.1.471（src，8130633，先于代码）；bump 0.1.471 + release 行 0.1.471→0.1.472（src，96d29e2）；check_roadmap_versions 因 roadmap 顶部版本需手改（bump 不改它）；quality_gate 37/37 两次；tag v0.1.471 → 96d29e2，push --atomic 一次成功；CI 53090395600 success、Release 53090395542 success、注册表 0.1.471。",
+    "coverage": "round220(S318): 未本地重测覆盖率；CI 的 Coverage gate (native) job 在 96d29e2（run 53090395600）上 success。",
+    "perf": "round220(S318): 同进程交替 A/B（k=n=768，native release，两份二进制交替各 4 轮取最小）：m=2 258→245 µs（1.05x）、m=4 507→487（1.04x）、m=8 1065→958（1.11x）、m=16 2402→2030（1.18x）、m=32 4135→3898（1.06x）、m=64 8667→8623（1.01x）。无回退档。有效算力 10.0–10.6 GFLOP/s 且不随 m 变 = 串行加法链受限（见 .csiv/evidence/s318-matmul-pair-rows.md §3）。"
   },
-  "window_note": "下一版 0.1.471：① #16 的另一半要下游在 no_grad 下复核 needs_grad 是否是切走融合路径的原因；② #15 的答复（f32 存贮只在累加也下到 f32 时兑现）与 #16 的答复都仍未外发，csiv-runtime 的 upstream.reply 只出草稿；③ F32Weight 与 nn.Linear 不兼容仍未决策；④ 0.1.469 的 f32 通路每调用摊平一份输入，批量前向会放大，定位已写明是 decode；⑤ 入站仍有 8 条未处理（#16/#15/#14/#10/#9/#3/#2 等），triage 计划已有但未刷新。",
-  "version": "0.1.470",
-  "round": 219,
+  "window_note": "下一版 0.1.472 候选：① 方案 2 —— `p` 方向 2/4 链展开，唯一能突破 10.5 GFLOP/s 的方向，但要先立容差口径（matmul 前向 1e-12 相对容差、m=1 与 linear_transposed 保持逐位），用户尚未表态；② #16 端到端 130 ms 那半边仍要下游 no_grad 复核；③ #15/#16 回复仍是草稿（.csiv/upstream/replies/）未外发；④ F32Weight 与 nn.Linear 不兼容未决策；⑤ 入站仍有 8 条未处理，triage 未刷新；⑥ 基准口径已改：凡跨版本倍数必须交替 A/B，跨进程单跑数字只能用于排量大错误。",
+  "version": "0.1.471",
+  "round": 220,
   "stage": "RELEASE"
 }
