@@ -103,6 +103,8 @@ pub fn linear(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?) -> @tensor.Tensor
 
 pub fn linear_transposed(@tensor.Tensor, @tensor.Tensor, @tensor.Tensor?) -> @tensor.Tensor raise @core.TorchError
 
+pub fn linear_transposed_f32(@tensor.Tensor, F32Weight, @tensor.Tensor?) -> @tensor.Tensor raise @core.TorchError
+
 pub fn log(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 
 pub fn log_softmax(@tensor.Tensor, dim? : Int32) -> @tensor.Tensor raise @core.TorchError
@@ -218,6 +220,18 @@ pub fn zeros_like(@tensor.Tensor) -> @tensor.Tensor raise @core.TorchError
 // Errors
 
 // Types and methods
+pub struct F32Weight {
+  rows : Int32
+  cols : Int32
+  data : Array[Float]
+}
+pub fn F32Weight::bytes(Self) -> Int32
+pub fn F32Weight::cols(Self) -> Int32
+pub fn F32Weight::from_tensor(@tensor.Tensor) -> Self raise @core.TorchError
+pub fn F32Weight::numel(Self) -> Int32
+pub fn F32Weight::rows(Self) -> Int32
+pub fn F32Weight::to_tensor(Self) -> @tensor.Tensor raise @core.TorchError
+
 pub struct SortResult {
   values : @tensor.Tensor
   indices : Array[Int32]

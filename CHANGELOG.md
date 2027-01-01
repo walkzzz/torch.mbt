@@ -14,6 +14,22 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.469] - 2027-01-01
+
+### 性能 —— decode 投影多了一条 f32 权重通路：同轮比值 1.25–2.11x，均值 1.56x
+
+`linear_transposed` 在 release 下已跑到 20.75 GB/s（同文件注释记的流式上限 24.7 GB/s），带宽这条路上还能省的一档只剩「少搬一半字节」：minimind-3 的 lm_head 是 `[6400, 768]`，f64 权重 39.3 MB、f32 只要 19.7 MB。本版把这一步单独做成 f32 通路，其余算子照旧 f64——这是一次**存贮层的局部改造，不是全库口径变更**（`Tensor.data` 仍是 `Array[Double]`，1800 多条既有用例一位没动）。
+
+量出来的结论比「少一半字节」更具体：**收益不在存贮宽度，在累加宽度**。同一形状、同一轮内三档对照（`cmd/f32wbench`，release，测完即删）：
+
+- f32 存贮 + f64 累加（每个元素先 `to_double`）→ 每轮比值 0.54–2.74、均值 1.51：**没有兑现**。省下的一半字节被「一次转换 + 一次 8 字节乘法」按元素吃回去。
+- f32 存贮 + f32 累加（`Float` 八路累加器）→ 12 轮全部 > 1.25、均值 1.56、最好 2.11（局部免摊平变体为全部 > 1.45、均值 2.00）。
+
+- 新增 `ops/f32_weight.mbt`：`F32Weight{rows, cols, data: Array[Float]}` + `from_tensor` / `to_tensor` / `rows` / `cols` / `numel` / `bytes`，以及 `linear_transposed_f32(x, weight, bias)`。内核八行一组、`Float` 累加、写回才 `to_double`；输入每次调用摊平一份 f32（`rows × k`，比输出缓冲小）。不进图、不接反向：`x.requires_grad` 时抛 `linear_transposed_f32 needs a detached input: an f32 weight has no gradient`，而不是静默断链。bias 与 dtype/device 校验沿用 `linear_transposed` 同一套消息。
+- 精度：权重只在 `from_tensor` 那次按 f32 舍入，累加全程 f32。`in=64` 实测相对 1.06e-6（绝对 6e-7）；权重取 0.125 网格（f32 精确）时与 f64 路径**逐位相同**。
+- 新增 `ops/f32_weight_wbtest.mbt`（8 条）：逐位相同、一般权重 2e-6、`bytes == 19_660_800` 对 f64 `39_321_600`、`[2,3,8]` 只换最后一维、`rows 33..64` 无回退缺口（与手写双循环对拍，`linear_transposed` 在这一档会回退到 `matmul(x, w.t())`，f32 路没有回退分支，必须自己测）、bias 在乘加之后、四种拒绝消息逐字、`to_tensor` 往返保留 f32 值。
+- 判据：`ops` 557 → 565（+8）。定向破坏 1 处 **4 杀**：把 `linear_row_f32_into` 第一路累加器的 `* v` 去掉（`a0 = a0 + wd.unsafe_get(w0 + p)`）→ 数值四条同时红（逐位相同 / `rows 33..64` 手写对拍 / bias / 一般权重），`0.5 != 1` 等；回滚后 565/565 全绿。
+
 ## [0.1.468] - 2026-12-31
 
 ### 性能 —— `sum_dim` / `norm` 的输出槽位改由里程表增量维护：热路径快 14–33x
