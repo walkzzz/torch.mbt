@@ -18,9 +18,23 @@ pub fn tracked_output(
   needs_grad = needs_grad && @core.is_grad_enabled()
   // Kernels hand over a freshly built buffer, so round it in place instead of
   // paying for a second full-size copy only to restore dtype precision.
-  let n = data.length()
-  for i in 0..<n {
-    data[i] = dtype.cast_value(data[i])
+  //
+  // 0.1.478: `F64.cast_value` is the identity (`core/dtype.mbt`), so an F64 buffer is
+  // already at its dtype's precision and the pass below was a pure in-place re-read of
+  // the whole output. `cmd/ltbench` on `[2048, 768]` (12 MiB, arms alternating in one
+  // process) prices that pass at 2.5 ms against a 6.4 ms blocked transpose kernel (39%),
+  // and the kernel-only arm reproduces `Tensor::transpose(0, 1)` to within 1–5% once the
+  // pass is gone (it ran 1.43–1.52x the kernel while the pass was still there). F64
+  // therefore skips the pass; every other dtype still runs it — pinned by
+  // `tensor/tracked_output_cast_sprint325_wbtest.mbt`.
+  match dtype {
+    @core.F64 => ()
+    _ => {
+      let n = data.length()
+      for i in 0..<n {
+        data[i] = dtype.cast_value(data[i])
+      }
+    }
   }
   let out = Tensor::from_buffer(
     data,

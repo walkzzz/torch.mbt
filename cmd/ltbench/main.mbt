@@ -541,6 +541,130 @@ fn ltb_copy_new(t : @tensor.Tensor) -> Unit {
 } ///|
 
 ///|
+/// Pre-0.1.478 blocked rank-2 transpose: the same 16x16 tile loops as
+/// `tensor/view.mbt::permute_data`, allocating its output with `Array::make(n, 0.0)`.
+/// The kernel itself never changed in S325 — what changed is that `tracked_output` no
+/// longer adds a `cast_value` pass on top of an F64 result. Kept as the loop-only arm.
+fn ltb_transpose_old(
+  data : Array[Double],
+  rows : Int32,
+  cols : Int32,
+) -> Array[Double] {
+  let n = data.length()
+  let out = Array::make(n, 0.0)
+  let block : Int32 = 16
+  let mut r0 = 0
+  while r0 < rows {
+    let r_end = if r0 + block < rows { r0 + block } else { rows }
+    let mut c0 = 0
+    while c0 < cols {
+      let c_end = if c0 + block < cols { c0 + block } else { cols }
+      let mut r = r0
+      while r < r_end {
+        let base = r * cols
+        let mut c = c0
+        while c < c_end {
+          out.unsafe_set(c * rows + r, data.unsafe_get(base + c))
+          c = c + 1
+        }
+        r = r + 1
+      }
+      c0 = c_end
+    }
+    r0 = r_end
+  }
+  out
+}
+
+///|
+fn ltb_transpose_pass(t : @tensor.Tensor) -> Unit {
+  ignore(t.transpose(0, 1)) catch {
+    _ => ()
+  }
+} ///|
+
+///|
+/// Same blocked rank-2 loop as `ltb_transpose_old`, allocating with
+/// `Array::unsafe_make_uninit` instead of `Array::make(n, 0.0)` — the S325 idea that
+/// was **falsified**: with the arms alternating in one process this runs 1.19–1.22x
+/// slower than `ltb_transpose_old` (the zero-fill is sequential and cheap; tiled writes
+/// into never-touched pages are not). Kept in the table so the rejected route stays
+/// measurable.
+#warnings("+unsafe_operation")
+fn ltb_transpose_uninit(
+  data : Array[Double],
+  rows : Int32,
+  cols : Int32,
+) -> Array[Double] {
+  let n = data.length()
+  let out : Array[Double] = {
+    #trust_unsafe
+    Array::unsafe_make_uninit(n)
+  }
+  let block : Int32 = 16
+  let mut r0 = 0
+  while r0 < rows {
+    let r_end = if r0 + block < rows { r0 + block } else { rows }
+    let mut c0 = 0
+    while c0 < cols {
+      let c_end = if c0 + block < cols { c0 + block } else { cols }
+      let mut r = r0
+      while r < r_end {
+        let base = r * cols
+        let mut c = c0
+        while c < c_end {
+          #trust_unsafe
+          out.unsafe_set(c * rows + r, data.unsafe_get(base + c))
+          c = c + 1
+        }
+        r = r + 1
+      }
+      c0 = c_end
+    }
+    r0 = r_end
+  }
+  out
+}
+
+///|
+/// The `dtype.cast_value` pass `tracked_output` runs over every kernel's output buffer
+/// (`tensor/autograd.mbt`), on its own: 12 MiB in, 12 MiB out. `dtype` is a parameter
+/// so the call is the real runtime match, not a constant the compiler can fold — pass
+/// `@core.F64`: 0.1.478 skips the pass for F64, and this arm is what it saved.
+fn ltb_cast_pass(dtype : @core.DType, data : Array[Double]) -> Unit {
+  let n = data.length()
+  for i in 0..<n {
+    data[i] = dtype.cast_value(data[i])
+  }
+}
+
+///|
+/// S325: run every arm once per round inside one process so a drifting machine hits
+/// all arms alike; keeps each arm's best round (µs per call).
+fn ltb_alt_best_us(
+  iters : Int32,
+  rounds : Int32,
+  arms : Array[() -> Unit],
+) -> Array[Double] {
+  let k = arms.length()
+  let best : Array[Double] = Array::make(k, 1.0e18)
+  for _ in 0..<rounds {
+    for a in 0..<k {
+      let body = arms[a]
+      let start = @mbench.monotonic_clock_start()
+      for _ in 0..<iters {
+        body()
+      }
+      let us = @mbench.monotonic_clock_end(start) / iters.to_double()
+      if us < best[a] {
+        best[a] = us
+      }
+    }
+  }
+  best
+}
+
+///|
 fn ltb_best_us(iters : Int32, rounds : Int32, body : () -> Unit) -> Double {
   let mut best = 1.0e18
   for _ in 0..<rounds {
@@ -618,5 +742,33 @@ fn main {
   )
   println(
     "  \{n}x\{k} | \{t_co} | \{t_cn} | \{t_cn / t_co}x | \{cbytes / t_co / 1000.0} | \{cbytes / t_cn / 1000.0}",
+  )
+  // `Tensor::transpose(0, 1)` 的四条臂（S325，同进程交替）：
+  //   ① `ltb_transpose_old` = 0.1.477 的分块循环 + `Array::make` 填零（只算内核）；
+  //   ② `ltb_transpose_uninit` = 同一循环 + `unsafe_make_uninit`（被否证的方向）；
+  //   ③ 产品 `t.transpose(0, 1)`；
+  //   ④ 单独一遍 `ltb_cast_pass(big.dtype, ·)` = `tracked_output` 原先对 F64 结果
+  //      也跑的那遍恒等 cast。
+  // 0.1.478 的产品路径本来就该贴着 ①（差额只是输出分配），0.1.477 时它离 ① 的
+  // 距离 ≈ ④：差额来自 wrapper，不是来自分块循环。
+  let scratch = wd.copy()
+  let t_arms : Array[() -> Unit] = [
+    () => ignore(ltb_transpose_old(big.data, n, k)),
+    () => ignore(ltb_transpose_uninit(big.data, n, k)),
+    () => ltb_transpose_pass(big),
+    () => ltb_cast_pass(big.dtype, scratch),
+  ]
+  let ts = ltb_alt_best_us(6, 7, t_arms)
+  let t_to = ts[0]
+  let t_tu = ts[1]
+  let t_tn = ts[2]
+  let t_cast = ts[3]
+  let tbytes = 2.0 * n.to_double() * k.to_double() * 8.0
+  println("")
+  println(
+    "  transpose 12 MiB | 内核 make us | uninit 循环 us | 产品路径 us | cast 遍 us | uninit/内核 | 产品/内核 | cast/内核",
+  )
+  println(
+    "  \{n}x\{k} | \{t_to} | \{t_tu} | \{t_tn} | \{t_cast} | \{t_tu / t_to}x | \{t_tn / t_to}x | \{t_cast / t_to}x  (GB/s 内核 \{tbytes / t_to / 1000.0} / uninit \{tbytes / t_tu / 1000.0} / 产品 \{tbytes / t_tn / 1000.0})",
   )
 }
