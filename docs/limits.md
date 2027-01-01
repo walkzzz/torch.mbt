@@ -201,6 +201,9 @@
 | `einsum` 每次调用要付的那笔开销 | 0.1.473 曾把「`scores` 形状 97.6 µs、算术只有 0.006 µs」归因于 spec 解析与 plan 分配。0.1.474 用 `cmd/einsumcost` 逐段测量纠正：最小形状的完整 `einsum`（scan / plan / 分配 / track 全含）只有 4.6 µs，而 `k.contiguous()` 一次 63.7 µs——`Tensor::contiguous()` 等于 `copy()`，不判断 `is_contiguous()`，无条件复制整块 buffer 且 `from_data` 内部再逐元素 `cast_value` 一遍。调用点改成「连续就不拷」后 `scores` 94.4 → 6.26 µs。剩余单次成本约 4.6 µs 固定 + 6 µs 算术，其中固定部分仍是每次重解析 spec、重建 plan | `cmd/einsumcost`、`cmd/einsumbench`、`ops/einsum_contiguous_sprint321_wbtest.mbt`；成因见 `docs/roadmap.md` Phase 52 |
 | `Tensor::contiguous()` 的语义 | 它是 `copy()` 的同义词：**不判断连续性**，永远复制整块 buffer；且对真正非连续的 strides 只拷数据、不按 strides 重排（`from_data` 用 `contiguous_strides(shape)`），所以「拷完就连续可用」对非连续张量**不成立**。本仓所有张量都是连续布局（`transpose` / `flatten` 等一律物化数据），这条缺陷至今没被触发过，因此 `einsum` 的「连续就不拷」在当前仓里等价于「永远不拷」。改 `contiguous()` 本体要碰 `ops/contiguous_grad_sprint279_wbtest.mbt` 的既有约定，需单独一版 | `tensor/tensor.mbt:335`、`ops/contiguous_grad_sprint279_wbtest.mbt` |
 
+| decode 的时间几乎全是「读权重」 | 一层 decode（hidden 768 / hd 96 / S 22 / FFN 2048）实测 4.7 ms，其中 MLP 三块占 90%（`gate [1,768]×[768,2048]` 1578 µs、`up` 977、`down` 1592），q/k/v/o 投影 12%，注意力 0.9 µs（0.02%）、`rms_norm` 9 µs、`silu` 10 µs。约束是「每 token 读一遍全部权重」这件事本身：12 MB 权重块的单流读只有 7.6 GB/s、4 行分块 9.9 GB/s（`cmd/mvbench`），已接近本机单核 DRAM 带宽。内层优化（分块行数、装载顺序）在这个约束下最多 1.1x 量级；能带来数量级收益的只有减字节（权重位宽）或加并行（SIMD / 多线程） | `cmd/decodestep`、`cmd/mvbench`；成因见 `docs/roadmap.md` Phase 53 |
+| 推理能用 f32 权重，但那是非逐位的 | 同参数量的 `[2048,768]` 权重块：f64 `matmul` 1213 µs、f32 `linear_transposed_f32`（`nn.F32Linear`）373 µs，**3.25x**——这是 decode 目前唯一已可用的数量级杠杆。代价是与 f64 路径有 ~1e-6 的相对差（权重建层时舍入一次、累加全程 f32），**不是逐位等价**，`atol = 0` 的对拍换成 f32 会红。要逐位就留 f64 | `nn/f32_linear.mbt`、`ops/f32_weight.mbt`、`cmd/decodestep` |
+
 ## 6. 明确不做
 
 `nn → ir` 的通用下沉重构、无状态调度器的状态持久化、为尚无 lowered kernel 的算子声称 WASM 支持。
