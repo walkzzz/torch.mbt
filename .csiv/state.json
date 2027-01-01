@@ -1,31 +1,31 @@
 {
-  "task_id": "S324",
+  "task_id": "S325",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE（0.1.477 已 tag v0.1.477 → bfb876d；push --atomic 一次成功；CI 53136999245 success、Release 53136999283 success；注册表 latest_version=0.1.477）。S324 是性能版：Tensor::copy 从 from_data(self.data.copy()) 改成直接构造结构体，去掉第二份缓冲与第二遍全量写。逐位等价（本仓每条构造路径写入时都已 cast，cast_value 再作用一次是恒等），由 4 条 wbtest 逐位断言。同进程 A/B（cmd/ltbench）12 MiB 上 11666 → 4557 us（0.39x，2.16 → 5.52 GB/s）；产品路径 w.copy() 14964 → 4275 us（3.5x）。同版否证 f32 四行共用权重（6.3 MB 驻 L3，rows 4/8/16/32/64/128 得 0.92/1.27/0.96/0.89/1.79/0.75x，方向不一致）。同版两条诊断：① 12 MiB 级「分配 + 全量写」本身就要 10 ms 以上（Array::make 只填零 3.5-4.4 ms，copy 与 transpose 同价 10-16 ms），一次多余的全量写就是白烧一半；② 新 copy 比 from_data 还快（4275 vs 6178 us），后者多跑一遍逐元素 cast。",
-  "rounds": 226,
+  "state": "RELEASE（0.1.478 已 tag v0.1.478 → 58e43bc；push --atomic 一次成功；CI 53169435946 success（9 job 全绿，含 Coverage gate (native)）、Release 53169436086 success；注册表 latest_version=0.1.478、build_status=success）。S325 是性能版：tensor/autograd.mbt::tracked_output 原先对每个内核输出缓冲再跑一遍 data[i] = dtype.cast_value(data[i])，而 F64.cast_value 就是 value（core/dtype.mbt）——12 MiB 上纯读改写 2.5 ms，占 6.4 ms 分块转置内核 39%，产品 Tensor::transpose(0,1) 是纯内核臂的 1.43-1.52x（9038-10060 us）。0.1.478 起 F64 跳过该遍，其它 dtype 照旧；产品 transpose 落到 1.01-1.05x 内核（6338-6721 us），逐位不变，由 3 条 wbtest 钉住（F64 位型 / 公开路径 / 非 F64 仍取整）。同版否证原定方向 permute_data 的 Array::unsafe_make_uninit 免填零：同进程交替 A/B 上 uninit+loop 比 make+loop 慢 1.19-1.22x（四对读数 6289/7497、6341/7726、6256/7460、6409/7717 us；make 填零顺序写预触碰页，分块乱序写撞未触碰页缺页更贵），tensor/view.mbt 还原为 0.1.477 原样。另补 4 条分块转置块边界用例（分块路此前只有 S305 的 [3,2]）。tensor 173 → 180，全仓 native 1917 → 1924。",
+  "rounds": 227,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
     "counts": {
       "blocker": 0,
-      "major": 0,
-      "minor": 61,
-      "nit": 12
+      "major": 2,
+      "minor": 64,
+      "nit": 13
     }
   },
   "dispositions": {},
   "evidence": {
-    "red": "round226(S324): ① Tensor::copy 的签名带 raise 但去掉 from_data 后没有 raise 来源，编译器报 unused_error_type（0024）——解法是把 from_data 那条 numel/data-length 校验显式搬过来，顺带进 docs/errors.md（门禁 check_errors 要求登记，否则红）。② cmd/f32prefill 的 w.copy() 与 Array::make 都会 raise，直接 ignore(...) 编译不过（4037），要 catch { _ => () }。③ f32 四行共用权重被同进程 A/B 否证：6.3 MB 权重整块驻 L3，行间重扫不是 DRAM 问题，四行块无收益。④ 上一版以为 core 的免填零分配能顺手用上，实际要 #trust_unsafe + #warnings(\"+unsafe_operation\")，改动面不是「省一次填零」能抵的，本轮改走「少一次全量写」。",
-    "green": "round226(S324): moon check --deny-warn 干净（js 与 native）；tensor 173/173（+4）；全仓 native 1917/1917（+4）；quality_gate -QualityOnly 37/37（bump 前一次 35/37 → 修两处后 37/37，release 行后又一次 37/37）；check_readme_sync / check_eol / check_roadmap_versions / check_errors 全 ok；定向破坏 4 处全杀（共享缓冲 1、strides 换序 panic、strides 置空编译不过、校验取反 8、requires_grad 2）。",
-    "probe": "round226(S324): 判据 4 条 wbtest（整块逐位相同 / f32 取整值保留且与再 cast 对齐 / strides 与 name / 一致形状不抛）。定向破坏见 red。",
-    "gates": "round226(S324): claim 0.1.477（src，3a75b69，只碰 release-tags.md）；feat（6897c38）；docs(errors) + fmt（b1e9b01）；bump（d22166d）；release 行（bfb876d）；quality_gate 37/37 两次；tag v0.1.477，push --atomic 一次成功；CI 53136999245 success、Release 53136999283 success、注册表 0.1.477。",
-    "coverage": "round226(S324): 新增 tensor/copy_identity_sprint324_wbtest.mbt 4 条，覆盖「值 / f32 取整 / strides 与 name / 校验」四条被绕开的分支；CI 的 Coverage gate (native) job 在 bfb876d 上 success。",
-    "perf": "round226(S324): Tensor::copy 12 MiB：11666 → 4557 us（0.39x，2.16 → 5.52 GB/s，同进程 A/B）；产品路径 w.copy() 14964 → 4275 us（3.5x）。诊断：Array::make 填零 3.5-4.4 ms、from_data 6.2 ms、transpose 10.8-16.4 ms、旧 copy 15.0 ms；新 copy 比 from_data 快 1.4x。",
-    "evidence_file": ".csiv/evidence/s324-copy-one-buffer.md"
+    "red": "round227(S325): ① 原定方向 permute_data 的 unsafe_make_uninit 免填零被同进程交替 A/B 否证（uninit+loop / make+loop = 1.19-1.22x，四对方向一致），改动全部撤回，view.mbt 与 0.1.477 逐字节相同。② ltbench 的 cast 遍臂最初写 ltb_cast_pass(@core.F64, scratch)，被编译器常量折叠成 552 us（真实 2525 us）。③ 定向破坏 ④（撤掉 F64 跳过、恢复对所有 dtype 都 cast）7 条 s325 全绿：F64 cast 恒等，正确性上看不见，该回归只能由 cmd/ltbench 的 cast 遍臂看住时间。④ claim_version.mjs release 不带 --line 默认按 perf/gate 判，src 线报「本地 0.1.478 已被 src 占着」，加 --line src 后 ok。⑤ 测试闭包 fn(_) { () } 被 moon fmt 拆成五行，抽成 s325_noop 才可读。",
+    "green": "round227(S325): 四目标 moon check --deny-warn 干净（native/js/wasm-gc/wasm）；tensor 180/180（173 + 7）；全仓 native 1924/1924（1917 + 7）；quality_gate -QualityOnly 37/37 两次（bump 前一次、release 行后一次）；check_readme_sync / check_eol / check_roadmap_versions / check_errors / moon fmt --check 全 ok；定向破坏：跳过臂放宽到全部 dtype 杀 1 条、跳过臂换 F16 杀 1 条、分块循环漏行余块杀 4 条新转置用例（另带 3 条既有测试）、撤掉跳过 7 条全绿（如实记录为正确性中性）。CI 53169435946 9 job 全 success；Release 53169436086 success；注册表 0.1.478 build_status=success。",
+    "probe": "round227(S325): 同进程交替四臂（cmd/ltbench，[2048,768] f64 = 12 MiB，7 轮 × 6 iters，取最好一轮）：内核 make 6409 us / uninit 7717 us（1.20x）/ 产品 t.transpose(0,1) 6721 us（1.05x）/ cast 遍（运行时 dtype）2525 us（0.39x）。另一套构建：6256 / 7460 / 6338（1.01x）；独立微基准（7 轮 × 6 iters 交替）：make+loop 6289.7、uninit+loop 7497.5、product 6333.9、alloc make 2026.9-2234、alloc uninit 17、cast 2417.9-2968.2 us。0.1.477 旧代码产品臂 9038-10060 us（1.43-1.52x 内核）。",
+    "gates": "round227(S325): claim 0.1.478（src，6f62dba，只碰 release-tags.md，已 push）；feat（45e96f1：tensor/autograd.mbt + 2 个新 wbtest 文件 + cmd/ltbench）；bump（843dcd2：CHANGELOG 0.1.478 块、roadmap 顶部版本与 Phase 56、limits 改 1 条加 2 条、README/usage/mbti/moon.mod 由脚本同步）；release 行（58e43bc，next 0.1.479）；quality_gate 37/37 两次；tag v0.1.478（附注），push --atomic origin main refs/tags/v0.1.478 一次成功；CI 53169435946 success、Release 53169436086 success、注册表 latest_version=0.1.478。",
+    "coverage": "round227(S325): 新增 tensor/tracked_output_cast_sprint325_wbtest.mbt 3 条（F64 载荷按位 / transpose+reshape 公开路径 / F32+BOOL+I32+I64+F16+BF16 仍与 DType::cast_value 对齐）与 tensor/transpose_tiles_sprint325_wbtest.mbt 4 条（12 个分块块边界形状 + 7 个里程表形状对拍除法参考 / 位模式 / 独立缓冲 / [17,13] 反向梯度）；CI 的 Coverage gate (native) job 在 58e43bc 上 success。",
+    "perf": "round227(S325): 产品 Tensor::transpose(0,1) 12 MiB：9038-10060 → 6338-6721 us（对纯内核臂 1.43-1.52x → 1.01-1.05x）；省下的是 tracked_output 对 F64 输出的恒等 cast 遍（2525 us，占 6409 us 内核 39%）。否证 uninit 免填零（-0.20x）。",
+    "evidence_file": ".csiv/evidence/s325-f64-cast-pass.md"
   },
-  "window_note": "下一版 0.1.478 候选（按价值排序）：① **permute_data 的免填零分配**：这是现在唯一还没吃掉的一次「12 MiB 分配 + 填零」（3.5-4.4 ms，占 transpose 的三成）；要 Array::unsafe_make_uninit + #trust_unsafe，需先把 unsafe 口径立住（谁允许、怎么审、怎么在 wasm/js 目标上退化）；② rows 33..64 免转置（改 tiled kernel）仍卡在同一容差口径上，用户未表态；③ `Array` 之间的拷贝本体：Array::copy 12 MiB 要 10 ms 级（1.6-2.4 GB/s），若 core 的 blit 有更快的口子，这是下一个数量级；④ #2（N-G7）根因已定位为「带宽 × 位宽」，可在 issue 里回复；⑤ #16 的 prefill 130 ms 半边仍未复核（需下游 no_grad 复测）；⑥ #15/#16/#14 回复草稿仍未外发；⑦ 入站 8 条未 triage；⑧ f16 / 8-bit 量化与 SIMD / 多线程都是数量级方向，需单列版本且牵动数值口径；⑨ F32Linear 未接进 ir 图。",
-  "version": "0.1.477",
-  "round": 226,
+  "window_note": "下一版 0.1.479 候选（按价值排序）：① rows 33..64 免转置（改 tiled kernel）仍卡在同一容差口径上，用户未表态；② 入站 issue 回复：#2（N-G7 根因已定位为「带宽 × 位宽」）、#15、#16 的 prefill 130 ms 半边（需下游 no_grad 复测）、#14；回复草稿未外发，另有 8 条未 triage；③ `Array` 之间的拷贝本体：Array::copy 12 MiB 要 10 ms 级（1.6-2.4 GB/s），若 core 的 blit 有更快的口子，这是下一个数量级；④ f16 / 8-bit 量化与 SIMD / 多线程都是数量级方向，需单列版本且牵动数值口径；⑤ F32Linear 未接进 ir 图；⑥ tracked_output 的 cast 遍现在只对非 F64 跑——F32 张量（F32Linear 路）仍付这一遍，若 f32 路成为主线可再量它的占比；⑦ permute_data 的填零已量到比 uninit 快，不再列为待办。",
+  "version": "0.1.478",
+  "round": 227,
   "stage": "RELEASE"
 }
