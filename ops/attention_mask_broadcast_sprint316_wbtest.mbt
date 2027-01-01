@@ -45,13 +45,9 @@ fn attn_qkv(
 
 ///|
 /// 断言 `fast` 与 `slow` 逐位相同，不同就报出第一个位置。
-fn assert_same(
-  name : String,
-  fast : @tensor.Tensor,
-  slow : @tensor.Tensor,
-) -> Unit raise @core.TorchError {
+fn first_diff(fast : @tensor.Tensor, slow : @tensor.Tensor) -> Int32 {
   // 报第一个不同的位置，而不是只说「有一个不同」：这一族用例的失败通常是某个
-  // 头的映射写错了，位置就指向那个头。
+  // 头的映射写错了，位置就指向那个头（`-1` 表示逐位相同）。
   let mut diff = -1
   let mut i = 0
   while i < fast.data.length() && i < slow.data.length() {
@@ -60,16 +56,10 @@ fn assert_same(
     }
     i = i + 1
   }
-  if diff >= 0 {
-    raise @core.InvalidArgument(
-      "\{name}: element \{diff} differs: \{fast.data[diff]} != \{slow.data[diff]}",
-    )
+  if diff < 0 && fast.data.length() != slow.data.length() {
+    diff = -2
   }
-  if fast.data.length() != slow.data.length() {
-    raise @core.InvalidArgument(
-      "\{name}: \{fast.data.length()} vs \{slow.data.length()} elements",
-    )
-  }
+  diff
 }
 
 ///|
@@ -95,7 +85,7 @@ test "attention 4-D mask: head axis 1 broadcasts, bit-identical to the materiali
     causal=false,
     scale=0.25,
   )
-  assert_same("head-1 broadcast", broadcast, expanded)
+  assert_eq(first_diff(broadcast, expanded), -1)
 }
 
 ///|
@@ -120,7 +110,7 @@ test "attention 4-D mask: batch axis 1 broadcasts over b > 1" {
     causal=false,
     scale=0.5,
   )
-  assert_same("batch-1 broadcast", broadcast, expanded)
+  assert_eq(first_diff(broadcast, expanded), -1)
 }
 
 ///|
@@ -145,7 +135,7 @@ test "attention 4-D mask: 1 x 1 broadcasts on both axes at once" {
     causal=false,
     scale=1.0,
   )
-  assert_same("1 x 1 broadcast", broadcast, expanded)
+  assert_eq(first_diff(broadcast, expanded), -1)
 }
 
 ///|
@@ -167,5 +157,5 @@ test "attention 4-D mask: 1 x 1 BOOL keeps the causal block on top of it" {
     scale=0.5,
   )
   let plain = scaled_dot_product_attention_4d(q, k, v, causal=true, scale=0.5)
-  assert_same("bool 1x1 + causal", with_keep, plain)
+  assert_eq(first_diff(with_keep, plain), -1)
 }
