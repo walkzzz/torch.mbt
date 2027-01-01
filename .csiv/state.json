@@ -1,31 +1,31 @@
 {
-  "task_id": "S323",
+  "task_id": "S324",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE（0.1.476 已 tag v0.1.476 → c0309b0；push --atomic 一次成功；CI 53133884602 success、Release 53133884636 success；注册表 latest_version=0.1.476）。S323 是性能版：linear_transposed 的 rows<=32 分支从「逐行调用 linear_row_into」改成「四行输入 × 四行输出一块复用权重」（linear_row_quad_into，16 累加器），尾部先退两行（linear_row_pair_into）再退一行。累加仍是每个输出的 p 升序单链、每步 x*w 左加，所以答案与 matmul(x, w.t()) 逐位相同——本版不改任何数值口径。同进程 A/B（cmd/ltbench）rows 4/8/16/32 上 2.5x/2.1x/1.6x/1.9x，带宽 9-10 GB/s → 18-20 GB/s；产品路径 cmd/f32prefill rows=8 从 9.4-12.9 ms → 6.2 ms、rows=32 从 36-45 ms → 24.4 ms。同版三条诊断：①布局+免读改写值 1.17x、f32 再值 1.70x（cmd/decodestep 三路）；②[2048,768] 一次 weight.t() = 14.0-15.0 ms，占 matmul(x, w.t()) 的 92%，32x32 tile 中转实测 14.06 ms 未采纳；③f32 只在 rows<=64 占优，rows=128/512 反而 0.79-1.03x（cmd/f32prefill）。",
-  "rounds": 225,
+  "state": "RELEASE（0.1.477 已 tag v0.1.477 → bfb876d；push --atomic 一次成功；CI 53136999245 success、Release 53136999283 success；注册表 latest_version=0.1.477）。S324 是性能版：Tensor::copy 从 from_data(self.data.copy()) 改成直接构造结构体，去掉第二份缓冲与第二遍全量写。逐位等价（本仓每条构造路径写入时都已 cast，cast_value 再作用一次是恒等），由 4 条 wbtest 逐位断言。同进程 A/B（cmd/ltbench）12 MiB 上 11666 → 4557 us（0.39x，2.16 → 5.52 GB/s）；产品路径 w.copy() 14964 → 4275 us（3.5x）。同版否证 f32 四行共用权重（6.3 MB 驻 L3，rows 4/8/16/32/64/128 得 0.92/1.27/0.96/0.89/1.79/0.75x，方向不一致）。同版两条诊断：① 12 MiB 级「分配 + 全量写」本身就要 10 ms 以上（Array::make 只填零 3.5-4.4 ms，copy 与 transpose 同价 10-16 ms），一次多余的全量写就是白烧一半；② 新 copy 比 from_data 还快（4275 vs 6178 us），后者多跑一遍逐元素 cast。",
+  "rounds": 226,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 60,
+      "minor": 61,
       "nit": 12
     }
   },
   "dispositions": {},
   "evidence": {
-    "red": "round225(S323): ① 先写的是两行版（2 输入 × 8 输出），同进程量到 8%/32% 收益，但产品路径 cmd/f32prefill 的绝对值在 5-13 ms 之间乱跳、读不出方向；根因是 16 个 Double 累加器已把 x86 的 16 个 xmm 占满，多出的载入只能落栈。四行版（4 输出 × 4 输入）仍是 16 个累加器但每步只多 4 个载入、复用 4 倍，才吃到收益。② 同款 f32 两行版在 rows 8/32 上反而变慢（0.78x/0.86x），整段回退。③ 32x32 tile 中转的 transpose 实测 14.06 ms 对原 16x16 的 14.5 ms 在噪声内，回退。④ 定向破坏第四处（把四行路整段关掉）0 杀：纯开销改动换回旧路时语义不变，逐位判据守不住「用哪条路算」。",
-    "green": "round225(S323): moon check --deny-warn 干净（js 与 native）；ops 588/588（+6，ops/linear_quad_sprint323_wbtest.mbt）；全仓 native 1913/1913（+6）；quality_gate -QualityOnly 37/37（bump 前与 release 行后各一次）；check_roadmap_versions / check_readme_sync / check_eol ok；定向破坏 4 处杀 10/10/6/0。",
-    "probe": "round225(S323): 判据是 6 条 wbtest，覆盖四行整块（rows=4）、多块（8/32）、三种尾块（5/6/7）、n 不是 4 的倍数（6/10/1）、bias 叠加、秩 3 摊平；全部按「逐位等于 matmul(x, w.t())」。定向破坏见 red ④。",
-    "gates": "round225(S323): claim 0.1.476（src，bea60e1，只碰 release-tags.md）；feat（src，c3f4c9f）；bump + release 行（src，c0309b0）；quality_gate 37/37 两次（bump 前、release 行后）；tag v0.1.476，push --atomic 一次成功；CI 53133884602 success、Release 53133884636 success、注册表 0.1.476。",
-    "coverage": "round225(S323): 新增 ops/linear_quad_sprint323_wbtest.mbt 6 条，覆盖四行块的整块/尾块/尾部列三条分支；CI 的 Coverage gate (native) job 在 c0309b0（run 53133884602）上 success。",
-    "perf": "round225(S323): linear_transposed rows 4..32：带宽 9-10 GB/s → 18-20 GB/s，rows 4/8/16/32 = 2.5x/2.1x/1.6x/1.9x（同进程 A/B）。也量到 gate 块三路 1553 / 1326 / 780 us（matmul / linear_transposed / f32）= 1.17x 与 1.70x；weight.t() 一次 14.0-15.0 ms = 1.7 GB/s；f32 在 rows 128/512 上 0.79-1.03x。",
-    "evidence_file": ".csiv/evidence/s323-linear-quad-rows.md"
+    "red": "round226(S324): ① Tensor::copy 的签名带 raise 但去掉 from_data 后没有 raise 来源，编译器报 unused_error_type（0024）——解法是把 from_data 那条 numel/data-length 校验显式搬过来，顺带进 docs/errors.md（门禁 check_errors 要求登记，否则红）。② cmd/f32prefill 的 w.copy() 与 Array::make 都会 raise，直接 ignore(...) 编译不过（4037），要 catch { _ => () }。③ f32 四行共用权重被同进程 A/B 否证：6.3 MB 权重整块驻 L3，行间重扫不是 DRAM 问题，四行块无收益。④ 上一版以为 core 的免填零分配能顺手用上，实际要 #trust_unsafe + #warnings(\"+unsafe_operation\")，改动面不是「省一次填零」能抵的，本轮改走「少一次全量写」。",
+    "green": "round226(S324): moon check --deny-warn 干净（js 与 native）；tensor 173/173（+4）；全仓 native 1917/1917（+4）；quality_gate -QualityOnly 37/37（bump 前一次 35/37 → 修两处后 37/37，release 行后又一次 37/37）；check_readme_sync / check_eol / check_roadmap_versions / check_errors 全 ok；定向破坏 4 处全杀（共享缓冲 1、strides 换序 panic、strides 置空编译不过、校验取反 8、requires_grad 2）。",
+    "probe": "round226(S324): 判据 4 条 wbtest（整块逐位相同 / f32 取整值保留且与再 cast 对齐 / strides 与 name / 一致形状不抛）。定向破坏见 red。",
+    "gates": "round226(S324): claim 0.1.477（src，3a75b69，只碰 release-tags.md）；feat（6897c38）；docs(errors) + fmt（b1e9b01）；bump（d22166d）；release 行（bfb876d）；quality_gate 37/37 两次；tag v0.1.477，push --atomic 一次成功；CI 53136999245 success、Release 53136999283 success、注册表 0.1.477。",
+    "coverage": "round226(S324): 新增 tensor/copy_identity_sprint324_wbtest.mbt 4 条，覆盖「值 / f32 取整 / strides 与 name / 校验」四条被绕开的分支；CI 的 Coverage gate (native) job 在 bfb876d 上 success。",
+    "perf": "round226(S324): Tensor::copy 12 MiB：11666 → 4557 us（0.39x，2.16 → 5.52 GB/s，同进程 A/B）；产品路径 w.copy() 14964 → 4275 us（3.5x）。诊断：Array::make 填零 3.5-4.4 ms、from_data 6.2 ms、transpose 10.8-16.4 ms、旧 copy 15.0 ms；新 copy 比 from_data 快 1.4x。",
+    "evidence_file": ".csiv/evidence/s324-copy-one-buffer.md"
   },
-  "window_note": "下一版 0.1.477 候选（按价值排序）：① **rows 33..64 那一档**：现在仍走 matmul(x, w.t())，每次付 14.5 ms 的全量转置；改走 tiled kernel 能免掉，但八项更新会重新结合出末位差（与方案 2 同一个容差口径问题），要先立口径才能动；② f32 侧的 prefill（rows 33..64）如果下游确实要批量用 f32，可以给它加四行版（f64 已验证 2 倍原理成立，f32 需重测寄存器压力）；③ #2（N-G7）根因已定位为「带宽 × 位宽」，可在 issue 里回复；④ #16 的 prefill 130 ms 半边仍未复核（需下游 no_grad 复测）；⑤ #15/#16/#14 回复草稿仍未外发；⑥ 入站 8 条未 triage；⑦ f16 / 8-bit 量化与 SIMD / 多线程都是数量级方向，需单列版本且牵动数值口径；⑧ F32Linear 未接进 ir 图。",
-  "version": "0.1.476",
-  "round": 225,
+  "window_note": "下一版 0.1.478 候选（按价值排序）：① **permute_data 的免填零分配**：这是现在唯一还没吃掉的一次「12 MiB 分配 + 填零」（3.5-4.4 ms，占 transpose 的三成）；要 Array::unsafe_make_uninit + #trust_unsafe，需先把 unsafe 口径立住（谁允许、怎么审、怎么在 wasm/js 目标上退化）；② rows 33..64 免转置（改 tiled kernel）仍卡在同一容差口径上，用户未表态；③ `Array` 之间的拷贝本体：Array::copy 12 MiB 要 10 ms 级（1.6-2.4 GB/s），若 core 的 blit 有更快的口子，这是下一个数量级；④ #2（N-G7）根因已定位为「带宽 × 位宽」，可在 issue 里回复；⑤ #16 的 prefill 130 ms 半边仍未复核（需下游 no_grad 复测）；⑥ #15/#16/#14 回复草稿仍未外发；⑦ 入站 8 条未 triage；⑧ f16 / 8-bit 量化与 SIMD / 多线程都是数量级方向，需单列版本且牵动数值口径；⑨ F32Linear 未接进 ir 图。",
+  "version": "0.1.477",
+  "round": 226,
   "stage": "RELEASE"
 }
