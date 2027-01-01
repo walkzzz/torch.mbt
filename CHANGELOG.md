@@ -14,6 +14,76 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - **IR 词汇表**：`OpKind` 是后端间唯一契约，当前 61 个原语；wasm 后端声明 52 个、
   为 9 个写明排除理由。新增算子会同时进入执行、形状推断、序列化与后端声明四处。
 
+## [0.1.478] - 2027-01-02
+
+### 性能 —— `tracked_output` 对 F64 跳过恒等的 cast 遍：`transpose` 回落到内核自身耗时
+
+上一版（Phase 55）留下的下一刀是 `permute_data` 里那次 `Array::make(n, 0.0)` 填零。它被同进程
+A/B 否证（见下节），但同一组臂暴露了另一笔更大的开销：产品 `Tensor::transpose(0, 1)` 比「只有
+同一个 16×16 分块循环」的臂慢 **1.43–1.52x**（`[2048, 768]` = 12 MiB 上 9038–10060 µs vs
+6341–6599 µs）。
+
+差额不在循环里，在 `tensor/autograd.mbt::tracked_output`：它在 `Tensor::from_buffer` 之前对每个
+内核输出缓冲再跑一遍 `for i in 0..<n { data[i] = dtype.cast_value(data[i]) }`，而对 `F64` 来说
+`cast_value` 就是 `value`（`core/dtype.mbt`）——整整 12 MiB 读 + 12 MiB 写，只为把值原样放回。
+`cmd/ltbench` 单独量这一遍（dtype 从 `big.dtype` 运行时读，防止被常量折叠）：**2525 µs**，占
+6409 µs 分块内核的 **39%**。
+
+这一版让 `tracked_output` 只在 `dtype != F64` 时跑这一遍；其它 dtype 的取整语义一字不改。
+
+**逐位不变**：`F64.cast_value` 是恒等，跳过它不改变任何值。
+`tensor/tracked_output_cast_sprint325_wbtest.mbt` 3 条断言：F64 载荷按位不变（`-0.0`、`1e-310`、
+NaN、`1.0 + 1e-13`）且 `1.0 + 1e-13` 仍不等于 `1.0`（直接调 `tracked_output` 与 `transpose` /
+`reshape` 两条公开路径）；F32 / BOOL / I32 / I64 / F16 / BF16 仍分别经 `DType::cast_value` 取整
+（与它逐项对齐，且断言结果与原始 f64 值不同）。
+
+同进程交替四臂（`cmd/ltbench`，`[2048, 768]` f64 = 12 MiB，7 轮 × 6 iters，每条臂取最好
+一轮）：
+
+| 臂 | min µs | 相对内核 |
+| --- | --- | --- |
+| 内核：分块循环 + `Array::make` 填零 | 6409 | 1.00x |
+| 内核换 `unsafe_make_uninit`（被否证） | 7717 | 1.20x |
+| 产品 `t.transpose(0, 1)`（0.1.478） | 6721 | 1.05x |
+| 单独一遍 `cast_value`（运行时 dtype） | 2525 | 0.39x |
+
+另一套构建：内核 6256、uninit 7460、产品 6338（1.01x 内核）、cast 遍 2525 µs（该次构建的 cast
+臂曾写成常量 dtype 被折叠成 552 µs，已改读 `big.dtype`）。0.1.477 的旧构建上产品臂
+9038–10060 µs（1.43–1.52x 内核），差额 ≈ cast 遍，与 2525 µs 相符。
+
+顺带补了 4 条分块转置的块边界用例（`tensor/transpose_tiles_sprint325_wbtest.mbt`）：`[16,16]`
+`[17,13]` `[13,17]` `[33,17]` `[17,33]` `[32,33]` `[65,3]` `[3,65]` `[1,5]` `[5,1]` 与负轴，
+加 7 条里程表形状，逐元素对拍除法参考；位模式（`-0.0` / subnormal / NaN）；独立缓冲；`[17,13]`
+反向梯度。分块路此前只有 S305 的 `[3,2]`。
+
+### 这一版否证了一条路（如实记录）
+
+`permute_data` 的免填零分配（`Array::unsafe_make_uninit` + `#trust_unsafe`）没有落地：实现过、
+四目标 `moon check --deny-warn` 与 tensor 测试全绿，但同进程交替 A/B 上 `uninit+loop` 比
+`make+loop` 慢 **1.19–1.22x**（四对读数 6289/7497、6341/7726、6256/7460、6409/7717 µs，逐对方向
+一致，两套独立构建复现）。`Array::make` 的填零是顺序写、把页先触碰一遍（单独量 2.0–2.2 ms），
+分块循环是跨行乱序写，写到未触碰的页上缺页代价更贵：分配本身便宜了约 2 ms（uninit 17 µs vs
+make 2028–2234 µs），被缺页吃回去还多。`tensor/view.mbt` 与 0.1.477 逐字节相同；
+`ltb_transpose_uninit` 留在 `cmd/ltbench` 表里让这条被否证的路可复量。
+
+### 判据与破坏
+
+7 条新 wbtest（`tracked_output_cast_sprint325_wbtest.mbt` 3 条 +
+`transpose_tiles_sprint325_wbtest.mbt` 4 条）；`tensor` 173 → 180，全仓 native **1917 → 1924**。
+
+定向破坏 4 处：① 把「只跳过 F64」放宽成全部 dtype 都跳过 → 杀 1 条（F32 `0.1` 未取整）；② 把
+跳过臂从 `F64` 换成 `F16` → 杀 1 条（F16 `0.1` 未取整）；③ `permute_data` 分块循环改成只扫完整
+块（`while r0 + block <= rows`，漏掉行余块）→ 4 条新转置用例全杀，另带 3 条既有测试；④ 撤掉
+F64 跳过、恢复对所有 dtype 都 cast → **7 条全绿**：F64 cast 恒等，正确性上看不见，这条回归只能
+由 `cmd/ltbench` 的 `cast 遍` 臂看住时间。
+
+### 下游该做什么
+
+- 什么都不用改。所有经 `tracked_output` 产出 F64 结果的算子（`transpose` / `reshape` / `cat` 与
+  `ops.*` 的 F64 输出）都少了一整遍输出缓冲的读改写，值逐位不变。
+- 只有 `F64` 走了捷径：`F32` / `F16` / `BF16` / `I32` / `I64` / `BOOL` 的输出取整照旧。
+- `permute_data` 的填零仍在（3.5–4.4 ms）；这一版同时量到的是它**比 `unsafe_make_uninit` 快**。
+
 ## [0.1.477] - 2027-01-01
 
 ### 性能 —— `Tensor::copy` 不再走 `from_data`：一份缓冲、一遍写，3.5x
