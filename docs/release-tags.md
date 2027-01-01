@@ -22,15 +22,16 @@
 
 | 字段 | 值 |
 |---|---|
-| claimed | 0.1.469 |
-| line | src |
-| at | 2027-01-01T03:09:49Z |
-| next | 0.1.469 |
+| claimed | — |
+| line | — |
+| at | — |
+| next | 0.1.470 |
 
 ## 已用
 
 | 版本 | 线 | 内容 |
 |---|---|---|
+| 0.1.469 | src | decode 投影的 f32 权重通路：同轮比值 1.25–2.11x（均值 1.56x）（S315） |
 | 0.1.468 | src | `sum_dim` / `norm` 输出偏移里程表：热路径 14–33x（S314） |
 | 0.1.467 | src | `scaled_dot_product_attention_4d` 的 4-D 掩码在 GQA 下接受 `H_kv` 头轴（S313）：head 轴合法集合从 `{1, H}` 扩为 `{1, H, H_kv}`，第 `kv` 块由查询头 `kv*(H/H_kv)..kv*(H/H_kv)+H/H_kv-1` 共享（与 KV 切片 `h / n_rep` 同一映射），`H_kv == H` 或 `H_kv == 1` 时与 0.1.466 规则一致；新增 `sdpa_4d_mask_head_source`（`1→0`、`H→h`、`H_kv→h/(H/H_kv)`），`sdpa_4d_mask_block_offset` 与组合路 `narrow` 同址调用，decode（T=1）/prefill（T>1，含逐头 BOOL 空行检查）融合路传入 `heads, kv_heads`；拒绝文案 head 槽 GQA 时写 `H or H_kv or 1`（例 `must be [3, 4] or [2 or 1, 4 or 2 or 1, 3, 4]`），MHA/单 KV 头仍是 `H or 1`；新增 5 条测试（`ops/attention_mask_kv_group_sprint313_wbtest.mbt`：`[1,H_kv,T,S]`/`[B,H_kv,T,S]` × BOOL/F64/F32 × causal 真假三路逐位对拍 + MHA 对照、KV 组梯度累加差 <1e-11、拒绝文案三类 + MHA/单 KV 头文案、KV 组整行屏蔽三条路原行号）；同步 S312 拒绝用例 `[1,2,3,4]`→`[1,3,3,4]` 与四条文案；定向破坏 4 处 4 杀；ops 612→617、全仓 native 1868→1873；docs errors/limits/roadmap Phase 116/CHANGELOG/evidence s313；公开签名未变 |
 | 0.1.466 | src | `scaled_dot_product_attention_4d` 的 4-D 掩码沿 batch / head 轴广播（S312 / issue #16）：rank-4 掩码的 batch 轴与 head 轴各自可为 `1` 或取实际长度，`[1,1,T,S]` / `[B,1,T,S]` / `[1,H,T,S]` 与 `[B,H,T,S]` 都接受，不再要求调用方先物化 H 份；共用 `sdpa_4d_mask_block_offset`（步长取掩码自身 head 轴长度，取 `1` 的轴偏移 0）接入组合路（按广播后下标 narrow）、decode 融合路（T=1）与 prefill 融合路（T>1，逐头 BOOL 空行检查同址）；新增 5 条测试：4 形状 × BOOL/F64/F32 × causal 真假在三条路与物化后的全长掩码逐位对拍、广播掩码梯度沿 batch/head 累加与物化对照差 <1e-11、4 组形状拒绝文案（`attention mask shape [...] must be [T, S] or [B or 1, H or 1, T, S]`）与秩 3 文案不变、整行屏蔽广播 BOOL 在三条路报原行号；ops 607→612、全仓 native 1863→1868；docs errors/limits/roadmap Phase 115/CHANGELOG/evidence s312；公开签名未变 |

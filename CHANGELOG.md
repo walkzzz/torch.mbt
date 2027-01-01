@@ -28,7 +28,7 @@ Keep a Changelog 的条目结构，版本号遵循语义化版本。
 - 新增 `ops/f32_weight.mbt`：`F32Weight{rows, cols, data: Array[Float]}` + `from_tensor` / `to_tensor` / `rows` / `cols` / `numel` / `bytes`，以及 `linear_transposed_f32(x, weight, bias)`。内核八行一组、`Float` 累加、写回才 `to_double`；输入每次调用摊平一份 f32（`rows × k`，比输出缓冲小）。不进图、不接反向：`x.requires_grad` 时抛 `linear_transposed_f32 needs a detached input: an f32 weight has no gradient`，而不是静默断链。bias 与 dtype/device 校验沿用 `linear_transposed` 同一套消息。
 - 精度：权重只在 `from_tensor` 那次按 f32 舍入，累加全程 f32。`in=64` 实测相对 1.06e-6（绝对 6e-7）；权重取 0.125 网格（f32 精确）时与 f64 路径**逐位相同**。
 - 新增 `ops/f32_weight_wbtest.mbt`（8 条）：逐位相同、一般权重 2e-6、`bytes == 19_660_800` 对 f64 `39_321_600`、`[2,3,8]` 只换最后一维、`rows 33..64` 无回退缺口（与手写双循环对拍，`linear_transposed` 在这一档会回退到 `matmul(x, w.t())`，f32 路没有回退分支，必须自己测）、bias 在乘加之后、四种拒绝消息逐字、`to_tensor` 往返保留 f32 值。
-- 判据：`ops` 557 → 565（+8）。定向破坏 1 处 **4 杀**：把 `linear_row_f32_into` 第一路累加器的 `* v` 去掉（`a0 = a0 + wd.unsafe_get(w0 + p)`）→ 数值四条同时红（逐位相同 / `rows 33..64` 手写对拍 / bias / 一般权重），`0.5 != 1` 等；回滚后 565/565 全绿。
+- 判据：`ops` 557 → 565（+8）、全仓 native 1876 → 1884（+8）。定向破坏 1 处 **4 杀**：把 `linear_row_f32_into` 第一路累加器的 `* v` 去掉（`a0 = a0 + wd.unsafe_get(w0 + p)`）→ 数值四条同时红（逐位相同 / `rows 33..64` 手写对拍 / bias / 一般权重），`0.5 != 1` 等；回滚后 565/565 全绿。
 
 ## [0.1.468] - 2026-12-31
 
@@ -11282,3 +11282,4 @@ library packages 6247/6811 = 91.72% -> 6258/6811 = 91.88%.
 - **工程与交付**：三 OS CI（quality/test/test-release/coverage/bench）、发布流水线
   （verify → release → publish）、覆盖率门槛、基准结构门槛、使用文档与验收对照表、
   Apache-2.0 许可证与 NOTICE。
+
