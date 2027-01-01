@@ -1,30 +1,30 @@
 {
-  "task_id": "S320",
+  "task_id": "S321",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE（0.1.473 已 tag v0.1.473 → 3a78ec2；push --atomic 一次成功；CI 53101296132 success、Release 53101295761 success；注册表 latest_version=0.1.473）。S320 = 下游 #10（N-G15）的 decode 两桶：scores（bhqd,bhkd->bhqk）与 attn@v（bgrts,bgsd->bgrtd）都走通用 einsum sweep，即每个输出位置一条长度 22 的单链、每步 2 载入 : 1 FMA。本版加两条互斥的八列快路（末轴在 b 里步长 = 收缩长 → 一个 query 对八个 key 行；末轴在 b 里步长 1 且 b 的收缩轴是矩阵行 → 一行概率对八个通道），内层变 9 载入 : 8 FMA。累加仍沿收缩轴升序单链，结果逐位不变，因此只在 want_grad == false 接管、反向完全不动。交替 A/B（两份二进制各 5 轮取最小）：scores 111.0 → 97.6 µs（1.14x）、attn@v 114.8 → 93.7 µs（1.23x），两桶 1.19x。判据 3 条新增（ops 577 → 580），含路由互斥断言与两组逐位对拍（d=16 无尾巴 / d=13 五列尾巴 / n_s=1）。定向破坏 3 处 3 杀。新发现：scores 形状纯算术 16.9k MAC 跑 97.6 µs ⇒ 0.17 GFLOP/s，而小形状 matmul 有 5.4 GFLOP/s，说明 einsum 每次调用约 90 µs 固定开销（spec 解析 / EinsumPlan 与输出分配 / autograd 节点），8 层 × 4 次 ≈ 2.9 ms/token —— 下一版该优化调用而不是内层。",
-  "rounds": 222,
+  "state": "RELEASE（0.1.474 已 tag v0.1.474 → 994f30b；push --atomic 一次成功；CI 53103008265 success、Release 53103008138 success；注册表 latest_version=0.1.474）。S321 = 推翻 S320 的归因：0.1.473 记「einsum 每次调用约 90 µs 固定开销（spec 解析 / plan / 分配）」，写 cmd/einsumcost 逐段一量，完整 einsum 的固定部分只有 4.6 µs，而 k.contiguous() 一次 63.7 µs——Tensor::contiguous() 等于 copy()，不判断 is_contiguous()，无条件复制整块 buffer，且 from_data 内部再逐元素 cast_value 一遍（一次拷贝跑两遍、分配两份），einsum 对两个操作数各调一次。修法只在调用点：先问 is_contiguous()，连续就用原张量。交替 A/B（两份二进制各 5 轮取最小）：scores 94.4 → 6.26 µs（15.1x）、attn@v 92.4 → 9.44 µs（9.8x）；两桶 8 层折算 1.96 → 0.16 ms/token；对 0.1.472 生产线 scores 112.3 → 6.26（17.9x）。判据 +2（ops 580 → 582：输出不与输入别名 / 三路逐位），全仓 native 1907。定向破坏 2 处 1 杀：右侧误用左侧 15 杀；判断写反 0 杀——纯开销改动语义判据守不住，证据只能是交替 A/B。",
+  "rounds": 223,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 54,
+      "minor": 57,
       "nit": 12
     }
   },
   "dispositions": {},
   "evidence": {
-    "red": "round222(S320): ① Write 写 MoonBit 泛型时又一次产出 `Array<Double>`（本仓口径是 `Array[Double]`），moon check 报 4040 + 3002 解析错，用 `.Replace(\"Array<Double>\", \"Array[Double]\")` 批量修正；② claim_version.mjs 的 `--row` 只吃 3 列（版本 | 线 | 内容），我按 5 列写法传入 → 内容列被读成 `src`，check_release_tags 报 RT-4「那行的内容只有 3 字：src」，改成 3 列后 37/37；③ bump 后先是 36/37（check_release_tags），这是设计内的——release 行写完才转绿，不是回归。",
-    "green": "round222(S320): moon check --deny-warn 干净（js 与 native 两个 target）；ops 580/580；全仓 native 1905/1905；quality_gate -QualityOnly 37/37（两次，bump 后 36/37 属设计内）；check_readme_sync / check_eol ok。",
-    "probe": "round222(S320): 定向破坏 3 处 —— ① 放宽 `b_cs[0] != d` 到 `!= d + 1` → 1 条红（路由用例）；② 内核第 7 列读成第 8 列 → 1 条红（数值用例，差 -2.28125 ± 2.09375）；③ 放宽 `b_os[last] != 1` 到 `!= 2` → 1 条红（路由用例）。写回后 580/580。",
-    "gates": "round222(S320): claim 0.1.473（src，e4c2bb3，先于代码）；feat 2424449；bump 0.1.473 + release 行（src，3a78ec2）；quality_gate 37/37；tag v0.1.473 → 3a78ec2，push --atomic 一次成功；CI 53101296132 success、Release 53101295761 success、注册表 0.1.473。",
-    "coverage": "round222(S320): 未本地重测覆盖率；CI 的 Coverage gate (native) job 在 3a78ec2（run 53101296132）上 success。",
-    "perf": "round222(S320): 交替 A/B（同进程两份二进制、各 5 轮取最小）scores 111.0 → 97.6 µs（1.14x）、attn@v 114.8 → 93.7 µs（1.23x），两桶合计 1.19x。口径按 S318 教训固定，单跑绝对值一律不采信。衍生诊断：两桶的绝对时间几乎与算术量无关（16.9k MAC / 97.6 µs ⇒ 0.17 GFLOP/s，小形状 matmul 5.4 GFLOP/s），⇒ einsum 每次调用约 90 µs 固定开销，8 层 × 4 次 ≈ 2.9 ms/token。"
+    "red": "round223(S321): ① 我先按「transpose 造非连续张量」写了两条用例，跑出红——本仓 transpose 是物化的（permute_data 拷贝），is_contiguous() 恒为 true，造不出非连续张量；顺带发现 Tensor::contiguous() 对真正非连续的 strides 只拷数据、不重排，这个缺陷至今没触发过。两条用例删掉，改成「不别名」与「三路逐位」，并把「本仓全连续」记进 limits.md；② 流程顺序踩了一次：先写代码跑门禁，才想起补 claim（0.1.474 是上一版 release 时设的 next，远程无人抢，补 claim 后正常）。claim 必须在动手之前，这条纪律我自己破了一次。",
+    "green": "round223(S321): moon check --deny-warn 干净（js 与 native）；ops 582/582；全仓 native 1907/1907；quality_gate -QualityOnly 37/37（两次）；check_readme_sync / check_eol ok。",
+    "probe": "round223(S321): 定向破坏 2 处 —— ① `let bc = ac`（右侧误用左侧）→ 15 条红；② 把 `is_contiguous()` 判断写反（连续时反而拷）→ 0 条红。第二处是刻意记录：纯开销改动语义判据抓不到，本版证据只能是交替 A/B 与成本分解，不能是红绿。写回后 582/582。",
+    "gates": "round223(S321): claim 0.1.474（src，34988dc）；feat（einsum 调用点 + cmd/einsumcost + 判据）；bump 0.1.474 + release 行（src，994f30b）；quality_gate 37/37；tag v0.1.474 → 994f30b，push --atomic 一次成功；CI 53103008265 success、Release 53103008138 success、注册表 0.1.474。",
+    "coverage": "round223(S321): 未本地重测覆盖率；CI 的 Coverage gate (native) job 在 994f30b（run 53103008265）上 success。",
+    "perf": "round223(S321): 交替 A/B（同进程两份二进制、各 5 轮取最小）scores 94.4 → 6.26 µs（15.1x）、attn@v 92.4 → 9.44 µs（9.8x）；8 层折算 1.96 → 0.16 ms/token。成本分解（cmd/einsumcost，scores 形状）：最小形状完整 einsum 4.6 µs、q.contiguous() 1.5 µs、k.contiguous() 63.7 µs、输出分配 0.28 µs ⇒ 65 µs（69%）是 memcpy，算术理论值 0.006 µs。教训：优化前先分解，本版一行判断换 15.1x，是 0.1.473 整个八列快路（1.14x）的十三倍。"
   },
-  "window_note": "下一版 0.1.474 候选（按价值排序）：① **einsum 每次调用约 90 µs 的固定开销**——这是本版实测出来的头号线索，8 层 × 4 次 ≈ 2.9 ms/token，比内核收益大一个量级；方向是「解析一次、调用多次」（缓存 EinsumPlan / 免分配输出 / 无梯度时不建 autograd 节点），须先量出这 90 µs 的各段占比；② 方案 2（matmul 的 p 方向多链展开）仍待容差口径，用户未表态；③ #16 端到端 130 ms 半边需下游 no_grad 复核；④ #15/#16/#14 回复草稿仍未外发（csiv-runtime upstream.reply 默认只出正文）；⑤ 入站 8 条未 triage 刷新；⑥ F32Linear 未接进 ir 图；⑦ linear_transposed_f32 内核两行化（decode 主场景 rows=1 无收益，价值有限）。",
-  "version": "0.1.473",
-  "round": 222,
+  "window_note": "下一版 0.1.475 候选（按价值排序）：① **Tensor::contiguous() 本体**——仍是「无条件复制」，且对真正非连续的 strides 只拷数据不重排；改成「连续返回 self、非连续按 strides 重排」会碰 ops/contiguous_grad_sprint279_wbtest.mbt 的既有约定，需先探依赖；② 剩余的每次调用固定成本 4.6 µs（spec 解析 + plan 重建 + track），可考虑缓存 plan（spec 字符串做键）——但现在两桶只有 6.26 / 9.44 µs，4.6 µs 的占比已过半，值得做；③ 方案 2（matmul 的 p 方向多链展开）仍待容差口径；④ #16 端到端 130 ms 半边需下游 no_grad 复核；⑤ #15/#16/#14 回复草稿仍未外发；⑥ 入站 8 条未 triage 刷新；⑦ F32Linear 未接进 ir 图；⑧ 下游 #2 的 0.073 GFLOP/s 很可能也是同一类拷贝开销，值得让下游用 0.1.474 复测。",
+  "version": "0.1.474",
+  "round": 223,
   "stage": "RELEASE"
 }
