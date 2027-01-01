@@ -1,30 +1,30 @@
 {
-  "task_id": "S319",
+  "task_id": "S320",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE（0.1.472 已 tag v0.1.472 → 0da0b7b；push --atomic 一次成功；CI 53092348850 success、Release 53092349293 success；注册表 latest_version=0.1.472）。S319 = 0.1.469 的后续：f32 权重通路（F32Weight + linear_transposed_f32）做出来了，但模型层拿不到——Module::parameters 的类型是 Array[Tensor]，f32 权重塞不进去，于是下游仍付 8 字节/元素。本版新增 nn.F32Linear（常量 f32 权重 + 可选 bias），形状规则与 Linear::apply 逐条一致，parameters() 只含 bias。判据六条，最有价值的是「f32 可精确网格上与本仓 f64 路径逐位相同」——证明建层时没有多舍入一次；相对 5e-6 那条只给上界。定向破坏 2 处（from_linear 丢 bias → 2 杀；out_shape 末轴写成 in_features → 3 杀）。",
-  "rounds": 221,
+  "state": "RELEASE（0.1.473 已 tag v0.1.473 → 3a78ec2；push --atomic 一次成功；CI 53101296132 success、Release 53101295761 success；注册表 latest_version=0.1.473）。S320 = 下游 #10（N-G15）的 decode 两桶：scores（bhqd,bhkd->bhqk）与 attn@v（bgrts,bgsd->bgrtd）都走通用 einsum sweep，即每个输出位置一条长度 22 的单链、每步 2 载入 : 1 FMA。本版加两条互斥的八列快路（末轴在 b 里步长 = 收缩长 → 一个 query 对八个 key 行；末轴在 b 里步长 1 且 b 的收缩轴是矩阵行 → 一行概率对八个通道），内层变 9 载入 : 8 FMA。累加仍沿收缩轴升序单链，结果逐位不变，因此只在 want_grad == false 接管、反向完全不动。交替 A/B（两份二进制各 5 轮取最小）：scores 111.0 → 97.6 µs（1.14x）、attn@v 114.8 → 93.7 µs（1.23x），两桶 1.19x。判据 3 条新增（ops 577 → 580），含路由互斥断言与两组逐位对拍（d=16 无尾巴 / d=13 五列尾巴 / n_s=1）。定向破坏 3 处 3 杀。新发现：scores 形状纯算术 16.9k MAC 跑 97.6 µs ⇒ 0.17 GFLOP/s，而小形状 matmul 有 5.4 GFLOP/s，说明 einsum 每次调用约 90 µs 固定开销（spec 解析 / EinsumPlan 与输出分配 / autograd 节点），8 层 × 4 次 ≈ 2.9 ms/token —— 下一版该优化调用而不是内层。",
+  "rounds": 222,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 50,
+      "minor": 54,
       "nit": 12
     }
   },
   "dispositions": {},
   "evidence": {
-    "red": "round221(S319): ① 新用例直接写 `with_bias.parameters()`，MoonBit 报 4015「Type F32Linear has no method parameters」——trait 方法要通过 `let m : &Module = layer` 再调用，不能当固有方法用；② 改 docs/limits.md 时用整行替换，把既有那行 `linear_transposed` 记录路径（0.1.438）的行首吃掉，新行与旧行粘成一行——用 `Edit` 在接缝处补回行首后恢复；③ 又一次撞 check_roadmap_versions（roadmap 顶部版本要手改到 0.1.472）。",
-    "green": "round221(S319): moon check --deny-warn 干净（零 warning）；nn 280/280；全仓 native 1898/1898；check_errors ok（两条新消息已登记）；quality_gate -QualityOnly 37/37 两次；check_readme_sync / check_eol ok。",
-    "probe": "round221(S319): 定向破坏 2 处 —— ① from_linear 改成 `F32Linear::new(layer.weight(), bias=None)` → 2 条红（相对差 + 参数表 `0 != 1`）；② `out_shape` 末轴写成 `self.in_features` → 3 条红（`cannot reshape [1, 24] into [1, 16]` 等）。写回后 280/280。",
-    "gates": "round221(S319): claim 0.1.472（src，ffbc484，先于代码）；bump 0.1.472 + release 行 0.1.472→0.1.473（src，0da0b7b）；quality_gate 37/37 两次；tag v0.1.472 → 0da0b7b，push --atomic 一次成功；CI 53092348850 success、Release 53092349293 success、注册表 0.1.472。",
-    "coverage": "round221(S319): 未本地重测覆盖率；CI 的 Coverage gate (native) job 在 0da0b7b（run 53092348850）上 success。",
-    "perf": "round221(S319): 本版是接口版不是性能版；收益是「下游终于能用 f32 通路」——同形状权重字节数减半（F32Linear::weight_bytes() 用例钉住 out*in*4），数值关系与 0.1.469 一致（相对 ~1e-6，非逐位）。linear_transposed_f32 内核仍是每行一遍，两行化留到单独一版并按交替 A/B 口径测量。"
+    "red": "round222(S320): ① Write 写 MoonBit 泛型时又一次产出 `Array<Double>`（本仓口径是 `Array[Double]`），moon check 报 4040 + 3002 解析错，用 `.Replace(\"Array<Double>\", \"Array[Double]\")` 批量修正；② claim_version.mjs 的 `--row` 只吃 3 列（版本 | 线 | 内容），我按 5 列写法传入 → 内容列被读成 `src`，check_release_tags 报 RT-4「那行的内容只有 3 字：src」，改成 3 列后 37/37；③ bump 后先是 36/37（check_release_tags），这是设计内的——release 行写完才转绿，不是回归。",
+    "green": "round222(S320): moon check --deny-warn 干净（js 与 native 两个 target）；ops 580/580；全仓 native 1905/1905；quality_gate -QualityOnly 37/37（两次，bump 后 36/37 属设计内）；check_readme_sync / check_eol ok。",
+    "probe": "round222(S320): 定向破坏 3 处 —— ① 放宽 `b_cs[0] != d` 到 `!= d + 1` → 1 条红（路由用例）；② 内核第 7 列读成第 8 列 → 1 条红（数值用例，差 -2.28125 ± 2.09375）；③ 放宽 `b_os[last] != 1` 到 `!= 2` → 1 条红（路由用例）。写回后 580/580。",
+    "gates": "round222(S320): claim 0.1.473（src，e4c2bb3，先于代码）；feat 2424449；bump 0.1.473 + release 行（src，3a78ec2）；quality_gate 37/37；tag v0.1.473 → 3a78ec2，push --atomic 一次成功；CI 53101296132 success、Release 53101295761 success、注册表 0.1.473。",
+    "coverage": "round222(S320): 未本地重测覆盖率；CI 的 Coverage gate (native) job 在 3a78ec2（run 53101296132）上 success。",
+    "perf": "round222(S320): 交替 A/B（同进程两份二进制、各 5 轮取最小）scores 111.0 → 97.6 µs（1.14x）、attn@v 114.8 → 93.7 µs（1.23x），两桶合计 1.19x。口径按 S318 教训固定，单跑绝对值一律不采信。衍生诊断：两桶的绝对时间几乎与算术量无关（16.9k MAC / 97.6 µs ⇒ 0.17 GFLOP/s，小形状 matmul 5.4 GFLOP/s），⇒ einsum 每次调用约 90 µs 固定开销，8 层 × 4 次 ≈ 2.9 ms/token。"
   },
-  "window_note": "下一版 0.1.473 候选：① linear_transposed_f32 内核两行化（S318 手法，预期 1.0-1.2x，必须交替 A/B）；② 方案 2（p 方向多链展开）仍待容差口径，用户未表态；③ #16 端到端 130 ms 半边需下游 no_grad 复核；④ #15/#16/#14 回复草稿仍未外发（csiv-runtime upstream.reply 默认只出正文）；⑤ 入站 8 条未 triage 刷新；⑥ F32Linear 未接进 ir 图（OpKind 无 f32 权重槽），下游若要导出 f32 层需单列。",
-  "version": "0.1.472",
-  "round": 221,
+  "window_note": "下一版 0.1.474 候选（按价值排序）：① **einsum 每次调用约 90 µs 的固定开销**——这是本版实测出来的头号线索，8 层 × 4 次 ≈ 2.9 ms/token，比内核收益大一个量级；方向是「解析一次、调用多次」（缓存 EinsumPlan / 免分配输出 / 无梯度时不建 autograd 节点），须先量出这 90 µs 的各段占比；② 方案 2（matmul 的 p 方向多链展开）仍待容差口径，用户未表态；③ #16 端到端 130 ms 半边需下游 no_grad 复核；④ #15/#16/#14 回复草稿仍未外发（csiv-runtime upstream.reply 默认只出正文）；⑤ 入站 8 条未 triage 刷新；⑥ F32Linear 未接进 ir 图；⑦ linear_transposed_f32 内核两行化（decode 主场景 rows=1 无收益，价值有限）。",
+  "version": "0.1.473",
+  "round": 222,
   "stage": "RELEASE"
 }
