@@ -1,30 +1,30 @@
 {
-  "task_id": "S315",
+  "task_id": "S316",
   "level": "M",
   "project": "D:\\forMoonbit\\torch.mbt",
-  "state": "RELEASE（0.1.469 已 tag v0.1.469 → 3b69edb；push --atomic 一次成功（cfa7280..3b69edb）；CI 53081616597 success、Release 53081616638 success；注册表 latest_version=0.1.469）。S315 = decode 投影的 f32 权重通路（入站 #15 G-04）：新增 F32Weight{rows, cols, data: Array[Float]} 与 linear_transposed_f32(x, weight, bias)，八行一组、Float 八路累加器、写回才 to_double；不进图、不接反向（requires_grad 时直接抛 `needs a detached input`）。本版的核心结论不是「少一半字节就快一半」，而是同轮三档对照：f32 存贮 + f64 累加 0.54–2.74（均值 1.51，等于没兑现）；f32 存贮 + f32 累加 12 轮全部 >1.25、均值 1.56、最好 2.11（免摊平局部变体 >1.45、均值 2.00）。测量协议为此改成每轮先量基线再量变体取比值区间，因为同一份代码在同一小时内从 1.895 ms 漂到 5.20 ms（20.75→7.56 GB/s）。精度：权重只在 from_tensor 舍入一次、累加全程 f32，in=64 实测相对 1.06e-6（绝对 6e-7），用例卡 2e-6；0.125 网格与 f64 路径逐位相同。判据 ops 557→565、全仓 native 1876→1884，定向破坏 1 处 4 杀。",
-  "rounds": 218,
+  "state": "RELEASE（0.1.470 已 tag v0.1.470 → 3b45cb7；push --atomic 一次成功（bc972f4..3b45cb7）；CI 53083662964 success、Release 53083663433 success；注册表 latest_version=0.1.470）。S316 = 入站 #16（N-G18）的掩码半边：`1` 的广播在 0.1.466/0.1.467 已经放开（batch 轴、head 轴、H_kv 头组），但当时只判「不报错」，下游因此照旧按「必须物化 nh 份」写代码、白付 8× 内存与拷贝。本版把「广播结果与物化结果」钉成 4 条 atol=0 的判据：head 轴 1、batch 轴 1（b=2）、两轴同时 1、[1,1,T,S] BOOL 全 keep 叠 causal。破坏试验顺带证明判据不能互相代替：把 sdpa_4d_mask_head_source 的 h/(heads/kv_heads) 改成 h，红的是 0.1.467 的四条（narrow 越界），新增四条全绿——它们只走 m_heads==1 与 m_heads==heads 两条分支。另一半（端到端 prefill 慢 130 ms）不在本版收：causal=true 的融合路径根本不建掩码，因果在循环条件里判，分配只有 out/scores/out_raw；嫌疑是 needs_grad 把集成交给了组合路径，需下游用 no_grad 复核。",
+  "rounds": 219,
   "retrospective": {
     "status": "done",
     "issues_path": ".csiv/issues.json",
     "counts": {
       "blocker": 0,
       "major": 0,
-      "minor": 45,
+      "minor": 46,
       "nit": 12
     }
   },
   "dispositions": {},
   "evidence": {
-    "red": "round218(S315): 首版内核把累加留在 f64（每个元素先 to_double），同轮比值 0.54–2.74、均值 1.51 —— 等于用「否证自己前提」的实现去测前提。改成 Float 八路累加后才见 1.25–2.11x。另：check_errors 与 check_roadmap_versions 两门在 feat 提交后红（7 条新错误消息未登记 docs/errors.md、roadmap 顶部仍写 0.1.468），下一提交修复后 37/37。",
-    "green": "round218(S315): moon check --deny-warn 干净（default 与 native 两个 target）；ops 565/565；全仓 native 1884/1884；quality_gate -QualityOnly 37/37（feat 后与 release 行后各一次）；check_readme_sync、check_eol ok。",
-    "probe": "round218(S315): 定向破坏 1 处 4 杀 —— 把 ops/f32_weight.mbt::linear_row_f32_into 第一路累加器的 `* v` 去掉（`a0 = a0 + wd.unsafe_get(w0 + p)`），跑全 ops 包得 4 红（逐位相同 / rows 33..64 手写对拍 / bias / 一般权重，`0.5 != 1` 等），写回原文后 565/565。判据 rc!=0 即 KILLED。",
-    "gates": "round218(S315): fmt/info=0；check --deny-warn=0（default+native）；ops 565、全仓 native 1884；claim 0.1.469（src，cfa7280，先于代码）；bump 0.1.469 + release 行 0.1.469→0.1.470（src）；quality_gate 37/37 两次；tag v0.1.469 → 3b69edb，push --atomic 一次成功；CI 53081616597 success、Release 53081616638 success、注册表 0.1.469。",
-    "coverage": "round218(S315): 未本地重测覆盖率；CI 的 Coverage gate (native) job 在 3b69edb（run 53081616597）上 success。",
-    "perf": "round218(S315): 这是性能版，数字在 CHANGELOG 与 .csiv/evidence/s315-f32-weight.md §2–§4：同轮三档对照 + 12 轮比值区间 + 绝对值漂移表。临时 bench cmd/f32wbench 测完即删（数字已落证据，重跑需重建）。"
+    "red": "round219(S316): 新增用例的第一版 helper 自带 `raise InvalidArgument(\"…element {diff} differs…\")`，check_errors 判「新增错误消息没有写进 docs/errors.md」，而要登记的只是测试诊断串——按门禁口径这是对的（任何新消息都要有登记行），改判：helper 不再抛错，改成返回首个不同元素的下标，由调用方 assert_eq(…, -1)。",
+    "green": "round219(S316): moon check --deny-warn 干净；ops 569/569；全仓 native 1888/1888；quality_gate -QualityOnly 37/37（feat 后与 release 行后各一次）；check_errors / check_roadmap_versions / check_readme_sync / check_eol 全 ok。",
+    "probe": "round219(S316): 定向破坏 1 处 4 杀 —— ops/attention.mbt::sdpa_4d_mask_head_source 的 `h / (heads / kv_heads)` 改成 `h`，0.1.467 的四条红（prefill / decode 融合 / 梯度 / BOOL 全行拒绝，消息 `narrow [2, 3) out of range for size 2`），新增四条全绿（证明它们只覆盖 m_heads==1 与 m_heads==heads）；写回后 569/569。",
+    "gates": "round219(S316): claim 0.1.470（src，bc972f4，先于代码）；bump 0.1.470 + release 行 0.1.470→0.1.471（src）；quality_gate 37/37 两次；tag v0.1.470 → 3b45cb7，push --atomic 一次成功；CI 53083662964 success、Release 53083663433 success、注册表 0.1.470。",
+    "coverage": "round219(S316): 未本地重测覆盖率；CI 的 Coverage gate (native) job 在 3b45cb7（run 53083662964）上 success。",
+    "perf": "round219(S316): 本版不是性能版，但直接解掉下游一处 8× 物化（掩码传 [1,1,T,S] 即可）。端到端 130 ms 那半边仍开着，判据在 .csiv/evidence/s316-mask-broadcast.md §4。"
   },
-  "window_note": "下一版 0.1.470：① F32Weight 与 nn.Linear 不兼容（后者持 Tensor），下游要用必须在 Model 里把 decode 那一步单独接出来，或先定 Linear.weight 是否允许两种容器；② f32 通路每调用摊平一份输入，decode rows=1 时是 768 个 float，批量会放大，定位已写明是 decode；③ 本机吞吐不可复现（1.895→5.20 ms），「20.75 GB/s 是否贴上限」只在会话内成立，真实上限要在空闲机器上重跑 matvec 与 f32 通路；④ 入站 #15 G-04 的答复草稿本轮未落盘（内容在证据 §9），#7 N-G13 回复仍是草稿未外发，PR #12 也没有在 GitHub 上回「已合入 0.1.465」；⑤ csiv-mbt 的 governance.docs 跨项目必误报（拿自己的 83 算子注册表核 torch 的历史句），上一轮已判定为 csiv 侧缺陷、未改 skill 副本。",
-  "version": "0.1.469",
-  "round": 218,
+  "window_note": "下一版 0.1.471：① #16 的另一半要下游在 no_grad 下复核 needs_grad 是否是切走融合路径的原因；② #15 的答复（f32 存贮只在累加也下到 f32 时兑现）与 #16 的答复都仍未外发，csiv-runtime 的 upstream.reply 只出草稿；③ F32Weight 与 nn.Linear 不兼容仍未决策；④ 0.1.469 的 f32 通路每调用摊平一份输入，批量前向会放大，定位已写明是 decode；⑤ 入站仍有 8 条未处理（#16/#15/#14/#10/#9/#3/#2 等），triage 计划已有但未刷新。",
+  "version": "0.1.470",
+  "round": 219,
   "stage": "RELEASE"
 }
