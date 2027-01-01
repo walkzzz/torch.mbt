@@ -42,13 +42,24 @@ fn main {
   let w = pf_fill(n * k, [n, k], 5)
   let w_f32 = @ops.F32Weight::from_tensor(w)
   // 单次 `weight.t()` 的拷贝成本：f64 那条 `matmul(x, w.t())` 路每块都要付一次。
+  let t_copy = pf_best_us(20, 5, () => ignore(w.copy()) catch { _ => () })
+  let t_make = pf_best_us(20, 5, () => {
+    let _z = Array::make(n * k, 0.0)
+    ignore(_z)
+  })
+  let flat = w.data
+  let t_from_data = pf_best_us(20, 5, () => {
+    ignore(@tensor.Tensor::from_data(flat, [n, k], dtype=@core.F64)) catch {
+      _ => ()
+    }
+  })
   let t_transpose = pf_best_us(20, 5, () => {
     ignore(w.transpose(0, 1)) catch {
       _ => ()
     }
   })
   println(
-    "权重 [\{n},\{k}]：单次 weight.t() 拷贝 \{t_transpose} us（f64 的 matmul 路每块付一次）",
+    "权重 [\{n},\{k}]（\{n * k} 个 double = \{(n * k * 8) / 1048576} MiB）：copy \{t_copy} us / Array::make 填零 \{t_make} us / from_data \{t_from_data} us / transpose \{t_transpose} us",
   )
   println("")
   println(

@@ -1,5 +1,7 @@
 import {
   "moonbitlang/core/bench" @mbench,
+  "walkzzz/torch/core",
+  "walkzzz/torch/tensor",
 }
 
 pkgtype(kind: "executable")

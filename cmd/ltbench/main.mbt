@@ -327,6 +327,220 @@ fn ltb_quad_pass(
 }
 
 ///|
+/// f32 权重、单行输入：与 `ops/f32_weight.mbt` 的 `linear_row_f32_into` 同结构
+/// （八输出行一组、内层沿 `p` 升序、`Float` 累加器）。
+fn ltb_f32_row_into(
+  wd : Array[Float],
+  w_off : Int32,
+  k : Int32,
+  n : Int32,
+  xf : Array[Float],
+  x_off : Int32,
+  out : Array[Double],
+  o_off : Int32,
+) -> Unit {
+  let mut j = 0
+  while j + 8 <= n {
+    let w0 = w_off + j * k
+    let w1 = w0 + k
+    let w2 = w1 + k
+    let w3 = w2 + k
+    let w4 = w3 + k
+    let w5 = w4 + k
+    let w6 = w5 + k
+    let w7 = w6 + k
+    let mut a0 : Float = 0.0
+    let mut a1 : Float = 0.0
+    let mut a2 : Float = 0.0
+    let mut a3 : Float = 0.0
+    let mut a4 : Float = 0.0
+    let mut a5 : Float = 0.0
+    let mut a6 : Float = 0.0
+    let mut a7 : Float = 0.0
+    let mut p = 0
+    while p < k {
+      let v = xf.unsafe_get(x_off + p)
+      a0 = a0 + wd.unsafe_get(w0 + p) * v
+      a1 = a1 + wd.unsafe_get(w1 + p) * v
+      a2 = a2 + wd.unsafe_get(w2 + p) * v
+      a3 = a3 + wd.unsafe_get(w3 + p) * v
+      a4 = a4 + wd.unsafe_get(w4 + p) * v
+      a5 = a5 + wd.unsafe_get(w5 + p) * v
+      a6 = a6 + wd.unsafe_get(w6 + p) * v
+      a7 = a7 + wd.unsafe_get(w7 + p) * v
+      p = p + 1
+    }
+    out.unsafe_set(o_off + j, a0.to_double())
+    out.unsafe_set(o_off + j + 1, a1.to_double())
+    out.unsafe_set(o_off + j + 2, a2.to_double())
+    out.unsafe_set(o_off + j + 3, a3.to_double())
+    out.unsafe_set(o_off + j + 4, a4.to_double())
+    out.unsafe_set(o_off + j + 5, a5.to_double())
+    out.unsafe_set(o_off + j + 6, a6.to_double())
+    out.unsafe_set(o_off + j + 7, a7.to_double())
+    j = j + 8
+  }
+  while j < n {
+    let base = w_off + j * k
+    let mut acc : Float = 0.0
+    let mut p = 0
+    while p < k {
+      acc = acc + wd.unsafe_get(base + p) * xf.unsafe_get(x_off + p)
+      p = p + 1
+    }
+    out.unsafe_set(o_off + j, acc.to_double())
+    j = j + 1
+  }
+}
+
+///|
+/// f32 权重、四行输入 × 四行输出一块：16 个 `Float` 累加器。
+fn ltb_f32_quad_into(
+  wd : Array[Float],
+  w_off : Int32,
+  k : Int32,
+  n : Int32,
+  xf : Array[Float],
+  x_off : Int32,
+  out : Array[Double],
+  o_off : Int32,
+) -> Unit {
+  let mut j = 0
+  while j + 4 <= n {
+    let w0 = w_off + j * k
+    let w1 = w0 + k
+    let w2 = w1 + k
+    let w3 = w2 + k
+    let mut a00 : Float = 0.0
+    let mut a01 : Float = 0.0
+    let mut a02 : Float = 0.0
+    let mut a03 : Float = 0.0
+    let mut a10 : Float = 0.0
+    let mut a11 : Float = 0.0
+    let mut a12 : Float = 0.0
+    let mut a13 : Float = 0.0
+    let mut a20 : Float = 0.0
+    let mut a21 : Float = 0.0
+    let mut a22 : Float = 0.0
+    let mut a23 : Float = 0.0
+    let mut a30 : Float = 0.0
+    let mut a31 : Float = 0.0
+    let mut a32 : Float = 0.0
+    let mut a33 : Float = 0.0
+    let mut p = 0
+    while p < k {
+      let v0 = xf.unsafe_get(x_off + p)
+      let v1 = xf.unsafe_get(x_off + k + p)
+      let v2 = xf.unsafe_get(x_off + 2 * k + p)
+      let v3 = xf.unsafe_get(x_off + 3 * k + p)
+      let c0 = wd.unsafe_get(w0 + p)
+      let c1 = wd.unsafe_get(w1 + p)
+      let c2 = wd.unsafe_get(w2 + p)
+      let c3 = wd.unsafe_get(w3 + p)
+      a00 = a00 + v0 * c0
+      a01 = a01 + v0 * c1
+      a02 = a02 + v0 * c2
+      a03 = a03 + v0 * c3
+      a10 = a10 + v1 * c0
+      a11 = a11 + v1 * c1
+      a12 = a12 + v1 * c2
+      a13 = a13 + v1 * c3
+      a20 = a20 + v2 * c0
+      a21 = a21 + v2 * c1
+      a22 = a22 + v2 * c2
+      a23 = a23 + v2 * c3
+      a30 = a30 + v3 * c0
+      a31 = a31 + v3 * c1
+      a32 = a32 + v3 * c2
+      a33 = a33 + v3 * c3
+      p = p + 1
+    }
+    out.unsafe_set(o_off + j, a00.to_double())
+    out.unsafe_set(o_off + j + 1, a01.to_double())
+    out.unsafe_set(o_off + j + 2, a02.to_double())
+    out.unsafe_set(o_off + j + 3, a03.to_double())
+    out.unsafe_set(o_off + n + j, a10.to_double())
+    out.unsafe_set(o_off + n + j + 1, a11.to_double())
+    out.unsafe_set(o_off + n + j + 2, a12.to_double())
+    out.unsafe_set(o_off + n + j + 3, a13.to_double())
+    out.unsafe_set(o_off + 2 * n + j, a20.to_double())
+    out.unsafe_set(o_off + 2 * n + j + 1, a21.to_double())
+    out.unsafe_set(o_off + 2 * n + j + 2, a22.to_double())
+    out.unsafe_set(o_off + 2 * n + j + 3, a23.to_double())
+    out.unsafe_set(o_off + 3 * n + j, a30.to_double())
+    out.unsafe_set(o_off + 3 * n + j + 1, a31.to_double())
+    out.unsafe_set(o_off + 3 * n + j + 2, a32.to_double())
+    out.unsafe_set(o_off + 3 * n + j + 3, a33.to_double())
+    j = j + 4
+  }
+  while j < n {
+    let base = w_off + j * k
+    let mut r = 0
+    while r < 4 {
+      let mut acc : Float = 0.0
+      let mut p = 0
+      while p < k {
+        acc = acc + wd.unsafe_get(base + p) * xf.unsafe_get(x_off + r * k + p)
+        p = p + 1
+      }
+      out.unsafe_set(o_off + r * n + j, acc.to_double())
+      r = r + 1
+    }
+    j = j + 1
+  }
+}
+
+///|
+fn ltb_f32_single_pass(
+  wd : Array[Float],
+  k : Int32,
+  n : Int32,
+  xf : Array[Float],
+  rows : Int32,
+  out : Array[Double],
+) -> Unit {
+  let mut r = 0
+  while r < rows {
+    ltb_f32_row_into(wd, 0, k, n, xf, r * k, out, r * n)
+    r = r + 1
+  }
+}
+
+///|
+fn ltb_f32_quad_pass(
+  wd : Array[Float],
+  k : Int32,
+  n : Int32,
+  xf : Array[Float],
+  rows : Int32,
+  out : Array[Double],
+) -> Unit {
+  let mut r = 0
+  while r + 4 <= rows {
+    ltb_f32_quad_into(wd, 0, k, n, xf, r * k, out, r * n)
+    r = r + 4
+  }
+  while r < rows {
+    ltb_f32_row_into(wd, 0, k, n, xf, r * k, out, r * n)
+    r = r + 1
+  }
+}
+
+///|
+fn ltb_copy_old(t : @tensor.Tensor) -> Unit {
+  ignore(@tensor.Tensor::from_data(t.data.copy(), t.shape, dtype=@core.F64)) catch {
+    _ => ()
+  }
+}
+
+///|
+fn ltb_copy_new(t : @tensor.Tensor) -> Unit {
+  ignore(t.copy()) catch {
+    _ => ()
+  }
+} ///|
+
+///|
 fn ltb_best_us(iters : Int32, rounds : Int32, body : () -> Unit) -> Double {
   let mut best = 1.0e18
   for _ in 0..<rounds {
@@ -365,4 +579,44 @@ fn main {
       "  \{rows} | \{t_s} | \{t_p} | \{t_q} | \{t_p / t_s}x | \{t_q / t_s}x | \{bytes / t_q / 1000.0}",
     )
   }
+  // f32 权重：`cmd/f32prefill` 说它在 rows >= 128 上反而输给 f64，而它的内核
+  // 对所有 rows 都是「每行扫一遍权重」。这一组看四行块能不能把那条边界推后。
+  let wf : Array[Float] = Array::makei(n * k, i => {
+    Float::from_double((i * 5 % 19).to_double() - 9.0) * 0.01
+  })
+  println("")
+  println(
+    "  f32 rows | 逐行 us | 四行 us | 四行 / 逐行 | 逐行 GB/s | 四行 GB/s",
+  )
+  for rows in [1, 4, 8, 16, 32, 64, 128] {
+    let xf : Array[Float] = Array::makei(rows * k, i => {
+      Float::from_double((i * 3 % 13).to_double() - 6.0) * 0.01
+    })
+    let out = Array::make(rows * n, 0.0)
+    let iters = if rows <= 4 { 20 } else if rows <= 16 { 8 } else { 4 }
+    let t_s = ltb_best_us(iters, 5, () => {
+      ltb_f32_single_pass(wf, k, n, xf, rows, out)
+    })
+    let t_q = ltb_best_us(iters, 5, () => {
+      ltb_f32_quad_pass(wf, k, n, xf, rows, out)
+    })
+    // f32 是 4 字节，所以流量是 rows × n × k × 4。
+    let bytes = rows.to_double() * n.to_double() * k.to_double() * 4.0
+    println(
+      "  \{rows} | \{t_s} | \{t_q} | \{t_q / t_s}x | \{bytes / t_s / 1000.0} | \{bytes / t_q / 1000.0}",
+    )
+  }
+  // `Tensor::copy` 两条路（S324）：旧路 = `data.copy()` + `from_data`（两遍全量
+  // 写、两份 12 MiB 缓冲），新路 = 直接构造（一遍）。两者写出的值逐位相同。
+  let big = @tensor.Tensor::from_data_unchecked(wd, [n, k], dtype=@core.F64)
+  let t_co = ltb_best_us(6, 5, () => ltb_copy_old(big))
+  let t_cn = ltb_best_us(6, 5, () => ltb_copy_new(big))
+  let cbytes = 2.0 * n.to_double() * k.to_double() * 8.0
+  println("")
+  println(
+    "  copy 12 MiB | 旧路 us | 新路 us | 新 / 旧 | 旧 GB/s | 新 GB/s",
+  )
+  println(
+    "  \{n}x\{k} | \{t_co} | \{t_cn} | \{t_cn / t_co}x | \{cbytes / t_co / 1000.0} | \{cbytes / t_cn / 1000.0}",
+  )
 }

@@ -442,13 +442,40 @@ pub fn Tensor::to_dtype(
 /// Inside `no_grad` the copy records nothing (`to` settles it the same way); use
 /// `detach` when the plain, unlinked buffer is what you want.
 pub fn Tensor::copy(self : Tensor) -> Tensor raise @core.TorchError {
-  let out = Tensor::from_data(
-    self.data.copy(),
-    self.shape,
-    dtype=self.dtype,
-    device=self.device,
-    requires_grad=self.requires_grad && @core.is_grad_enabled(),
-  )
+  // 这里刻意不走 `from_data`（S324）：`from_data` 会把传进去的数组再
+  // `Array::make` 一份、再逐元素 `cast_value` 一遍，于是 `self.data.copy()`
+  // 加上它就成了**两份缓冲区、两遍全量写**。12 MiB 的张量上这多出来的一整份
+  // 拷贝是本机（`cmd/f32prefill` 探针：一次 12 MiB 分配 + 全量写 3.8–4.4 ms）
+  // 最贵的一步。
+  //
+  // 直接构造为什么是逐位等价的：本仓每一条构造路径（`from_data` /
+  // `from_data_unchecked`）都已经在写入时做过一次 `dtype.cast_value`，所以
+  // `self.data` 里的值已经是 cast 之后的结果，`cast_value` 再作用一次是恒等。
+  // 少掉的只有那份多余的缓冲，值不变。
+  // 少掉了 `from_data` 那次「`data.length()` 必须等于 `numel(shape)`」的校验，
+  // 就在这里补回来 —— 它同时是签名里 `raise @core.TorchError` 的唯一来源
+  // （不补的话编译器会说这个 error type 从没被用过）。校验是 O(rank)，不碰缓冲区。
+  let n = @core.numel(self.shape)
+  if n != self.data.length() {
+    raise @core.ShapeMismatch(
+      "copy: shape \{@core.shape_to_str(self.shape)} (= \{n}) does not match data length \{self.data.length()}",
+    )
+  }
+  let out = {
+    id: @core.fresh_id(),
+    shape: self.shape.copy(),
+    strides: @core.contiguous_strides(self.shape),
+    data: self.data.copy(),
+    dtype: self.dtype,
+    device: self.device,
+    requires_grad: self.requires_grad && @core.is_grad_enabled(),
+    grad: None,
+    grad_fn: None,
+    parents: [],
+    parent_versions: [],
+    version: 0,
+    name: "",
+  }
   if out.requires_grad {
     out.parents = [self]
     out.parent_versions = [self.version]
